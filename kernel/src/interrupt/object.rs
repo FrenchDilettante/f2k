@@ -276,6 +276,7 @@ mod tests {
 
     use super::*;
     use crate::interrupt::irql::{IDE, PASSIVE};
+    use crate::interrupt::test_support::{recording_service, SERVICE_CALLS};
     use crate::pcr::pcr;
 
     thread_local! {
@@ -377,5 +378,39 @@ mod tests {
             serve_claimed(object, IDE);
         });
         assert_eq!(STAGE.load(Ordering::SeqCst), 2);
+    }
+
+    /// Initialize fills every field and connects nothing: the service and context round-trip, the
+    /// levels round-trip, sharing and mode round-trip, and the object starts disconnected with a
+    /// free lock.
+    #[test]
+    fn initialize_fills_everything_and_connects_nothing() {
+        let mut object = InterruptObject::zeroed();
+        initialize(
+            &mut object,
+            recording_service,
+            0xABCD,
+            0x35,
+            Irql(5),
+            Irql(6),
+            true,
+            true,
+        );
+        assert_eq!(object.vector(), 0x35);
+        assert_eq!(object.service_context, 0xABCD);
+        assert_eq!(object.level, Irql(5));
+        assert_eq!(object.synchronize_level, Irql(6));
+        assert!(object.level_triggered);
+        assert!(object.shareable);
+        assert!(!object.is_connected());
+        assert!(!object.lock.is_held());
+        // The service is the one that was installed, untyped (it takes no level token): called,
+        // it is the recorder that logs, with the object's context.
+        let Service::Untyped(service) = object.service else {
+            panic!("the service is installed untyped");
+        };
+        SERVICE_CALLS.with(|calls| calls.borrow_mut().clear());
+        assert!(service(&object, object.service_context));
+        assert_eq!(SERVICE_CALLS.with(|calls| calls.borrow().clone()), [0xABCD]);
     }
 }
