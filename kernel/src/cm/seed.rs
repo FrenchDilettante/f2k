@@ -1,0 +1,244 @@
+//! The registry's boot contents (see the module notes), and the kernel's own reads and writes of
+//! them by path.
+
+use rtl::cstr::ascii_units;
+
+use super::records::Node;
+use super::registry::Registry;
+use super::storage::put_units;
+use super::values::{REG_DWORD, REG_SZ};
+use crate::status::*;
+
+/// The key of the scheduler's priority separation, below the root.
+pub const PRIORITY_CONTROL: &str = "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl";
+
+/// The priority separation's value (see `crate::process::foreground`).
+pub const PRIORITY_SEPARATION: &str = "Win32PrioritySeparation";
+
+/// The current user's desktop settings, below the root (HKCU\Control Panel\Desktop).
+pub const DESKTOP: &str = "USER\\jeb\\Control Panel\\Desktop";
+
+/// The wait a process has to end once a session's end asks it (see `crate::session`), in
+/// milliseconds, written in decimal: a REG_SZ, as Windows 2000 keeps it.
+pub const WAIT_TO_KILL_APP_TIMEOUT: &str = "WaitToKillAppTimeout";
+
+impl Registry {
+    /// The keys and the value the registry starts with.
+    pub(super) fn seed(&mut self) {
+        let name = ascii_units::<8>("REGISTRY");
+        let blob = self.store_units(&name).expect("the storage holds the seed");
+        let (index, node) = self.nodes.allocate(0).expect("a chunk of key records");
+        assert_eq!(index, 0, "the root's record");
+        *node = Node {
+            permanent: true,
+            name: blob,
+            ..Node::FRESH
+        };
+        let root = self.root();
+        // Each key of the path, made in turn below the root.
+        let make = |registry: &mut Registry, path: &str, permanent: bool| {
+            let mut key = root;
+            for name in path.split('\\') {
+                let name = ascii_units::<32>(name);
+                let length = name
+                    .iter()
+                    .position(|&unit| unit == 0)
+                    .unwrap_or(name.len());
+                key = registry
+                    .create(key, &name[..length], &[], false, 0)
+                    .expect("the registry holds the seed")
+                    .0;
+            }
+            registry.node_mut(key.index).permanent = permanent;
+            key
+        };
+        make(self, "MACHINE", true);
+        make(self, "USER", true);
+        make(self, "USER\\jeb", true);
+        make(self, "MACHINE\\SYSTEM", true);
+        let computer = make(
+            self,
+            "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\ComputerName\\ComputerName",
+            false,
+        );
+        let name = ascii_units::<12>("ComputerName");
+        let mut data = [0; 10];
+        put_units(&mut data, &ascii_units::<5>("QEMU"));
+        self.set_bytes(computer, &name, REG_SZ, &data, 0)
+            .expect("the registry holds the seed");
+        let priority = make(self, PRIORITY_CONTROL, false);
+        let name = ascii_units::<23>(PRIORITY_SEPARATION);
+        let data = crate::process::foreground::DEFAULT_PRIORITY_SEPARATION.to_le_bytes();
+        self.set_bytes(priority, &name, REG_DWORD, &data, 0)
+            .expect("the registry holds the seed");
+        make(self, DESKTOP, false);
+        self.set_decimal(
+            DESKTOP,
+            WAIT_TO_KILL_APP_TIMEOUT,
+            crate::session::WAIT_TO_KILL_APP_TIMEOUT_MS,
+        )
+        .expect("the registry holds the seed");
+    }
+
+    /// Set the value `name` of the existing key `path` names below the root (both ASCII) to
+    /// `number` written in decimal, a REG_SZ, as Windows 2000 keeps its desktop's numbers.
+    pub fn set_decimal(&mut self, path: &str, name: &str, number: u32) -> Result<(), NtStatus> {
+        let key = self.open(self.root(), &ascii_units::<128>(path)[..path.len()])?;
+        let mut digits = [0u8; 10];
+        let mut at = digits.len();
+        let mut rest = number;
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        // The digits, then the NUL, in UTF-16LE.
+        let mut data = [0u8; 22];
+        for (pair, &digit) in data.as_chunks_mut::<2>().0.iter_mut().zip(&digits[at..]) {
+            pair[0] = digit;
+        }
+        let length = (digits.len() - at + 1) * 2;
+        self.set_bytes(
+            key,
+            &ascii_units::<64>(name)[..name.len()],
+            REG_SZ,
+            &data[..length],
+            0,
+        )
+    }
+
+    /// The REG_SZ value `name` of the key `path` names below the root (both ASCII), read as a
+    /// decimal number, if it is one: its digits, up to its NUL or its end, nothing else.
+    pub fn decimal(&self, path: &str, name: &str) -> Option<u32> {
+        let key = self
+            .open(self.root(), &ascii_units::<128>(path)[..path.len()])
+            .ok()?;
+        let value = self
+            .query_value(key, &ascii_units::<64>(name)[..name.len()])
+            .ok()?;
+        if value.kind != REG_SZ {
+            return None;
+        }
+        let (pairs, _) = value.data.as_chunks::<2>();
+        let units = pairs
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
+            .take_while(|&unit| unit != 0);
+        let mut number: Option<u32> = None;
+        for unit in units {
+            let digit = char::from_u32(u32::from(unit))?.to_digit(10)?;
+            number = Some(number.unwrap_or(0).checked_mul(10)?.checked_add(digit)?);
+        }
+        number
+    }
+
+    /// The REG_DWORD value `name` of the key `path` names below the root (both ASCII), if it is
+    /// one.
+    pub fn dword(&self, path: &str, name: &str) -> Option<u32> {
+        let key = self
+            .open(self.root(), &ascii_units::<128>(path)[..path.len()])
+            .ok()?;
+        let value = self
+            .query_value(key, &ascii_units::<64>(name)[..name.len()])
+            .ok()?;
+        let data: [u8; 4] = value.data.try_into().ok()?;
+        (value.kind == REG_DWORD).then(|| u32::from_le_bytes(data))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The boot contents, and numbers read and written by path.
+
+    use rtl::testing::wide;
+
+    use super::super::testkit::*;
+    use super::*;
+
+    /// A number set in decimal reads back; a value that is no REG_SZ of digits alone reads as none.
+    #[test]
+    fn decimal_values() {
+        let r = registry();
+        for number in [0, 200, 20_000, u32::MAX] {
+            r.set_decimal(DESKTOP, WAIT_TO_KILL_APP_TIMEOUT, number)
+                .unwrap();
+            assert_eq!(r.decimal(DESKTOP, WAIT_TO_KILL_APP_TIMEOUT), Some(number));
+        }
+        let desktop = r
+            .open(r.root(), &wide("USER\\jeb\\Control Panel\\Desktop"))
+            .unwrap();
+        let name = wide("WaitToKillAppTimeout");
+        for bad in [
+            &b"2\0x\0\0\0"[..],
+            b"\0\0",
+            b"4\02\09\04\09\06\07\02\09\06\0\0\0",
+        ] {
+            r.set_bytes(desktop, &name, REG_SZ, bad, 0).unwrap();
+            assert_eq!(
+                r.decimal(DESKTOP, WAIT_TO_KILL_APP_TIMEOUT),
+                None,
+                "{bad:?}"
+            );
+        }
+        r.set_bytes(desktop, &name, REG_DWORD, &200u32.to_le_bytes(), 0)
+            .unwrap();
+        assert_eq!(r.decimal(DESKTOP, WAIT_TO_KILL_APP_TIMEOUT), None);
+        assert_eq!(
+            r.set_decimal("USER\\jeb\\Missing", WAIT_TO_KILL_APP_TIMEOUT, 1),
+            Err(STATUS_OBJECT_NAME_NOT_FOUND)
+        );
+    }
+
+    #[test]
+    fn the_seed_is_there() {
+        let r = registry();
+        let root = r.root();
+        assert_eq!(text(r.info(root).unwrap().name), "REGISTRY");
+        let user = r.open(root, &wide("user\\JEB")).unwrap();
+        assert_eq!(text(r.info(user).unwrap().name), "jeb");
+        let name = r
+            .open(
+                root,
+                &wide("Machine\\System\\CurrentControlSet\\Control\\ComputerName\\ComputerName"),
+            )
+            .unwrap();
+        let value = r.query_value(name, &wide("computername")).unwrap();
+        assert_eq!(value.kind, REG_SZ);
+        assert_eq!(value.data, b"Q\0E\0M\0U\0\0\0");
+        let priority = r
+            .open(
+                root,
+                &wide("Machine\\System\\CurrentControlSet\\Control\\PriorityControl"),
+            )
+            .unwrap();
+        let value = r
+            .query_value(priority, &wide("Win32PrioritySeparation"))
+            .unwrap();
+        assert_eq!((value.kind, value.data), (REG_DWORD, &[2, 0, 0, 0][..]));
+        assert_eq!(r.dword(PRIORITY_CONTROL, PRIORITY_SEPARATION), Some(2));
+        assert_eq!(r.dword(PRIORITY_CONTROL, "Missing"), None);
+        let desktop = r
+            .open(root, &wide("user\\jeb\\control panel\\desktop"))
+            .unwrap();
+        let value = r
+            .query_value(desktop, &wide("waittokillapptimeout"))
+            .unwrap();
+        assert_eq!(value.kind, REG_SZ);
+        assert_eq!(value.data, b"2\00\00\00\00\0\0\0");
+        assert_eq!(r.decimal(DESKTOP, WAIT_TO_KILL_APP_TIMEOUT), Some(20_000));
+        assert_eq!(
+            r.delete(user, 0),
+            Err(STATUS_CANNOT_DELETE),
+            "a hive's root stays"
+        );
+        let machine = r.open(root, &wide("MACHINE")).unwrap();
+        assert_eq!(
+            r.subkey(machine, 0).unwrap(),
+            Some(r.open(machine, &wide("SYSTEM")).unwrap())
+        );
+        assert_eq!(r.subkey(machine, 1).unwrap(), None);
+    }
+}

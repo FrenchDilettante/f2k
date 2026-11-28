@@ -460,7 +460,7 @@ def test_userland_replaces_each_program_whole(tmp_path: Path):
 # containment. The files below use the raw forms on memory that is not the program's, or before
 # any program runs; a new file needs its reason here (or the copy instead).
 RAW_ACCESS_ALLOWED = {
-    "kernel/src/cm/mod.rs": "the registry's storage, pages of the nonpaged pool: its names, classes"
+    "kernel/src/cm/storage.rs": "the registry's storage, pages of the nonpaged pool: its names, classes"
     " and value data, and a service's staged name",
     "kernel/src/cpu/gdt.rs": "the kernel's own descriptor table",
     "kernel/src/cpu/mod.rs": "the processor's task state segment (its ring-0 stack pointer)",
