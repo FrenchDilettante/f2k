@@ -22,25 +22,21 @@
 //! - Taking a specific Free/Zeroed frame and unlinking frames from the other lists are separate
 //!   operations with separate contracts.
 //!
-//! This module is pure bookkeeping over an in-memory table: no unsafe code and no hardware access.
-//! The kernel wires it to real memory by providing the frame table and (later) real workers via
-//! [`FrameHooks`].
+//! Pure bookkeeping over an in-memory table: no unsafe code, no hardware access. The kernel
+//! supplies the frame table and its workers through [`FrameHooks`].
 
 use core::ops::Range;
 
 use super::phys::{self, Pfn, PhysWord};
 
-/// Primary cache color of a frame. This platform has a single primary color; the per-frame field
-/// stays zero.
+/// A frame's primary cache color: this platform has one, so the per-frame field stays zero.
 pub const PRIMARY_COLOR: u32 = 0;
 
-/// Lower bound on the configured color count.
+/// The configured color count's bounds: a power of two in `[MIN_COLOR_COUNT, MAX_COLOR_COUNT]`.
 pub const MIN_COLOR_COUNT: usize = 2;
-/// Upper bound on the configured color count. The count must be a power of two in
-/// `[MIN_COLOR_COUNT, MAX_COLOR_COUNT]`.
 pub const MAX_COLOR_COUNT: usize = 1024;
 
-/// Default color count used by the kernel and tests.
+/// The color count of the kernel and the tests.
 pub const DEFAULT_COLOR_COUNT: usize = 4;
 
 /// The frames a physical address reaches: 4 GiB of 4 KiB frames, the 32-bit physical address space
@@ -50,19 +46,16 @@ pub const DEFAULT_COLOR_COUNT: usize = 4;
 /// [`super::phys::PhysWord`]'s.
 pub const PHYSICAL_FRAME_LIMIT: usize = 1 << 20;
 
-/// Lifecycle state of a frame. Frames are on one of the six list states or off-list
-/// ([`FrameState::Active`] or [`FrameState::Transition`]).
-///
-/// The grouping below is load-bearing policy, not documentation:
-/// - "available" states can satisfy allocations (zeroed/free/standby),
-/// - "colored" states keep a per-color chain (zeroed/free),
-/// - "transition" states count towards the transition tallies (standby/modified/modified-no-write).
+/// A frame's lifecycle state: one of the six lists, or off-list ([`FrameState::Active`],
+/// [`FrameState::Transition`]). The groupings below are policy: "available" states satisfy
+/// allocations (zeroed/free/standby), "colored" ones keep per-color chains (zeroed/free),
+/// "transition" ones count in the transition tallies (standby/modified/modified-no-write).
 ///
 /// `Active` is discriminant 0 on purpose: a fresh [`FrameEntry`] is then all-zero, so zeroed memory
 /// is a valid fresh entry and the boot makes the database by zeroing its frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameState {
-    /// In use; not on any list. Discriminant 0 (see above).
+    /// In use; not on any list. Discriminant 0.
     Active,
     /// Ready for use, contents already zeroed.
     Zeroed,
@@ -193,8 +186,7 @@ impl core::fmt::Debug for Link {
     }
 }
 
-/// Per-frame bookkeeping entry. Owned by the [`FrameDb`]; the link fields are only meaningful while
-/// the frame is on a list.
+/// A frame's entry (Windows 2000's MMPFN); the links mean something only while it is on a list.
 ///
 /// Kept compact ([`FRAME_ENTRY_BYTES`]): the database holds one per physical frame, a million of
 /// them for 4 GiB, so every field takes the width it needs and no more (Windows 2000's MMPFN takes
@@ -332,8 +324,8 @@ pub enum UnlinkOutcome {
     Busy,
 }
 
-/// Side effects of the frame allocator, wired to real workers by the kernel and to recording
-/// doubles by tests. All methods have default no-op implementations.
+/// The allocator's side effects: real workers in the kernel, recorders in the tests; each defaults
+/// to nothing.
 pub trait FrameHooks {
     /// The frame's contents must be zeroed before it is handed out as a zeroed frame. Fired by
     /// [`FrameDb::allocate_zeroed`] when the frame did not come from the Zeroed list.
@@ -608,9 +600,6 @@ impl<H: FrameHooks> FrameDb<H> {
         entry.set_prototype(None);
     }
 
-    // -----------------------------------------------------------------
-    // Internal accessors
-
     fn entry_mut(&mut self, frame: Pfn) -> &mut FrameEntry {
         assert!(
             frame != Pfn::ZERO && frame.index() < self.frames.len(),
@@ -658,8 +647,7 @@ impl<H: FrameHooks> FrameDb<H> {
         (frame.get() & self.color_mask) as usize
     }
 
-    /// Transition tally bookkeeping; keeps the share/private split in lockstep with the transition
-    /// list lengths.
+    /// The transition tallies: the shared/private split, in lockstep with the transition lists.
     fn tally_add(&mut self, frame: Pfn) {
         if self.entry(frame).flags.contains(FrameFlags::PROTOTYPE_PTE) {
             self.transition_shared += 1;
@@ -687,7 +675,7 @@ impl<H: FrameHooks> FrameDb<H> {
         );
     }
 
-    /// Common tail-append of `frame` onto `state`'s list.
+    /// Append `frame` at the tail of `state`'s list.
     fn append_to_list(&mut self, frame: Pfn, state: FrameState) {
         let old_tail = {
             let list = self.list_mut(state);
@@ -707,7 +695,7 @@ impl<H: FrameHooks> FrameDb<H> {
         entry.next = Link::NONE;
     }
 
-    /// Common tail-append of `frame` onto its color chain.
+    /// Append `frame` at the tail of its color chain.
     fn append_to_color_chain(&mut self, frame: Pfn, state: FrameState) {
         let color = self.color_of(frame);
         let old_tail = {
@@ -835,8 +823,7 @@ impl<H: FrameHooks> FrameDb<H> {
                     self.hooks.stamp_zeroed(frame);
                 }
             } else {
-                // Standby: transition tally.
-                self.tally_add(frame);
+                self.tally_add(frame); // Standby
             }
 
             if target == FrameState::Free
@@ -847,8 +834,7 @@ impl<H: FrameHooks> FrameDb<H> {
                 self.hooks.zeroing_needed();
             }
         } else if target.is_transition() {
-            // Modified / modified-no-write: transition tally.
-            self.tally_add(frame);
+            self.tally_add(frame); // Modified, ModifiedNoWrite
         }
     }
 
@@ -1555,10 +1541,6 @@ mod tests {
         assert_eq!(a.hooks, b.hooks);
     }
 
-    /// A run released at once leaves the database exactly as releasing its frames one at a time in
-    /// ascending order does: list order, every color chain, counters and hooks, whatever the color
-    /// count, the target list, the runs' lengths against the color count, and the frames already
-    /// listed before and between them.
     /// An image segment's frame keeps its back-link in use and parked on Standby — counted as a
     /// shared transition frame there — and loses it once handed out again or given back to any
     /// other list, so its old slot can tell it is no longer its own.
@@ -1606,6 +1588,10 @@ mod tests {
         assert!(db.audit().is_ok());
     }
 
+    /// A run released at once leaves the database exactly as releasing its frames one at a time in
+    /// ascending order does: list order, every color chain, counters and hooks, whatever the color
+    /// count, the target list, the runs' lengths against the color count, and the frames already
+    /// listed before and between them.
     #[test]
     fn release_run_matches_releasing_each_frame() {
         let runs: [Range<Pfn>; 7] = [
