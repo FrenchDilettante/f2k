@@ -19,16 +19,16 @@
 //! termination interrupts the wait (for the lock, or for the pipe), the call cancelled.
 
 use super::super::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
-use super::common::{check_access, complete, completion_event, file_object, signal};
-use super::{
+use super::io_checks::{
     check_data,
     read_count,
-    transfer_offset,
     transfer_rights,
     transfer_status,
     write_count,
     write_start,
 };
+use super::object::{check_access, complete, completion_event, file_object, signal};
+use super::transfer_offset;
 use crate::fs::fat32::write;
 use crate::fs::file::{rights, with_records, Context, FileRecordId};
 use crate::fs::io;
@@ -40,7 +40,7 @@ const CHUNK: usize = 4096;
 
 /// What a read or write was asked: its object, its completion event, where it starts.
 struct Transfer {
-    object: super::common::FileHandle,
+    object: super::object::FileHandle,
     event: Option<crate::ob::ObRef>,
     /// The offset asked for; none for the object's position.
     offset: Option<u64>,

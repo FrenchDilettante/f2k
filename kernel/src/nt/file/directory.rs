@@ -12,9 +12,10 @@ use rtl::nt::UnicodeString;
 use rtl::text::upcase;
 
 use super::super::call::{Handle, NtCall, NtResult, UserAddr};
-use super::common::{check_access, cluster_bytes, complete, completion_event, file_object, signal};
+use super::directory_checks::{expression_length, resume_search};
 use super::info::{self, Entry, Listing, ListingClass};
-use super::{expression_length, resume_search};
+use super::object::{check_access, complete, completion_event, file_object, signal};
+use super::target::cluster_bytes;
 use crate::fs::fat32::dir::{decode_byte, walk, Listed};
 use crate::fs::fat32::lookup::File;
 use crate::fs::fat32::path::MAX_NAME;

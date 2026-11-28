@@ -12,8 +12,8 @@
 //! end, the null device — have no lock control (STATUS_INVALID_DEVICE_REQUEST).
 
 use super::super::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
-use super::common::{complete, completion_event, file_object, signal};
-use super::{check_lock_access, lock_answer, lockable, unlock_answer};
+use super::lock_checks::{check_lock_access, lock_answer, lockable, unlock_answer};
+use super::object::{complete, completion_event, file_object, signal};
 use crate::fs::file::{with_records, Context, FileObject, LockOwner};
 use crate::fs::io;
 use crate::ob::Referenced;
@@ -34,7 +34,7 @@ fn lock_request(
     io_status: UserAddr,
     offset: UserPtr<u64>,
     length: UserPtr<u64>,
-) -> Result<(super::common::FileHandle, (u64, u64)), NtStatus> {
+) -> Result<(super::object::FileHandle, (u64, u64)), NtStatus> {
     let object = file_object(handle.raw())?;
     check_lock_access(object.granted)?;
     io_status.probe(8)?;

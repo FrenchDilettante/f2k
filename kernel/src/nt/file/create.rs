@@ -4,9 +4,17 @@
 //! — or the named-pipe file system's, a pipe's client end connected ([`super::pipe`]), or the null
 //! device's.
 
+use rtl::file::{
+    FILE_CREATED,
+    FILE_DELETE_ON_CLOSE,
+    FILE_OPEN,
+    FILE_OPENED,
+    FILE_SYNCHRONOUS_IO_ALERT,
+    FILE_SYNCHRONOUS_IO_NONALERT,
+};
+
 use super::super::call::{NtCall, NtResult, UserAddr, UserPtr};
-use super::common::{complete, deliver, named, walk, Found, Named, Target};
-use super::{
+use super::create_checks::{
     check_arguments,
     implied_access,
     make_missing,
@@ -15,13 +23,9 @@ use super::{
     Existing,
     Making,
     Request,
-    FILE_CREATED,
-    FILE_DELETE_ON_CLOSE,
-    FILE_OPEN,
-    FILE_OPENED,
-    FILE_SYNCHRONOUS_IO_ALERT,
-    FILE_SYNCHRONOUS_IO_NONALERT,
 };
+use super::object::{complete, deliver};
+use super::target::{named, walk, Found, Named, Target};
 use crate::fs::fat32::dir::is_empty;
 use crate::fs::fat32::lookup::File;
 use crate::fs::fat32::volume::Volume;

@@ -6,8 +6,8 @@
 //! (STATUS_NOT_SUPPORTED for the rest).
 
 use super::super::call::{Handle, NtCall, NtResult, UserAddr};
-use super::common::{complete, file_object};
 use super::info::{self, Volume, VolumeClass};
+use super::object::{complete, file_object};
 use crate::fs::file::Context;
 use crate::status::*;
 
@@ -70,7 +70,9 @@ pub fn query_volume_information_file(
             Context::Null => return Err(STATUS_NOT_SUPPORTED),
             // A driver's device is asked through IRP_MJ_QUERY_VOLUME_INFORMATION: not yet.
             Context::Device(_) => {
-                return Err(super::device_request("NtQueryVolumeInformationFile"))
+                return Err(super::object::device_request(
+                    "NtQueryVolumeInformationFile",
+                ))
             }
         }
     };

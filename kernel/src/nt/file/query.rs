@@ -27,10 +27,11 @@ use rtl::nt::info::{
 
 use super::super::attributes::MAX_NAME;
 use super::super::call::{Handle, NtCall, NtResult, UserAddr};
-use super::common::{check_access, cluster_bytes, complete, file_object, target, walk, Found};
+use super::create_checks::Existing;
 use super::info::{self, Open, QueryClass, SetClass};
 use super::name::{self, FileName};
-use super::{
+use super::object::{check_access, complete, file_object};
+use super::set_checks::{
     basic_attributes,
     check_basic,
     check_delete,
@@ -40,9 +41,9 @@ use super::{
     rename_over,
     rename_root,
     resize_to,
-    Existing,
     RenameRoot,
 };
+use super::target::{cluster_bytes, target, walk, Found};
 use crate::fs::fat32::dir::is_empty;
 use crate::fs::fat32::dirent::{Times, ATTR_READ_ONLY};
 use crate::fs::fat32::lookup::File;
@@ -108,7 +109,7 @@ fn query_information_file_held(
             let position = io::serialized_interruptible(&object, |held| held.position)?;
             match class {
                 QueryClass::Position => info::position(position, &mut answer),
-                _ => return Err(super::device_request("NtQueryInformationFile")),
+                _ => return Err(super::object::device_request("NtQueryInformationFile")),
             }
         }
     };
@@ -140,7 +141,7 @@ fn query_pipe(end: PipeEnd, class: QueryClass, answer: &mut [u8]) -> Result<usiz
 /// A disk file's answer to a query of `class` (see [`info::query`]) into `answer`: the bytes
 /// written.
 fn query_disk(
-    object: &super::common::FileHandle,
+    object: &super::object::FileHandle,
     record: FileRecordId,
     position: u64,
     class: QueryClass,

@@ -8,20 +8,20 @@
 //! are the stub path (STATUS_NOT_IMPLEMENTED).
 
 use rtl::file::FILE_SHARE_DELETE;
-
-use super::super::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
-use super::common::{complete, completion_event, deliver, file_object, named, signal, Named};
-use super::{
-    check_all,
-    check_client,
-    check_pipe_arguments,
-    control_rights,
+use rtl::file::{
     FILE_CREATE,
+    FILE_CREATED,
     FILE_OPEN,
+    FILE_OPENED,
     FILE_SYNCHRONOUS_IO_ALERT,
     FILE_SYNCHRONOUS_IO_NONALERT,
 };
-use super::{FILE_CREATED, FILE_OPENED};
+
+use super::super::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
+use super::control_checks::{check_all, control_rights};
+use super::object::{complete, completion_event, deliver, file_object, signal};
+use super::pipe_checks::{check_client, check_pipe_arguments};
+use super::target::{named, Named};
 use crate::fs::file::{rights, Context};
 use crate::fs::io;
 use crate::fs::pipes::{self, PipeEnd, PipeName};

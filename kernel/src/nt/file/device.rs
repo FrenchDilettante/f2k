@@ -18,8 +18,14 @@
 //! the `drvload` capture's `unknown` block shows).
 
 use super::super::call::{Handle, NtCall, NtResult, UserAddr};
-use super::common::{complete, completion_event, file_object, signal};
-use super::{buffered_lengths, check_all, control_rights, copied_back, METHOD_BUFFERED};
+use super::control_checks::{
+    buffered_lengths,
+    check_all,
+    control_rights,
+    copied_back,
+    METHOD_BUFFERED,
+};
+use super::object::{complete, completion_event, file_object, signal};
 use crate::dev::io::{DeviceFile, Transfer};
 use crate::dev::ntddk::{DO_BUFFERED_IO, DO_DIRECT_IO};
 use crate::fs::file::Context;
@@ -48,7 +54,7 @@ pub fn device_io_control_file(
         return Err(STATUS_NOT_IMPLEMENTED);
     }
     let Context::Device(file) = object.context else {
-        return Err(super::common::device_request("NtDeviceIoControlFile"));
+        return Err(super::object::device_request("NtDeviceIoControlFile"));
     };
     if code & 3 != METHOD_BUFFERED {
         crate::dbgprint::unhandled(
