@@ -284,12 +284,11 @@ pub fn install_boot_directory() {
 #[cfg(target_arch = "x86")]
 static FRAME_DATABASE_TABLES: crate::sync::InitOnce<DatabaseTables> = crate::sync::InitOnce::new();
 
-/// Map the frame database's storage, `storage` (frame numbers, consecutive), at the start of its
-/// region ([`layout::FRAME_DATABASE`]) through the page tables in the frames `tables`
-/// (consecutive), in the current directory, the boot loader's: once, before the frame database
-/// exists, so its frames come from the boot's memory plan, not from the database. The tables lie
-/// in the kernel image window and are filled through it; the loader's directory, which lies there
-/// too, gets the region's entries, and [`install_boot_directory`]'s directory carries the same
+/// Map the frame database's storage, `storage` (consecutive frames), at the start of its region
+/// ([`layout::FRAME_DATABASE`]) through the page tables in the consecutive frames `tables`, in the
+/// boot loader's directory: once, before the frame database exists, so its frames come from the
+/// boot's memory plan. The tables and the loader's directory lie in the kernel image window and are
+/// written through it; [`install_boot_directory`]'s directory carries the same entries
 /// ([`BootTables::database`]). Neither the tables nor the storage are ever released.
 ///
 /// # Panics
@@ -481,10 +480,9 @@ pub fn init_table_access() {
 
 /// The current directory's entries and page tables, reached through its self-map: the directory
 /// maps itself at [`SELF_MAP_SLOT`], so its entry `i` sits at [`self_map_pde`] and the page-table
-/// entry for an address `va` at [`self_map_pte`]. Both go through the
-/// **current** directory, the one CR3 points at, so they reach the active address space. The
-/// processor sets accessed and dirty bits in these entries as a side effect of ordinary memory
-/// traffic, so every access is volatile.
+/// entry for `va` at [`self_map_pte`], both in the **current** directory (CR3's). The processor
+/// sets accessed and dirty bits in these entries during ordinary memory traffic, so every access is
+/// volatile.
 ///
 /// Every directory holds the self-map from its construction: the boot's ([`BootTables`],
 /// [`install_boot_directory`]) and each process's ([`assemble_process_directory`]). The writers own
@@ -637,13 +635,11 @@ fn install_kernel_table(window: usize, table_phys: PhysAddr) {
     self_map::set_pde(window, Pte::kernel_rw(table_phys));
 }
 
-/// Set once the first process directory is assembled: from then on the kernel half is frozen, every
-/// directory holding its own copy of the kernel-half directory entries. A table created afterwards
-/// by [`map_kernel_page`] would map its pages in one directory and leave them missing from the
-/// others: the kernel half's tables are created at boot (the shared data page's, the framebuffer's,
-/// the MMIO and modules regions'), but for the regions whose tables are made on demand (the kernel
-/// stacks' and the nonpaged pool's, [`ensure_kernel_tables`]), which installs each in every
-/// directory.
+/// Set once the first process directory is assembled: from then on every directory holds its own
+/// copy of the kernel-half directory entries, so a table [`map_kernel_page`] created would be
+/// missing from the others. The kernel half's tables are made at boot (the shared data page's, the
+/// framebuffer's, the MMIO and modules regions'), except the on-demand regions' (the kernel
+/// stacks', the nonpaged pool's), which [`ensure_kernel_tables`] installs in every directory.
 #[cfg(target_arch = "x86")]
 static KERNEL_HALF_FROZEN: AtomicBool = AtomicBool::new(false);
 
@@ -816,8 +812,8 @@ pub fn copy_frame(from_phys: PhysAddr, to_phys: PhysAddr) {
     }
 }
 
-/// Allocate one frame, physical address. Quirk: the database never zeroes frames, so the contents
-/// are undefined until the caller runs [`init_frame`] — every frame handed to user space does.
+/// Allocate one frame, physical address. The database never zeroes frames: the contents are
+/// undefined until the caller runs [`init_frame`], as every frame handed to user space does.
 ///
 /// # Panics
 ///
@@ -891,12 +887,10 @@ pub fn set_user_pte(vaddr: u32, entry: EntryWord) {
 // --- Per-process address spaces --------------------------------------------
 //
 // A process owns a page-directory frame. Creation inherits the kernel half from the current
-// directory (the kernel window and the kernel stacks must stay mapped wherever CR3 points: every
-// kernel-half table is shared by every directory), zeroes the user half, points
-// the self-map entry at the new directory itself, and installs the shared scratch table. The new
-// directory is built through the scratch window — its own self-map is unreachable until CR3 loads
-// it. Activation is a single CR3 load, which is also the full TLB flush (no F2K mapping is global,
-// so nothing survives the reload).
+// directory (every kernel-half table is shared, so the kernel stays mapped wherever CR3 points),
+// zeroes the user half, points the self-map entry at the new directory and installs the shared
+// scratch table, all through the scratch window: the new self-map is unreachable until CR3 loads
+// it. Activation is one CR3 load, which is also the full TLB flush (no F2K mapping is global).
 
 /// Assemble a fresh process directory in `dir`: user half zeroed, kernel half inherited through
 /// `read_base_entry` (called for each entry in `[KERNEL_HALF_START, PT_ENTRIES)` of the base
@@ -1121,11 +1115,10 @@ impl super::ktables::Directories for Live<'_> {
     }
 }
 
-/// Map `vaddr` to `frame_phys` for the kernel only: present, writable, supervisor (no user bit —
-/// ring 3 must not reach these pages). The window's table is allocated on first use, like
-/// [`set_user_pte`]'s, which only the boot may do; every kernel-half table is shared by every
-/// directory, so the mapping lands in all of them. The bridge to [`map_kernel_page_in`] for code
-/// that does not hold the memory manager's database: the boot's.
+/// Map `vaddr` to `frame_phys` for the kernel only: present, writable, supervisor. The window's
+/// table is allocated on first use, which only the boot may do; every kernel-half table is shared
+/// by every directory, so the mapping lands in all of them. The bridge to [`map_kernel_page_in`]
+/// for code that does not hold the memory manager's database: the boot's.
 ///
 /// # Panics
 ///
@@ -1143,13 +1136,12 @@ pub fn map_kernel_page(vaddr: u32, frame_phys: PhysAddr) {
 /// [`map_kernel_page`]'s work, on the frame database and the scratch window the caller holds (a
 /// new table's frame comes from them).
 ///
-/// Past the boot (before any thread runs), the kernel windows change only here and in
-/// [`unmap_kernel_page`], at every thread create and exit, from [`map_gate_pages`] and
-/// [`unmap_gate_pages`], and at every nonpaged pool block's allocation and release, from
-/// [`map_pool_page`] and [`unmap_pool_page`], each holding the PFN lock (the database's borrow),
-/// under which the check and the store are one step ([`kmap`]). Only the boot creates a table here
-/// (the frozen-half assertion); the tables of the regions that grow on demand are made by
-/// [`ensure_kernel_tables`] alone, before their pages are mapped.
+/// Past the boot, the kernel windows change only here and in [`unmap_kernel_page`] (thread stacks
+/// through [`map_gate_pages`] and [`unmap_gate_pages`], pool pages through [`map_pool_page`] and
+/// [`unmap_pool_page`]), each under the PFN lock (the database's borrow), which makes the check and
+/// the store one step ([`kmap`]). Only the boot creates a table here (the frozen-half assertion);
+/// the on-demand regions' tables are made by [`ensure_kernel_tables`] alone, before their pages are
+/// mapped.
 ///
 /// # Panics
 ///
@@ -1974,9 +1966,9 @@ mod tests {
     }
 
     /// The kernel stack region's tables, present in the base (the master, which every table made on
-    /// demand reaches), are every directory's: two processes' directories assembled from it name
-    /// the same tables, so a stack mapped for a
-    /// thread of the first is mapped in the second — a slot straddling two tables included.
+    /// demand reaches), are every directory's: two directories assembled from it name the same
+    /// tables, so a stack mapped for a thread of one is mapped in the other, a slot straddling two
+    /// tables included.
     #[test]
     fn every_directory_inherits_the_kernel_stack_tables() {
         let stacks = layout::KERNEL_STACKS;
