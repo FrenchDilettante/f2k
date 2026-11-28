@@ -80,12 +80,9 @@ impl WindowManager {
 
 #[cfg(test)]
 mod tests {
-    use rtl::testing::wide;
-    use rtl::user::WS_OVERLAPPEDWINDOW;
     use rtl::window::{QUERY_WINDOW_INFO, QUERY_WINDOW_VISIBLE, SWP_NOMOVE, SWP_NOSIZE};
 
     use super::*;
-    use crate::win32k::class;
     use crate::win32k::window::testkit::*;
 
     /// The geometry block of the capture: MoveWindow and SetWindowPos at explicit coordinates,
@@ -93,29 +90,7 @@ mod tests {
     /// alone; the bogus-handle errors.
     #[test]
     fn move_and_set_pos_read_back_as_the_capture() {
-        let m = manager();
-        m.boot_desktop(DESKTOP, SCREEN).unwrap();
-        register(
-            &mut m.classes,
-            &m.windows.handles,
-            class::Name::Text(&wide("App")),
-            &wnd_class(),
-        );
-        let t = m
-            .windows
-            .connect_thread(key(1, 0), OWNER, DESKTOP, DESKTOP_CREATEWINDOW, 0x10)
-            .unwrap();
-        let name = wide("App");
-        let mut a = args(0, WS_OVERLAPPEDWINDOW);
-        a.class_name = class::Name::Text(&name);
-        (a.x, a.y, a.cx, a.cy) = (0, 0, 320, 200);
-        let h = WindowManager::create_window(
-            &mut DefaultSession::new(&mut m.windows, &mut m.classes),
-            t,
-            0,
-            &mut a,
-        )
-        .unwrap();
+        let (m, h) = app_window((0, 0, 320, 200));
         let rect =
             |m: &WindowManager| match m.query_window(h, QUERY_WINDOW_INFO, 60, OWNER).unwrap() {
                 Query::Info(info) => {

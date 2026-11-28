@@ -7,7 +7,7 @@ use super::*;
 use crate::sched::thread::ThreadId;
 use crate::status::*;
 use crate::win32k::class;
-use crate::win32k::window::{Hwnd, LParam, LResult, WParam, Windows};
+use crate::win32k::window::{Hwnd, LParam, LResult, WParam, WindowId, Windows};
 
 /// Where SendMessage's message goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,16 +63,10 @@ pub fn send_carrying(
     lparam: LParam,
     text: Option<&[u16]>,
 ) -> Result<Sending, NtStatus> {
-    let window = windows
-        .window_from_handle(hwnd)
-        .ok_or(STATUS_INVALID_HANDLE)?;
-    let Some(proc) = windows.client_proc(window) else {
-        return Ok(Sending::Answered(default_answer(message)));
+    let (window, proc, thread) = match target(windows, caller, hwnd, message)? {
+        Ok(target) => target,
+        Err(sending) => return Ok(sending),
     };
-    let thread = windows.window_thread(window);
-    if thread == caller {
-        return Ok(Sending::Call(proc));
-    }
     let queues = &mut windows.queues;
     let (Some(receiver), Some(sender)) = (queues.queue_of(thread), queues.queue_of(caller)) else {
         return Ok(Sending::Answered(0));
@@ -102,6 +96,28 @@ pub fn send_carrying(
     Ok(Sending::Waiting(id))
 }
 
+/// A send's first step: the window `hwnd` names (STATUS_INVALID_HANDLE for none), its procedure
+/// and its thread; or where the send ends already, a window whose procedure is the window
+/// manager's answered and a window of the caller's own thread called.
+fn target(
+    windows: &Windows,
+    caller: ThreadId,
+    hwnd: Hwnd,
+    message: u32,
+) -> Result<Result<(WindowId, u32, ThreadId), Sending>, NtStatus> {
+    let window = windows
+        .window_from_handle(hwnd)
+        .ok_or(STATUS_INVALID_HANDLE)?;
+    let Some(proc) = windows.client_proc(window) else {
+        return Ok(Err(Sending::Answered(default_answer(message))));
+    };
+    let thread = windows.window_thread(window);
+    if thread == caller {
+        return Ok(Err(Sending::Call(proc)));
+    }
+    Ok(Ok((window, proc, thread)))
+}
+
 /// ERROR_MESSAGE_SYNC_ONLY (1159), the Win32 error itself in a FACILITY_NTWIN32 status: a message
 /// whose pointer cannot go to another thread ([`rtl::user::sync_only`]).
 pub const MESSAGE_SYNC_ONLY: NtStatus = NtStatus::from_win32(ERROR_MESSAGE_SYNC_ONLY);
@@ -124,16 +140,10 @@ pub fn send_notify(
     wparam: WParam,
     lparam: LParam,
 ) -> Result<Sending, NtStatus> {
-    let window = windows
-        .window_from_handle(hwnd)
-        .ok_or(STATUS_INVALID_HANDLE)?;
-    let Some(proc) = windows.client_proc(window) else {
-        return Ok(Sending::Answered(default_answer(message)));
+    let (window, proc, thread) = match target(windows, caller, hwnd, message)? {
+        Ok(target) => target,
+        Err(sending) => return Ok(sending),
     };
-    let thread = windows.window_thread(window);
-    if thread == caller {
-        return Ok(Sending::Call(proc));
-    }
     if sync_only(message) {
         return Err(MESSAGE_SYNC_ONLY);
     }
@@ -174,16 +184,10 @@ pub fn send_callback(
     callback: u32,
     data: u32,
 ) -> Result<Sending, NtStatus> {
-    let window = windows
-        .window_from_handle(hwnd)
-        .ok_or(STATUS_INVALID_HANDLE)?;
-    let Some(proc) = windows.client_proc(window) else {
-        return Ok(Sending::Answered(default_answer(message)));
+    let (window, proc, thread) = match target(windows, caller, hwnd, message)? {
+        Ok(target) => target,
+        Err(sending) => return Ok(sending),
     };
-    let thread = windows.window_thread(window);
-    if thread == caller {
-        return Ok(Sending::Call(proc));
-    }
     if sync_only(message) {
         return Err(MESSAGE_SYNC_ONLY);
     }

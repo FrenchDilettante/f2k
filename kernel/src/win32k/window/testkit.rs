@@ -13,7 +13,9 @@ use rtl::user::{
     WM_STYLECHANGING,
     WM_WINDOWPOSCHANGED,
     WM_WINDOWPOSCHANGING,
+    WS_CHILD,
     WS_OVERLAPPED,
+    WS_OVERLAPPEDWINDOW,
     WS_POPUP,
     WS_VISIBLE,
 };
@@ -214,6 +216,32 @@ pub(super) fn args(atom: class::Atom, style: u32) -> CreateArgs<'static> {
         params: 0,
         version: VERSION_50,
     }
+}
+
+/// A parent whose client area is (10,20)-(600,400) and a child created in it at (5,6), 30x40:
+/// the parent, the child's create arguments, the child.
+pub(super) fn child_in_client(
+    w: &mut Windows,
+    c: &mut class::Registry,
+    t: ThreadId,
+    atom: class::Atom,
+    pump: &mut Rec,
+) -> (WindowId, CreateArgs<'static>, WindowId) {
+    let parent = raw_window(w, t, WS_OVERLAPPED, None);
+    w.at_mut(parent).client_rect = Rect {
+        left: 10,
+        top: 20,
+        right: 600,
+        bottom: 400,
+    };
+    let mut a = args(atom, WS_CHILD);
+    a.parent = Some(parent);
+    a.x = 5;
+    a.y = 6;
+    a.cx = 30;
+    a.cy = 40;
+    let id = Windows::create_window_ex(&mut pump.on(w, c), t, &a).unwrap();
+    (parent, a, id)
 }
 
 pub(super) fn create(
@@ -628,6 +656,35 @@ pub(super) fn manager() -> &'static mut WindowManager {
     unsafe { WindowManager::write_empty(manager.as_mut_ptr()) };
     // SAFETY: written whole just above.
     Box::leak(unsafe { manager.assume_init() })
+}
+
+/// A booted desktop with the class "App" registered and a thread connected, and an overlapped
+/// window of the class created by that thread at `(x, y, cx, cy)`: the manager, the window.
+pub(super) fn app_window(place: (i32, i32, i32, i32)) -> (&'static mut WindowManager, Hwnd) {
+    let m = manager();
+    m.boot_desktop(DESKTOP, SCREEN).unwrap();
+    register(
+        &mut m.classes,
+        &m.windows.handles,
+        class::Name::Text(&wide("App")),
+        &wnd_class(),
+    );
+    let t = m
+        .windows
+        .connect_thread(key(1, 0), OWNER, DESKTOP, DESKTOP_CREATEWINDOW, 0x10)
+        .unwrap();
+    let name = wide("App");
+    let mut a = args(0, WS_OVERLAPPEDWINDOW);
+    a.class_name = class::Name::Text(&name);
+    (a.x, a.y, a.cx, a.cy) = place;
+    let h = WindowManager::create_window(
+        &mut DefaultSession::new(&mut m.windows, &mut m.classes),
+        t,
+        0,
+        &mut a,
+    )
+    .unwrap();
+    (m, h)
 }
 
 /// A 640x480 work area.

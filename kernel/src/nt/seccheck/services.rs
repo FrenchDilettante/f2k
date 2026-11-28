@@ -54,6 +54,40 @@ fn probe_privilege_set(
     Ok((privilege_set, privilege_set_length, room))
 }
 
+/// What a check opens with, once its result out-params are probed: the privilege-set out-params
+/// probed and the buffer's size read, the generic mapping read, the token looked up (referenced,
+/// its body copied out) and gated on its impersonation level.
+type Opening = (
+    UserAddr,
+    UserPtr<u32>,
+    u32,
+    GenericMapping,
+    ObRef,
+    se::TokenBody,
+);
+
+/// A check's opening ([`Opening`]), in the order the refusals come.
+fn open_check(
+    privilege_set: UserAddr,
+    privilege_set_length: UserPtr<u32>,
+    generic_mapping: UserAddr,
+    token: Handle,
+) -> Result<Opening, NtStatus> {
+    let (privilege_set, privilege_set_length, room) =
+        probe_privilege_set(privilege_set, privilege_set_length)?;
+    let mapping = read_mapping(generic_mapping)?;
+    let (reference, body) = token_of(token.raw(), TOKEN_QUERY)?;
+    impersonation_gate(&body)?;
+    Ok((
+        privilege_set,
+        privilege_set_length,
+        room,
+        mapping,
+        reference,
+        body,
+    ))
+}
+
 /// Write the privilege set to the caller's buffer: its count, a zero control, the entries.
 fn write_privilege_set(
     at: UserAddr,
@@ -112,11 +146,8 @@ pub fn access_check(
 ) -> NtResult {
     probe_out(granted_access, 4)?;
     probe_out(access_status, 4)?;
-    let (privilege_set, privilege_set_length, room) =
-        probe_privilege_set(privilege_set, privilege_set_length)?;
-    let mapping = read_mapping(generic_mapping)?;
-    let (_reference, body) = token_of(token.raw(), TOKEN_QUERY)?;
-    impersonation_gate(&body)?;
+    let (privilege_set, privilege_set_length, room, mapping, _reference, body) =
+        open_check(privilege_set, privilege_set_length, generic_mapping, token)?;
     let sd = capture_sd(security_descriptor)?;
     let input = CheckInput {
         sd: sd.as_ref().map(|sd| sec::bytes(sd)),
@@ -156,11 +187,8 @@ pub fn access_check_by_type(
 ) -> NtResult {
     probe_out(granted_access, 4)?;
     probe_out(access_status, 4)?;
-    let (privilege_set, privilege_set_length, room) =
-        probe_privilege_set(privilege_set, privilege_set_length)?;
-    let mapping = read_mapping(generic_mapping)?;
-    let (_reference, body) = token_of(token.raw(), TOKEN_QUERY)?;
-    impersonation_gate(&body)?;
+    let (privilege_set, privilege_set_length, room, mapping, _reference, body) =
+        open_check(privilege_set, privilege_set_length, generic_mapping, token)?;
     let object_types = capture_type_list(object_type_list, object_type_list_length)?;
     let principal_self = read_sid(principal_self_sid)?;
     let sd = capture_sd(security_descriptor)?;
@@ -208,11 +236,8 @@ pub fn access_check_by_type_result_list(
         .ok_or(STATUS_INVALID_PARAMETER)?;
     probe_out(granted_access_list, stride)?;
     probe_out(access_status_list, stride)?;
-    let (privilege_set, privilege_set_length, room) =
-        probe_privilege_set(privilege_set, privilege_set_length)?;
-    let mapping = read_mapping(generic_mapping)?;
-    let (_reference, body) = token_of(token.raw(), TOKEN_QUERY)?;
-    impersonation_gate(&body)?;
+    let (privilege_set, privilege_set_length, room, mapping, _reference, body) =
+        open_check(privilege_set, privilege_set_length, generic_mapping, token)?;
     let object_types = capture_type_list(object_type_list, object_type_list_length)?;
     let principal_self = read_sid(principal_self_sid)?;
     let sd = capture_sd(security_descriptor)?;

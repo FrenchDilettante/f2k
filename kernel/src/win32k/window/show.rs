@@ -177,19 +177,10 @@ impl WindowManager {
 
 #[cfg(test)]
 mod tests {
-    use rtl::testing::wide;
-    use rtl::user::{
-        WM_SIZE,
-        WM_WINDOWPOSCHANGED,
-        WM_WINDOWPOSCHANGING,
-        WS_OVERLAPPED,
-        WS_OVERLAPPEDWINDOW,
-        WS_POPUP,
-    };
+    use rtl::user::{WM_SIZE, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_OVERLAPPED, WS_POPUP};
     use rtl::window::{QUERY_WINDOW_VISIBLE, SW_SHOW};
 
     use super::*;
-    use crate::win32k::class;
     use crate::win32k::window::testkit::*;
 
     /// The flags every visibility-only position change carries.
@@ -282,28 +273,7 @@ mod tests {
     /// show is carried out at once; a bogus handle is ERROR_INVALID_WINDOW_HANDLE.
     #[test]
     fn the_show_services_answer_as_the_capture() {
-        let m = manager();
-        m.boot_desktop(DESKTOP, SCREEN).unwrap();
-        register(
-            &mut m.classes,
-            &m.windows.handles,
-            class::Name::Text(&wide("App")),
-            &wnd_class(),
-        );
-        let t = m
-            .windows
-            .connect_thread(key(1, 0), OWNER, DESKTOP, DESKTOP_CREATEWINDOW, 0x10)
-            .unwrap();
-        let name = wide("App");
-        let mut a = args(0, WS_OVERLAPPEDWINDOW);
-        a.class_name = class::Name::Text(&name);
-        let h = WindowManager::create_window(
-            &mut DefaultSession::new(&mut m.windows, &mut m.classes),
-            t,
-            0,
-            &mut a,
-        )
-        .unwrap();
+        let (m, h) = app_window((10, 20, 100, 80));
         assert_eq!(
             WindowManager::show_window(
                 &mut DefaultSession::new(&mut m.windows, &mut m.classes),

@@ -2677,22 +2677,32 @@ pub unsafe extern "system" fn NtUserDestroyMenu(menu: usize) -> u32 {
 /// RemoveMenu's and DeleteMenu's removal: the item taken out, the popup it opened destroyed for
 /// `delete`.
 fn remove_item(menu: usize, item: u32, flags: u32, delete: bool) -> u32 {
-    SERVICES.with(|count| count.set(count.get() + 1));
-    let index = match menu_index(menu) {
-        Ok(index) => index,
-        Err(status) => return status,
-    };
-    MENUS.with(|menus| {
-        let mut menus = menus.borrow_mut();
-        let Some((holder, position)) = find_item(&menus, index, item, flags) else {
-            return MENU_ITEM_NOT_FOUND;
-        };
+    on_item(menu, item, flags, |menus, holder, position| {
         let entry = menus[holder].items.as_mut().unwrap().remove(position);
         if delete && entry.submenu != 0 {
             menus[(entry.submenu & 0xFFFF) as usize - 1].items = None;
         }
-        STATUS_SUCCESS
     })
+}
+
+/// One item's service, counted: `act` on the menus and the item's holder and position.
+fn on_item(
+    menu: usize,
+    item: u32,
+    flags: u32,
+    act: impl FnOnce(&mut [HostMenu], usize, usize),
+) -> u32 {
+    SERVICES.with(|count| count.set(count.get() + 1));
+    let done = menu_index(menu).and_then(|index| {
+        MENUS.with(|menus| {
+            let mut menus = menus.borrow_mut();
+            let (holder, position) =
+                find_item(&menus, index, item, flags).ok_or(MENU_ITEM_NOT_FOUND)?;
+            act(&mut menus, holder, position);
+            Ok(())
+        })
+    });
+    done.err().unwrap_or(STATUS_SUCCESS)
 }
 
 pub unsafe extern "system" fn NtUserRemoveMenu(menu: usize, item: u32, flags: u32) -> u32 {
@@ -2778,21 +2788,11 @@ pub unsafe extern "system" fn NtUserGetSystemMenu(
 
 /// CheckMenuItem's and EnableMenuItem's change: `bits` of the item's state set to `value`'s.
 fn change_state(menu: usize, item: u32, flags: u32, bits: u32, previous: *mut u32) -> u32 {
-    SERVICES.with(|count| count.set(count.get() + 1));
-    let index = match menu_index(menu) {
-        Ok(index) => index,
-        Err(status) => return status,
-    };
-    MENUS.with(|menus| {
-        let mut menus = menus.borrow_mut();
-        let Some((holder, position)) = find_item(&menus, index, item, flags) else {
-            return MENU_ITEM_NOT_FOUND;
-        };
+    on_item(menu, item, flags, |menus, holder, position| {
         let entry = &mut menus[holder].items.as_mut().unwrap()[position];
         // SAFETY: the caller's out-pointer.
         unsafe { previous.write(entry.state & bits) };
         entry.state = entry.state & !bits | flags & bits;
-        STATUS_SUCCESS
     })
 }
 

@@ -868,13 +868,12 @@ pub fn query_virtual_memory(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use rtl::pod::Pod;
 
     use super::*;
     use crate::mem::pte::{self, PteKind};
     use crate::mem::quota::CommitQuota;
+    use crate::mem::testkit::FakePages as Fake;
     use crate::status::STATUS_COMMITMENT_LIMIT;
 
     /// A query's answer is MEMORY_BASIC_INFORMATION's dwords in order.
@@ -893,91 +892,6 @@ mod tests {
         assert_eq!(bytes.len(), 28);
         assert_eq!(&bytes[..8], &[1, 0, 0, 0, 2, 0, 0, 0]);
         assert_eq!(&bytes[24..], &[7, 0, 0, 0]);
-    }
-
-    /// Page tables as a map, frames numbered from 1 MiB: their extra holders, their first words (a
-    /// frame's contents), and how many more frames there are to give (none: no end).
-    #[derive(Default)]
-    struct Fake {
-        entries: HashMap<u32, u32>,
-        next: u32,
-        holders: HashMap<u32, u32>,
-        words: HashMap<u32, u32>,
-        budget: Option<u32>,
-    }
-
-    impl Pages for Fake {
-        fn entry(&self, va: u32) -> crate::mem::pte::EntryWord {
-            self.entries.get(&va).copied().unwrap_or(0)
-        }
-
-        fn set_entry(&mut self, va: u32, entry: crate::mem::pte::EntryWord) {
-            self.entries.insert(va, entry);
-        }
-
-        fn zeroed_frame(&mut self) -> Option<crate::mem::phys::PhysAddr> {
-            if let Some(budget) = &mut self.budget {
-                *budget = budget.checked_sub(1)?;
-            }
-            self.next += 1;
-            Some(crate::mem::phys::PhysAddr::new(
-                0x10_0000 + self.next * PAGE,
-            ))
-        }
-
-        fn free_frame(&mut self, frame: crate::mem::phys::PhysAddr) {
-            let frame = frame.get();
-            if let Some(budget) = self
-                .budget
-                .as_mut()
-                .filter(|_| !self.holders.contains_key(&frame))
-            {
-                *budget += 1;
-            }
-            if let Some(extra) = self.holders.get_mut(&frame).filter(|extra| **extra > 0) {
-                *extra -= 1;
-            }
-        }
-
-        fn share_frame(&mut self, frame: crate::mem::phys::PhysAddr) {
-            let frame = frame.get();
-            *self.holders.entry(frame).or_default() += 1;
-        }
-
-        fn frame_shared(&self, frame: crate::mem::phys::PhysAddr) -> bool {
-            let frame = frame.get();
-            self.holders.get(&frame).is_some_and(|&extra| extra > 0)
-        }
-
-        fn copy_frame(&mut self, from: crate::mem::phys::PhysAddr, to: crate::mem::phys::PhysAddr) {
-            let word = self.frame_word(from, 0);
-            self.set_frame_word(to, 0, word);
-        }
-
-        fn frame_word(
-            &self,
-            frame: crate::mem::phys::PhysAddr,
-            index: u32,
-        ) -> crate::mem::phys::PhysWord {
-            let frame = frame.get();
-            if index == 0 {
-                self.words.get(&frame).copied().unwrap_or(0)
-            } else {
-                0
-            }
-        }
-
-        fn set_frame_word(
-            &mut self,
-            frame: crate::mem::phys::PhysAddr,
-            index: u32,
-            value: crate::mem::phys::PhysWord,
-        ) {
-            let frame = frame.get();
-            if index == 0 {
-                self.words.insert(frame, value);
-            }
-        }
     }
 
     impl Fake {

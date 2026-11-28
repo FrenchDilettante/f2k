@@ -229,17 +229,9 @@ impl SimChannel {
             READ_SECTORS | WRITE_SECTORS | READ_MULTIPLE | WRITE_MULTIPLE
                 if self.device & 0x40 != 0 =>
             {
-                let lba = (self.lba[0] as u64)
-                    | (self.lba[1] as u64) << 8
-                    | (self.lba[2] as u64) << 16
-                    | ((self.device & 0x0F) as u64) << 24;
-                let count = decode_count(self.count);
-                if lba + count as u64 > self.sectors() {
-                    self.abort();
+                if !self.take_range() {
                     return;
                 }
-                self.next_lba = lba;
-                self.remaining = count;
                 self.block = if matches!(command, READ_MULTIPLE | WRITE_MULTIPLE) {
                     self.multiple
                 } else {
@@ -262,17 +254,9 @@ impl SimChannel {
                 }
             }
             READ_DMA | WRITE_DMA if self.device & 0x40 != 0 => {
-                let lba = (self.lba[0] as u64)
-                    | (self.lba[1] as u64) << 8
-                    | (self.lba[2] as u64) << 16
-                    | ((self.device & 0x0F) as u64) << 24;
-                let count = decode_count(self.count);
-                if lba + count as u64 > self.sectors() {
-                    self.abort();
+                if !self.take_range() {
                     return;
                 }
-                self.next_lba = lba;
-                self.remaining = count;
                 self.status = DRDY | SEEK | BUSY;
                 self.dma_pending = Some(command == READ_DMA);
             }
@@ -295,6 +279,23 @@ impl SimChannel {
             }
             _ => self.abort(),
         }
+    }
+
+    /// Latches the LBA28 range the task file names into `next_lba` and `remaining`, or aborts the
+    /// command when it runs past the disk: whether the range was taken.
+    fn take_range(&mut self) -> bool {
+        let lba = (self.lba[0] as u64)
+            | (self.lba[1] as u64) << 8
+            | (self.lba[2] as u64) << 16
+            | ((self.device & 0x0F) as u64) << 24;
+        let count = decode_count(self.count);
+        if lba + count as u64 > self.sectors() {
+            self.abort();
+            return false;
+        }
+        self.next_lba = lba;
+        self.remaining = count;
+        true
     }
 
     /// A non-data command's BUSY phase is over: the cache is written out, and the completion

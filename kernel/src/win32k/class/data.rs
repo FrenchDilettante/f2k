@@ -159,10 +159,8 @@ impl Registry {
         windows: &mut dyn Iterator<Item = WindowView>,
         notify: &mut dyn FnMut(&WindowView, WindowNotice),
     ) -> Result<u32, Failure> {
-        if window.owner != caller {
-            return Err(Failure::AccessDenied);
-        }
-        if index < 0 {
+        // The caller's ownership is checked first, by SetClassLongPtr.
+        if window.owner == caller && index < 0 {
             let entry = index - GCLP_HICONSM;
             if entry < 0
                 || FIELDS
@@ -172,17 +170,10 @@ impl Registry {
             {
                 return Err(Failure::InvalidIndex);
             }
-            return self.set_class_data(handles, window, index, value, menu, view, windows, notify);
         }
-        let base = self.classes.at(window.class).base;
-        let extra = self.classes.at(base).cb_cls_extra;
-        if index.checked_add(4).is_none_or(|end| end > extra) {
-            return Err(Failure::InvalidIndex);
-        }
-        let old = self.read_extra_dword(base, index as usize);
-        self.write_extra_dword(base, index as usize, value);
-        self.propagate_extra_dword(base, index as usize, value);
-        Ok(old)
+        self.set_class_long_ptr(
+            handles, window, caller, index, value, menu, view, windows, notify,
+        )
     }
 
     /// SetClassLongPtr: the same, without the 32-bit entry's width check on negative indexes.

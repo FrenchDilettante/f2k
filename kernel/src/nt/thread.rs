@@ -501,33 +501,25 @@ pub fn terminate_thread(_call: &mut NtCall, thread: Handle, status: u32) -> NtRe
 /// for the count at its maximum, STATUS_THREAD_IS_TERMINATING for a thread that has ended or whose
 /// termination is pending.
 pub fn suspend_thread(call: &mut NtCall, thread: Handle, previous: UserPtr<u32>) -> NtResult {
-    #[cfg(target_arch = "x86")]
-    {
-        previous.addr().probe(4)?;
-        let thread = thread_of(thread, THREAD_SUSPEND_RESUME)?;
-        let count = {
-            let mut dispatch = call.passive().raise::<Dispatch>();
-            let dispatcher = DISPATCHER.get(&mut dispatch);
-            if dispatcher.thread(thread.id).state() == crate::sched::thread::ThreadState::Terminated
-            {
-                return Err(STATUS_THREAD_IS_TERMINATING);
-            }
-            dispatcher.suspend_thread(thread.id)?
-        };
-        previous.write_optional(u32::from(count))?;
-        Ok(STATUS_SUCCESS)
-    }
-    #[cfg(not(target_arch = "x86"))]
-    {
-        let _ = (call, thread, previous);
-        Err(STATUS_INVALID_HANDLE)
-    }
+    change_suspend_count(call, thread, previous, true)
 }
 
 /// NtResumeThread: release one suspend — at one outstanding the semaphore releases and the parked
 /// thread wakes — the previous count written back when asked (zero for a thread nobody suspended,
 /// and for one that has ended: it has no suspension left).
 pub fn resume_thread(call: &mut NtCall, thread: Handle, previous: UserPtr<u32>) -> NtResult {
+    change_suspend_count(call, thread, previous, false)
+}
+
+/// NtSuspendThread's course when `suspend`, NtResumeThread's otherwise: the out-param probed, the
+/// thread looked up for THREAD_SUSPEND_RESUME, its count changed under the dispatcher (an ended
+/// thread refuses a suspend and resumes from zero), the previous count written back when asked.
+fn change_suspend_count(
+    call: &mut NtCall,
+    thread: Handle,
+    previous: UserPtr<u32>,
+    suspend: bool,
+) -> NtResult {
     #[cfg(target_arch = "x86")]
     {
         previous.addr().probe(4)?;
@@ -535,11 +527,13 @@ pub fn resume_thread(call: &mut NtCall, thread: Handle, previous: UserPtr<u32>) 
         let count = {
             let mut dispatch = call.passive().raise::<Dispatch>();
             let dispatcher = DISPATCHER.get(&mut dispatch);
-            if dispatcher.thread(thread.id).state() == crate::sched::thread::ThreadState::Terminated
-            {
-                0
-            } else {
-                dispatcher.resume_thread(thread.id)
+            let ended = dispatcher.thread(thread.id).state()
+                == crate::sched::thread::ThreadState::Terminated;
+            match (suspend, ended) {
+                (true, true) => return Err(STATUS_THREAD_IS_TERMINATING),
+                (true, false) => dispatcher.suspend_thread(thread.id)?,
+                (false, true) => 0,
+                (false, false) => dispatcher.resume_thread(thread.id),
             }
         };
         previous.write_optional(u32::from(count))?;
@@ -547,7 +541,7 @@ pub fn resume_thread(call: &mut NtCall, thread: Handle, previous: UserPtr<u32>) 
     }
     #[cfg(not(target_arch = "x86"))]
     {
-        let _ = (call, thread, previous);
+        let _ = (call, thread, previous, suspend);
         Err(STATUS_INVALID_HANDLE)
     }
 }

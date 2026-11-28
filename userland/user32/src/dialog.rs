@@ -2531,10 +2531,6 @@ mod tests {
         let caption: std::vec::Vec<u16> = (0..1000u32).map(|i| 0x41 + (i % 26) as u16).collect();
         let label: std::vec::Vec<u16> = (0..600u32).map(|i| 0x61 + (i % 26) as u16).collect();
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
-        let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
-            words.push(value as u16);
-            words.push((value >> 16) as u16);
-        };
         // DIALOG: style with DS_SETFONT, no ex style, one control.
         dword(&mut words, 0x80C8_00C0);
         dword(&mut words, 0);
@@ -2586,28 +2582,11 @@ mod tests {
     /// says which control, of which class, and why.
     #[test]
     fn a_missing_control_class_fails_the_dialog_with_its_line() {
-        use crate::class::{register_class_w, WndClass};
-        use crate::imports::host::{procedure, DEBUG_PRINTS};
-        fn plain(window: u32, message: u32, wparam: u32, lparam: i32) -> i32 {
-            message::default_procedure(window as usize, message, wparam, lparam, false)
-        }
+        use crate::imports::host::DEBUG_PRINTS;
         // The dialog's own class, the test's (the system classes are registered once per
         // process, in another test's thread's host window manager).
-        let class_name: std::vec::Vec<u16> = "F2KDlgTest\0".encode_utf16().collect();
-        let class = WndClass {
-            wnd_proc: procedure(plain) as usize,
-            cb_wnd_extra: DLGWINDOWEXTRA,
-            instance: 0x40_0000,
-            class_name: class_name.as_ptr() as usize,
-            ..WndClass::default()
-        };
-        // SAFETY: a WNDCLASSW of the test's own.
-        assert_ne!(unsafe { register_class_w(&class) }, 0);
+        let class_name = register_plain_class("F2KDlgTest", DLGWINDOWEXTRA);
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
-        let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
-            words.push(value as u16);
-            words.push((value >> 16) as u16);
-        };
         // DIALOG: WS_POPUP, no font, menu or title, the class above; one MDIClient control (a
         // class F2K lacks, by name), id 7.
         dword(&mut words, WS_POPUP);
@@ -2653,10 +2632,6 @@ mod tests {
         use crate::imports::host::wm;
         SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
-        let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
-            words.push(value as u16);
-            words.push((value >> 16) as u16);
-        };
         // DIALOG: WS_POPUP, no menu, the dialog class (#32770), no title, no controls; placed at
         // 0x8000, 0x8000 (both CW_USEDEFAULT), 100x50 dialog units.
         dword(&mut words, WS_POPUP);
@@ -2689,10 +2664,6 @@ mod tests {
     /// is.
     fn button_template(style: u32, controls: &[(u32, u16, u16)]) -> std::vec::Vec<u32> {
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
-        let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
-            words.push(value as u16);
-            words.push((value >> 16) as u16);
-        };
         dword(&mut words, style);
         dword(&mut words, 0);
         words.extend([controls.len() as u16, 0, 0, 100, 60, 0, 0xFFFF, 0x8002, 0]);
@@ -3065,30 +3036,39 @@ mod tests {
         window::destroy_window(dialog);
     }
 
-    /// A dialog of three tab-stop controls (ids 1 to 3) of a class of the test's own, whose
-    /// procedure is the default window procedure's: the dialog and its controls. (The focus moves
-    /// below go to these rather than to buttons: a button's WM_SETFOCUS and WM_KILLFOCUS draw,
-    /// which the host stand-ins do not carry.)
-    fn plain_control_dialog() -> (usize, [usize; 3]) {
+    /// `value` as the two words of a template's DWORD, low first.
+    fn dword(words: &mut std::vec::Vec<u16>, value: u32) {
+        words.extend([value as u16, (value >> 16) as u16]);
+    }
+
+    /// Registers the test's own class `name`, whose procedure is the default window procedure's,
+    /// with `cb_wnd_extra` bytes of window extra: the name's units, terminated.
+    fn register_plain_class(name: &str, cb_wnd_extra: i32) -> std::vec::Vec<u16> {
         use crate::class::{register_class_w, WndClass};
         fn plain(window: u32, message: u32, wparam: u32, lparam: i32) -> i32 {
             message::default_procedure(window as usize, message, wparam, lparam, false)
         }
-        crate::class::SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
-        let class_name: std::vec::Vec<u16> = "F2KDlgPlain\0".encode_utf16().collect();
+        let class_name: std::vec::Vec<u16> = name.encode_utf16().chain([0]).collect();
         let class = WndClass {
             wnd_proc: crate::imports::host::procedure(plain) as usize,
+            cb_wnd_extra,
             instance: 0x40_0000,
             class_name: class_name.as_ptr() as usize,
             ..WndClass::default()
         };
         // SAFETY: a WNDCLASSW of the test's own.
         assert_ne!(unsafe { register_class_w(&class) }, 0);
+        class_name
+    }
+
+    /// A dialog of three tab-stop controls (ids 1 to 3) of a class of the test's own, whose
+    /// procedure is the default window procedure's: the dialog and its controls. (The focus moves
+    /// below go to these rather than to buttons: a button's WM_SETFOCUS and WM_KILLFOCUS draw,
+    /// which the host stand-ins do not carry.)
+    fn plain_control_dialog() -> (usize, [usize; 3]) {
+        crate::class::SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
+        let class_name = register_plain_class("F2KDlgPlain", 0);
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
-        let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
-            words.push(value as u16);
-            words.push((value >> 16) as u16);
-        };
         dword(&mut words, WS_POPUP | WS_VISIBLE);
         dword(&mut words, 0);
         words.extend([3, 0, 0, 100, 60, 0, 0xFFFF, 0x8002, 0]);

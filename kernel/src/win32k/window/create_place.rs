@@ -250,21 +250,8 @@ mod tests {
     #[test]
     fn children_are_positioned_in_the_parents_client_and_stack_at_the_bottom() {
         let (w, c, t, atom, _, _) = setup();
-        let parent = raw_window(w, t, WS_OVERLAPPED, None);
-        w.at_mut(parent).client_rect = Rect {
-            left: 10,
-            top: 20,
-            right: 600,
-            bottom: 400,
-        };
         let mut pump = Rec::new(t);
-        let mut a = args(atom, WS_CHILD);
-        a.parent = Some(parent);
-        a.x = 5;
-        a.y = 6;
-        a.cx = 30;
-        a.cy = 40;
-        let first = Windows::create_window_ex(&mut pump.on(w, c), t, &a).unwrap();
+        let (parent, a, first) = child_in_client(w, c, t, atom, &mut pump);
         assert_eq!(
             w.at(first).window_rect,
             Rect {

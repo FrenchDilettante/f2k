@@ -449,6 +449,26 @@ mod tests {
         assert_eq!(db.audit(), Ok(()));
     }
 
+    /// A relieve of `ws` at no free frames against a threshold of none, in batches of 64, every
+    /// page clean: its report and the clean evictions, `(va, frame)`.
+    fn relieve_clean(
+        ws: &mut WorkingSet,
+        db: &mut FrameDb<NoHooks>,
+    ) -> (TrimReport, Vec<(u32, u32)>) {
+        let map = victims(&[]);
+        let mut clean_calls = Vec::new();
+        let report = relieve_pressure(
+            &TrimPolicy::new(0, 64),
+            ws,
+            db,
+            0,
+            |va| map.get(&va).copied(),
+            |va, frame| clean_calls.push((va, frame.get())),
+            |_, _| panic!("no dirty pages in this set"),
+        );
+        (report, clean_calls)
+    }
+
     /// A set past its maximum comes home to it on a relieve: the victims are the oldest past the
     /// maximum, and the set is back within its limits.
     #[test]
@@ -459,18 +479,7 @@ mod tests {
         }
         assert!(ws.over_max());
         let mut db = new_db();
-        let policy = TrimPolicy::new(0, 64);
-        let map = victims(&[]);
-        let mut clean_calls: Vec<(u32, u32)> = Vec::new();
-        let report = relieve_pressure(
-            &policy,
-            &mut ws,
-            &mut db,
-            0,
-            |va| map.get(&va).copied(),
-            |va, frame| clean_calls.push((va, frame.get())),
-            |_, _| panic!("no dirty pages in this set"),
-        );
+        let (report, clean_calls) = relieve_clean(&mut ws, &mut db);
         assert_eq!(
             report,
             TrimReport {
@@ -498,18 +507,7 @@ mod tests {
         }
         assert!(ws.lock(page(1)));
         let mut db = new_db();
-        let policy = TrimPolicy::new(0, 64);
-        let map = victims(&[]);
-        let mut clean_calls: Vec<(u32, u32)> = Vec::new();
-        let report = relieve_pressure(
-            &policy,
-            &mut ws,
-            &mut db,
-            0,
-            |va| map.get(&va).copied(),
-            |va, frame| clean_calls.push((va, frame.get())),
-            |_, _| {},
-        );
+        let (report, clean_calls) = relieve_clean(&mut ws, &mut db);
         assert_eq!(
             report,
             TrimReport {
@@ -538,6 +536,7 @@ mod tests {
             assert!(locked.lock(page(n)));
         }
         let mut db = new_db();
+        let (policy, map) = (TrimPolicy::new(0, 64), victims(&[]));
         let report = relieve_pressure(
             &policy,
             &mut locked,
