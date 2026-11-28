@@ -1589,10 +1589,10 @@ pub fn record_allocator_baseline() {
     BASELINE_FRAMES.set(audited_frames());
 }
 
-/// The frame database's structure audit, valid at any time and run at every reap: whether it holds.
+/// The frame database's structure audit, valid at any time and run at every reap: true, or a stop.
 #[cfg(target_arch = "x86")]
 pub fn audit_structures() -> bool {
-    crate::mem::bootmem::with_frame_db(|db| db.audit().is_ok())
+    crate::mem::bootmem::with_frame_db(|db| crate::bugcheck::frames_hold(db.audit()))
 }
 
 /// The free frames now and at the post-boot baseline, the process records' counted with them (see

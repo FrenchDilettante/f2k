@@ -215,8 +215,14 @@ fn load_leg(index: u32) -> &'static crate::process::Process {
     let path = &path[..length];
     let (process, entry) = crate::exec::loader::load_path(path, name, command_line, Some(index))
         .unwrap_or_else(|error| {
-            crate::klog!(Screen, "loader", "{}", error.report(path));
-            crate::halt()
+            let status = error.status().0;
+            crate::stop!(
+                SESSION3_INITIALIZATION_FAILED,
+                [status, 0, 0, 0],
+                "loader",
+                "{}",
+                error.report(path)
+            )
         });
     crate::process::threads::start_main_thread(process, crate::user::main_thread_start(entry));
     process

@@ -123,3 +123,83 @@ pub fn devices() {
     #[cfg(feature = "nest-smoke")]
     crate::interrupt::nest_smoke();
 }
+
+/// The stop screen's test boots (the `stop-test` feature), once every subsystem is up and before
+/// the first program: the kernel option `stoptest=<kind>` stops the machine on purpose, each kind
+/// through the path a real fault takes (`crate::bugcheck`), or holds it.
+///
+/// - `pagefault`: a read of a kernel address no table ever maps (the directory links' entries):
+///   0x50 PAGE_FAULT_IN_NONPAGED_AREA.
+/// - `doublefault`: a protection fault whose own gate lies past the descriptor table's limit, so
+///   its delivery faults again: the processor raises a double fault, 0x7F with 8.
+/// - `panic`: a kernel panic, 0x1E with STATUS_BREAKPOINT.
+/// - `pfn`: the frame database audit's verdict path, handed a broken list (no hook in the database
+///   corrupts it for real): 0x4E PFN_LIST_CORRUPT.
+/// - `graphics`: the display's default graphics mode set, then a stop: the screen drawn on the
+///   framebuffer.
+/// - `hold`: the boot waits here for good, the boot console's screen left as it is (its tests read
+///   it).
+#[cfg(target_arch = "x86")]
+pub fn stop_test() {
+    #[cfg(feature = "stop-test")]
+    {
+        use crate::boot::cmdline::{kernel_command_line, kernel_option_value};
+        let Some(kind) = kernel_option_value(kernel_command_line(), b"stoptest") else {
+            return;
+        };
+        let kind = core::str::from_utf8(kind).unwrap_or("?");
+        crate::klog!(Debug, "smoke", "stop test: {kind}");
+        match kind {
+            "pagefault" => {
+                let address = crate::mem::layout::DIRECTORY_LINKS.start;
+                // SAFETY: a deliberate fault in a test-only build: the address is never mapped, so
+                // the read raises #PF, whose handler stops the machine; nothing runs past it.
+                unsafe {
+                    core::arch::asm!("mov {0}, [{0}]", inout(reg) address => _, options(nostack));
+                }
+            }
+            "doublefault" => {
+                // No interrupt comes in between: the fault is the one the test raises.
+                crate::pcr::pcr().mask_interrupts();
+                let mut table = [0u16; 3];
+                // SAFETY: a deliberate fault in a test-only build. `sidt` stores the descriptor
+                // table's limit and base into the 6 bytes given; `lidt` loads them back with the
+                // limit cut to the vectors below 13, so the #GP the out-of-limit selector raises
+                // (see `cpu_faults`) cannot be delivered: the processor raises #DF instead, whose
+                // gate (8) is inside the limit, and its handler stops the machine; nothing runs
+                // past it.
+                unsafe {
+                    core::arch::asm!("sidt [{}]", in(reg) table.as_mut_ptr(), options(nostack));
+                    table[0] = 13 * 8 - 1;
+                    core::arch::asm!(
+                        "lidt [{}]",
+                        "mov ax, 0x38",
+                        "mov ds, ax",
+                        in(reg) table.as_ptr(),
+                        out("ax") _,
+                        options(nostack)
+                    );
+                }
+            }
+            "panic" => panic!("stop test: a deliberate panic"),
+            "pfn" => {
+                use crate::mem::frame::{AuditError, FrameState};
+                let state = FrameState::Free;
+                crate::bugcheck::frames_hold(Err(AuditError::TotalMismatch { state }));
+            }
+            "graphics" => {
+                let request = crate::hw::vbe::ModeRequest::default();
+                if let Err(error) = crate::hw::vbe::enter_graphics_mode(&request) {
+                    panic!("stop test: no graphics mode ({error:?})");
+                }
+                use crate::bugcheck::{bugcheck, KMODE_EXCEPTION_NOT_HANDLED, STATUS_BREAKPOINT};
+                bugcheck(KMODE_EXCEPTION_NOT_HANDLED, STATUS_BREAKPOINT, 0, 0, 0);
+            }
+            "hold" => loop {
+                crate::pcr::pcr().mask_interrupts();
+                crate::pcr::pcr().unmask_and_halt();
+            },
+            _ => panic!("stoptest={kind}: no such stop test"),
+        }
+    }
+}

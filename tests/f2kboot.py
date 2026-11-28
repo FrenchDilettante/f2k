@@ -1771,8 +1771,8 @@ END = re.compile(r"^F2K: (?:user process|process \d+ \(.*\)) (exited normally|en
 # carries it.
 CHILD_END = re.compile(r"^F2K: child process (\d+) \((.*)\) (exited normally|ended by fault)")
 EXIT_CODE = re.compile(r"exit code=(\d+)")
-# Kernel output inside the program's span: its own report lines and the fault dump.
-KERNEL_PREFIXES = ("F2K:", "CPU EXCEPTION:")
+# Kernel output inside the program's span: its own report lines, the fault dump and the stop line.
+KERNEL_PREFIXES = ("F2K:", "CPU EXCEPTION:", "STOP:")
 DUMP_PREFIXES = ("  error code ", "  EAX ", "  ESI ", "  DS ", "  raised from ring 3", "  CR2 ")
 
 

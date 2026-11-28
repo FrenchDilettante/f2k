@@ -72,6 +72,7 @@ pub fn start_subsystems(magic: u32, multiboot_info: u32) {
         subsys::STATE.started_set(),
         subsys::STATE.selected_set() & !subsys::STATE.started_set(),
     );
+    diagnostics::stop_test();
 }
 
 /// The lock a start on demand holds ([`start_on_demand`]): one start at a time, held across its
@@ -191,6 +192,10 @@ fn init_on_demand(id: subsys::Subsystem) {
 #[cfg(target_arch = "x86")]
 fn init(id: subsys::Subsystem) {
     use subsys::Subsystem as S;
+    // Under `sos`, a line per subsystem as it starts, as Windows' `/SOS` lists each driver it
+    // loads: a machine that hangs shows where.
+    let name = subsys::descriptor(&subsys::SUBSYSTEMS, id).map_or("?", |row| row.name);
+    crate::klog!(Debug, "boot", sos, "starting {name}");
     match id {
         S::Com1 => com1(),
         S::Cpu => cpu(),
@@ -292,18 +297,18 @@ fn cpu() {
 }
 
 /// The loader's hand-off and physical memory: the Multiboot magic checked (a kernel some other way
-/// started halts), the boot banner, the kernel command line captured, every usable frame handed to
+/// started stops), the boot banner, the kernel command line captured, every usable frame handed to
 /// the frame database, and paging moved onto the kernel's own tables, in frames of their own.
 #[cfg(target_arch = "x86")]
 fn memory(magic: u32, multiboot_info: u32) {
     if magic != MULTIBOOT_BOOTLOADER_MAGIC {
-        crate::klog!(
-            Screen,
+        crate::stop!(
+            PHASE0_INITIALIZATION_FAILED,
+            [magic, 0, 0, 0],
             "boot",
             "not started by a Multiboot loader (EAX = {:#010x})",
             magic
         );
-        crate::halt();
     }
 
     crate::klog!(Screen, "boot", raw, "F2K Booted Successfully");
@@ -330,19 +335,23 @@ fn memory(magic: u32, multiboot_info: u32) {
     crate::mem::bootmem::with_frame_db(|db| {
         let pages = crate::mem::bootmem::physical_pages();
         crate::klog!(
-            Screen,
+            Debug,
             "mm",
+            sos,
             "frame database: {} frames for {} physical pages ({} MiB)",
             db.frame_count(),
             pages,
             pages / 256
         );
+        // The audit runs with or without the debug port: a corrupt list stops the machine.
+        let audit = db.audit();
         crate::klog!(
             Debug,
             "mm",
             "frame database audit: {}",
-            if db.audit().is_ok() { "ok" } else { "FAILED" }
+            if audit.is_ok() { "ok" } else { "FAILED" }
         );
+        crate::bugcheck::frames_hold(audit);
     });
 
     // Paging moves off the boot loader's tables onto the boot directory and tables, built in frames

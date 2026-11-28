@@ -117,7 +117,7 @@ const fn cell(character: u8) -> Cell {
 /// A character as the text screen's code page (437) has it: ASCII as itself, the accented letters
 /// the kernel's lines use (the banner's "Fenêtre") as 437's, a line end's control characters as
 /// none, anything else as `?`.
-fn code_page_437(character: char) -> Option<u8> {
+pub fn code_page_437(character: char) -> Option<u8> {
     Some(match character {
         ' '..='~' => character as u8,
         '\t' => b' ',
@@ -298,12 +298,12 @@ pub fn take_over() {
     });
 }
 
-/// Whether the kernel command line says [`SOS`]. The lines marked `sos` come after the boot's
-/// capture of the command line (the memory subsystem's start).
+/// Whether the kernel command line says [`SOS`]: never before the boot captures it (the memory
+/// subsystem's start), so a line marked `sos` before then shows on the debug port alone.
 #[cfg(target_arch = "x86")]
 pub fn sos() -> bool {
-    use crate::boot::cmdline::{kernel_command_line, kernel_option};
-    kernel_option(kernel_command_line(), SOS)
+    use crate::boot::cmdline::{captured, kernel_command_line, kernel_option};
+    captured() && kernel_option(kernel_command_line(), SOS)
 }
 
 /// Host builds have no command line.

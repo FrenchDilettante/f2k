@@ -408,24 +408,28 @@ def program_smoke(program: str, description: str, expects: tuple[str, ...], **fi
 CASES = (
     Case(
         name="fault-ud",
-        description="#UD right after init: exception dump without a CPU error code",
+        description="#UD right after init: exception dump without a CPU error code, then the stop: an illegal instruction nothing handled",
         image="kernel",
         features=("fault-test-ud",),
         expects=(
             "F2K: GDT after load: 0x00cf9b000000ffff 0x00cf93000000ffff",
             "CPU EXCEPTION: vector 6",
             "error code 0x00000000",
+            r"re:^STOP: 0x0000001E \(0xC000001D, 0x8[0-9A-F]{7}, 0x00000000, 0x00000000\) KMODE_EXCEPTION_NOT_HANDLED$",
         ),
+        ordered=True,
     ),
     Case(
         name="fault-gp",
-        description="#GP right after init: exception dump with the CPU error code",
+        description="#GP right after init: exception dump with the CPU error code, then the stop: an access violation nothing handled",
         image="kernel",
         features=("fault-test-gp",),
         expects=(
             "CPU EXCEPTION: vector 13",
             "error code 0x00000038",
+            r"re:^STOP: 0x0000001E \(0xC0000005, 0x8[0-9A-F]{7}, 0x00000000, 0x00000000\) KMODE_EXCEPTION_NOT_HANDLED$",
         ),
+        ordered=True,
     ),
     Case(
         name="fault-badargs",

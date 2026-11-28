@@ -474,10 +474,20 @@ mod tests {
     /// The named exceptions: files outside this layer's reach that still reach the hardware past
     /// it, each with what it reaches. Each must still do so; one that no longer does leaves the
     /// list.
-    const EXCEPTIONS: [(&str, &str); 6] = [
+    const EXCEPTIONS: [(&str, &str); 8] = [
+        (
+            "boot/diagnostics.rs",
+            "(stop-test builds only) the display's default mode set, for a stop drawn in graphics \
+             mode (hw::vbe)",
+        ),
         (
             "boot/mod.rs",
             "the POST code's write to port 0x80, an inline `out` before the serial line is up",
+        ),
+        (
+            "bugcheck.rs",
+            "the stop screen on the framebuffer, as KeBugCheckEx's boot video driver draws it: its \
+             character cells (hw::vbe's cells and with_framebuffer)",
         ),
         (
             "win32k/dc.rs",

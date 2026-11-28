@@ -420,13 +420,13 @@ pub fn program_image(
     let needs_extension = !file_name.contains(&b'.');
     let total = volume.len() + if needs_extension { 4 } else { 0 };
     if !crate::fs::fat32::path::is_valid(volume) || total >= MAX_PATH {
-        crate::klog!(
-            Screen,
+        crate::stop!(
+            SESSION3_INITIALIZATION_FAILED,
+            [rtl::status::STATUS_OBJECT_NAME_INVALID, 0, 0, 0],
             "process",
             "command line program {} names no file",
             core::str::from_utf8(token).unwrap_or("(not ASCII)")
-        );
-        crate::halt()
+        )
     }
     path[..volume.len()].copy_from_slice(volume);
     if needs_extension {

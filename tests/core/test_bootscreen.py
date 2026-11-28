@@ -5,10 +5,12 @@ screen.
 
 Both boots start the base subsystems and the PCI scan (`needs`).
 
-- A boot whose program is not on the volume halts at its load, before any program takes the screen:
-  the screen shows the boot's screen-class lines (the boot line, the banner, the frame database
-  and the load's refusal, each without the debug port's `F2K: ` prefix), from row 0, and none of
-  the lines marked `sos`; with `sos`, those too (the PCI scan, the paging file, the subsystems).
+- A boot held before its first program (the `stop-test` build's `stoptest=hold`), the screen still
+  the boot console's: it shows the boot's screen-class lines (the boot line and the banner), from
+  row 0, and none of the lines marked `sos`; with `sos`, those too, each without the debug port's
+  `F2K: ` prefix (the frame database, each subsystem as it starts, the PCI scan, the RAM disk, the
+  paging file, the subsystems). A boot that stops (a program not on the volume, say) shows the
+  stop screen instead: tests/core/test_stopscreen.py.
 - hello under `sos`: once it has run, the screen holds its line on row 0 and nothing else: the
   console took the screen, the boot's lines cleared.
 
@@ -27,24 +29,33 @@ import f2kboot
 
 MISSING = "NOSUCH.EXE"
 BANNER = "Fen\x88tre 2000 - Windows 2000 compatible OS in Rust"  # code page 437's ê
+# The build that can hold the boot, and the kernel option that does.
+FEATURES = ["stop-test"]
+HOLD = "stoptest=hold"
 # The lines the screen shows (screen-class), in their order, as their COM1 text starts.
-SCREEN_LINES = re.compile(r"F2K Booted Successfully$|Fen\S+tre 2000 |F2K: frame database: |F2K: image file ")
-# The lines marked `sos` that this boot prints, as their COM1 text starts: the PCI scan's count (not
-# its per-function lines, which are debug-class), the RAM disk, the paging file, the subsystems.
-SOS_LINES = re.compile(r"F2K: pci: \d+ devices|F2K: ram disk: |F2K: paging file: |F2K: subsystems: ")
-SOS_COUNT = 4
+SCREEN_LINES = re.compile(r"F2K Booted Successfully$|Fen\S+tre 2000 ")
+# The lines marked `sos` that this boot prints, as their COM1 text starts: the frame database, each
+# subsystem's start (from the console's on: the command line is read in the memory subsystem's),
+# the PCI scan's count (not its per-function lines, which are debug-class), the RAM disk, the
+# paging file, the subsystems.
+SOS_LINES = re.compile(r"F2K: frame database: |F2K: starting (?!com1$|cpu$|memory$)|F2K: pci: \d+ devices"
+                       r"|F2K: ram disk: |F2K: paging file: |F2K: subsystems: ")
+# The base profile's subsystems after the memory's, and the PCI scan's.
+STARTS = 12
+SOS_COUNT = 5 + STARTS
 
 
-def refused(log: str) -> bool:
-    return any("not loaded" in line for line in f2kboot.lines_of(log))
+def held(log: str) -> bool:
+    return any(line == "F2K: stop test: hold" for line in f2kboot.lines_of(log))
 
 
 def boot_screen(builder, log_path: Path, timeout: float, *, cmdline: str, kernel_options: str,
-                done) -> tuple[str, f2kboot.TextScreen]:
-    """Boot with `cmdline` and `kernel_options` until `done`; the log and the whole text page."""
+                done, features=()) -> tuple[str, f2kboot.TextScreen]:
+    """Boot the build with `features` with `cmdline` and `kernel_options` until `done`; the log and
+    the whole text page."""
     screens: list[f2kboot.TextScreen] = []
     log, stopped = f2kboot.boot(
-        builder([]),
+        builder(list(features)),
         image="kernel",
         cmdline=cmdline,
         memory=f2kboot.RAM_MEMORY,
@@ -80,15 +91,15 @@ def page(screen: f2kboot.TextScreen) -> str:
 @pytest.mark.kernel
 @pytest.mark.parametrize("sos", [False, True], ids=["plain", "sos"])
 def test_the_boot_console_shows_the_screen_lines(builder, log_path, boot_timeout, sos):
-    """A boot halted at its program's load: the screen-class lines on the screen, row 0 first, in
+    """A boot held before its first program: the screen-class lines on the screen, row 0 first, in
     the log's order; the `sos` lines only under `sos`."""
     log, screen = boot_screen(builder, log_path, boot_timeout(f2kboot.CORPUS_TIMEOUT), cmdline=MISSING,
-                              kernel_options="sos" if sos else "", done=refused)
+                              kernel_options=f"{HOLD} sos" if sos else HOLD, done=held, features=FEATURES)
     assert screen.text(0).rstrip() == "F2K Booted Successfully"
     assert screen.text(1).rstrip() == BANNER
     text = page(screen)
     expected = logged(log, SCREEN_LINES, SOS_LINES) if sos else logged(log, SCREEN_LINES)
-    assert len(logged(log, SCREEN_LINES)) == 4, f"the log lacks a screen line\nlog: {log_path}"
+    assert len(logged(log, SCREEN_LINES)) == 2, f"the log lacks a screen line\nlog: {log_path}"
     at = 0
     for line in expected:
         found = text.find(line, at)

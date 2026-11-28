@@ -53,6 +53,11 @@ fault-test-exitio = []
 # 2000's service number (0x18) on a handle naming nothing, then exits
 # with the status: the NT service table must answer STATUS_INVALID_HANDLE.
 fault-test-ntclose = []
+# The stop screen's test boots: the kernel option stoptest=<kind> stops the machine on purpose once
+# the boot is done (a kernel page fault, a double fault, a panic, a corrupt page list, a stop in
+# graphics mode), or holds the boot there (hold); see kernel/src/boot/diagnostics.rs. The
+# tests/core/test_stopscreen.py cases read the screen; tests/core/test_bootscreen.py holds.
+stop-test = []
 # The interrupt/timer diagnostic boot: once the interrupt subsystem is up, a
 # boot-time pass reports the PIC remap and line masks, the PIT programming
 # (read back from channel 0) at the captured 10.0144 ms tick, the live tick

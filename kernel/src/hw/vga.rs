@@ -29,6 +29,9 @@ const CRTC_INDEX: u16 = 0x3D4;
 const CRTC_DATA: u16 = 0x3D5;
 const CURSOR_HIGH: u8 = 0x0E;
 const CURSOR_LOW: u8 = 0x0F;
+/// The cursor start register, and its bit that turns the cursor off.
+const CURSOR_START: u8 = 0x0A;
+const CURSOR_OFF: u8 = 0x20;
 
 /// The memory the cells are stored in, by cell index (`row * COLUMNS + column`).
 pub trait CellMemory {
@@ -94,6 +97,12 @@ impl<M: CellMemory, P: Io> TextScreen<M, P> {
         self.ports.out(CRTC_DATA, (location >> 8) as u8);
         self.ports.out(CRTC_INDEX, CURSOR_LOW);
         self.ports.out(CRTC_DATA, location as u8);
+    }
+
+    /// Turn the hardware cursor off (the stop screen shows none).
+    pub fn hide_cursor(&mut self) {
+        self.ports.out(CRTC_INDEX, CURSOR_START);
+        self.ports.out(CRTC_DATA, CURSOR_OFF);
     }
 }
 

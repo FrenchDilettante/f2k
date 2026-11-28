@@ -244,7 +244,7 @@ const NAMES: [&str; EXCEPTION_VECTORS] = [
 /// user-mode exception dispatcher (`user::seh::dispatch_fault`). Everything else prints a
 /// diagnostic dump on COM1 and the origin decides: user-raised faults (including bad user pointers
 /// in syscall argument copies) end the user process with the exception code they raise; the rest
-/// are kernel faults, which halt.
+/// are kernel faults, which stop the machine (`crate::bugcheck::kernel_exception`).
 ///
 /// The gates are interrupt gates: the entry cleared the interrupt flag, and the level ledger is
 /// told so first (as the system-service gate does), so a wait or a raise/lower pair inside the
@@ -264,7 +264,7 @@ extern "C" fn exception_handler(frame: &mut ExceptionFrame) {
 const EFLAGS_IF: u32 = 1 << 9;
 
 /// The exception handler's body (see [`exception_handler`]): returns only when the exception is
-/// resolved and the interrupted context resumes; otherwise it ends the process or halts.
+/// resolved and the interrupted context resumes; otherwise it ends the process or stops.
 #[cfg(target_arch = "x86")]
 fn resolve_or_end(frame: &mut ExceptionFrame) {
     let from_user = frame.cs & 3 != 0;
@@ -356,9 +356,9 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
     // frame. Ring-0 frames report zeroes.
     let (user_esp, user_ss) = ring3_tail(frame).unwrap_or((0, 0));
 
-    // The screen's class: a kernel fault's stop (the bugcheck screen will take these lines over).
+    // The debug port's: a kernel fault's stop screen says the same (`crate::bugcheck`).
     crate::klog!(
-        Screen,
+        Debug,
         "cpu",
         raw,
         "CPU EXCEPTION: vector {} ({})",
@@ -366,7 +366,7 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
         name
     );
     crate::klog!(
-        Screen,
+        Debug,
         "cpu",
         raw,
         "  error code {:#010x}  EIP {:#010x}  CS {:#04x}  EFLAGS {:#010x}",
@@ -376,7 +376,7 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
         frame.eflags,
     );
     crate::klog!(
-        Screen,
+        Debug,
         "cpu",
         raw,
         "  EAX {:#010x}  EBX {:#010x}  ECX {:#010x}  EDX {:#010x}",
@@ -386,7 +386,7 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
         frame.edx
     );
     crate::klog!(
-        Screen,
+        Debug,
         "cpu",
         raw,
         "  ESI {:#010x}  EDI {:#010x}  EBP {:#010x}  ESP {:#010x}",
@@ -400,7 +400,7 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
     // SAFETY: `frame` is the pointer the common stub passed, above its saved segments.
     let segments = unsafe { SavedSegments::below(&*frame) };
     crate::klog!(
-        Screen,
+        Debug,
         "cpu",
         raw,
         "  DS {:#04x}  ES {:#04x}  FS {:#04x}  GS {:#04x}",
@@ -411,7 +411,7 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
     );
     if from_user {
         crate::klog!(
-            Screen,
+            Debug,
             "cpu",
             raw,
             "  raised from ring 3: user ESP {:#010x}  user SS {:#04x}",
@@ -420,14 +420,13 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
         );
     }
     if frame.vector == 14 {
-        crate::klog!(Screen, "cpu", raw, "  CR2 (faulting address) {:#010x}", cr2);
+        crate::klog!(Debug, "cpu", raw, "  CR2 (faulting address) {:#010x}", cr2);
     }
     // Classify the fault by origin. A fault raised by user code (or, while the kernel copies
     // syscall arguments, by a bad user pointer on the kernel's behalf) ends the user process, not
     // the kernel: the faulting thread's exit terminates every other thread of the process, reports
     // the end, and the idle thread tears the process down (a suite boot then runs its next
-    // process; a one-process boot rests). A kernel fault from any other origin stays the raw
-    // diagnostic halt.
+    // process; a one-process boot rests). A kernel fault from any other origin stops the machine.
     if from_user {
         crate::process::threads::fault_exit(crate::process::exit::Fault {
             vector: frame.vector,
@@ -446,7 +445,7 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
             in_user_copy: true,
         });
     }
-    crate::halt();
+    crate::bugcheck::kernel_exception(frame.vector, name, frame.error_code, frame.eip, cr2)
 }
 
 /// The exception code a ring-3 fault raises: the one the page-fault resolution `raised` (the

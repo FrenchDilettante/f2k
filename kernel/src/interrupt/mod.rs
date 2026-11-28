@@ -651,7 +651,7 @@ mod target {
                     "interrupt",
                     "unexpected interrupt on vector {vector:#04x}; halting"
                 );
-                crate::halt();
+                crate::bugcheck::unexpected_interrupt(vector);
             }
         }
     }

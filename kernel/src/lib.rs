@@ -20,6 +20,9 @@ extern crate std;
 // The kernel's log: klog!, and the debug port's sink (the debugport feature)
 mod log;
 
+// The stop screen: KeBugCheckEx, the one way the kernel stops on an error it cannot recover from
+mod bugcheck;
+
 // The boot console: the text screen the boot's screen-class lines show on, until the first program
 // takes it
 mod bootcon;
@@ -164,14 +167,23 @@ mod c_lib;
 #[cfg(target_arch = "x86")]
 use core::arch::asm;
 
-/// Print the panic message on the debug port and halt.
+/// Print the panic message on the debug port and stop: KMODE_EXCEPTION_NOT_HANDLED with a
+/// breakpoint's status, as a free build of Windows 2000 stops on an assertion with no debugger
+/// attached (see [`bugcheck`]), the message on the screen.
 ///
 /// The `#[panic_handler]` must be defined exactly once, in the final binary (a library must not
 /// define one); the binary's handler forwards here so both crates share this one code path.
 #[cfg(all(not(test), target_arch = "x86"))]
 pub fn panic(info: &core::panic::PanicInfo) -> ! {
-    klog!(Screen, "cpu", raw, "KERNEL PANIC: {}", info);
-    halt()
+    use bugcheck::STATUS_BREAKPOINT;
+    stop!(
+        KMODE_EXCEPTION_NOT_HANDLED,
+        [STATUS_BREAKPOINT, 0, 0, 0],
+        "cpu",
+        raw,
+        "KERNEL PANIC: {}",
+        info
+    )
 }
 
 /// Halt the CPU with interrupts disabled: the terminal state of a kernel that cannot continue

@@ -320,16 +320,18 @@ unsafe extern "C" fn fresh_thread_level() {
     }
 }
 
-/// A kernel thread's system routine returned with no user context to enter: report the bug on the
-/// serial line and halt. Never returns; the stub jumps here with interrupts already disabled.
+/// A kernel thread's system routine returned with no user context to enter: a kernel bug, which
+/// stops the machine as a panic does (`crate::bugcheck`). Never returns; the stub jumps here with
+/// interrupts already disabled.
 #[cfg(target_arch = "x86")]
 unsafe extern "C" fn startup_no_user_context() -> ! {
-    crate::klog!(
-        Screen,
+    use crate::bugcheck::STATUS_BREAKPOINT;
+    crate::stop!(
+        KMODE_EXCEPTION_NOT_HANDLED,
+        [STATUS_BREAKPOINT, 0, 0, 0],
         "sched",
         "BUG: a kernel thread's system routine returned with no user context"
-    );
-    crate::halt()
+    )
 }
 
 // --- The switch's data decisions -------------------------------------------

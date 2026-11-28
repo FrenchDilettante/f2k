@@ -82,6 +82,12 @@ pub fn kernel_command_line() -> &'static [u8] {
     CAPTURED.get()
 }
 
+/// Whether the command line is captured yet: [`kernel_command_line`] answers from then on.
+#[cfg(target_arch = "x86")]
+pub fn captured() -> bool {
+    CAPTURED.is_set()
+}
+
 /// The user command line the kernel command line carries: the text after the separator, its
 /// leading blanks dropped; none without a separator or with nothing after it.
 pub fn user_command_line(kernel: &[u8]) -> Option<&[u8]> {

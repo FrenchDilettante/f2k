@@ -530,23 +530,22 @@ pub fn locate_process_start() {
         });
         let length = match read {
             Some(Ok(length)) => length,
-            Some(Err(error)) => {
-                crate::klog!(Screen, "loader", "{shown} not read: {error}");
-                crate::halt()
-            }
-            None => {
-                crate::klog!(Screen, "loader", "{shown} not read: no boot volume");
-                crate::halt()
-            }
+            Some(Err(error)) => crate::bugcheck::process1_failed(
+                error.status().0,
+                format_args!("{shown} not read: {error}"),
+            ),
+            None => crate::bugcheck::inaccessible_boot_device(format_args!(
+                "{shown} not read: no boot volume"
+            )),
         };
         crate::exec::modules::process_start_in(&file[..length], &mut image[..])
     });
     match found {
         Ok(address) => crate::exec::modules::lookup_entry_points(address),
-        Err(error) => {
-            crate::klog!(Screen, "loader", "{shown} has no start thunk: {error:?}");
-            crate::halt()
-        }
+        Err(error) => crate::bugcheck::process1_failed(
+            rtl::status::STATUS_ENTRYPOINT_NOT_FOUND,
+            format_args!("{shown} has no start thunk: {error:?}"),
+        ),
     }
 }
 

@@ -60,14 +60,14 @@ pub unsafe fn init() {
         asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
     }
     let Some((cr0, cr4)) = control_registers(features, cr0, cr4) else {
-        crate::klog!(
-            Screen,
+        crate::stop!(
+            UNSUPPORTED_PROCESSOR,
+            [features, 0, 0, 0],
             "cpu",
             "the processor has no FXSAVE/FXRSTOR (CPUID.1:EDX {:#010x}): a thread's SSE state \
              cannot be saved, not booting",
             features
-        );
-        crate::halt()
+        )
     };
     /// A fresh thread's image, as the boot context's first state.
     static INITIAL: crate::sched::thread::FxSaveArea = crate::sched::thread::FxSaveArea::initial();

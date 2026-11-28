@@ -117,6 +117,11 @@ impl<T> InitOnce<T> {
         // SAFETY: the state reads SET, so the value was written and is never written again.
         unsafe { (*self.value.get()).assume_init_ref() }
     }
+
+    /// Whether the value is set: [`InitOnce::get`] then answers.
+    pub fn is_set(&self) -> bool {
+        self.state.load(Ordering::Acquire) == SET
+    }
 }
 
 impl<T> Drop for InitOnce<T> {

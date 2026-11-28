@@ -19,6 +19,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use crate::mem::phys::PhysAddr;
 
+pub mod cells;
 #[cfg(target_arch = "x86")]
 pub mod trampoline;
 
