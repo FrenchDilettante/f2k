@@ -169,12 +169,10 @@ pub unsafe extern "system" fn read_process_memory(
     count: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's buffer and count, as the contract says.
-    let (destination, mut count) = unsafe {
-        (
-            Destination::caller(buffer as usize, size as usize),
-            Out::optional(count),
-        )
-    };
+    let (destination, mut count) = (
+        unsafe { Destination::caller(buffer as usize, size as usize) },
+        unsafe { Out::optional(count) },
+    );
     match ntcall::read_virtual_memory(process, address, destination, count.as_mut()) {
         Ok(()) => 1,
         Err(status) => {
@@ -219,12 +217,10 @@ pub unsafe extern "system" fn write_process_memory(
     count: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's buffer and count, as the contract says.
-    let (source, mut count) = unsafe {
-        (
-            Source::caller(buffer as usize, size as usize),
-            Out::optional(count),
-        )
-    };
+    let (source, mut count) = (
+        unsafe { Source::caller(buffer as usize, size as usize) },
+        unsafe { Out::optional(count) },
+    );
     bool_answer(write_memory(process, address, source, count.as_mut()))
 }
 
@@ -322,9 +318,9 @@ pub unsafe extern "system" fn get_process_affinity_mask(
     process_mask: *mut u32,
     system_mask: *mut u32,
 ) -> u32 {
+    let masks = [process_mask, system_mask];
     // SAFETY: the caller's slots (the contract), or null.
-    let (process_mask, system_mask) =
-        unsafe { (Out::optional(process_mask), Out::optional(system_mask)) };
+    let [process_mask, system_mask] = masks.map(|at| unsafe { Out::optional(at) });
     bool_answer(affinity_masks(process, process_mask, system_mask))
 }
 
@@ -459,7 +455,7 @@ pub unsafe extern "system" fn get_process_shutdown_parameters(
     flags: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's places (the contract); one it cannot reach faults it, as on Windows.
-    let (level, flags) = unsafe { (Out::new(level), Out::new(flags)) };
+    let (level, flags) = (unsafe { Out::new(level) }, unsafe { Out::new(flags) });
     bool_answer(shutdown_parameters(level, flags))
 }
 

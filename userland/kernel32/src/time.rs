@@ -158,12 +158,10 @@ pub unsafe extern "system" fn system_time_to_file_time(
     file_time: *mut u64,
 ) -> u32 {
     // SAFETY: the caller's SYSTEMTIME and FILETIME (the contract).
-    let (system_time, file_time) = unsafe {
-        (
-            In::<SystemTimeBytes>::new(system_time.cast()),
-            Out::new(file_time),
-        )
-    };
+    let (system_time, file_time) = (
+        unsafe { In::<SystemTimeBytes>::new(system_time.cast()) },
+        unsafe { Out::new(file_time) },
+    );
     bool_answer(to_file_time(system_time, file_time))
 }
 
@@ -190,12 +188,9 @@ pub unsafe extern "system" fn file_time_to_system_time(
     system_time: *mut u8,
 ) -> u32 {
     // SAFETY: the caller's FILETIME and SYSTEMTIME (the contract).
-    let (file_time, system_time) = unsafe {
-        (
-            In::new(file_time),
-            Out::<SystemTimeBytes>::new(system_time.cast()),
-        )
-    };
+    let file_time = unsafe { In::new(file_time) };
+    // SAFETY: as above.
+    let system_time = unsafe { Out::<SystemTimeBytes>::new(system_time.cast()) };
     bool_answer(to_system_time(file_time, system_time))
 }
 
@@ -223,7 +218,7 @@ pub unsafe extern "system" fn file_time_to_local_file_time(
     local: *mut u64,
 ) -> u32 {
     // SAFETY: the caller's FILETIMEs (the contract).
-    let (file_time, mut local) = unsafe { (In::new(file_time), Out::new(local)) };
+    let (file_time, mut local) = (unsafe { In::new(file_time) }, unsafe { Out::new(local) });
     local.set(
         file_time
             .read()
@@ -246,7 +241,7 @@ pub unsafe extern "system" fn local_file_time_to_file_time(
 ) -> u32 {
     // SAFETY: the caller's FILETIMEs (the contract); where they are one, it is read before it is
     // written, each access its own.
-    let (local, mut file_time) = unsafe { (In::new(local), Out::new(file_time)) };
+    let (local, mut file_time) = (unsafe { In::new(local) }, unsafe { Out::new(file_time) });
     let utc = local
         .read()
         .wrapping_add(shared::time(shared::TIME_ZONE_BIAS));
@@ -264,7 +259,7 @@ pub unsafe extern "system" fn local_file_time_to_file_time(
 #[unsafe(export_name = "f2k_export_CompareFileTime")]
 pub unsafe extern "system" fn compare_file_time(first: *const u64, second: *const u64) -> i32 {
     // SAFETY: the caller's FILETIMEs (the contract).
-    let (first, second) = unsafe { (In::new(first), In::new(second)) };
+    let (first, second) = (unsafe { In::new(first) }, unsafe { In::new(second) });
     first.read().cmp(&second.read()) as i32
 }
 

@@ -367,13 +367,11 @@ unsafe fn get_date_format_as<C: CallerChar>(
     }
     // SAFETY: the caller's SYSTEMTIME and picture when given, and its buffer of `size` characters
     // (the contract; a negative size, which the call refuses, holds none).
-    let (date, picture, out) = unsafe {
-        (
-            In::optional(date),
-            C::optional_string(picture),
-            OutBuf::new(buffer, room(size)),
-        )
-    };
+    let (date, picture, out) = (
+        unsafe { In::optional(date) },
+        unsafe { C::optional_string(picture) },
+        unsafe { OutBuf::new(buffer, room(size)) },
+    );
     let date = date.map(|date| date.read());
     let result = units(picture).and_then(|picture| {
         get_date_format(lcid, flags, date, picture.as_deref(), C::text(out), size)
@@ -600,13 +598,11 @@ unsafe fn get_time_format_as<C: CallerChar>(
         return unsafe { stubbed(entry, &args) };
     }
     // SAFETY: as GetDateFormat's.
-    let (time, picture, out) = unsafe {
-        (
-            In::optional(time),
-            C::optional_string(picture),
-            OutBuf::new(buffer, room(size)),
-        )
-    };
+    let (time, picture, out) = (
+        unsafe { In::optional(time) },
+        unsafe { C::optional_string(picture) },
+        unsafe { OutBuf::new(buffer, room(size)) },
+    );
     let time = time.map(|time| time.read());
     let result = units(picture).and_then(|picture| {
         get_time_format(lcid, flags, time, picture.as_deref(), C::text(out), size)
@@ -936,21 +932,19 @@ unsafe fn get_number_format_as<C: CallerChar>(
     }
     // SAFETY: the caller's value, NUMBERFMT and separators, when given, and its buffer of `size`
     // characters (the contract; a negative size, which the call refuses, holds none).
-    let (value, format, out) = unsafe {
-        let format = In::optional(format).map(|format| {
-            let format = format.read();
-            let separators = (
-                C::optional_string(format.decimal_sep),
-                C::optional_string(format.thousand_sep),
-            );
-            (format, separators)
+    let format = unsafe { In::optional(format) }.map(|format| {
+        let format = format.read();
+        let [decimal, thousand] = [format.decimal_sep, format.thousand_sep];
+        // SAFETY: as above.
+        let separators = (unsafe { C::optional_string(decimal) }, unsafe {
+            C::optional_string(thousand)
         });
-        (
-            C::optional_string(value),
-            format,
-            OutBuf::new(buffer, room(size)),
-        )
-    };
+        (format, separators)
+    });
+    // SAFETY: as above.
+    let (value, out) = (unsafe { C::optional_string(value) }, unsafe {
+        OutBuf::new(buffer, room(size))
+    });
     let result = (|| {
         let value = units(value)?;
         let format = match format {

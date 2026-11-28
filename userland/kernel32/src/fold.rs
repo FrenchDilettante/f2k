@@ -29,7 +29,7 @@ use core::iter::Peekable;
 use rtl::codepage::{self, Page};
 use rtl::winerror::{ERROR_INVALID_FLAGS, ERROR_INVALID_PARAMETER};
 
-use crate::edge::{Counted, OutBuf};
+use crate::edge::{counted_and_out, Counted, OutBuf};
 use crate::error::{answer, Failure};
 use crate::heap::HeapVec;
 use crate::locale::{check_destination, room, Produced};
@@ -166,7 +166,7 @@ pub unsafe extern "system" fn fold_string_w(
     let same = !src.is_null() && core::ptr::eq(src, dst);
     // SAFETY: the caller's source and destination (the contract; a negative size, which the call
     // refuses before it writes, holds none).
-    let (src, out) = unsafe { (Counted::new(src, count), OutBuf::new(dst, room(size))) };
+    let (src, out) = unsafe { counted_and_out((src, count), (dst, room(size))) };
     answer(fold_wide(flags, src, out, size, same), 0)
 }
 
@@ -208,7 +208,7 @@ pub unsafe extern "system" fn fold_string_a(
 ) -> i32 {
     let same = !src.is_null() && core::ptr::eq(src, dst);
     // SAFETY: as FoldStringW's.
-    let (src, out) = unsafe { (Counted::new(src, count), OutBuf::new(dst, room(size))) };
+    let (src, out) = unsafe { counted_and_out((src, count), (dst, room(size))) };
     answer(fold_narrow(flags, src, out, size, same), 0)
 }
 

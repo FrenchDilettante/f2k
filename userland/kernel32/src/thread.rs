@@ -298,7 +298,9 @@ pub unsafe extern "system" fn create_remote_thread(
     thread_id: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's attributes and identifier's place, when given (the contract).
-    let (attributes, thread_id) = unsafe { (In::optional(attributes), Out::optional(thread_id)) };
+    let attributes = unsafe { In::optional(attributes) };
+    // SAFETY: as above.
+    let thread_id = unsafe { Out::optional(thread_id) };
     let start = Start {
         stack_size,
         start,
@@ -524,14 +526,7 @@ pub unsafe extern "system" fn get_thread_times(
     user: *mut u64,
 ) -> u32 {
     // SAFETY: the caller's FILETIMEs (the contract), written unaligned.
-    let mut slots = unsafe {
-        [
-            Out::new(created),
-            Out::new(exited),
-            Out::new(kernel),
-            Out::new(user),
-        ]
-    };
+    let mut slots = [created, exited, kernel, user].map(|at| unsafe { Out::new(at) });
     let times = ntcall::query_thread::<KernelUserTimes>(thread, THREAD_TIMES);
     win32_bool(times.map(|times| {
         let values = [
@@ -627,9 +622,10 @@ pub extern "system" fn tls_alloc() -> u32 {
     } else if let Some(index) = ntcall::find_clear_bit_and_set(&lock, TlsBitmap::Expansion) {
         let expansion = tls_expansion_slots();
         if !expansion.is_null() {
+            let slot = expansion.wrapping_add(index as usize);
             // SAFETY: the calling thread's expansion slots' block, 1024 slots on the process heap
             // (the bitmap's indexes stay below its size), the thread's own.
-            unsafe { expansion.add(index as usize).write(0) };
+            unsafe { slot.write(0) };
         }
         TEB_SLOTS + index
     } else {

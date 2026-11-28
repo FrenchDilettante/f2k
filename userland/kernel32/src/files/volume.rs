@@ -74,7 +74,7 @@ fn drive_type(path: Result<Wide, Failure>) -> u32 {
     let attributes = ObjectAttributes {
         length: 24,
         root_directory: 0,
-        object_name: &name,
+        object_name: &raw const name,
         attributes: OBJ_CASE_INSENSITIVE,
         security_descriptor: core::ptr::null(),
         security_quality_of_service: core::ptr::null(),
@@ -219,17 +219,15 @@ unsafe fn get_disk_free_space_as<C: CallerChar>(
     clusters: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's string and dwords, when given.
-    let (root, counts) = unsafe {
-        (
-            C::optional_string(root),
-            [
-                Out::optional(sectors_per_cluster),
-                Out::optional(bytes_per_sector),
-                Out::optional(free_clusters),
-                Out::optional(clusters),
-            ],
-        )
-    };
+    let root = unsafe { C::optional_string(root) };
+    let counts = [
+        sectors_per_cluster,
+        bytes_per_sector,
+        free_clusters,
+        clusters,
+    ];
+    // SAFETY: as above.
+    let counts = counts.map(|at| unsafe { Out::optional(at) });
     bool_answer(disk_free_space(root_path(root), counts))
 }
 
@@ -318,16 +316,9 @@ unsafe fn get_disk_free_space_ex_as<C: CallerChar>(
     total_free: *mut u64,
 ) -> u32 {
     // SAFETY: the caller's string and quadwords, when given.
-    let (directory, sizes) = unsafe {
-        (
-            C::optional_string(directory),
-            [
-                Out::optional(caller_free),
-                Out::optional(total),
-                Out::optional(total_free),
-            ],
-        )
-    };
+    let directory = unsafe { C::optional_string(directory) };
+    // SAFETY: as above.
+    let sizes = [caller_free, total, total_free].map(|at| unsafe { Out::optional(at) });
     bool_answer(disk_free_space_ex(root_path(directory), sizes))
 }
 
@@ -461,17 +452,19 @@ unsafe fn get_volume_information_as<C: CallerChar>(
 ) -> u32 {
     // SAFETY: the caller's string when given, its buffers (null ones not asked for), and its
     // dwords when given (the contract).
-    let (root, answers) = unsafe {
-        (
-            C::optional_string(root),
-            VolumeAnswers {
-                name: C::text(OutBuf::new(name, name_size as usize)),
-                serial: Out::optional(serial),
-                max_component: Out::optional(max_component),
-                flags: Out::optional(flags),
-                fs_name: C::text(OutBuf::new(fs_name, fs_size as usize)),
-            },
-        )
+    let root = unsafe { C::optional_string(root) };
+    // SAFETY: as above.
+    let [name, fs_name] = [(name, name_size), (fs_name, fs_size)]
+        .map(|(at, size)| C::text(unsafe { OutBuf::new(at, size as usize) }));
+    let dwords = [serial, max_component, flags];
+    // SAFETY: as above.
+    let [serial, max_component, flags] = dwords.map(|at| unsafe { Out::optional(at) });
+    let answers = VolumeAnswers {
+        name,
+        serial,
+        max_component,
+        flags,
+        fs_name,
     };
     bool_answer(volume_information(root_path(root), answers))
 }

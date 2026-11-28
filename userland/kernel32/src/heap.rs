@@ -43,9 +43,10 @@ impl<T: Copy + Default> HeapArray<T> {
             .ok_or(OutOfMemory)?;
         let block = ntcall::allocate_heap(bytes).ok_or(OutOfMemory)?.cast::<T>();
         for at in 0..length {
+            let place = block.as_ptr().wrapping_add(at);
             // SAFETY: the block holds `length` values, and the heap's blocks are 8-byte aligned,
             // aligned for any `T` kernel32 keeps there.
-            unsafe { block.as_ptr().add(at).write(T::default()) };
+            unsafe { place.write(T::default()) };
         }
         Ok(HeapArray { block, length })
     }
@@ -265,7 +266,7 @@ impl Drop for HeapString {
     fn drop(&mut self) {
         // SAFETY: ntdll's export, over the string whose block it allocated on the process heap;
         // nothing uses the block past the string.
-        unsafe { nt::RtlFreeUnicodeString(&mut self.0) };
+        unsafe { nt::RtlFreeUnicodeString(&raw mut self.0) };
     }
 }
 

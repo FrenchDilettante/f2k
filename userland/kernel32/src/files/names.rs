@@ -84,12 +84,9 @@ pub unsafe extern "system" fn get_file_attributes_ex_a(
     info: *mut u8,
 ) -> u32 {
     // SAFETY: the caller's string (null: the empty one) and structure (the contract).
-    let (name, info) = unsafe {
-        (
-            InStr::optional(name),
-            OutBuf::new(info, WIN32_FILE_ATTRIBUTE_DATA),
-        )
-    };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let info = unsafe { OutBuf::new(info, WIN32_FILE_ATTRIBUTE_DATA) };
     let level = standard_level(level);
     bool_answer(
         level
@@ -110,12 +107,9 @@ pub unsafe extern "system" fn get_file_attributes_ex_w(
     info: *mut u8,
 ) -> u32 {
     // SAFETY: the caller's string and structure (the contract).
-    let (name, info) = unsafe {
-        (
-            InWStr::new(name),
-            OutBuf::new(info, WIN32_FILE_ATTRIBUTE_DATA),
-        )
-    };
+    let name = unsafe { InWStr::new(name) };
+    // SAFETY: as above.
+    let info = unsafe { OutBuf::new(info, WIN32_FILE_ATTRIBUTE_DATA) };
     let level = standard_level(level);
     bool_answer(
         level
@@ -309,7 +303,9 @@ fn move_file(from: &Wide, to: &Wide, replace: bool) -> Result<(), Failure> {
 #[unsafe(export_name = "f2k_export_MoveFileA")]
 pub unsafe extern "system" fn move_file_a(from: *const u8, to: *const u8) -> u32 {
     // SAFETY: the caller's strings (null: the empty one).
-    let (from, to) = unsafe { (InStr::optional(from), InStr::optional(to)) };
+    let from = unsafe { InStr::optional(from) };
+    // SAFETY: as above.
+    let to = unsafe { InStr::optional(to) };
     let names = both(widen(from.as_ref()), widen(to.as_ref()));
     bool_answer(names.and_then(|(from, to)| move_file(&from, &to, false)))
 }
@@ -322,7 +318,7 @@ pub unsafe extern "system" fn move_file_a(from: *const u8, to: *const u8) -> u32
 #[unsafe(export_name = "f2k_export_MoveFileW")]
 pub unsafe extern "system" fn move_file_w(from: *const u16, to: *const u16) -> u32 {
     // SAFETY: the caller's strings.
-    let (from, to) = unsafe { (InWStr::new(from), InWStr::new(to)) };
+    let (from, to) = (unsafe { InWStr::new(from) }, unsafe { InWStr::new(to) });
     let names = both(wide(&from), wide(&to));
     bool_answer(names.and_then(|(from, to)| move_file(&from, &to, false)))
 }
@@ -356,7 +352,9 @@ pub unsafe extern "system" fn move_file_ex_a(from: *const u8, to: *const u8, fla
         };
     }
     // SAFETY: the caller's strings (null: the empty one).
-    let (from, to) = unsafe { (InStr::optional(from), InStr::optional(to)) };
+    let from = unsafe { InStr::optional(from) };
+    // SAFETY: as above.
+    let to = unsafe { InStr::optional(to) };
     let names = both(widen(from.as_ref()), widen(to.as_ref()));
     bool_answer(names.and_then(|(from, to)| move_file_ex(&from, &to, flags)))
 }
@@ -376,7 +374,9 @@ pub unsafe extern "system" fn move_file_ex_w(from: *const u16, to: *const u16, f
         };
     }
     // SAFETY: the caller's strings (the contract: `to` may be null).
-    let (from, to) = unsafe { (InWStr::new(from), InWStr::optional(to)) };
+    let from = unsafe { InWStr::new(from) };
+    // SAFETY: as above.
+    let to = unsafe { InWStr::optional(to) };
     let to = match to {
         Some(to) => wide(&to),
         None => Ok(Wide::of(&[]).expect("the empty name")),
@@ -430,7 +430,9 @@ pub unsafe extern "system" fn create_directory_a(
     security: *const SecurityAttributes,
 ) -> u32 {
     // SAFETY: the caller's string (null: the empty one) and structure, when given.
-    let (name, security) = unsafe { (InStr::optional(name), In::optional(security)) };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let security = unsafe { In::optional(security) };
     bool_answer(widen(name.as_ref()).and_then(|name| create_directory(&name, security)))
 }
 
@@ -445,7 +447,9 @@ pub unsafe extern "system" fn create_directory_w(
     security: *const SecurityAttributes,
 ) -> u32 {
     // SAFETY: the caller's string and structure, when given.
-    let (name, security) = unsafe { (InWStr::new(name), In::optional(security)) };
+    let name = unsafe { InWStr::new(name) };
+    // SAFETY: as above.
+    let security = unsafe { In::optional(security) };
     bool_answer(wide(&name).and_then(|name| create_directory(&name, security)))
 }
 
@@ -500,13 +504,11 @@ pub unsafe extern "system" fn get_full_path_name_a(
     file_part: *mut *mut u8,
 ) -> u32 {
     // SAFETY: the caller's string (null: the empty one), buffer and slot, when given.
-    let (name, buffer, file_part) = unsafe {
-        (
-            InStr::optional(name),
-            OutBuf::new(buffer, size as usize),
-            Out::optional(file_part.cast::<usize>()),
-        )
-    };
+    let (name, buffer, file_part) = (
+        unsafe { InStr::optional(name) },
+        unsafe { OutBuf::new(buffer, size as usize) },
+        unsafe { Out::optional(file_part.cast::<usize>()) },
+    );
     let full =
         widen_whole(name.as_ref()).and_then(|name| full_path(&name, Text::Ansi(buffer), file_part));
     answer(full, 0)
@@ -526,13 +528,11 @@ pub unsafe extern "system" fn get_full_path_name_w(
     file_part: *mut *mut u16,
 ) -> u32 {
     // SAFETY: the caller's string, buffer and slot, when given.
-    let (name, buffer, file_part) = unsafe {
-        (
-            InWStr::new(name),
-            OutBuf::new(buffer, size as usize),
-            Out::optional(file_part.cast::<usize>()),
-        )
-    };
+    let (name, buffer, file_part) = (
+        unsafe { InWStr::new(name) },
+        unsafe { OutBuf::new(buffer, size as usize) },
+        unsafe { Out::optional(file_part.cast::<usize>()) },
+    );
     let full = wide_whole(&name).and_then(|name| full_path(&name, Text::Wide(buffer), file_part));
     answer(full, 0)
 }
@@ -641,7 +641,9 @@ pub unsafe extern "system" fn get_short_path_name_a(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's string, when given, and buffer.
-    let (name, buffer) = unsafe { (InStr::optional(name), OutBuf::new(buffer, size as usize)) };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     let short = name
         .ok_or(Failure::Error(ERROR_INVALID_PARAMETER))
         .and_then(|name| widen(Some(&name)))
@@ -661,7 +663,9 @@ pub unsafe extern "system" fn get_short_path_name_w(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's string, when given, and buffer.
-    let (name, buffer) = unsafe { (InWStr::optional(name), OutBuf::new(buffer, size as usize)) };
+    let name = unsafe { InWStr::optional(name) };
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     let short = name
         .ok_or(Failure::Error(ERROR_INVALID_PARAMETER))
         .and_then(|name| wide(&name))

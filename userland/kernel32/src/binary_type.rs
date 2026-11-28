@@ -160,7 +160,9 @@ fn typed(result: Result<u32, Failure>, binary_type: Option<Out<'_, u32>>) -> u32
 #[unsafe(export_name = "f2k_export_GetBinaryTypeW")]
 pub unsafe extern "system" fn get_binary_type_w(name: *const u16, binary_type: *mut u32) -> u32 {
     // SAFETY: the caller's string, and its dword when given (the contract).
-    let (name, binary_type) = unsafe { (InWStr::new(name), Out::optional(binary_type)) };
+    let name = unsafe { InWStr::new(name) };
+    // SAFETY: as above.
+    let binary_type = unsafe { Out::optional(binary_type) };
     typed(
         files::wide(&name).and_then(|name| type_of(&name)),
         binary_type,
@@ -175,7 +177,9 @@ pub unsafe extern "system" fn get_binary_type_w(name: *const u16, binary_type: *
 #[unsafe(export_name = "f2k_export_GetBinaryTypeA")]
 pub unsafe extern "system" fn get_binary_type_a(name: *const u8, binary_type: *mut u32) -> u32 {
     // SAFETY: the caller's string (null: the empty one), and its dword when given (the contract).
-    let (name, binary_type) = unsafe { (InStr::optional(name), Out::optional(binary_type)) };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let binary_type = unsafe { Out::optional(binary_type) };
     typed(
         files::widen(name.as_ref()).and_then(|name| type_of(&name)),
         binary_type,

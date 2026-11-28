@@ -75,14 +75,7 @@ use rtl::params::{CountedString, CurrentDirectory, DriveDirectory};
 use rtl::peb::Peb;
 use rtl::pod::Pod;
 
-use crate::base::{
-    self,
-    last_error,
-    under_peb_lock,
-    SecurityAttributes,
-    WideUnits,
-    CURRENT_PROCESS,
-};
+use crate::base::{self, last_error, SecurityAttributes, WideUnits, CURRENT_PROCESS};
 use crate::edge::{
     caller_bytes,
     wide_units,
@@ -100,7 +93,7 @@ use crate::files::search::{directory_of, search_default, search_list};
 use crate::files::{self, NtPath, Wide, MAX_PATH};
 use crate::heap::{HeapArray, Owned};
 use crate::nt::ClientId;
-use crate::ntcall::{self, NtStatus, ParameterStrings, SectionImageInformation, Source};
+use crate::ntcall::{self, NtStatus, ParameterStrings, PebLock, SectionImageInformation, Source};
 use crate::thread;
 
 /// The creation flags CreateProcess reads.
@@ -520,14 +513,6 @@ fn set_scheduling(process: u32, flags: u32) {
         ntcall::set_information_process(process, PROCESS_DEFAULT_HARD_ERROR_MODE, mode.as_bytes());
 }
 
-/// The caller's own environment block.
-fn own_environment<'a>() -> &'a [u16] {
-    let block = base::environment_block();
-    // SAFETY: the process's environment block, which ntdll keeps terminated; the caller holds the
-    // PEB lock, so ntdll neither edits nor moves it meanwhile.
-    unsafe { core::slice::from_raw_parts(block, env::block_length(block)) }
-}
-
 /// UTF-16 units written into the new process, where the memory services find room for them: their
 /// address there.
 fn write_units(process: u32, units: &[u16]) -> Result<usize, Failure> {
@@ -544,7 +529,10 @@ fn write_units(process: u32, units: &[u16]) -> Result<usize, Failure> {
 #[inline(never)]
 fn write_environment(process: u32, environment: Environment) -> Result<usize, Failure> {
     match environment {
-        Environment::Inherited => under_peb_lock(|| write_units(process, own_environment())),
+        Environment::Inherited => {
+            let lock = PebLock::acquire();
+            write_units(process, env::environment(&lock))
+        }
         Environment::Wide(units) => write_units(process, units),
         Environment::Ansi(bytes) => {
             let mut units = HeapArray::<u16>::new(bytes.len())?;
@@ -1084,12 +1072,9 @@ unsafe fn create_process_as<C: CallerChar>(
         return unsafe { crate::stub::stubbed(entry, "not yet implemented", &args) };
     }
     // SAFETY: the caller's structures, when given (the contract).
-    let (info, information) = unsafe {
-        (
-            In::optional(startup_info),
-            Out::optional(process_information),
-        )
-    };
+    let info = unsafe { In::optional(startup_info) };
+    // SAFETY: as above.
+    let information = unsafe { Out::optional(process_information) };
     let (Some(info), Some(information)) = (info, information) else {
         ntcall::raise_status(STATUS_ACCESS_VIOLATION);
     };
@@ -1097,31 +1082,34 @@ unsafe fn create_process_as<C: CallerChar>(
     // SAFETY: the caller's strings, its STARTUPINFO's and their C runtime block, its attributes
     // and its environment block (of the kind the flags say), each when given, as the contract
     // says.
-    let (strings, arguments) = unsafe {
-        (
-            [
-                application_name,
-                command_line.cast_const(),
-                current_directory,
-                info.reserved,
-                info.desktop,
-                info.title,
-            ]
-            .map(|string| C::optional_string(string)),
-            Arguments {
-                runtime_data: caller_bytes(info.reserved2, usize::from(info.reserved2_length))
-                    .filter(|bytes| !bytes.is_empty()),
-                process_attributes: In::optional(process_attributes),
-                thread_attributes: In::optional(thread_attributes),
-                environment: (!environment_block.is_null()).then(|| {
-                    if flags & CREATE_UNICODE_ENVIRONMENT != 0 {
-                        CallerBlock::Wide(EnvironmentBlock::new(environment_block.cast()))
-                    } else {
-                        CallerBlock::Ansi(EnvironmentBlock::new(environment_block))
-                    }
-                }),
-            },
-        )
+    let strings = [
+        application_name,
+        command_line.cast_const(),
+        current_directory,
+        info.reserved,
+        info.desktop,
+        info.title,
+    ]
+    .map(|string| unsafe { C::optional_string(string) });
+    let attributes = [process_attributes, thread_attributes];
+    // SAFETY: as above.
+    let [process_attributes, thread_attributes] = attributes.map(|at| unsafe { In::optional(at) });
+    let (reserved2, reserved2_length) = (info.reserved2, usize::from(info.reserved2_length));
+    let arguments = Arguments {
+        // SAFETY: as above.
+        runtime_data: unsafe { caller_bytes(reserved2, reserved2_length) }
+            .filter(|bytes| !bytes.is_empty()),
+        process_attributes,
+        thread_attributes,
+        environment: (!environment_block.is_null()).then(|| {
+            if flags & CREATE_UNICODE_ENVIRONMENT != 0 {
+                // SAFETY: as above.
+                CallerBlock::Wide(unsafe { EnvironmentBlock::new(environment_block.cast()) })
+            } else {
+                // SAFETY: as above.
+                CallerBlock::Ansi(unsafe { EnvironmentBlock::new(environment_block) })
+            }
+        }),
     };
     // Every string read (converted, or copied where unaligned), then the first failure answered.
     let read = strings.map(optional_units);

@@ -249,23 +249,22 @@ unsafe fn format_message_as<C: CallerChar>(
     size: u32,
     arguments: *const u8,
 ) -> u32 {
-    // SAFETY: the caller's source, buffer and arguments, of the forms the flags say (the
-    // contract).
-    let (source, destination, arguments) = unsafe {
-        (
-            if flags & FROM_STRING != 0 {
-                Source::String(C::string(source))
-            } else {
-                Source::Module(source as usize)
-            },
-            if flags & ALLOCATE_BUFFER != 0 {
-                Destination::Allocate(Out::new(buffer.cast()))
-            } else {
-                Destination::Buffer(C::text(OutBuf::new(buffer, size as usize)))
-            },
-            MessageArguments::caller(arguments),
-        )
+    let source = if flags & FROM_STRING != 0 {
+        // SAFETY: the caller's source, buffer and arguments, of the forms the flags say (the
+        // contract).
+        Source::String(unsafe { C::string(source) })
+    } else {
+        Source::Module(source as usize)
     };
+    let destination = if flags & ALLOCATE_BUFFER != 0 {
+        // SAFETY: as above.
+        Destination::Allocate(unsafe { Out::new(buffer.cast()) })
+    } else {
+        // SAFETY: as above.
+        Destination::Buffer(C::text(unsafe { OutBuf::new(buffer, size as usize) }))
+    };
+    // SAFETY: as above.
+    let arguments = unsafe { MessageArguments::caller(arguments) };
     let named = (source, id, language);
     answer(
         format_message(flags, named, destination, arguments, C::WIDE),

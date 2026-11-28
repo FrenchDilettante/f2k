@@ -39,7 +39,7 @@ fn read_name(name: &mut [u16; MAX_COMPUTERNAME_LENGTH]) -> Result<usize, NtStatu
     let attributes = ObjectAttributes {
         length: core::mem::size_of::<ObjectAttributes>() as u32,
         root_directory: 0,
-        object_name: &path,
+        object_name: &raw const path,
         attributes: OBJ_CASE_INSENSITIVE,
         security_descriptor: core::ptr::null(),
         security_quality_of_service: core::ptr::null(),

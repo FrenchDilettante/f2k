@@ -46,7 +46,7 @@ use super::sortkey::{
 };
 use super::{narrow_source, refused, room, wide_source};
 use crate::base::set_last_error;
-use crate::edge::{Counted, OutBuf};
+use crate::edge::{counted_and_out, Counted, OutBuf};
 use crate::error::{answer, Failure};
 use crate::heap::HeapVec;
 
@@ -359,12 +359,7 @@ pub unsafe extern "system" fn lc_map_string_a(
     capacity: i32,
 ) -> i32 {
     // SAFETY: the caller's source and destination (the contract).
-    let (src, out) = unsafe {
-        (
-            Counted::new(src, count),
-            OutBuf::new(dst, capacity as u32 as usize),
-        )
-    };
+    let (src, out) = unsafe { counted_and_out((src, count), (dst, capacity as u32 as usize)) };
     let checked = check_call(locale, flags, src.is_null(), count, 0, false, false);
     answer(
         checked.and_then(|()| map_narrow(locale, flags, src, out)),

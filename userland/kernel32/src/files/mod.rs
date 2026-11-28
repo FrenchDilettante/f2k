@@ -294,7 +294,7 @@ impl NtPath {
         ObjectAttributes {
             length: 24,
             root_directory: self.root,
-            object_name: &self.name,
+            object_name: &raw const self.name,
             attributes: OBJ_CASE_INSENSITIVE | if inherit { OBJ_INHERIT } else { 0 },
             security_descriptor: core::ptr::null(),
             security_quality_of_service: core::ptr::null(),

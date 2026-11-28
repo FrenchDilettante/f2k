@@ -250,13 +250,11 @@ pub unsafe extern "system" fn get_temp_file_name_a(
     buffer: *mut u8,
 ) -> u32 {
     // SAFETY: the caller's strings (null: the empty one) and buffer (the contract).
-    let (path, prefix, buffer) = unsafe {
-        (
-            InStr::optional(path),
-            InStr::optional(prefix),
-            OutBuf::new(buffer, MAX_PATH),
-        )
-    };
+    let (path, prefix, buffer) = (
+        unsafe { InStr::optional(path) },
+        unsafe { InStr::optional(prefix) },
+        unsafe { OutBuf::new(buffer, MAX_PATH) },
+    );
     let name = both(widen(path.as_ref()), widen(prefix.as_ref())).and_then(|(path, prefix)| {
         temp_file_name(path.text(), prefix.text(), unique, Text::Ansi(buffer))
     });
@@ -277,13 +275,11 @@ pub unsafe extern "system" fn get_temp_file_name_w(
     buffer: *mut u16,
 ) -> u32 {
     // SAFETY: the caller's strings (null: the empty one) and buffer (the contract).
-    let (path, prefix, buffer) = unsafe {
-        (
-            InWStr::optional(path),
-            InWStr::optional(prefix),
-            OutBuf::new(buffer, MAX_PATH),
-        )
-    };
+    let (path, prefix, buffer) = (
+        unsafe { InWStr::optional(path) },
+        unsafe { InWStr::optional(prefix) },
+        unsafe { OutBuf::new(buffer, MAX_PATH) },
+    );
     let copied = |string: Option<InWStr<'_>>| match string {
         Some(string) => wide(&string),
         None => Wide::of(&[]).ok_or(Failure::Error(ERROR_PATH_NOT_FOUND)),

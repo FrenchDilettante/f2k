@@ -73,7 +73,9 @@ pub unsafe extern "system" fn copy_file_a(
     fail_if_exists: u32,
 ) -> u32 {
     // SAFETY: the caller's strings (null: the empty one).
-    let (from, to) = unsafe { (InStr::optional(from), InStr::optional(to)) };
+    let from = unsafe { InStr::optional(from) };
+    // SAFETY: as above.
+    let to = unsafe { InStr::optional(to) };
     let names = both(widen(from.as_ref()), widen(to.as_ref()));
     bool_answer(names.and_then(|(from, to)| copy_file(&from, &to, fail_if_exists)))
 }
@@ -90,7 +92,7 @@ pub unsafe extern "system" fn copy_file_w(
     fail_if_exists: u32,
 ) -> u32 {
     // SAFETY: the caller's strings.
-    let (from, to) = unsafe { (InWStr::new(from), InWStr::new(to)) };
+    let (from, to) = (unsafe { InWStr::new(from) }, unsafe { InWStr::new(to) });
     let names = both(wide(&from), wide(&to));
     bool_answer(names.and_then(|(from, to)| copy_file(&from, &to, fail_if_exists)))
 }

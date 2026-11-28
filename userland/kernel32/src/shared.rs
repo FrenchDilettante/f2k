@@ -21,9 +21,10 @@ fn page() -> *const u32 {
 
 /// The dword at `offset`.
 pub fn read(offset: usize) -> u32 {
+    let at = page().wrapping_add(offset / 4);
     // SAFETY: the shared data page is mapped read-only in every process for its whole life (the
     // host tests' stand-in for theirs).
-    unsafe { page().add(offset / 4).read_volatile() }
+    unsafe { at.read_volatile() }
 }
 
 /// NtSystemRoot: the system root (`C:\WINNT`), NUL-terminated UTF-16 of at most MAX_PATH units.

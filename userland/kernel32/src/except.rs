@@ -68,9 +68,11 @@ pub extern "system" fn debug_break() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2k_k32_probe_unwind(frame: u32, record: *mut ExceptionRecord) {
     // SAFETY: the record the dispatcher handed the handler, on the dispatcher's stack, which it
-    // reads and writes only through this pointer meanwhile; the probe's registration, on the
-    // thread's chain, whose frames above it the probe gives up (it answers from its own frame).
-    unsafe { ntcall::unwind(frame, &mut *record) }
+    // reads and writes only through this pointer meanwhile.
+    let record = unsafe { &mut *record };
+    // SAFETY: the probe's registration, on the thread's chain, whose frames above it the probe
+    // gives up (it answers from its own frame).
+    unsafe { ntcall::unwind(frame, record) }
 }
 
 #[cfg(test)]

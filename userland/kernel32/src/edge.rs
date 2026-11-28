@@ -325,6 +325,22 @@ impl<'a, U: Copy + Default + PartialEq> Counted<'a, U> {
     }
 }
 
+/// An NLS call's counted source and its output buffer of `room` units ([`Counted::new`],
+/// [`OutBuf::new`]).
+///
+/// # Safety
+///
+/// As [`Counted::new`]'s for `src` and `count`, and [`OutBuf::new`]'s for `dst` and `room`.
+pub unsafe fn counted_and_out<'a, U: Copy + Default + PartialEq, V: Copy>(
+    (src, count): (*const U, i32),
+    (dst, room): (*mut V, usize),
+) -> (Counted<'a, U>, OutBuf<'a, V>) {
+    // SAFETY: the contract.
+    let src = unsafe { Counted::new(src, count) };
+    // SAFETY: as above.
+    (src, unsafe { OutBuf::new(dst, room) })
+}
+
 /// A caller's environment block (CreateProcess's lpEnvironment), at any address: entries each
 /// NUL-terminated, an empty one last, of narrow or UTF-16 units; read through its final empty entry
 /// where the call reads it.

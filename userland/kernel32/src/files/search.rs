@@ -209,15 +209,13 @@ pub unsafe extern "system" fn search_path_a(
 ) -> u32 {
     // SAFETY: the caller's strings when given (a null name is the empty one), its buffer, and its
     // slot when given (the contract).
-    let (path, name, extension, buffer, file_part) = unsafe {
-        (
-            InStr::optional(path),
-            InStr::optional(name),
-            InStr::optional(extension),
-            OutBuf::new(buffer, size as usize),
-            Out::optional(file_part.cast::<usize>()),
-        )
-    };
+    let (path, name, extension, buffer, file_part) = (
+        unsafe { InStr::optional(path) },
+        unsafe { InStr::optional(name) },
+        unsafe { InStr::optional(extension) },
+        unsafe { OutBuf::new(buffer, size as usize) },
+        unsafe { Out::optional(file_part.cast::<usize>()) },
+    );
     let found = (|| {
         let list = path
             .map(|path| HeapString::of_ansi(Some(&path)).map_err(Failure::Status))
@@ -254,15 +252,13 @@ pub unsafe extern "system" fn search_path_w(
 ) -> u32 {
     // SAFETY: the caller's strings (the list and the extension when given), its buffer, and its
     // slot when given (the contract).
-    let (path, name, extension, buffer, file_part) = unsafe {
-        (
-            InWStr::optional(path),
-            InWStr::new(name),
-            InWStr::optional(extension),
-            OutBuf::new(buffer, size as usize),
-            Out::optional(file_part.cast::<usize>()),
-        )
-    };
+    let (path, name, extension, buffer, file_part) = (
+        unsafe { InWStr::optional(path) },
+        unsafe { InWStr::new(name) },
+        unsafe { InWStr::optional(extension) },
+        unsafe { OutBuf::new(buffer, size as usize) },
+        unsafe { Out::optional(file_part.cast::<usize>()) },
+    );
     let found = (|| {
         let list = path
             .map(|path| wide_units(&path).ok_or(Failure::Error(ERROR_NOT_ENOUGH_MEMORY)))

@@ -6,6 +6,8 @@
 //! handles' tests, and a caller's UTF-16 string as kernel32 reads it ([`WideUnits`]: borrowed
 //! where aligned, copied where not).
 
+use core::mem::offset_of;
+
 use rtl::cstr::ascii_units;
 use rtl::params::{CountedString, ProcessParameters};
 use rtl::sync::OnceWord;
@@ -145,7 +147,7 @@ pub fn named_object_directory() -> u32 {
         let attributes = ObjectAttributes {
             length: 24,
             root_directory: 0,
-            object_name: &string,
+            object_name: &raw const string,
             attributes: OBJ_CASE_INSENSITIVE,
             security_descriptor: core::ptr::null(),
             security_quality_of_service: core::ptr::null(),
@@ -194,7 +196,7 @@ pub fn format_object_attributes(
     Some(ObjectAttributes {
         length: 24,
         root_directory: root,
-        object_name: name.map_or(core::ptr::null(), |name| name as *const UnicodeString),
+        object_name: name.map_or(core::ptr::null(), core::ptr::from_ref),
         attributes,
         security_descriptor: descriptor,
         security_quality_of_service: core::ptr::null(),
@@ -231,54 +233,58 @@ pub fn standard_handle(handle: u32) -> u32 {
     standard_slot(handle).map_or(handle, parameters_standard_handle)
 }
 
+/// The place of the process parameters' field at `offset` (an `offset_of!` of
+/// [`ProcessParameters`]): the parameters are mapped for the process's whole life, so it may be
+/// read and written in place.
+fn parameters_field<T>(offset: usize) -> *mut T {
+    process_parameters().wrapping_byte_add(offset).cast()
+}
+
+/// The place of the process parameters' standard handle `which` (0 to 2, as [`standard_slot`]
+/// names them).
+fn standard_field(which: usize) -> *mut usize {
+    parameters_field(match which {
+        0 => offset_of!(ProcessParameters<usize>, standard_input),
+        1 => offset_of!(ProcessParameters<usize>, standard_output),
+        _ => offset_of!(ProcessParameters<usize>, standard_error),
+    })
+}
+
 /// The process parameters' standard handle `which` (0 to 2, as [`standard_slot`] names them).
 pub fn parameters_standard_handle(which: usize) -> u32 {
-    let parameters = process_parameters();
-    // SAFETY: the process parameters, mapped for the process's whole life; the handle is read in
-    // place (SetStdHandle writes it in place).
-    let handle = unsafe {
-        match which {
-            0 => (&raw const (*parameters).standard_input).read_volatile(),
-            1 => (&raw const (*parameters).standard_output).read_volatile(),
-            _ => (&raw const (*parameters).standard_error).read_volatile(),
-        }
-    };
-    handle as u32
+    // SAFETY: the process parameters' field ([`parameters_field`]); the handle is read in place
+    // (SetStdHandle writes it in place).
+    unsafe { standard_field(which).read_volatile() as u32 }
 }
 
 /// Replace the process parameters' standard handle `which`.
 pub fn set_parameters_standard_handle(which: usize, handle: u32) {
-    let parameters = process_parameters();
-    let handle = handle as usize;
-    // SAFETY: as `parameters_standard_handle`'s; the handle is written in place, as Windows 2000's
-    // SetStdHandle writes it.
-    unsafe {
-        match which {
-            0 => (&raw mut (*parameters).standard_input).write_volatile(handle),
-            1 => (&raw mut (*parameters).standard_output).write_volatile(handle),
-            _ => (&raw mut (*parameters).standard_error).write_volatile(handle),
-        }
-    }
+    // SAFETY: the process parameters' field ([`parameters_field`]); the handle is written in place,
+    // as Windows 2000's SetStdHandle writes it.
+    unsafe { standard_field(which).write_volatile(handle as usize) }
+}
+
+/// The place of the process parameters' ConsoleFlags.
+fn console_flags_field() -> *mut u32 {
+    parameters_field(offset_of!(ProcessParameters<usize>, console_flags))
 }
 
 /// The process parameters' ConsoleFlags, read in place.
 pub fn console_flags() -> u32 {
-    let parameters = process_parameters();
-    // SAFETY: the process parameters, mapped for the process's whole life; the flags are read in
-    // place (SetConsoleCtrlHandler writes them in place).
-    unsafe { (&raw const (*parameters).console_flags).read_volatile() }
+    // SAFETY: the process parameters' field ([`parameters_field`]); the flags are read in place
+    // (SetConsoleCtrlHandler writes them in place).
+    unsafe { console_flags_field().read_volatile() }
 }
 
 /// Change the process parameters' ConsoleFlags to `change`'s answer, under the PEB lock.
 pub fn update_console_flags(change: impl FnOnce(u32) -> u32) {
-    let parameters = process_parameters();
+    let flags = console_flags_field();
     under_peb_lock(|| {
-        // SAFETY: the process parameters, mapped for the process's whole life; the flags are
-        // read and written in place under the PEB lock.
-        unsafe {
-            let flags = &raw mut (*parameters).console_flags;
-            flags.write_volatile(change(flags.read_volatile()));
-        }
+        // SAFETY: the process parameters' field ([`parameters_field`]), read and written in place
+        // under the PEB lock.
+        let old = unsafe { flags.read_volatile() };
+        // SAFETY: as above.
+        unsafe { flags.write_volatile(change(old)) };
     });
 }
 
@@ -286,10 +292,9 @@ pub fn update_console_flags(change: impl FnOnce(u32) -> u32) {
 /// process's connection to its console (see `crate::console::connect_console`), and what the
 /// process's children are started with.
 pub fn set_console_handle(handle: usize) {
-    let parameters = process_parameters();
-    // SAFETY: the process parameters, mapped for the process's whole life; the handle is written
-    // in place.
-    unsafe { (&raw mut (*parameters).console_handle).write_volatile(handle) };
+    let field = parameters_field::<usize>(offset_of!(ProcessParameters<usize>, console_handle));
+    // SAFETY: the process parameters' field ([`parameters_field`]), written in place.
+    unsafe { field.write_volatile(handle) };
 }
 
 /// The PEB's fields kernel32 reads: the process image's base and subsystem, the process
@@ -305,9 +310,10 @@ pub fn parameters() -> ProcessParameters<usize> {
 /// The environment block (the process parameters' Environment: ntdll's to edit and move).
 #[cfg(not(test))]
 pub fn environment_block() -> *mut u16 {
-    // SAFETY: the process parameters, mapped for the process's whole life; the block's address is
-    // read in place (ntdll moves the block under the PEB lock).
-    unsafe { (&raw const (*process_parameters()).environment).read_volatile() as *mut u16 }
+    let field = parameters_field::<usize>(offset_of!(ProcessParameters<usize>, environment));
+    // SAFETY: the process parameters' field ([`parameters_field`]); the block's address is read in
+    // place (ntdll moves the block under the PEB lock).
+    unsafe { field.read_volatile() as *mut u16 }
 }
 
 /// The host tests' environment block: the stand-in ntdll's (`nt::host::ENVIRONMENT`).

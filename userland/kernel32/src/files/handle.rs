@@ -147,7 +147,9 @@ pub unsafe extern "system" fn create_file_a(
     _template: u32,
 ) -> u32 {
     // SAFETY: the caller's string (null: the empty one) and structure, when given (the contract).
-    let (name, security) = unsafe { (InStr::optional(name), In::optional(security)) };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let security = unsafe { In::optional(security) };
     let handle = widen(name.as_ref())
         .and_then(|name| create_file_w(&name, access, share, security, disposition, flags));
     answer(handle, INVALID_HANDLE_VALUE)
@@ -170,7 +172,9 @@ pub unsafe extern "system" fn create_file_w_export(
     _template: u32,
 ) -> u32 {
     // SAFETY: the caller's string and structure, when given (the contract).
-    let (name, security) = unsafe { (InWStr::new(name), In::optional(security)) };
+    let name = unsafe { InWStr::new(name) };
+    // SAFETY: as above.
+    let security = unsafe { In::optional(security) };
     let handle = wide(&name)
         .and_then(|name| create_file_w(&name, access, share, security, disposition, flags));
     answer(handle, INVALID_HANDLE_VALUE)
@@ -210,14 +214,18 @@ fn transferred(
 /// IRP) is waited for on the handle before the call returns, since the request completes into the
 /// call's own I/O status block, on its stack; then the status is the one it completed with (a
 /// failed wait's own). Any other status is the service's.
-fn completed(handle: u32, status: u32, io_status: *const IoStatus) -> u32 {
+///
+/// # Safety
+///
+/// `io_status` points at the live I/O status block the request completes into.
+unsafe fn completed(handle: u32, status: u32, io_status: *const IoStatus) -> u32 {
     if status != STATUS_PENDING {
         return status;
     }
     match ntcall::wait_for_single_object(handle, false, None) {
-        // SAFETY: the caller's live I/O status block, which the request completed into before the
-        // wait ended (read afresh: the kernel wrote it, not this code).
-        Ok(_) => unsafe { core::ptr::read_volatile(&raw const (*io_status).status) },
+        // SAFETY: the caller's live I/O status block (the contract), which the request completed
+        // into before the wait ended (read afresh: the kernel wrote it, not this code).
+        Ok(_) => unsafe { io_status.read_volatile().status },
         Err(failure) => failure,
     }
 }
@@ -277,13 +285,11 @@ pub unsafe extern "system" fn read_file(
     overlapped: *mut Overlapped,
 ) -> u32 {
     // SAFETY: the caller's buffer, and its dword and OVERLAPPED when given (the contract).
-    let (buffer, read, overlapped) = unsafe {
-        (
-            OutBuf::new(buffer, count as usize),
-            Out::optional(read),
-            Out::optional(overlapped),
-        )
-    };
+    let (buffer, read, overlapped) = (
+        unsafe { OutBuf::new(buffer, count as usize) },
+        unsafe { Out::optional(read) },
+        unsafe { Out::optional(overlapped) },
+    );
     read_from(file, buffer, read, overlapped)
 }
 
@@ -314,7 +320,8 @@ fn read_from(
         &mut Out::from(&mut io_status),
         Destination::from(buffer),
     );
-    let status = completed(file, status, &raw const io_status);
+    // SAFETY: the call's own I/O status block, which the request completes into.
+    let status = unsafe { completed(file, status, &raw const io_status) };
     if status == STATUS_END_OF_FILE {
         put(read.as_mut(), 0);
         return 1;
@@ -341,13 +348,11 @@ pub unsafe extern "system" fn write_file(
     overlapped: *mut Overlapped,
 ) -> u32 {
     // SAFETY: the caller's buffer, and its dword and OVERLAPPED when given (the contract).
-    let (buffer, written, overlapped) = unsafe {
-        (
-            InBuf::new(buffer, count as usize),
-            Out::optional(written),
-            Out::optional(overlapped),
-        )
-    };
+    let (buffer, written, overlapped) = (
+        unsafe { InBuf::new(buffer, count as usize) },
+        unsafe { Out::optional(written) },
+        unsafe { Out::optional(overlapped) },
+    );
     write_to(file, buffer, written, overlapped)
 }
 
@@ -385,7 +390,8 @@ fn write_to(
         &mut Out::from(&mut io_status),
         Source::from(buffer),
     );
-    let status = completed(file, status, &raw const io_status);
+    // SAFETY: the call's own I/O status block, which the request completes into.
+    let status = unsafe { completed(file, status, &raw const io_status) };
     bool_answer(transferred(status, &io_status, written.as_mut()))
 }
 
@@ -411,7 +417,9 @@ pub unsafe extern "system" fn get_overlapped_result(
 ) -> u32 {
     // SAFETY: the caller's OVERLAPPED, which the request completes into meanwhile, and its dword
     // (the contract).
-    let (overlapped, transferred) = unsafe { (Out::new(overlapped), Out::new(transferred)) };
+    let overlapped = unsafe { Out::new(overlapped) };
+    // SAFETY: as above.
+    let transferred = unsafe { Out::new(transferred) };
     bool_answer(overlapped_result(file, overlapped, transferred, wait != 0))
 }
 
@@ -466,8 +474,8 @@ pub unsafe extern "system" fn device_io_control(
     overlapped: *mut Overlapped,
 ) -> u32 {
     // SAFETY: the caller's buffers, dword and OVERLAPPED, when given (the contract).
-    let (input, output, returned, overlapped) = unsafe {
-        (
+    let (input, output, returned, overlapped) = (
+        unsafe {
             InBuf::new(
                 input,
                 if input.is_null() {
@@ -475,7 +483,9 @@ pub unsafe extern "system" fn device_io_control(
                 } else {
                     input_size as usize
                 },
-            ),
+            )
+        },
+        unsafe {
             OutBuf::new(
                 output,
                 if output.is_null() {
@@ -483,11 +493,11 @@ pub unsafe extern "system" fn device_io_control(
                 } else {
                     output_size as usize
                 },
-            ),
-            Out::optional(returned),
-            Out::optional(overlapped),
-        )
-    };
+            )
+        },
+        unsafe { Out::optional(returned) },
+        unsafe { Out::optional(overlapped) },
+    );
     bool_answer(device_control(
         device, code, input, output, returned, overlapped,
     ))
@@ -519,7 +529,8 @@ fn device_control(
         input,
         output,
     );
-    let status = completed(device, status, &raw const io_status);
+    // SAFETY: the call's own I/O status block, which the request completes into.
+    let status = unsafe { completed(device, status, &raw const io_status) };
     transferred(status, &io_status, returned.as_mut())
 }
 
@@ -740,13 +751,7 @@ pub unsafe extern "system" fn get_file_time(
     written: *mut u64,
 ) -> u32 {
     // SAFETY: the caller's FILETIMEs, when given (the contract).
-    let times = unsafe {
-        [
-            Out::optional(created),
-            Out::optional(accessed),
-            Out::optional(written),
-        ]
-    };
+    let times = [created, accessed, written].map(|at| unsafe { Out::optional(at) });
     bool_answer(file_time(file, times))
 }
 
@@ -774,13 +779,7 @@ pub unsafe extern "system" fn set_file_time(
     written: *const u64,
 ) -> u32 {
     // SAFETY: the caller's FILETIMEs, when given (the contract).
-    let times = unsafe {
-        [
-            In::optional(created),
-            In::optional(accessed),
-            In::optional(written),
-        ]
-    };
+    let times = [created, accessed, written].map(|at| unsafe { In::optional(at) });
     bool_answer(set_times(file, times))
 }
 

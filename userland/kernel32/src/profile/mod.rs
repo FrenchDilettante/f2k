@@ -158,13 +158,12 @@ impl<'a> List<'a> {
     /// `at` is null or a list of NUL-terminated entries, an empty one last (the export's
     /// contract).
     unsafe fn of<C: CallerChar>(at: *const C) -> List<'a> {
-        // SAFETY: the export's contract, the block of the form's characters.
-        unsafe {
-            if C::WIDE {
-                List::Wide((!at.is_null()).then(|| EnvironmentBlock::new(at.cast())))
-            } else {
-                List::Ansi((!at.is_null()).then(|| EnvironmentBlock::new(at.cast())))
-            }
+        if C::WIDE {
+            // SAFETY: the export's contract, the block of the form's characters.
+            List::Wide((!at.is_null()).then(|| unsafe { EnvironmentBlock::new(at.cast()) }))
+        } else {
+            // SAFETY: as above.
+            List::Ansi((!at.is_null()).then(|| unsafe { EnvironmentBlock::new(at.cast()) }))
         }
     }
 
@@ -567,15 +566,10 @@ unsafe fn get_private_profile_string_as<C: CallerChar>(
     file: *const C,
 ) -> u32 {
     // SAFETY: the caller's strings and buffer (the contract).
-    let (section, key, default, buffer, file) = unsafe {
-        (
-            Name::of(section),
-            Name::of(key),
-            Name::of(default),
-            OutBuf::new(buffer, size as usize),
-            Name::of(file),
-        )
-    };
+    let [section, key, default, file] =
+        [section, key, default, file].map(|at| unsafe { Name::of(at) });
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     answer(
         profile_string(section, key, default, C::text(buffer), file),
         0,
@@ -666,7 +660,7 @@ unsafe fn get_private_profile_int_as<C: CallerChar>(
     file: *const C,
 ) -> u32 {
     // SAFETY: the caller's strings (the contract).
-    let (section, key, file) = unsafe { (Name::of(section), Name::of(key), Name::of(file)) };
+    let [section, key, file] = [section, key, file].map(|at| unsafe { Name::of(at) });
     profile_int(section, key, default, file)
 }
 
@@ -746,13 +740,9 @@ unsafe fn get_private_profile_section_as<C: CallerChar>(
     file: *const C,
 ) -> u32 {
     // SAFETY: the caller's strings and buffer (the contract).
-    let (section, buffer, file) = unsafe {
-        (
-            Name::of(section),
-            OutBuf::new(buffer, size as usize),
-            Name::of(file),
-        )
-    };
+    let [section, file] = [section, file].map(|at| unsafe { Name::of(at) });
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     answer(profile_section(section, C::text(buffer), file), 0)
 }
 
@@ -799,7 +789,9 @@ unsafe fn get_private_profile_section_names_as<C: CallerChar>(
     file: *const C,
 ) -> u32 {
     // SAFETY: the caller's buffer and string (the contract).
-    let (buffer, file) = unsafe { (OutBuf::new(buffer, size as usize), Name::of(file)) };
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
+    // SAFETY: as above.
+    let file = unsafe { Name::of(file) };
     answer(profile_section_names(C::text(buffer), file), 0)
 }
 
@@ -845,15 +837,8 @@ unsafe fn write_private_profile_string_as<C: CallerChar>(
     file: *const C,
 ) -> u32 {
     // SAFETY: the caller's strings (the contract).
-    let names = unsafe {
-        (
-            Name::of(section),
-            Name::of(key),
-            Name::of(value),
-            Name::of(file),
-        )
-    };
-    bool_answer(write_profile_string(names.0, names.1, names.2, names.3))
+    let [section, key, value, file] = [section, key, value, file].map(|at| unsafe { Name::of(at) });
+    bool_answer(write_profile_string(section, key, value, file))
 }
 
 /// WritePrivateProfileStringA (see [`write_profile_string`]).
@@ -931,7 +916,9 @@ unsafe fn write_private_profile_section_as<C: CallerChar>(
     file: *const C,
 ) -> u32 {
     // SAFETY: the caller's strings and list (the contract).
-    let (section, list, file) = unsafe { (Name::of(section), List::of(list), Name::of(file)) };
+    let [section, file] = [section, file].map(|at| unsafe { Name::of(at) });
+    // SAFETY: as above.
+    let list = unsafe { List::of(list) };
     bool_answer(write_profile_section(section, list, file))
 }
 

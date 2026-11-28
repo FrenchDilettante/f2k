@@ -76,12 +76,14 @@ pub extern "system" fn get_environment_strings() -> *mut u8 {
 
 /// The process's environment block through its final empty entry, read under the PEB lock (ntdll
 /// edits and moves it under that lock).
-fn environment(_lock: &PebLock) -> &[u16] {
+pub(crate) fn environment(_lock: &PebLock) -> &[u16] {
     let block = crate::base::environment_block();
     // SAFETY: the process's environment block, ntdll's (aligned, on the process heap), its
     // entries each NUL-terminated through the empty one: unchanged while the PEB lock, which the
     // borrow holds, is held.
-    unsafe { core::slice::from_raw_parts(block, block_length(block)) }
+    let length = unsafe { block_length(block) };
+    // SAFETY: as above: the block's units through its final NUL.
+    unsafe { core::slice::from_raw_parts(block, length) }
 }
 
 /// An environment block's length in units (or bytes, for an ANSI one), its final NUL included:
@@ -94,8 +96,9 @@ fn environment(_lock: &PebLock) -> &[u16] {
 pub unsafe fn block_length<T: Copy + Default + PartialEq>(block: *const T) -> usize {
     let mut at = 0;
     loop {
+        let entry = block.wrapping_add(at);
         // SAFETY: the caller's block, its entries each read to their NUL, through the empty one.
-        let entry = unsafe { rtl::cstr::len_until_nul(block.add(at)) };
+        let entry = unsafe { rtl::cstr::len_until_nul(entry) };
         if entry == 0 {
             return (at + 1).max(2);
         }
@@ -152,7 +155,9 @@ pub unsafe extern "system" fn get_environment_variable_a(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's name and buffer (the contract).
-    let (name, buffer) = unsafe { (InStr::optional(name), OutBuf::new(buffer, size as usize)) };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     let value = widen(name.as_ref()).and_then(|name| variable(name.string(), Text::Ansi(buffer)));
     answer(value, 0)
 }
@@ -170,7 +175,9 @@ pub unsafe extern "system" fn get_environment_variable_w(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's name and buffer (the contract).
-    let (name, buffer) = unsafe { (InWStr::optional(name), OutBuf::new(buffer, size as usize)) };
+    let name = unsafe { InWStr::optional(name) };
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     answer(
         variable(&counted_optional(name.as_ref()), Text::Wide(buffer)),
         0,
@@ -187,7 +194,9 @@ pub unsafe extern "system" fn get_environment_variable_w(
 #[unsafe(export_name = "f2k_export_SetEnvironmentVariableA")]
 pub unsafe extern "system" fn set_environment_variable_a(name: *const u8, value: *const u8) -> u32 {
     // SAFETY: the caller's strings (the contract).
-    let (name, value) = unsafe { (InStr::optional(name), InStr::optional(value)) };
+    let name = unsafe { InStr::optional(name) };
+    // SAFETY: as above.
+    let value = unsafe { InStr::optional(value) };
     bool_answer(set_variable_a(name, value))
 }
 
@@ -218,7 +227,9 @@ pub unsafe extern "system" fn set_environment_variable_w(
     value: *const u16,
 ) -> u32 {
     // SAFETY: the caller's strings (the contract).
-    let (name, value) = unsafe { (InWStr::optional(name), InWStr::optional(value)) };
+    let name = unsafe { InWStr::optional(name) };
+    // SAFETY: as above.
+    let value = unsafe { InWStr::optional(value) };
     let (name, value) = (
         counted_optional(name.as_ref()),
         value.map(|value| counted(&value)),
@@ -270,7 +281,9 @@ pub unsafe extern "system" fn expand_environment_strings_a(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's source and buffer (the contract).
-    let (source, buffer) = unsafe { (InStr::optional(source), OutBuf::new(buffer, size as usize)) };
+    let source = unsafe { InStr::optional(source) };
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     let expanded =
         widen(source.as_ref()).and_then(|source| expand(source.string(), Text::Ansi(buffer)));
     answer(expanded, 0)
@@ -290,8 +303,9 @@ pub unsafe extern "system" fn expand_environment_strings_w(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's source and buffer (the contract).
-    let (source, buffer) =
-        unsafe { (InWStr::optional(source), OutBuf::new(buffer, size as usize)) };
+    let source = unsafe { InWStr::optional(source) };
+    // SAFETY: as above.
+    let buffer = unsafe { OutBuf::new(buffer, size as usize) };
     answer(
         expand(&counted_optional(source.as_ref()), Text::Wide(buffer)),
         0,

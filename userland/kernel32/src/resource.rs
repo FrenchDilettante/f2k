@@ -163,7 +163,7 @@ pub unsafe extern "system" fn find_resource_a(
     kind: *const u8,
 ) -> usize {
     // SAFETY: the caller's arguments (the contract).
-    let (kind, name) = unsafe { (Named::of(kind), Named::of(name)) };
+    let (kind, name) = (unsafe { Named::of(kind) }, unsafe { Named::of(name) });
     answer(find_resource(module, kind, name, 0), 0)
 }
 
@@ -179,7 +179,7 @@ pub unsafe extern "system" fn find_resource_w(
     kind: *const u16,
 ) -> usize {
     // SAFETY: the caller's arguments (the contract).
-    let (kind, name) = unsafe { (Named::of(kind), Named::of(name)) };
+    let (kind, name) = (unsafe { Named::of(kind) }, unsafe { Named::of(name) });
     answer(find_resource(module, kind, name, 0), 0)
 }
 
@@ -197,7 +197,7 @@ pub unsafe extern "system" fn find_resource_ex_a(
     language: u32,
 ) -> usize {
     // SAFETY: the caller's arguments (the contract).
-    let (kind, name) = unsafe { (Named::of(kind), Named::of(name)) };
+    let (kind, name) = (unsafe { Named::of(kind) }, unsafe { Named::of(name) });
     answer(find_resource(module, kind, name, language as u16), 0)
 }
 
@@ -215,7 +215,7 @@ pub unsafe extern "system" fn find_resource_ex_w(
     language: u32,
 ) -> usize {
     // SAFETY: the caller's arguments (the contract).
-    let (kind, name) = unsafe { (Named::of(kind), Named::of(name)) };
+    let (kind, name) = (unsafe { Named::of(kind) }, unsafe { Named::of(name) });
     answer(find_resource(module, kind, name, language as u16), 0)
 }
 

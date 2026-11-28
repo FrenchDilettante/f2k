@@ -86,8 +86,9 @@ pub unsafe extern "system" fn create_pipe(
     size: u32,
 ) -> u32 {
     // SAFETY: the caller's handle slots, and its security attributes when given (the contract).
-    let (read, write, attributes) =
-        unsafe { (Out::new(read), Out::new(write), In::optional(attributes)) };
+    let [read, write] = [read, write].map(|at| unsafe { Out::new(at) });
+    // SAFETY: as above.
+    let attributes = unsafe { In::optional(attributes) };
     bool_answer(make_pipe(read, write, attributes, size))
 }
 
@@ -108,7 +109,7 @@ fn make_pipe(
     let object_attributes = ObjectAttributes {
         length: core::mem::size_of::<ObjectAttributes>() as u32,
         root_directory: 0,
-        object_name: &name,
+        object_name: &raw const name,
         attributes: OBJ_CASE_INSENSITIVE | if inherit { OBJ_INHERIT } else { 0 },
         security_descriptor: descriptor,
         security_quality_of_service: core::ptr::null(),
@@ -168,14 +169,12 @@ pub unsafe extern "system" fn peek_named_pipe(
     left: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's buffer and dwords, when given (the contract).
-    let (buffer, read, total, left) = unsafe {
-        (
-            OutBuf::optional(buffer, size as usize),
-            Out::optional(read),
-            Out::optional(total),
-            Out::optional(left),
-        )
-    };
+    let (buffer, read, total, left) = (
+        unsafe { OutBuf::optional(buffer, size as usize) },
+        unsafe { Out::optional(read) },
+        unsafe { Out::optional(total) },
+        unsafe { Out::optional(left) },
+    );
     bool_answer(peek(pipe, size, buffer, read, total, left))
 }
 

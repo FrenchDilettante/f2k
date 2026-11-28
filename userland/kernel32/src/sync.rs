@@ -80,7 +80,9 @@ pub(crate) unsafe fn security_and_name<'a, C: CallerChar>(
     name: *const C,
 ) -> (Option<In<'a, SecurityAttributes>>, Name<'a>) {
     // SAFETY: the caller's security attributes and name, when given (the contract).
-    unsafe { (In::optional(security), C::optional_string(name)) }
+    let security = unsafe { In::optional(security) };
+    // SAFETY: as above.
+    (security, unsafe { C::optional_string(name) })
 }
 
 /// An open export's body, either form (see [`open_named`]): the named object opened by `service`.
@@ -433,11 +435,8 @@ pub unsafe extern "system" fn release_semaphore(
 ) -> u32 {
     // SAFETY: the caller's LONG (the contract), or null.
     let mut previous = unsafe { Out::optional(previous) };
-    win32_bool(ntcall::release_semaphore(
-        semaphore,
-        count,
-        previous.as_mut(),
-    ))
+    let released = ntcall::release_semaphore(semaphore, count, previous.as_mut());
+    win32_bool(released)
 }
 
 // --- Waitable timers -----------------------------------------------------------------------------

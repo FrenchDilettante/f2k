@@ -183,10 +183,9 @@ impl Drop for Search {
         // SAFETY: the block `open` wrote and the search owns: its handle dropped in place (the
         // directory closed, the buffer freed), then the block given back; nothing uses either
         // after.
-        unsafe {
-            core::ptr::drop_in_place(self.0.as_ptr());
-            ntcall::free_heap(self.0.as_ptr().cast());
-        }
+        unsafe { core::ptr::drop_in_place(self.0.as_ptr()) };
+        // SAFETY: as above.
+        unsafe { ntcall::free_heap(self.0.as_ptr().cast()) };
     }
 }
 
@@ -250,7 +249,7 @@ pub fn find_first_w(pattern: &Wide, data: &mut FindDataW) -> Result<Search, Fail
         let attributes = ObjectAttributes {
             length: 24,
             root_directory: root,
-            object_name: &name,
+            object_name: &raw const name,
             attributes: OBJ_CASE_INSENSITIVE,
             security_descriptor: core::ptr::null(),
             security_quality_of_service: core::ptr::null(),
@@ -344,7 +343,9 @@ fn find_next_w(find: &FindHandle, data: &mut FindDataW) -> Result<(), Failure> {
 #[unsafe(export_name = "f2k_export_FindFirstFileA")]
 pub unsafe extern "system" fn find_first_file_a(pattern: *const u8, data: *mut u8) -> u32 {
     // SAFETY: the caller's string (null: the empty one) and structure (the contract).
-    let (pattern, data) = unsafe { (InStr::optional(pattern), OutBuf::new(data, FIND_DATA_A)) };
+    let pattern = unsafe { InStr::optional(pattern) };
+    // SAFETY: as above.
+    let data = unsafe { OutBuf::new(data, FIND_DATA_A) };
     let mut found = FindDataW::zeroed();
     let search = widen(pattern.as_ref()).and_then(|pattern| find_first_w(&pattern, &mut found));
     answer(
@@ -365,7 +366,7 @@ pub unsafe extern "system" fn find_first_file_a(pattern: *const u8, data: *mut u
 #[unsafe(export_name = "f2k_export_FindFirstFileW")]
 pub unsafe extern "system" fn find_first_file_w(pattern: *const u16, data: *mut FindDataW) -> u32 {
     // SAFETY: the caller's string and structure (the contract).
-    let (pattern, mut data) = unsafe { (InWStr::new(pattern), Out::new(data)) };
+    let (pattern, mut data) = (unsafe { InWStr::new(pattern) }, unsafe { Out::new(data) });
     let mut found = FindDataW::zeroed();
     let search = wide(&pattern).and_then(|pattern| find_first_w(&pattern, &mut found));
     answer(
@@ -386,12 +387,10 @@ pub unsafe extern "system" fn find_first_file_w(pattern: *const u16, data: *mut 
 pub unsafe extern "system" fn find_next_file_a(find: u32, data: *mut u8) -> u32 {
     // SAFETY: the caller's structure, and its handle when it is not INVALID_HANDLE_VALUE: a find
     // handle FindFirstFile made and nothing closed, its block live for the call (the contract).
-    let (find, data) = unsafe {
-        (
-            (find != INVALID_HANDLE_VALUE).then(|| &*(find as usize as *const FindHandle)),
-            OutBuf::new(data, FIND_DATA_A),
-        )
-    };
+    let (find, data) = (
+        unsafe { (find != INVALID_HANDLE_VALUE).then(|| &*(find as usize as *const FindHandle)) },
+        unsafe { OutBuf::new(data, FIND_DATA_A) },
+    );
     let mut found = FindDataW::zeroed();
     let next = find
         .ok_or(Failure::Error(ERROR_INVALID_HANDLE))
@@ -407,12 +406,10 @@ pub unsafe extern "system" fn find_next_file_a(find: u32, data: *mut u8) -> u32 
 #[unsafe(export_name = "f2k_export_FindNextFileW")]
 pub unsafe extern "system" fn find_next_file_w(find: u32, data: *mut FindDataW) -> u32 {
     // SAFETY: as FindNextFileA's, the structure a WIN32_FIND_DATAW.
-    let (find, mut data) = unsafe {
-        (
-            (find != INVALID_HANDLE_VALUE).then(|| &*(find as usize as *const FindHandle)),
-            Out::new(data),
-        )
-    };
+    let (find, mut data) = (
+        unsafe { (find != INVALID_HANDLE_VALUE).then(|| &*(find as usize as *const FindHandle)) },
+        unsafe { Out::new(data) },
+    );
     let mut found = FindDataW::zeroed();
     let next = find
         .ok_or(Failure::Error(ERROR_INVALID_HANDLE))

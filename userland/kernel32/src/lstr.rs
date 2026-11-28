@@ -219,13 +219,12 @@ unsafe extern "C" fn copy_into<U: Unit>(destination: usize, source: usize, _: us
     if destination == 0 || source == 0 {
         return 0;
     }
-    // SAFETY: the caller's strings, under the guard.
-    unsafe {
-        if U::SIZE == 1 {
-            copy_narrow(destination, source);
-        } else {
-            copy::<U>(destination, source);
-        }
+    if U::SIZE == 1 {
+        // SAFETY: the caller's strings, under the guard.
+        unsafe { copy_narrow(destination, source) };
+    } else {
+        // SAFETY: as above.
+        unsafe { copy::<U>(destination, source) };
     }
     destination
 }
@@ -275,10 +274,9 @@ unsafe extern "C" fn append<U: Unit>(destination: usize, source: usize, _: usize
         return 0;
     }
     // SAFETY: the caller's strings, under the guard.
-    unsafe {
-        let end = length::<U>(destination);
-        copy::<U>(unit_at::<U>(destination, end), source);
-    }
+    let end = unsafe { length::<U>(destination) };
+    // SAFETY: as above: the destination's terminator on.
+    unsafe { copy::<U>(unit_at::<U>(destination, end), source) };
     destination
 }
 

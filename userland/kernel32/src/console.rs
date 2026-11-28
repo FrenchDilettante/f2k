@@ -50,6 +50,7 @@ use crate::base::{
     update_console_flags,
 };
 use crate::edge::{In, InStr, InWStr, Out, OutBuf};
+use crate::files::put;
 use crate::heap::{HeapVec, OutOfMemory};
 #[cfg(test)]
 pub use crate::nt::host::console_writes;
@@ -87,7 +88,7 @@ pub fn call_csr(api: u32, data: &mut [u8]) -> u32 {
     let length = data.len();
     sent.data.as_bytes_mut()[..length].copy_from_slice(data);
     // SAFETY: ntdll's export, over the message above.
-    unsafe { nt::CsrClientCallServer(&mut sent, core::ptr::null_mut(), api, length as u32) };
+    unsafe { nt::CsrClientCallServer(&raw mut sent, core::ptr::null_mut(), api, length as u32) };
     data.copy_from_slice(&sent.data.as_bytes()[..length]);
     sent.return_value
 }
@@ -203,7 +204,7 @@ pub fn write_console(
     console: u32,
     buffer: usize,
     count: u32,
-    written: Option<Out<'_, u32>>,
+    mut written: Option<Out<'_, u32>>,
     reserved: bool,
     unicode: bool,
 ) -> u32 {
@@ -221,9 +222,7 @@ pub fn write_console(
     if succeeded(call_server(&mut message)) == 0 {
         return 0;
     }
-    if let Some(mut written) = written {
-        written.set(message.written as u32);
-    }
+    put(written.as_mut(), message.written as u32);
     1
 }
 
@@ -272,7 +271,7 @@ pub unsafe extern "system" fn write_console_w(
 /// ERROR_INVALID_HANDLE. Read in processed mode, input starting with a Ctrl-Z is the end of the
 /// input: 0 bytes, as Windows 2000's ReadFile answers it (fd's conctrlz capture: a line "^Z"
 /// ends fgets' input).
-pub fn read_console(console: u32, buffer: OutBuf<'_, u8>, read: Option<Out<'_, u32>>) -> u32 {
+pub fn read_console(console: u32, buffer: OutBuf<'_, u8>, mut read: Option<Out<'_, u32>>) -> u32 {
     let first = buffer.address(0) as *const u8;
     let mut count = 0u32;
     let done = read_console_as(
@@ -292,9 +291,7 @@ pub fn read_console(console: u32, buffer: OutBuf<'_, u8>, read: Option<Out<'_, u
             count = 0;
         }
     }
-    if let Some(mut read) = read {
-        read.set(count);
-    }
+    put(read.as_mut(), count);
     1
 }
 
@@ -704,7 +701,7 @@ fn read_output(
     buffer: usize,
     count: u32,
     origin: u32,
-    read: Option<Out<'_, u32>>,
+    mut read: Option<Out<'_, u32>>,
     form: ReadForm,
 ) -> u32 {
     let (status, answered) = match form {
@@ -731,9 +728,7 @@ fn read_output(
         }
     };
     let answer = succeeded(status);
-    if let Some(mut read) = read {
-        read.set(if answer != 0 { answered as u32 } else { 0 });
-    }
+    put(read.as_mut(), if answer != 0 { answered as u32 } else { 0 });
     answer
 }
 
@@ -870,7 +865,9 @@ pub unsafe extern "system" fn scroll_console_screen_buffer_w(
     fill: *const u32,
 ) -> u32 {
     // SAFETY: the caller's structures (the contract), the clip when given.
-    let (source, clip, fill) = unsafe { (In::new(source), In::optional(clip), In::new(fill)) };
+    let (source, fill) = (unsafe { In::new(source) }, unsafe { In::new(fill) });
+    // SAFETY: as above.
+    let clip = unsafe { In::optional(clip) };
     scroll_region(console, source, clip, destination, fill, true)
 }
 
@@ -889,7 +886,9 @@ pub unsafe extern "system" fn scroll_console_screen_buffer_a(
     fill: *const u32,
 ) -> u32 {
     // SAFETY: the caller's structures (the contract), the clip when given.
-    let (source, clip, fill) = unsafe { (In::new(source), In::optional(clip), In::new(fill)) };
+    let (source, fill) = (unsafe { In::new(source) }, unsafe { In::new(fill) });
+    // SAFETY: as above.
+    let clip = unsafe { In::optional(clip) };
     scroll_region(console, source, clip, destination, fill, false)
 }
 
@@ -966,7 +965,7 @@ fn read_console_as(
     console: u32,
     buffer: usize,
     count: u32,
-    read: Option<Out<'_, u32>>,
+    mut read: Option<Out<'_, u32>>,
     unicode: bool,
 ) -> u32 {
     let mut message = api::ReadConsole {
@@ -983,9 +982,7 @@ fn read_console_as(
     if status == STATUS_ALERTED {
         set_last_error(ERROR_OPERATION_ABORTED);
     }
-    if let Some(mut read) = read {
-        read.set(message.read as u32);
-    }
+    put(read.as_mut(), message.read as u32);
     1
 }
 

@@ -21,7 +21,7 @@ use rtl::winerror::{
 };
 
 use crate::base::set_last_error;
-use crate::edge::{wide_units_of, Counted, In, InBuf, Out, OutBuf};
+use crate::edge::{counted_and_out, wide_units_of, Counted, In, InBuf, Out, OutBuf};
 use crate::error::{answer, bool_answer, Failure};
 
 mod lcmap;
@@ -213,7 +213,7 @@ pub unsafe extern "system" fn multi_byte_to_wide_char(
 ) -> i32 {
     // SAFETY: the caller's source and destination (the contract; a negative size, which the call
     // refuses before it writes, holds none).
-    let (src, out) = unsafe { (Counted::new(src, count), OutBuf::new(dst, room(capacity))) };
+    let (src, out) = unsafe { counted_and_out((src, count), (dst, room(capacity))) };
     answer(to_wide(cp, flags, src, out, capacity), 0)
 }
 
@@ -310,14 +310,11 @@ pub unsafe extern "system" fn wide_char_to_multi_byte(
     used_default: *mut u32,
 ) -> i32 {
     // SAFETY: the caller's source, destination, default character and report (the contract).
-    let (src, out, default, used) = unsafe {
-        (
-            Counted::new(src, count),
-            OutBuf::new(dst, room(capacity)),
-            In::optional(default_char),
-            Out::optional(used_default),
-        )
-    };
+    let (src, out) = unsafe { counted_and_out((src, count), (dst, room(capacity))) };
+    // SAFETY: as above.
+    let (default, used) = (unsafe { In::optional(default_char) }, unsafe {
+        Out::optional(used_default)
+    });
     let narrow = Narrow {
         default,
         used,
@@ -510,7 +507,7 @@ pub unsafe extern "system" fn get_string_type_a(
 ) -> u32 {
     // SAFETY: the caller's source and output (the contract: a flag word for each source unit,
     // which bounds the call's writes; a null output, which the call refuses, holds none).
-    let (src, out) = unsafe { (Counted::new(src, count), OutBuf::new(out, usize::MAX)) };
+    let (src, out) = unsafe { counted_and_out((src, count), (out, usize::MAX)) };
     bool_answer(string_type_narrow(info, src, out))
 }
 
@@ -547,7 +544,7 @@ pub unsafe extern "system" fn get_string_type_w(
 ) -> u32 {
     // SAFETY: the caller's source and output (the contract: a flag word for each source unit,
     // which bounds the call's writes; a null output, which the call refuses, holds none).
-    let (src, out) = unsafe { (Counted::new(src, count), OutBuf::new(out, usize::MAX)) };
+    let (src, out) = unsafe { counted_and_out((src, count), (out, usize::MAX)) };
     bool_answer(string_type_wide(info, src, out))
 }
 
@@ -657,7 +654,7 @@ pub unsafe extern "system" fn compare_string_a(
     b_count: i32,
 ) -> i32 {
     // SAFETY: the caller's strings (the contract).
-    let (a, b) = unsafe { (Counted::new(a, a_count), Counted::new(b, b_count)) };
+    let [a, b] = [(a, a_count), (b, b_count)].map(|(at, n)| unsafe { Counted::new(at, n) });
     answer(compare_strings(locale, flags, a, b, decode_ansi), 0)
 }
 
@@ -676,7 +673,7 @@ pub unsafe extern "system" fn compare_string_w(
     b_count: i32,
 ) -> i32 {
     // SAFETY: the caller's strings (the contract).
-    let (a, b) = unsafe { (Counted::new(a, a_count), Counted::new(b, b_count)) };
+    let [a, b] = [(a, a_count), (b, b_count)].map(|(at, n)| unsafe { Counted::new(at, n) });
     answer(compare_strings(locale, flags, a, b, u32::from), 0)
 }
 
@@ -718,7 +715,7 @@ fn lstrcmp<U: Copy + Default + PartialEq>(
 #[unsafe(export_name = "f2k_export_lstrcmpA")]
 pub unsafe extern "system" fn lstrcmp_a(first: *const u8, second: *const u8) -> i32 {
     // SAFETY: the caller's strings (the contract).
-    let (a, b) = unsafe { (Counted::new(first, -1), Counted::new(second, -1)) };
+    let [a, b] = [first, second].map(|at| unsafe { Counted::new(at, -1) });
     lstrcmp(a, b, 0, decode_ansi)
 }
 
@@ -730,7 +727,7 @@ pub unsafe extern "system" fn lstrcmp_a(first: *const u8, second: *const u8) -> 
 #[unsafe(export_name = "f2k_export_lstrcmpW")]
 pub unsafe extern "system" fn lstrcmp_w(first: *const u16, second: *const u16) -> i32 {
     // SAFETY: the caller's strings (the contract).
-    let (a, b) = unsafe { (Counted::new(first, -1), Counted::new(second, -1)) };
+    let [a, b] = [first, second].map(|at| unsafe { Counted::new(at, -1) });
     lstrcmp(a, b, 0, u32::from)
 }
 
@@ -742,7 +739,7 @@ pub unsafe extern "system" fn lstrcmp_w(first: *const u16, second: *const u16) -
 #[unsafe(export_name = "f2k_export_lstrcmpiA")]
 pub unsafe extern "system" fn lstrcmpi_a(first: *const u8, second: *const u8) -> i32 {
     // SAFETY: the caller's strings (the contract).
-    let (a, b) = unsafe { (Counted::new(first, -1), Counted::new(second, -1)) };
+    let [a, b] = [first, second].map(|at| unsafe { Counted::new(at, -1) });
     lstrcmp(a, b, NORM_IGNORECASE, decode_ansi)
 }
 
@@ -754,7 +751,7 @@ pub unsafe extern "system" fn lstrcmpi_a(first: *const u8, second: *const u8) ->
 #[unsafe(export_name = "f2k_export_lstrcmpiW")]
 pub unsafe extern "system" fn lstrcmpi_w(first: *const u16, second: *const u16) -> i32 {
     // SAFETY: the caller's strings (the contract).
-    let (a, b) = unsafe { (Counted::new(first, -1), Counted::new(second, -1)) };
+    let [a, b] = [first, second].map(|at| unsafe { Counted::new(at, -1) });
     lstrcmp(a, b, NORM_IGNORECASE, u32::from)
 }
 

@@ -265,10 +265,9 @@ fn version_ex(size: u32, mut info: OutBuf<'_, u8>, wide: bool) -> u32 {
 pub unsafe extern "system" fn get_version_ex_a(info: *mut u8) -> u32 {
     // SAFETY: the caller's structure (the contract): its size its first dword, read unaligned;
     // the structure holds that many bytes.
-    let (size, info) = unsafe {
-        let size = In::<u32>::new(info.cast()).read();
-        (size, OutBuf::new(info, size as usize))
-    };
+    let size = unsafe { In::<u32>::new(info.cast()) }.read();
+    // SAFETY: as above.
+    let info = unsafe { OutBuf::new(info, size as usize) };
     version_ex(size, info, false)
 }
 
@@ -282,10 +281,9 @@ pub unsafe extern "system" fn get_version_ex_a(info: *mut u8) -> u32 {
 pub unsafe extern "system" fn get_version_ex_w(info: *mut u8) -> u32 {
     // SAFETY: the caller's structure (the contract): its size its first dword, read unaligned;
     // the structure holds that many bytes.
-    let (size, info) = unsafe {
-        let size = In::<u32>::new(info.cast()).read();
-        (size, OutBuf::new(info, size as usize))
-    };
+    let size = unsafe { In::<u32>::new(info.cast()) }.read();
+    // SAFETY: as above.
+    let info = unsafe { OutBuf::new(info, size as usize) };
     version_ex(size, info, true)
 }
 

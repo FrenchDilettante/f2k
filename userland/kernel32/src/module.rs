@@ -13,6 +13,8 @@
 //! (Basep8BitStringToStaticUnicodeString): a longer one is ERROR_FILENAME_EXCED_RANGE, never cut
 //! down to fit (which would make a name with a tail past MAX_PATH find kernel32).
 
+use core::mem::offset_of;
+
 use rtl::peb::{LdrDataTableEntry, PebLdrData};
 use rtl::status::{STATUS_ENTRYPOINT_NOT_FOUND, STATUS_ORDINAL_NOT_FOUND};
 use rtl::winerror::{
@@ -398,24 +400,24 @@ fn proc_address(module: u32, export: Export<'_>) -> Result<u32, Failure> {
 /// PEB's InLoadOrderModuleList, borrowed for as long as the loader lock is held.
 fn module_path(_loader: &LoaderLock, module: u32) -> Option<&[u16]> {
     let data = rtl::sys::ldr() as *const PebLdrData<usize>;
+    let head = data.wrapping_byte_add(offset_of!(PebLdrData<usize>, in_load_order_module_list));
     // SAFETY: the loader's PEB_LDR_DATA and its entries, on the process heap for the process's
     // life (an entry leaves the lists only under the loader lock, which `_loader` holds); each
-    // field is read in place, and an entry's InLoadOrderLinks lead it. An entry's FullDllName
-    // buffer holds its length, made with the entry and freed with it: nothing frees or rewrites it
-    // while the lock is held, and the answer's borrow ends with `_loader`'s.
-    unsafe {
-        let head =
-            (&raw const (*data).in_load_order_module_list).cast::<LdrDataTableEntry<usize>>();
-        let mut next = (*data).in_load_order_module_list.flink as *const LdrDataTableEntry<usize>;
-        for _ in 0..MAX_ENTRIES {
-            if next == head || next.is_null() {
-                return None;
-            }
-            if (*next).dll_base as u32 == module {
-                return Some((*next).full_dll_name.units());
-            }
-            next = (*next).in_load_order_links.flink as *const LdrDataTableEntry<usize>;
+    // field is read in place, and an entry's InLoadOrderLinks lead it.
+    let mut next = unsafe { (*data).in_load_order_module_list.flink };
+    for _ in 0..MAX_ENTRIES {
+        if next == head as usize || next == 0 {
+            return None;
         }
+        // SAFETY: as above: an entry of the list.
+        let entry = unsafe { &*(next as *const LdrDataTableEntry<usize>) };
+        if entry.dll_base as u32 == module {
+            // SAFETY: as above: the entry's FullDllName buffer holds its length, made with the
+            // entry and freed with it: nothing frees or rewrites it while the lock is held, and
+            // the answer's borrow ends with `_loader`'s.
+            return Some(unsafe { entry.full_dll_name.units() });
+        }
+        next = entry.in_load_order_links.flink;
     }
     None
 }
