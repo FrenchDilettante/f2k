@@ -2,48 +2,43 @@
 //! VirtualFree, VirtualProtect and VirtualQuery see — and the one writer of user page-table
 //! entries.
 //!
-//! A process's address space is its regions — each a reservation `[base, base + size)` with the
-//! protection it was allocated with and a kind (private memory, a mapped view, an image), its
-//! record holding its view when it is one (Windows 2000's VADs, kept in address order and grown on
-//! demand: no count bounds them) — and the page tables, which hold each page's state, as [`pte`]
-//! classifies it. A committed page the program may touch is usually a present entry naming its
-//! frame; its exact protection rides in the entry's three software bits (zero meaning "read-write
-//! if writable, else read-only", for entries written before the protection was recorded). A
-//! committed page not mapped yet is a demand-zero entry: the committed marker, no frame — the first
-//! touch faults a zeroed frame in. A committed page the program may not touch — PAGE_NOACCESS, or a
-//! guard page — is a non-present entry that still names its frame, marked as committed, its
-//! protection (the guard flag apart) in the same bits. An uncommitted page has no entry.
+//! A process's address space is its regions — each a reservation `[base, base + size)` with its
+//! allocation protection and a kind (private, a mapped view, an image), its record holding its view
+//! when it is one (Windows 2000's VADs: address-ordered, grown on demand, no fixed count) — and the
+//! page tables, which hold each page's state as [`pte`] classifies it. A committed page the program
+//! may touch is usually a present entry naming its frame, its exact protection in the entry's three
+//! software bits (zero: "read-write if writable, else read-only", for entries written before the
+//! protection was recorded). A committed page not mapped yet is a demand-zero entry: the committed
+//! marker, no frame; the first touch faults a zeroed frame in. A committed page the program may not
+//! touch (PAGE_NOACCESS, a guard page) is a non-present entry that still names its frame, marked
+//! committed, its protection (guard flag apart) in the same bits. An uncommitted page has no entry.
 //!
 //! Every user page lies in a region: the loader seeds the image and the system areas before it maps
 //! anything, and every mapping, commit, guard and release goes through [`AddressSpace`], so a
 //! query, a release and the teardown all see every page. `paging` keeps only the raw entry access,
-//! reached through the [`Pages`] seam ([`CurrentPages`] on target, an in-memory fake in the tests).
+//! reached through the [`Pages`] seam ([`CurrentPages`] on target, a fake in the tests).
 //!
-//! Reservations start on the 64 KiB allocation granularity and cover whole pages; a reservation
-//! without an address takes the lowest free range that fits. An eager commit
-//! ([`AddressSpace::commit`], the kernel's own pages: stacks) maps and zeroes its pages; a demand
-//! commit ([`AddressSpace::commit_demand`], the services' MEM_COMMIT) only writes demand-zero
-//! entries — committing a committed page keeps its contents and takes the new protection either
-//! way. A query reports the page's region and the run of pages after it in the same state and
-//! protection, within the region; outside every region it reports free memory up to the next
-//! region.
+//! Reservations start on the 64 KiB granularity and cover whole pages; one without an address takes
+//! the lowest free range that fits. An eager commit ([`AddressSpace::commit`], the kernel's own
+//! pages: stacks) maps and zeroes its pages; a demand commit ([`AddressSpace::commit_demand`], the
+//! services' MEM_COMMIT) only writes demand-zero entries. Committing a committed page keeps its
+//! contents and takes the new protection either way. A query reports the page's region and the run
+//! of pages after it in the same state and protection, within the region; outside every region,
+//! free memory up to the next region.
 //!
 //! Region kinds are what a query reports as the type; the services (`nt::memory`, `nt::section`)
-//! decide what each kind refuses. A view's kind carries its maximum ([`Maximum`], NT's VAD holds
-//! the same against its section): what its pages may be given, and whether a writable protection
-//! writes its section or stays copy-on-write.
+//! decide what each kind refuses. A view's kind carries its [`Maximum`] (NT's VAD holds the same
+//! against its section): what its pages may be given, and whether a writable protection writes its
+//! section or stays copy-on-write.
 //!
-//! A frame may have several holders: a data section, or an image file's segment, owns its frames
-//! ([`SectionFrames`]), and each view of it maps them too; a system DLL's pages are the kernel's,
-//! each process mapping them. The frame database counts the holders; a page's release drops its own
-//! hold, and the frame goes back only with the last. Copy-on-write pages (PAGE_WRITECOPY, an
-//! image's writable sections and FILE_MAP_COPY views) are read-only to the hardware: the first
-//! write makes the page private — a copy of a frame other holders still map, or the frame itself
-//! when it is the page's alone — and the page turns read-write, as the platform reports it
-//! ([`copy_on_write`]). A writable protection given to a page whose frame others hold is
-//! copy-on-write in fact, unless the page is a view's that may write its section
-//! ([`Maximum::Write`]): the system DLLs' pages, an image's, the shared data page and a
-//! copy-on-write or read-only view's section stay as their holders made them.
+//! A frame may have several holders: a data section or an image segment owns its frames
+//! ([`SectionFrames`]) and each view of it maps them; a system DLL's pages are the kernel's, each
+//! process mapping them. The frame database counts the holders; the frame goes back with the last.
+//! Copy-on-write pages (PAGE_WRITECOPY, an image's writable sections, FILE_MAP_COPY views) are
+//! read-only to the hardware: the first write makes the page private (a copy of a frame others
+//! still map, or the frame itself when it is the page's alone) and read-write, as the platform
+//! reports it ([`copy_on_write`]). A writable protection over a frame others hold is copy-on-write
+//! in fact, unless the page is a view's that may write its section ([`Maximum::Write`]).
 
 use super::phys::{PhysAddr, PhysWord};
 use super::pte::{
@@ -174,10 +169,9 @@ pub fn names_frame(entry: EntryWord) -> bool {
     (entry & PRESENT != 0 || entry & COMMITTED != 0) && entry & FRAME_MASK != 0
 }
 
-/// Resolve a write fault on the present page at `va`, if it is a copy-on-write page: its frame made
-/// the page's own — copied when other holders still map it (a section's, a view's, the kernel's DLL
-/// page), kept when it is the page's alone — and the page read-write. False for any other page (the
-/// fault stands), or when no frame is left for the copy.
+/// Resolve a write fault on the present copy-on-write page at `va`: its frame made the page's own
+/// (copied when other holders still map it, kept when it is the page's alone) and the page
+/// read-write. False for any other page (the fault stands), or when no frame is left for the copy.
 pub fn copy_on_write(pages: &mut impl Pages, va: u32) -> bool {
     if va >= USER_HIGH {
         return false;
@@ -200,18 +194,16 @@ pub fn copy_on_write(pages: &mut impl Pages, va: u32) -> bool {
     } else {
         frame
     };
-    // The page-fault handler's fast path resolves a write to a copy-on-write page here, without
-    // the dispatch (user/seh.rs) that notes the fault, so the sever notes itself: the total, and
-    // the copy-on-write kind (the counts are read for nonzero, not exact).
+    // The fault handler's fast path lands here without the dispatch (user/seh.rs) that notes the
+    // fault, so the sever notes itself (the counts are read for nonzero, not exact).
     #[cfg(target_arch = "x86")]
     crate::mem::faultstats::note_fault(entry, true, true);
     pages.set_entry(page, encode(frame, now | protect & !0xFF));
     true
 }
 
-/// The entry a committed page that holds no frame of its own yet (a demand page) takes under
-/// `protect`: still committed, still without a frame — guarded when `protect` asks — so its
-/// first touch faults a zeroed frame in (or fires the guard).
+/// The entry of a committed page with no frame yet (a demand page) under `protect`, guarded when
+/// it asks: its first touch faults a zeroed frame in (or fires the guard).
 fn demand_entry(protect: u32) -> EntryWord {
     if protect & PAGE_GUARD != 0 {
         pte::encode(PteKind::Guard, PhysAddr::ZERO, protect)
@@ -220,9 +212,8 @@ fn demand_entry(protect: u32) -> EntryWord {
     }
 }
 
-/// Map the demand-zero page at `page` to a fresh zeroed frame, present with `protect`: the first
-/// touch of a committed page, resolved on the entry alone. False when no frame is left, the entry
-/// as it was.
+/// Map the demand-zero page at `page` to a fresh zeroed frame, present with `protect` (a committed
+/// page's first touch). False when no frame is left, the entry as it was.
 pub fn map_demand_zero(pages: &mut impl Pages, page: u32, protect: u32) -> bool {
     let Some(frame) = pages.zeroed_frame() else {
         return false;
@@ -231,15 +222,15 @@ pub fn map_demand_zero(pages: &mut impl Pages, page: u32, protect: u32) -> bool 
     true
 }
 
-/// Map the page at `page` present to the `frame` its entry names, with `protect`: a page back
-/// from a backing list, no I/O — or a page just filled from its backing (a page-in's last step).
+/// Map the page at `page` present to the `frame` its entry names, with `protect`: a page back from
+/// a backing list (no I/O), or just filled from its backing (a page-in's last step).
 pub fn map_named_frame(pages: &mut impl Pages, page: u32, frame: PhysAddr, protect: u32) {
     pages.set_entry(page, encode(frame, protect));
 }
 
-/// Soften the entry at `va` to a transition one: the page's frame named in the payload, its
-/// protection in the index bits. The page is evicted from its mapping while its frame sits on a
-/// backing list, and a fault on it maps the named frame back ([`map_named_frame`], no I/O).
+/// Soften the entry at `va` to a transition one (frame in the payload, protection in the index
+/// bits) while its frame sits on a backing list; a fault maps it back ([`map_named_frame`], no
+/// I/O).
 pub fn soften_to_transition(pages: &mut impl Pages, va: u32, frame: PhysAddr, protect: u32) {
     pages.set_entry(
         page_down(va),
@@ -247,9 +238,8 @@ pub fn soften_to_transition(pages: &mut impl Pages, va: u32, frame: PhysAddr, pr
     );
 }
 
-/// Rewrite the entry at `va` to a paging-file one: the page's bytes sit in the slot `slot`
-/// (counted from one) and its frame is free — the page-out's last step; a fault on the page
-/// reads the slot back.
+/// Rewrite the entry at `va` to a paging-file one naming `slot` (counted from one), its frame free:
+/// the page-out's last step; a fault reads the slot back.
 pub fn name_page_file(pages: &mut impl Pages, va: u32, slot: u32, protect: u32) {
     pages.set_entry(
         page_down(va),
@@ -257,10 +247,9 @@ pub fn name_page_file(pages: &mut impl Pages, va: u32, slot: u32, protect: u32) 
     );
 }
 
-/// Fire the guard page at `va`, if the page there is one: it keeps its protection and frame,
-/// without the guard flag (the access that touched it then raises STATUS_GUARD_PAGE_VIOLATION,
-/// once, unless it grows a stack). A guard page committed without a frame yet stays committed
-/// and unmapped: the retried access faults its zeroed frame in.
+/// Fire the guard page at `va`, if it is one: it keeps its protection and frame, without the guard
+/// flag (the access then raises STATUS_GUARD_PAGE_VIOLATION once, unless it grows a stack). A guard
+/// page without a frame yet stays committed and unmapped: the retried access faults one in.
 pub fn fire_guard(pages: &mut impl Pages, va: u32) -> bool {
     if va >= USER_HIGH {
         return false;
@@ -288,10 +277,9 @@ pub enum Kind {
     /// A mapped view: its pages map its section's frames, as far as its maximum lets them.
     Mapped(Maximum),
     Image,
-    /// Private memory the kernel seeded and maps itself (the TEBs, the PEB, the shared data
-    /// page): MEM_PRIVATE to a query, but secured, as Windows 2000's PEB and TEB VADs are — no
-    /// program commits, frees or reprotects its pages, so the kernel's own maps there always find
-    /// their pages as it left them.
+    /// Private memory the kernel seeded and maps itself (the TEBs, the PEB, the shared data page):
+    /// MEM_PRIVATE to a query, but secured, as Windows 2000's PEB and TEB VADs are; no program
+    /// commits, frees or reprotects its pages.
     System,
 }
 
@@ -305,11 +293,10 @@ impl Kind {
     }
 }
 
-/// A data view's maximum protection, settled when it is mapped from its section's protection, the
-/// access its section handle was granted and the view's own protection (`nt::section`): what a
-/// protection change may give its pages, as Windows 2000's MiProtectVirtualMemory checks a view's
-/// against its section (MmCompatibleProtectionMask). A data section never executes, so no view
-/// takes an executable protection.
+/// A data view's maximum protection, settled at mapping from its section's protection, the handle's
+/// access and the view's protection (`nt::section`): what a protection change may give its pages,
+/// as Windows 2000's MiProtectVirtualMemory checks (MmCompatibleProtectionMask). A data section
+/// never executes, so no view takes an executable protection.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Maximum {
     /// The section's frames are the view's to write: a read-write section, through a handle
@@ -422,10 +409,8 @@ pub trait Pages {
     fn frame_word(&self, frame: PhysAddr, index: u32) -> PhysWord;
     /// Write word `index` of such a frame.
     fn set_frame_word(&mut self, frame: PhysAddr, index: u32, value: PhysWord);
-    /// Take the frame a transition entry names back into use: off its backing list, when it is on
-    /// one, and with the entry's hold ([`FrameDb::share`]) dropped — the frame the entry held
-    /// against reallocation is the mapping's again. No-op when the frame is not listed and
-    /// unheld.
+    /// Take the frame a transition entry names back into use: off its backing list if on one, the
+    /// entry's hold ([`FrameDb::share`]) dropped. No-op when the frame is not listed and unheld.
     fn activate_frame(&mut self, frame: PhysAddr) {
         let _ = frame;
     }
@@ -451,8 +436,7 @@ pub trait Pages {
         let _ = (frame, table, slot);
     }
     /// A parked segment's frame back into use for slot `slot` of `table`: true when it still is
-    /// that slot's — taken off Standby, a soft fault with no read — false when the allocator handed
-    /// it out to another use meanwhile (the slot then names nothing of the segment's).
+    /// that slot's (off Standby, no read), false when the allocator handed it out meanwhile.
     fn reclaim_frame(&mut self, frame: PhysAddr, table: PhysAddr, slot: u32) -> bool {
         let _ = (frame, table, slot);
         true
@@ -481,9 +465,8 @@ pub type KernelPages = crate::slots::NonpagedPages;
 #[cfg(not(target_arch = "x86"))]
 pub type KernelPages = crate::slots::HostPages;
 
-/// One mapped view: its region's base, the section offset it maps from (zero for an image), and
-/// what it maps — a data section, or an image's segment — whose frames it maps (the view holds a
-/// reference on it for as long as it is mapped).
+/// One mapped view: its region's base, the section offset (zero for an image), and the data section
+/// or image segment whose frames it maps (referenced for as long as it is mapped).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct View {
     pub base: u32,
@@ -498,9 +481,8 @@ struct Mapped {
     mapping: crate::ob::Mapping,
 }
 
-/// One region's record, Windows 2000's VAD: the reservation and, for a mapped view, the view
-/// (a VAD's control area): the view lives and goes with its region's record, so a process holds
-/// as many views as it holds regions.
+/// One region's record, Windows 2000's VAD: the reservation and, for a mapped view, the view (a
+/// VAD's control area), which lives and goes with its record.
 #[derive(Clone, Copy)]
 struct Vad {
     region: Region,
@@ -510,12 +492,11 @@ struct Vad {
 /// How many records a page of them holds.
 const VADS_PER_PAGE: usize = PAGE as usize / core::mem::size_of::<Vad>();
 
-/// A space's region records, sorted by base — Windows 2000 keeps its VADs in a tree ordered by
-/// address, so the fault path's look-up (MiLocateAddress) is a search, not a walk: one run of
-/// pages from the nonpaged pool, made at the first reservation and doubled when full (the old run
-/// copied over and given back), kept at its peak until the space is emptied. No count is fixed:
-/// a reservation fails only when no page is left for the records, the program's
-/// ERROR_NOT_ENOUGH_MEMORY, as Windows 2000's when no pool is left for a VAD.
+/// A space's region records, sorted by base (Windows 2000's address-ordered VAD tree, so
+/// MiLocateAddress is a search, not a walk): one run of nonpaged-pool pages, made at the first
+/// reservation, doubled when full and kept at its peak until the space is emptied. A reservation
+/// fails only when no page is left for the records (ERROR_NOT_ENOUGH_MEMORY, as Windows 2000's when
+/// no pool is left for a VAD).
 struct Vads {
     /// The records, `len` of them, in a run of `pages` pages; null with no page.
     at: *mut Vad,
@@ -690,11 +671,9 @@ impl AddressSpace {
         self.add_view_at(base, 0, mapping)
     }
 
-    /// Record a view mapped at `base` from `offset` of `mapping` in the region based there — the
-    /// mapper's last step, once the region is reserved and its pages mapped: false when no region
-    /// starts there, or its record holds a view already (neither can happen to a mapper's own
-    /// region: no other thread frees a view's region, and an unmap finds no view to take before
-    /// this).
+    /// Record a view mapped at `base` from `offset` of `mapping` in the region based there (the
+    /// mapper's last step): false when no region starts there or it holds a view already (neither
+    /// happens to a mapper's own region: no other thread frees it, and an unmap finds no view yet).
     pub fn add_view_at(&mut self, base: u32, offset: u32, mapping: crate::ob::Mapping) -> bool {
         let Some(index) = self.vads.based(base) else {
             return false;
@@ -725,10 +704,9 @@ impl AddressSpace {
         })
     }
 
-    /// Forget the lowest view based at `from` or above, returning it whole (its region stays
-    /// until its release); none when there is none. The views go one at a time this way, lowest
-    /// first — the address order Windows 2000's MmCleanProcessAddressSpace takes them in — each
-    /// one's reference dropped outside the space's lock before the next is taken.
+    /// Forget the lowest view based at `from` or above, returning it whole (its region stays until
+    /// its release). The teardown takes them one at a time, lowest first as Windows 2000's
+    /// MmCleanProcessAddressSpace does, each reference dropped outside the space's lock.
     pub fn take_view_from(&mut self, from: u32) -> Option<View> {
         let start = self
             .vads
@@ -937,11 +915,11 @@ impl AddressSpace {
         Ok((region, start, end as u32))
     }
 
-    /// Commit the pages `[address, address + size)` covers with `protect`: fresh pages zeroed,
-    /// committed ones keeping their contents. They must lie in one region. Returns the first page.
-    /// All or nothing, as Windows 2000's commit charges the whole range before it touches a page:
-    /// the fresh pages' frames are all taken first, so running out of them
-    /// (ERROR_NOT_ENOUGH_MEMORY) gives back those taken and leaves every page as it was.
+    /// Commit the pages `[address, address + size)` covers, in one region, with `protect`: fresh
+    /// pages zeroed, committed ones keeping their contents. Returns the first page. All or nothing,
+    /// as Windows 2000 charges the whole range first: every fresh frame is taken before any page is
+    /// mapped, so running out (ERROR_NOT_ENOUGH_MEMORY) gives them back and leaves every page as it
+    /// was.
     pub fn commit(
         &mut self,
         pages: &mut impl Pages,
@@ -1002,12 +980,10 @@ impl AddressSpace {
         Ok(fresh)
     }
 
-    /// Commit the pages `[address, address + size)` covers with `protect` as demand: charged, not
-    /// mapped — each fresh page's entry is a demand-zero one (a guarded protection a guard one),
-    /// and the first touch faults a zeroed frame in. A page already committed keeps its contents
-    /// and frame and takes the new protection. They must lie in one region. Returns the first page
-    /// and how many pages were freshly committed (the commit's charge); no frame is taken, so
-    /// nothing can run out halfway.
+    /// Commit the pages `[address, address + size)` covers, in one region, with `protect` as
+    /// demand: each fresh page's entry demand-zero (guard, when guarded), no frame taken. A page
+    /// already committed keeps its contents and frame and takes the new protection. Returns the
+    /// first page and how many were freshly committed (the commit's charge).
     pub fn commit_demand(
         &mut self,
         pages: &mut impl Pages,
@@ -1069,14 +1045,12 @@ impl AddressSpace {
         Ok(self.drop_pages(pages, start, end))
     }
 
-    /// Clear the entries of `[start, end)`, each committed page dropping its hold on its frame —
-    /// an inaccessible or guarded page's too: it still names its frame when it has one (a frame
-    /// other holders still map stays with them); a demand page — demand-zero, or a guard
-    /// committed without a frame — names none. A soft entry goes with its backing: a transition
-    /// entry's frame (off its list, then freed), a paging-file entry's slot released, a
-    /// prototype entry's nothing (a view's page holds no frame until it is faulted in). Returns
-    /// how many pages were committed (the charge the drop discharges; a view's prototype pages
-    /// were never charged).
+    /// Clear the entries of `[start, end)`, each committed page dropping its hold on the frame it
+    /// names (inaccessible and guarded pages too; a demand page names none; a frame others map
+    /// stays with them). A soft entry goes with its backing: a transition entry's frame freed (off
+    /// its list), a paging-file entry's slot released, a prototype entry's nothing. Returns how
+    /// many pages were committed (the charge discharged; a view's prototype pages were never
+    /// charged).
     fn drop_pages(&self, pages: &mut impl Pages, start: u32, end: u32) -> u32 {
         let mut charged = 0;
         let mut va = start;
@@ -1231,17 +1205,15 @@ impl AddressSpace {
         decode(pages.entry(page_down(va))).map(|(frame, _)| frame)
     }
 
-    /// Plant a guard page at the page holding `va`: a zeroed frame committed read-write and
-    /// guarded, so the first touch fires it. Nothing is planted — false — outside every region,
-    /// over a page that already holds a frame, or without a frame to spare.
+    /// Plant a guard page at the page holding `va`: [`Self::plant_page`] guarded.
     pub fn plant_guard(&mut self, pages: &mut impl Pages, va: u32) -> bool {
         self.plant_page(pages, va, true)
     }
 
     /// Plant a stack's page at the page holding `va`: a zeroed frame committed read-write, guarded
-    /// when `guarded` asks (a guard page), plain otherwise (the stack's last room, committed when
-    /// it overflows). Nothing is planted — false — outside every region, over a page that already
-    /// holds a frame, or without a frame to spare.
+    /// when `guarded` asks, plain otherwise (the stack's last room, committed when it overflows).
+    /// False, nothing planted, outside every region, over a page holding a frame, or without a
+    /// frame to spare.
     pub fn plant_page(&mut self, pages: &mut impl Pages, va: u32, guarded: bool) -> bool {
         let page = page_down(va);
         if self.region_at(page).is_none() || decode(pages.entry(page)).is_some() {
@@ -1319,9 +1291,8 @@ fn release_chain(pages: &mut impl Pages, mut chain: PhysAddr, count: u32) {
 
 /// The protection a committed page of a `kind` region holding `frame` takes when given `protect`:
 /// a writable protection over a frame others hold (a system DLL's page, an image's, the shared data
-/// page, a section's frame) is copy-on-write, so the write stays the process's — unless the page is
-/// a view's that may write its section ([`Maximum::Write`]). A page already made the process's own
-/// takes the protection as given.
+/// page, a section's frame) is copy-on-write, unless the page is a view's that may write its
+/// section ([`Maximum::Write`]). A page already the process's own takes it as given.
 fn settle(kind: Kind, pages: &impl Pages, frame: PhysAddr, protect: u32) -> u32 {
     match copy_on_write_of(protect) {
         Some(copy) if kind != Kind::Mapped(Maximum::Write) && pages.frame_shared(frame) => copy,
@@ -1469,17 +1440,17 @@ impl SectionFrames {
         kept
     }
 
-    /// An image segment's last reference went and it stays cached, its first `count` pages the
-    /// image's: it parks its frames, each going to Standby with its back-link — the allocator may
-    /// take it, [`SectionFrames::revive`] takes it back — and keeps its tables. A frame another
-    /// holder still has stays with it, its slot emptied. Returns how many frames wait on Standby.
+    /// A cached image segment lost its last reference: its first `count` pages' frames go to
+    /// Standby with their back-links (the allocator may take them, [`SectionFrames::revive`] takes
+    /// them back), its tables kept. A frame another holder has stays with it, its slot emptied.
+    /// Returns how many frames wait on Standby.
     pub fn park(&mut self, pages: &mut impl Pages, count: u32) -> u32 {
         self.sift(pages, count, |pages, frame, _, _| pages.cache_frame(frame))
     }
 
-    /// A parked segment is referenced again: each frame still its own comes back into use from
-    /// Standby (no read); a slot whose frame the allocator took meanwhile is emptied, its page made
-    /// again when a view needs it. Returns how many frames came back.
+    /// A parked segment is referenced again: each frame still its own comes back from Standby (no
+    /// read); a slot whose frame the allocator took is emptied, remade when a view needs it.
+    /// Returns how many frames came back.
     pub fn revive(&mut self, pages: &mut impl Pages, count: u32) -> u32 {
         self.sift(pages, count, |pages, frame, table, slot| {
             pages.reclaim_frame(frame, table, slot)
