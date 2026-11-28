@@ -1,33 +1,34 @@
 //! The wait discipline: how a thread blocks on a waitable object, and how the object wakes it.
 //!
-//! A waitable object carries a header — its kind, its signal state, and the list of the wait blocks
-//! parked on it. An event is nothing but the header; a thread's own record is waitable the same way
-//! (it signals once, at termination); a timer is the third kind, and the timeout machinery below is
-//! built on each thread owning one.
+//! A waitable object carries a header (Windows 2000's DISPATCHER_HEADER): its kind, its signal
+//! state, and the wait blocks parked on it. An event is the header alone; a thread's record is
+//! waitable too (it signals once, at termination); a timer is the third kind, and every thread owns
+//! one for its wait timeouts.
 //!
-//! A thread that cannot be satisfied at once joins the object: it plants a wait block on the
-//! object's waiters list, takes a circular chain of its own blocks describing everything the wait
-//! covers, and enters the Waiting state. Whatever wakes it — a signal on the object, a rival
-//! resolution cancelling the wait, an expiry — goes through one exit, [`Dispatcher::unwait`], which
-//! unwinds the chain, cancels the wait's timer, applies the wake boost and the wait charge, and
-//! readies the thread. The state's exit has a single owner: a waiting thread is readied through the
-//! wait exit and nothing else.
+//! A thread that cannot be satisfied at once plants a wait block on each object's waiters list,
+//! chains its blocks circularly, and enters the Waiting state. Whatever wakes it (a signal, a
+//! cancellation, an expiry) goes through one exit, [`Dispatcher::unwait`]: it unwinds the chain,
+//! cancels the wait's timer, applies the wake boost and the wait charge, and readies the thread. A
+//! waiting thread is readied through the wait exit and nothing else.
 //!
-//! A timeout is the thread's own timer, inserted into the timer table: the wait computes a due time
-//! from the clock reading its caller took and hands it over; when the due time is live the table
-//! carries it and the wait blocks; the clock's expiry work walks the table, signals each due timer,
-//! and satisfies its waiters like any other object — with the timeout status planted in the timer
-//! block at thread setup, the timeout needs no special wake path at all.
+//! A timeout is the thread's own timer in the timer table, due at the caller's clock reading plus
+//! the interval. The clock's expiry work signals each due timer and satisfies its waiters like any
+//! other object's; the timer block carries the timeout status from thread setup, so the timeout
+//! needs no wake path of its own.
 //!
-//! Everything links by index within the dispatcher database: a wait block is named by its thread
-//! and its slot, an object by its kind's pool and record ([`WaitableId`]). A header embedded in
-//! another structure — a lock's event, a file object's, the disk's completion event, as Windows
-//! 2000 embeds a KEVENT — is no record of the database: it is named by its address, which its
-//! embedder pins.
+//! Everything links by index within the dispatcher database: a wait block by its thread and slot,
+//! an object by its kind's pool and record ([`WaitableId`]). A header embedded in another structure
+//! (a lock's event, a file object's, the disk's completion event, as Windows 2000 embeds a KEVENT)
+//! is named by its address, which its embedder pins.
 //!
 //! Everything here runs under the dispatcher lock, serialized on every processor, so there are no
-//! races to arbitrate — which of a wake and an expiry "wins" is decided by which takes the lock
+//! races to arbitrate: which of a wake and an expiry "wins" is decided by which takes the lock
 //! first, and the loser finds its lists already unwound.
+//!
+//! The submodules: `header` (the waitable header and the wait timer), `block` (wait blocks and the
+//! waiters lists), `single` and `multiple` (the wait entries), `satisfy` (signal tests and the
+//! satisfy walk), `unwait` (the wait exit), `timeout` (timeouts, delays, due times), `blocking`
+//! (the running thread's block, switch and kernel-APC replay) and `audit`.
 
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
@@ -417,8 +418,7 @@ pub enum WaitReason {
     UserRequest = 6,
 }
 
-/// The mode of a wait. Inert data until the APC machinery exists; user-mode APC delivery is its
-/// consumer.
+/// The mode of a wait; user-mode APC delivery reads it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum WaitMode {
@@ -1252,15 +1252,6 @@ pub(crate) fn preserving_wait_status(deliver: impl FnOnce()) {
             .wait_status = status
     });
 }
-
-// --- The timeout machinery -------------------------------------------------
-//
-// The wait discipline's timer contract: a wait computes a due time from the clock reading its
-// caller took (wrap-safe unsigned arithmetic — the longest relative interval wraps to the far
-// future, not the past) and hands it to the timer table, which orders it into its buckets and
-// drives its expiry from the clock (see [`crate::sched::timer`]). The wait paths here insert and
-// cancel through the table; the expiry entry above is what the clock's expiry work calls per
-// collected timer — the wake itself needs no special path at all.
 
 #[cfg(test)]
 mod tests {
