@@ -20,7 +20,10 @@ alone and centered on the text screen, or the restart, which QEMU's -no-reboot t
 
 Between the boots the host reads the kept image (`f2kboot.read_volume`): FAT[1]'s clean-shutdown
 bit set, FSInfo's free count the FAT's own (and the one COM1 reported), its next-free hint a free
-cluster. The second boot types `type C:\\KEPT.TXT` and finds `kept`.
+cluster; and the file, written by cmd.exe and never flushed, holds `kept` and its line end (mtype):
+the shutdown wrote whatever the cache held (Windows 2000's: the lazy writer's work and every cache
+map flushed before the volume is marked clean). The second boot types `type C:\\KEPT.TXT` and finds
+`kept`.
 
 A third test counts down: `shutdown /l /t:2 "Bye now" /y` shows the message and the countdown line
 for 2, then 1 second (on COM1, where the console's output is copied, each rewrite after a carriage
@@ -33,6 +36,7 @@ running.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Callable
 
@@ -43,6 +47,8 @@ from test_cmd import BANNER, CMD, COMMAND_LINE, PROMPT, TIMEOUT, Typist, line_of
 
 SAFE_TO_TURN_OFF = "It is now safe to turn off your computer."
 WRITE = "echo kept> C:\\KEPT.TXT"
+# What the line writes, as the volume holds it once the machine is shut down.
+WRITTEN = b"kept\r\n"
 FORBIDS = ["KERNEL PANIC", "F2K: object audit FAILED", "CPU EXCEPTION",
            # cmd.exe ends on the event: the session's end never waits it out.
            "F2K: session: process"]
@@ -112,12 +118,16 @@ def flushed_count(log: str) -> int:
 
 def assert_flushed(kept: Path, log: str) -> None:
     """The kept image as the shutdown left it: marked clean, FSInfo's count the FAT's own (and the
-    one COM1 reported), its hint a free cluster."""
+    one COM1 reported), its hint a free cluster, and the file written before it, never flushed,
+    whole on the disk."""
     volume = f2kboot.read_volume(kept)
     assert volume.clean, f"FAT[1]'s clean-shutdown bit is clear: {volume}"
     assert volume.fsinfo_free == volume.free, f"FSInfo's count is not the FAT's: {volume}"
     assert volume.fsinfo_free == flushed_count(log), f"COM1 reported another count: {volume}"
     assert volume.hint_is_free, f"FSInfo's next-free hint names no free cluster: {volume}"
+    written = subprocess.run(["mtype", "-i", f"{kept}{f2kboot.PARTITION}", "::/KEPT.TXT"], check=True,
+                             capture_output=True).stdout
+    assert written == WRITTEN, f"KEPT.TXT, written without a flush, holds {written!r} after the shutdown"
 
 
 def assert_file_kept(build: f2kboot.Build, kept: Path, log_path: Path, timeout: float) -> None:

@@ -1,0 +1,104 @@
+# fscache: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no fscache.exe or output.txt yet): one
+# skipped test until they land (the file-system cache plan's slice F, .scratch/plans/fs-cache.md
+# §3.1). Capture it from a local FAT32 volume, as files and fswrite: the sizes and times sections
+# observe FastFat's directory entry.
+# Once captured, F2K's gaps go in [pending], each with the slice that closes it: ReadFile through the
+# cache (C1: viewwrite), cached writes and the directory entry at cleanup (C2: viewsee, sizes,
+# times), flushes (C4: flush's FlushViewOfFile), noncached and write-through I/O (C5: nobuffer).
+description = "fscache - what the file-system cache shows from user mode: a view mapped before a WriteFile sees it (viewsee), ReadFile sees a write view's write before the unmap (viewwrite), two views of one mapping and two mappings of one file see each other's writes (twoviews), a child's own mapping of the file sees the parent's and leaves its own once it ends with its view mapped (twoproc), a FILE_MAP_COPY view's write stays its own (copyview), a view's write leaves the size and last-write time alone (viewsize), FAT's directory entry against the open file's size (sizes) and last-write time (times), SetEndOfFile shrinking and growing a mapped file (truncmapped, growmapped), FILE_FLAG_NO_BUFFERING's alignment and its read after a cached write (nobuffer), FILE_FLAG_WRITE_THROUGH (writethrough), FlushFileBuffers and FlushViewOfFile (flush), a temporary delete-on-close file (temp), the zeros of a file grown past what was written (vdl), FILE_FLAG_SEQUENTIAL_SCAN and FILE_FLAG_RANDOM_ACCESS reads (seqscan), and a copied program run at once (imageafter)."
+kind = "sectioned"
+timeout = 30
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, through its own helpers too, never what the C runtime's
+# startup calls. Every section makes its file through CreateFileA, WriteFile and SetFilePointer,
+# and deletes it.
+"*" = [
+    "kernel32.CreateFileA",
+    "kernel32.WriteFile",
+    "kernel32.ReadFile",
+    "kernel32.SetFilePointer",
+    "kernel32.CloseHandle",
+    "kernel32.DeleteFileA",
+    "kernel32.GetModuleFileNameA",
+]
+viewsee = ["kernel32.CreateFileMappingA", "kernel32.MapViewOfFile", "kernel32.UnmapViewOfFile"]
+viewwrite = ["kernel32.CreateFileMappingA", "kernel32.MapViewOfFile", "kernel32.UnmapViewOfFile"]
+twoviews = ["kernel32.CreateFileMappingA", "kernel32.MapViewOfFile", "kernel32.UnmapViewOfFile"]
+twoproc = [
+    "kernel32.CreateFileMappingA",
+    "kernel32.MapViewOfFile",
+    "kernel32.UnmapViewOfFile",
+    "kernel32.CreateProcessA",
+    "kernel32.WaitForSingleObject",
+    "kernel32.GetExitCodeProcess",
+]
+copyview = ["kernel32.CreateFileMappingA", "kernel32.MapViewOfFile", "kernel32.UnmapViewOfFile"]
+viewsize = [
+    "kernel32.CreateFileMappingA",
+    "kernel32.MapViewOfFile",
+    "kernel32.UnmapViewOfFile",
+    "kernel32.GetFileSize",
+    "kernel32.GetFileTime",
+    "kernel32.SetFileTime",
+    "kernel32.GetFileAttributesExA",
+    "ntdll.NtSetInformationFile",
+]
+sizes = [
+    "kernel32.GetFileSize",
+    "kernel32.GetFileAttributesExA",
+    "kernel32.FindFirstFileA",
+    "kernel32.FindClose",
+    "kernel32.CreateProcessA",
+    "kernel32.WaitForSingleObject",
+    "kernel32.GetExitCodeProcess",
+    "ntdll.NtQueryFullAttributesFile",
+]
+times = [
+    "kernel32.GetFileTime",
+    "kernel32.SetFileTime",
+    "kernel32.GetSystemTimeAsFileTime",
+    "kernel32.Sleep",
+    "kernel32.FindFirstFileA",
+    "kernel32.FindClose",
+    "kernel32.GetFileAttributesExA",
+]
+truncmapped = [
+    "kernel32.CreateFileMappingA",
+    "kernel32.MapViewOfFile",
+    "kernel32.UnmapViewOfFile",
+    "kernel32.SetEndOfFile",
+    "kernel32.GetFileSize",
+    "ntdll.NtSetInformationFile",
+]
+growmapped = [
+    "kernel32.CreateFileMappingA",
+    "kernel32.MapViewOfFile",
+    "kernel32.UnmapViewOfFile",
+    "kernel32.SetEndOfFile",
+    "kernel32.GetFileSize",
+    "ntdll.NtSetInformationFile",
+]
+nobuffer = ["kernel32.VirtualAlloc", "kernel32.VirtualFree", "ntdll.NtReadFile", "ntdll.NtWriteFile"]
+writethrough = ["kernel32.GetFileSize", "ntdll.NtWriteFile"]
+flush = [
+    "kernel32.FlushFileBuffers",
+    "kernel32.FlushViewOfFile",
+    "kernel32.CreateFileMappingA",
+    "kernel32.MapViewOfFile",
+    "kernel32.UnmapViewOfFile",
+    "kernel32.VirtualAlloc",
+    "kernel32.VirtualFree",
+    "ntdll.NtFlushBuffersFile",
+    "ntdll.NtFlushVirtualMemory",
+]
+temp = ["kernel32.GetFileAttributesA"]
+vdl = ["kernel32.SetEndOfFile", "kernel32.GetFileSize"]
+imageafter = [
+    "kernel32.CopyFileA",
+    "kernel32.CreateProcessA",
+    "kernel32.WaitForSingleObject",
+    "kernel32.GetExitCodeProcess",
+]

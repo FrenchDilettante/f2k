@@ -123,6 +123,8 @@ unsafe extern "system" {
         written: *mut u32,
         overlapped: usize,
     ) -> i32;
+    /// A file's written bytes, and its directory entry, sent to the medium.
+    fn FlushFileBuffers(file: usize) -> i32;
     /// A file's position moved: the new position's low dword, INVALID_SET_FILE_POINTER on failure.
     fn SetFilePointer(file: usize, distance: i32, distance_high: *mut i32, method: u32) -> u32;
     /// The local date and time set (the day of the week ignored).
@@ -421,6 +423,16 @@ impl OutputFile {
                 return Err(Error(29));
             }
             bytes = &bytes[(written as usize).min(bytes.len())..];
+        }
+        Ok(())
+    }
+
+    /// What was written sent to the medium (FlushFileBuffers): the bytes, then the directory
+    /// entry.
+    pub fn flush(&self) -> Result<(), Error> {
+        // SAFETY: no pointers; the handle is this value's own.
+        if unsafe { FlushFileBuffers(self.0) } == 0 {
+            return Err(last_error());
         }
         Ok(())
     }
