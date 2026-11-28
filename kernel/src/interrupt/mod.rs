@@ -9,11 +9,10 @@
 //! share a vector; the pair is served in order.
 //!
 //! Everything the core knows about the chip arrives through the [`Controller`] seam: claim probes
-//! the delivered interrupt (a spurious one — the chip's acknowledge-time quirk — is dropped without
-//! raising anything, and the controller performs the partial acknowledgment the quirk demands), end
-//! lowers back and acknowledges, enable/disable drive the line masks. The core is hardware-neutral:
-//! on target the seam is the hardware abstraction layer's ([`crate::hal::SystemInterrupts`] over
-//! the platform's controller), and the host tests supply fakes.
+//! the delivered interrupt (a spurious one, the chip's acknowledge-time quirk, is dropped without
+//! raising anything; the controller performs the partial acknowledgment the quirk demands), end
+//! acknowledges and lowers back, enable/disable drive the line masks. On target the seam is the
+//! HAL's ([`crate::hal::SystemInterrupts`] over the platform's controller); host tests use fakes.
 
 pub mod clock;
 pub mod dpc;
@@ -164,7 +163,7 @@ impl VectorTable {
         }
     }
 
-    /// The object's slot index, or none if the vector is outside the hardware band.
+    /// The vector's slot index, or none outside the hardware band.
     fn index_of(vector: u8) -> Option<usize> {
         if vector < FIRST_VECTOR || vector > LAST_VECTOR {
             None
@@ -173,7 +172,7 @@ impl VectorTable {
         }
     }
 
-    /// Classify a vector (the four-way state an outside observer would read off the table).
+    /// Classify a vector: the four-way state read off the table.
     pub fn classify(&self, vector: u8) -> VectorState {
         match self.connected(vector) {
             _ if Self::index_of(vector).is_none() => VectorState::Unknown,
@@ -340,7 +339,7 @@ pub fn service_interrupt(
     let level = match first {
         Some(object) => object.level,
         None => {
-            // No object: claim at the highest level — spurious is the expected outcome (the chip's
+            // No object: claim at the highest level. Spurious is the expected outcome (the chip's
             // quirk can deliver a spurious vector whose line was never enabled).
             match controller.claim(vector, HIGH) {
                 Claim::Spurious => return Outcome::Spurious,
@@ -366,8 +365,6 @@ pub fn service_interrupt(
     }
 }
 
-// --- Target wiring: the kernel table, controller, and dispatch --------------
-
 #[cfg(target_arch = "x86")]
 mod target {
     use core::sync::atomic::AtomicU32;
@@ -379,7 +376,7 @@ mod target {
     /// The kernel's vector table.
     static TABLE: VectorTable = VectorTable::zeroed();
 
-    /// Spurious interrupts counted so far (see [`spurious_count`]).
+    /// Spurious interrupts counted so far.
     static SPURIOUS: AtomicU32 = AtomicU32::new(0);
 
     /// The kernel's controller as the core's seam reaches it: the platform's.
@@ -447,8 +444,8 @@ mod target {
         dispatch(frame)
     }
 
-    /// Bring up the interrupt subsystem: program the controller, the interval timer, connect the
-    /// clock, and let interrupts fly.
+    /// Bring up the interrupt subsystem: program the controller and the interval timer, connect
+    /// the clock, and let interrupts fly.
     ///
     /// # Safety
     ///
