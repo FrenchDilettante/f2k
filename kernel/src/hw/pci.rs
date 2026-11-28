@@ -2,11 +2,9 @@
 //! PIRQ interrupt routing.
 //!
 //! Configuration space is reached through the [`ConfigIo`] seam — dword reads and writes of
-//! one function's registers, addressed by [`ConfigAddress`] (configuration mechanism #1: the
-//! address dword's bit 31 enables the cycle, bits 23-16 carry the bus number, 15-11 the device,
-//! 10-8 the function, 7-2 the dword-aligned register number). On target the seam is the
-//! mechanism's address and data ports, selected with [`ConfigAddress::dword`]; the host tests
-//! run it against a simulated config space.
+//! one function's registers, addressed by [`ConfigAddress`]. On target the seam is
+//! configuration mechanism #1's address and data ports; the host tests run it against a
+//! simulated config space.
 //!
 //! [`scan`] walks bus 0's 32 devices — all eight functions of a multifunction device (header
 //! type bit 7), function 0 only otherwise — and recurses into PCI-to-PCI bridges (class 0x06,
@@ -105,8 +103,6 @@ impl ConfigAddress {
 }
 
 /// The configuration-space access seam: dword reads and writes of one function's registers.
-/// The port-based adapter (the mechanism's address/data ports) implements this on target; the
-/// host tests implement it over a simulated config space.
 pub trait ConfigIo {
     /// Read one dword-aligned register.
     fn read_config(&mut self, addr: ConfigAddress) -> u32;
@@ -119,9 +115,8 @@ pub const CONFIG_ADDRESS_PORT: u16 = 0xCF8;
 /// The configuration mechanism's data port: the selected register's dword reads/writes here.
 pub const CONFIG_DATA_PORT: u16 = 0xCFC;
 
-/// The seam over the port space: configuration mechanism #1's address/data port pair, reached
-/// through the [`Io`] abstraction like every device's registers. On target `io` is the real
-/// port space; the host tests hand it a simulated one.
+/// Configuration mechanism #1's address/data port pair, reached through [`Io`] like every
+/// device's registers.
 pub struct PortsConfig<IoT: Io> {
     io: IoT,
 }
@@ -353,9 +348,7 @@ impl<'a> IntoIterator for &'a Devices {
     }
 }
 
-/// Scan every reachable PCI function, starting at bus 0: all 32 devices, each one's functions
-/// (all eight for a multifunction device, function 0 otherwise), recursing into PCI-to-PCI
-/// bridges through their secondary-bus register. Empty slots (vendor 0xFFFF) are skipped.
+/// Scan every reachable PCI function from bus 0 (the walk the module comment describes).
 pub fn scan<C: ConfigIo>(cfg: &mut C) -> Devices {
     let mut devices = Devices::new();
     scan_into(cfg, &mut devices);
@@ -834,10 +827,10 @@ pub fn set_bus_data_by_offset<C: ConfigIo>(
 mod tests {
     use super::*;
 
-    /// A simulated PCI configuration space: the functions the test programmed, each a
-    /// 256-byte register file. A BAR slot reads its stored value masked with the slot's size
-    /// mask — the value an all-ones write reads back — so any other write reads back the
-    /// written base. An absent function reads all ones, the empty slot.
+    /// A simulated PCI configuration space: the programmed functions, each a 256-byte register
+    /// file. A BAR slot reads its stored value masked with the slot's size mask, so an all-ones
+    /// write reads back the mask and any other write the written base. An absent function
+    /// reads all ones.
     struct SimConfig {
         funcs: Vec<SimFunc>,
         writes: Vec<(ConfigAddress, u32)>,
@@ -981,8 +974,6 @@ mod tests {
         );
     }
 
-    /// The mechanism-#1 address dword: enable bit 31, bus in 23-16, device in 15-11,
-    /// function in 10-8, the dword-aligned register in 7-2.
     #[test]
     fn config_address_dword_encodes_mechanism_one() {
         assert_eq!(ConfigAddress::new(0, 0, 0, 0x00).dword(), 0x8000_0000);
@@ -1201,8 +1192,8 @@ mod tests {
     fn pirq_routes_are_read_from_the_isa_bridge() {
         let mut sim = SimConfig::new();
         program_device(&mut sim, 0, 7, 0, 0x8086, 0x7000, 0x02, 0x060100, 0x00);
-        sim.set(0, 7, 0, PIRQ_ROUTE_CONTROL, 0x800B_0A05); // PIRQA=5, PIRQB=10, PIRQC=11, PIRQD
-                                                           // disabled
+        // PIRQA=5, PIRQB=10, PIRQC=11, PIRQD disabled.
+        sim.set(0, 7, 0, PIRQ_ROUTE_CONTROL, 0x800B_0A05);
         let devices = scan(&mut sim);
         let routes = PirqRoutes::read(&mut sim, &devices).expect("the ISA bridge is present");
         assert_eq!(routes, PirqRoutes([0x05, 0x0A, 0x0B, 0x80]));
@@ -1365,16 +1356,16 @@ mod tests {
         assert_eq!(sim.address & 0x8000_0000, 0x8000_0000);
     }
 
-    /// The development machine's PCI bus as its boot report showed it (the QEMU pc machine):
-    /// five functions, and the one interrupt pin in use routes to ISA IRQ 10 through PIRQB.
-    /// The expected values below are that report's, replayed through the simulated config
-    /// space — the enumeration and the routing must come out identical.
+    /// The development machine's PCI bus (the QEMU pc machine) as its boot report showed it,
+    /// replayed through the simulated config space: five functions, and the one interrupt pin
+    /// in use routes to ISA IRQ 10 through PIRQB.
     #[test]
     fn the_development_machine_enumerates_as_its_boot_reported() {
         let mut sim = SimConfig::new();
         program_device(&mut sim, 0, 0, 0, 0x8086, 0x1237, 0x02, 0x060000, 0x00); // host bridge
-        program_device(&mut sim, 0, 1, 0, 0x8086, 0x7000, 0x00, 0x060100, 0x80); // ISA bridge,
-                                                                                 // multifunction
+                                                                                 // The ISA bridge,
+                                                                                 // multifunction.
+        program_device(&mut sim, 0, 1, 0, 0x8086, 0x7000, 0x00, 0x060100, 0x80);
         program_device(&mut sim, 0, 1, 1, 0x8086, 0x7010, 0x00, 0x010180, 0x00); // IDE
         program_device(&mut sim, 0, 1, 3, 0x8086, 0x7113, 0x03, 0x068000, 0x00); // PM
         sim.set(0, 1, 3, INTERRUPT_LINE, 0x0100); // pin 1, line unassigned
