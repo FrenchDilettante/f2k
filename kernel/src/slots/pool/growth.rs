@@ -2,11 +2,12 @@
 //! ([`Chunk`]) and adopted.
 
 use core::marker::PhantomData;
-use core::ptr::{addr_of_mut, NonNull};
+use core::ptr::NonNull;
 
 use super::{Slot, Slots, State, NONE};
 use crate::slots::reserve::Reserve;
 use crate::slots::{pages_of, ChunkDir, Codec, Full, Paged, Pages, Record, Unpublished};
+use crate::sync::field::field_ptr;
 
 impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
     /// [`Slots::allocate`], making chunks as it needs them.
@@ -71,10 +72,13 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
             return Err(Refused { why, chunk });
         }
         // A failed publication puts back the directory pages it took: the chunk goes back whole.
-        match self
-            .chunks
-            .publish(chunk.number, chunk.at, &chunk.directory)
-        {
+        // SAFETY: only `Chunk::make` makes a chunk: every slot written fresh, its pages the
+        // pool's (`Slots::reset` gives them back to the same `pages`), named by nothing else.
+        let published = unsafe {
+            self.chunks
+                .publish(chunk.number, chunk.at, &chunk.directory)
+        };
+        match published {
             Ok(()) => {
                 // The chunk carried exactly the pages the publication took.
                 assert_eq!(
@@ -118,15 +122,16 @@ impl<T: Record, const PER: usize, D: ChunkDir> Chunk<T, PER, D> {
         let first = number as usize * PER;
         let slots = at.cast::<Slot<T>>().as_ptr();
         for offset in 0..PER {
+            let slot = slots.wrapping_add(offset);
             // SAFETY: the pages hold PER slots, page-aligned (so aligned for `Slot<T>`), and are
-            // ours alone until published; each slot is written whole.
-            unsafe {
-                let slot = slots.add(offset);
-                addr_of_mut!((*slot).uniq).write(1);
-                addr_of_mut!((*slot).state).write(State::Fresh);
-                addr_of_mut!((*slot).next).write(NONE);
-                T::write_fresh(addr_of_mut!((*slot).value), (first + offset) as u32);
-            }
+            // ours alone until published; each slot is written whole, field by field.
+            unsafe { field_ptr!(slot, Slot<T>, uniq).write(1) };
+            // SAFETY: as above.
+            unsafe { field_ptr!(slot, Slot<T>, state).write(State::Fresh) };
+            // SAFETY: as above.
+            unsafe { field_ptr!(slot, Slot<T>, next).write(NONE) };
+            // SAFETY: as above; the record's address, valid for writes.
+            unsafe { T::write_fresh(field_ptr!(slot, Slot<T>, value), (first + offset) as u32) };
         }
         Some(Chunk {
             number,

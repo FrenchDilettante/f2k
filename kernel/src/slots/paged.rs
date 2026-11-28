@@ -76,7 +76,7 @@ impl<const F: usize> Paged<F> {
     unsafe fn entry<'a>(page: *mut u8, index: usize) -> &'a AtomicPtr<u8> {
         debug_assert!(index < F);
         // SAFETY: the caller's contract; a page holds F pointers, zeroed (null) when taken.
-        unsafe { &*page.cast::<AtomicPtr<u8>>().add(index) }
+        unsafe { &*page.cast::<AtomicPtr<u8>>().wrapping_add(index) }
     }
 
     fn split(root: *mut u8) -> (*mut u8, u32) {
@@ -122,8 +122,10 @@ impl<const F: usize> Paged<F> {
             // SAFETY: a page of the build, ours alone.
             let below = unsafe { Self::entry(page, Self::digit(chunk, level)) }
                 .swap(null_mut(), Ordering::Relaxed);
+            // SAFETY: a page of the build: not null.
+            let taken = unsafe { NonNull::new_unchecked(page) };
             // SAFETY: taken from `pages` by the build, referred to by nothing now.
-            unsafe { pages.give(NonNull::new_unchecked(page), 1) };
+            unsafe { pages.give(taken, 1) };
             page = below;
         }
     }
@@ -145,8 +147,10 @@ impl<const F: usize> Paged<F> {
             }
         }
         let length = if height == 0 { chunk_pages } else { 1 };
+        // SAFETY: a page or chunk of the tree: not null.
+        let taken = unsafe { NonNull::new_unchecked(at) };
         // SAFETY: the caller's contract: taken from `pages`, referred to no more.
-        unsafe { pages.give(NonNull::new_unchecked(at), length) };
+        unsafe { pages.give(taken, length) };
     }
 }
 
@@ -172,7 +176,12 @@ unsafe impl<const F: usize> ChunkDir for Paged<F> {
         NonNull::new(at)
     }
 
-    fn publish(&self, chunk: u32, at: NonNull<u8>, pages: &impl Pages) -> Result<(), Unpublished> {
+    unsafe fn publish(
+        &self,
+        chunk: u32,
+        at: NonNull<u8>,
+        pages: &impl Pages,
+    ) -> Result<(), Unpublished> {
         if chunk == Self::CAPACITY {
             return Err(Unpublished::Capacity);
         }

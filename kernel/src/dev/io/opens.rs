@@ -48,7 +48,8 @@ pub fn create(
     };
     let outcome = on_driver_stack(|| send(device, &create, None, None))
         .and_then(|sent| finish(sent, WaitMode::Kernel));
-    release(context);
+    // SAFETY: the create's security context, which the request, now over, alone named.
+    unsafe { release(context) };
     let information = match outcome {
         Ok((outcome, _)) if !nt_error(outcome.status) => outcome.information,
         Ok((outcome, _)) => return Err(refuse_open(file, device, outcome.status)),
@@ -108,7 +109,8 @@ fn open_file_object(resolved: &Resolved, request: &OpenRequest) -> Option<(u32, 
     let rest = resolved.rest.units();
     let file = allocate(size_of::<FileObject>() + rest.len() * 2)?;
     let Some(context) = allocate(size_of::<IoSecurityContext>()) else {
-        release(file);
+        // SAFETY: the block just made, named by nothing yet.
+        unsafe { release(file) };
         return None;
     };
     // SAFETY: the blocks just made (see `at`).
@@ -138,7 +140,8 @@ fn open_file_object(resolved: &Resolved, request: &OpenRequest) -> Option<(u32, 
 }
 
 fn free_file_object(file: u32) {
-    release(file);
+    // SAFETY: the open's FILE_OBJECT, which its close retires: nothing names it any more.
+    unsafe { release(file) };
 }
 
 /// The open `file` names: its FILE_OBJECT and its device; none for a record gone.

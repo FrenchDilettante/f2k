@@ -227,6 +227,13 @@ mod symbols {
 
     /// One entry point: the symbol the spec's record names, calling the body above.
     macro_rules! entry {
+        ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty = unsafe $body:expr) => {
+            #[no_mangle]
+            pub extern "stdcall" fn $name($($arg: $ty),*) -> $ret {
+                // SAFETY: the export's contract: the driver names its own mapped registers.
+                unsafe { $body }
+            }
+        };
         ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty = $body:expr) => {
             #[no_mangle]
             pub extern "stdcall" fn $name($($arg: $ty),*) -> $ret {
@@ -281,29 +288,29 @@ mod symbols {
         write_port_buffer_ulong(&mut Ports, port as u16, const_buffer(buf, count)));
 
     entry!(f2k_export_READ_REGISTER_UCHAR(register: *const u8) -> u8 =
-        read_register_uchar(register));
+        unsafe read_register_uchar(register));
     entry!(f2k_export_READ_REGISTER_USHORT(register: *const u16) -> u16 =
-        read_register_ushort(register));
+        unsafe read_register_ushort(register));
     entry!(f2k_export_READ_REGISTER_ULONG(register: *const u32) -> u32 =
-        read_register_ulong(register));
+        unsafe read_register_ulong(register));
     entry!(f2k_export_WRITE_REGISTER_UCHAR(register: *mut u8, value: u8) -> () =
-        write_register_uchar(register, value));
+        unsafe write_register_uchar(register, value));
     entry!(f2k_export_WRITE_REGISTER_USHORT(register: *mut u16, value: u16) -> () =
-        write_register_ushort(register, value));
+        unsafe write_register_ushort(register, value));
     entry!(f2k_export_WRITE_REGISTER_ULONG(register: *mut u32, value: u32) -> () =
-        write_register_ulong(register, value));
+        unsafe write_register_ulong(register, value));
     entry!(f2k_export_READ_REGISTER_BUFFER_UCHAR(register: *const u8, buf: *mut u8, count: u32) -> () =
-        read_register_buffer_uchar(register, buffer(buf, count)));
+        unsafe read_register_buffer_uchar(register, buffer(buf, count)));
     entry!(f2k_export_READ_REGISTER_BUFFER_USHORT(register: *const u16, buf: *mut u16, count: u32) -> () =
-        read_register_buffer_ushort(register, buffer(buf, count)));
+        unsafe read_register_buffer_ushort(register, buffer(buf, count)));
     entry!(f2k_export_READ_REGISTER_BUFFER_ULONG(register: *const u32, buf: *mut u32, count: u32) -> () =
-        read_register_buffer_ulong(register, buffer(buf, count)));
+        unsafe read_register_buffer_ulong(register, buffer(buf, count)));
     entry!(f2k_export_WRITE_REGISTER_BUFFER_UCHAR(register: *mut u8, buf: *const u8, count: u32) -> () =
-        write_register_buffer_uchar(register, const_buffer(buf, count)));
+        unsafe write_register_buffer_uchar(register, const_buffer(buf, count)));
     entry!(f2k_export_WRITE_REGISTER_BUFFER_USHORT(register: *mut u16, buf: *const u16, count: u32) -> () =
-        write_register_buffer_ushort(register, const_buffer(buf, count)));
+        unsafe write_register_buffer_ushort(register, const_buffer(buf, count)));
     entry!(f2k_export_WRITE_REGISTER_BUFFER_ULONG(register: *mut u32, buf: *const u32, count: u32) -> () =
-        write_register_buffer_ulong(register, const_buffer(buf, count)));
+        unsafe write_register_buffer_ulong(register, const_buffer(buf, count)));
 
     entry!(f2k_export_HalGetInterruptVector(
         interface_type: i32, bus: u32, level: u32, vector: u32,

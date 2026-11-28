@@ -853,14 +853,14 @@ impl Registry {
         Ok(blob)
     }
 
-    /// Give a block back: to its chunk, or a large value's pages to the ones waiting to go back to
-    /// the pool ([`Registry::take_released`]).
+    /// Give a block back: to its chunk, or a large value's pages for [`Registry::take_released`].
     fn free(&mut self, blob: Blob) {
         match (blob.home, blob.at) {
-            (Home::Chunk(index), Some(at)) => self.chunks[index as usize]
-                .as_mut()
-                .expect("a chunk the registry holds")
-                .dealloc(at),
+            (Home::Chunk(index), Some(at)) => {
+                let chunk = self.chunks[index as usize].as_mut();
+                // SAFETY: a block of the chunk's (`reserve` made the blob), given back once.
+                unsafe { chunk.expect("a chunk the registry holds").dealloc(at) }
+            }
             (Home::Chunk(_), None) => {}
             (Home::Large(slot), _) => self.large[slot as usize].held = false,
         }

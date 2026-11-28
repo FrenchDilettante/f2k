@@ -232,7 +232,8 @@ impl Texts {
         let at = segment.base.as_ptr().wrapping_add(text.offset as usize);
         // SAFETY: inside the segment's memory, at a block the heap handed out: not null.
         let at = unsafe { NonNull::new_unchecked(at) };
-        segment.heap.dealloc(at);
+        // SAFETY: that block (only `store` makes a text), given back once, as `free` asks.
+        unsafe { segment.heap.dealloc(at) };
         segment.live -= 1;
         if segment.live == 0 {
             self.segments[index] = None;

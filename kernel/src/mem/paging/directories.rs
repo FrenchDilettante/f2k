@@ -146,8 +146,8 @@ pub fn assemble_process_directory(
     for entry in dir.iter_mut() {
         *entry = 0;
     }
-    for i in KERNEL_HALF_START..PT_ENTRIES {
-        dir[i] = read_base_entry(i);
+    for (i, entry) in dir.iter_mut().enumerate().skip(KERNEL_HALF_START) {
+        *entry = read_base_entry(i);
     }
     // The base's own links in the list of live directories are its own: the new directory's are
     // written when it is linked.

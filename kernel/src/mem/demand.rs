@@ -150,29 +150,24 @@ pub fn scan_pages(
     start: u32,
     end: u32,
     entry: impl Fn(u32) -> pte::EntryWord,
-    mut chunk_live: impl FnMut(u32) -> bool,
+    chunk_live: impl FnMut(u32) -> bool,
 ) -> (usize, u32) {
     let mut count = 0;
-    let stop = walk_pages(
-        start,
-        end,
-        |va| chunk_live(va),
-        |va| {
-            if count >= victims.len() {
-                return false;
-            }
-            let e = entry(va);
-            let frame = pte::frame_of(e);
-            if e & pte::PRESENT != 0 && frame != super::phys::PhysAddr::ZERO {
-                let protect = vm::decode(e)
-                    .map(|(_, protect)| protect)
-                    .unwrap_or_else(|| pte::soft_protect(e));
-                victims[count] = super::backing::Victim { va, frame, protect };
-                count += 1;
-            }
-            true
-        },
-    );
+    let stop = walk_pages(start, end, chunk_live, |va| {
+        if count >= victims.len() {
+            return false;
+        }
+        let e = entry(va);
+        let frame = pte::frame_of(e);
+        if e & pte::PRESENT != 0 && frame != super::phys::PhysAddr::ZERO {
+            let protect = vm::decode(e)
+                .map(|(_, protect)| protect)
+                .unwrap_or_else(|| pte::soft_protect(e));
+            victims[count] = super::backing::Victim { va, frame, protect };
+            count += 1;
+        }
+        true
+    });
     (count, stop)
 }
 

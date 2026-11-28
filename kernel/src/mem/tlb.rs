@@ -72,13 +72,16 @@ pub fn flush_entire(reach: Reach) {
     #[cfg(target_arch = "x86")]
     {
         let _ = reach;
-        let cr3: u32;
         // SAFETY: reading CR3 changes nothing; reloading it with the current directory keeps every
         // present mapping (the kernel half above all) in place, and drops every cached translation
         // (no F2K mapping is global).
         unsafe {
-            core::arch::asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack, preserves_flags));
-            core::arch::asm!("mov cr3, {}", in(reg) cr3, options(nostack, preserves_flags));
+            core::arch::asm!(
+                "mov {cr3}, cr3",
+                "mov cr3, {cr3}",
+                cr3 = out(reg) _,
+                options(nostack, preserves_flags)
+            );
         }
     }
     #[cfg(all(test, not(target_arch = "x86")))]

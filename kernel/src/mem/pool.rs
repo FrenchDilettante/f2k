@@ -238,7 +238,7 @@ mod target {
         let at = allocate(bytes)?.leak().as_mut_ptr().cast::<T>();
         for index in 0..count {
             // SAFETY: the block holds `count` values from its page-aligned start, and is ours.
-            unsafe { at.add(index).write(fresh()) };
+            unsafe { at.wrapping_add(index).write(fresh()) };
         }
         // SAFETY: every value written above; the block is kept and named by nothing else.
         Some(unsafe { core::slice::from_raw_parts_mut(at, count) })
@@ -431,8 +431,8 @@ mod target {
             raised::<High, _>(|_| {
                 let home = paging::current_directory_phys();
                 paging::activate_address_space(early);
-                // SAFETY: the block is live and mapped in every directory (the check above);
-                // interrupts are masked, so nothing runs in the early directory but this read.
+                // SAFETY: the block is live and mapped in every directory (the check above), the
+                // early one (this processor's own CR3 now) too.
                 let word = unsafe { at.read_volatile() };
                 paging::activate_address_space(home);
                 word

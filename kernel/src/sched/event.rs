@@ -152,7 +152,7 @@ impl Dispatcher {
 }
 
 /// A system thread's work event (the console control thread's, the raw input thread's): a static
-/// synchronization event, set for each piece of work, waited on by its thread alone. It is named
+/// synchronization event, set for each piece of work, waited on by its own threads. It is named
 /// by its address in the dispatcher database ([`WaitableId::Embedded`]), and reached only through
 /// the dispatcher once named.
 #[cfg(target_arch = "x86")]

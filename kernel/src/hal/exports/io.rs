@@ -79,88 +79,140 @@ pub fn write_port_buffer_ulong<IoT: Io>(io: &mut IoT, port: u16, buffer: &[u32])
 }
 
 // --- Memory-mapped register access ---------------------------------------------------------------
+//
+// Each takes the register's address as the driver names it, so each is `unsafe`: its contract is
+// the export's (READ_REGISTER_UCHAR and the rest trust the driver's address just as Windows' HAL
+// does).
 
 /// READ_REGISTER_UCHAR: one byte from a memory-mapped register (a volatile read).
-pub fn read_register_uchar(register: *const u8) -> u8 {
-    // SAFETY: the caller names a mapped device register; a volatile read is the whole access.
+///
+/// # Safety
+///
+/// `register` is a mapped device register (or memory) of the caller's, valid for the access.
+pub unsafe fn read_register_uchar(register: *const u8) -> u8 {
+    // SAFETY: the caller's contract; a volatile read is the whole access.
     unsafe { core::ptr::read_volatile(register) }
 }
 
 /// READ_REGISTER_USHORT.
-pub fn read_register_ushort(register: *const u16) -> u16 {
+///
+/// # Safety
+///
+/// As [`read_register_uchar`]'s.
+pub unsafe fn read_register_ushort(register: *const u16) -> u16 {
     // SAFETY: as above.
     unsafe { core::ptr::read_volatile(register) }
 }
 
 /// READ_REGISTER_ULONG.
-pub fn read_register_ulong(register: *const u32) -> u32 {
+///
+/// # Safety
+///
+/// As [`read_register_uchar`]'s.
+pub unsafe fn read_register_ulong(register: *const u32) -> u32 {
     // SAFETY: as above.
     unsafe { core::ptr::read_volatile(register) }
 }
 
 /// WRITE_REGISTER_UCHAR: one byte to a memory-mapped register (a volatile write).
-pub fn write_register_uchar(register: *mut u8, value: u8) {
+///
+/// # Safety
+///
+/// As [`read_register_uchar`]'s.
+pub unsafe fn write_register_uchar(register: *mut u8, value: u8) {
     // SAFETY: as above.
     unsafe { core::ptr::write_volatile(register, value) }
 }
 
 /// WRITE_REGISTER_USHORT.
-pub fn write_register_ushort(register: *mut u16, value: u16) {
+///
+/// # Safety
+///
+/// As [`read_register_uchar`]'s.
+pub unsafe fn write_register_ushort(register: *mut u16, value: u16) {
     // SAFETY: as above.
     unsafe { core::ptr::write_volatile(register, value) }
 }
 
 /// WRITE_REGISTER_ULONG.
-pub fn write_register_ulong(register: *mut u32, value: u32) {
+///
+/// # Safety
+///
+/// As [`read_register_uchar`]'s.
+pub unsafe fn write_register_ulong(register: *mut u32, value: u32) {
     // SAFETY: as above.
     unsafe { core::ptr::write_volatile(register, value) }
 }
 
 /// READ_REGISTER_BUFFER_UCHAR: `buffer` bytes from consecutive registers.
-pub fn read_register_buffer_uchar(register: *const u8, buffer: &mut [u8]) {
+///
+/// # Safety
+///
+/// `register` starts `buffer.len()` consecutive mapped registers of the caller's.
+pub unsafe fn read_register_buffer_uchar(register: *const u8, buffer: &mut [u8]) {
     for (index, byte) in buffer.iter_mut().enumerate() {
-        // SAFETY: the caller names the range's base; each read is volatile.
-        *byte = unsafe { core::ptr::read_volatile(register.add(index)) };
+        // SAFETY: the caller's contract: register `index` of the range; each read is volatile.
+        *byte = unsafe { core::ptr::read_volatile(register.wrapping_add(index)) };
     }
 }
 
 /// READ_REGISTER_BUFFER_USHORT.
-pub fn read_register_buffer_ushort(register: *const u16, buffer: &mut [u16]) {
+///
+/// # Safety
+///
+/// As [`read_register_buffer_uchar`]'s.
+pub unsafe fn read_register_buffer_ushort(register: *const u16, buffer: &mut [u16]) {
     for (index, word) in buffer.iter_mut().enumerate() {
         // SAFETY: as above.
-        *word = unsafe { core::ptr::read_volatile(register.add(index)) };
+        *word = unsafe { core::ptr::read_volatile(register.wrapping_add(index)) };
     }
 }
 
 /// READ_REGISTER_BUFFER_ULONG.
-pub fn read_register_buffer_ulong(register: *const u32, buffer: &mut [u32]) {
+///
+/// # Safety
+///
+/// As [`read_register_buffer_uchar`]'s.
+pub unsafe fn read_register_buffer_ulong(register: *const u32, buffer: &mut [u32]) {
     for (index, dword) in buffer.iter_mut().enumerate() {
         // SAFETY: as above.
-        *dword = unsafe { core::ptr::read_volatile(register.add(index)) };
+        *dword = unsafe { core::ptr::read_volatile(register.wrapping_add(index)) };
     }
 }
 
 /// WRITE_REGISTER_BUFFER_UCHAR: `buffer` bytes to consecutive registers.
-pub fn write_register_buffer_uchar(register: *mut u8, buffer: &[u8]) {
+///
+/// # Safety
+///
+/// As [`read_register_buffer_uchar`]'s.
+pub unsafe fn write_register_buffer_uchar(register: *mut u8, buffer: &[u8]) {
     for (index, &byte) in buffer.iter().enumerate() {
         // SAFETY: as above.
-        unsafe { core::ptr::write_volatile(register.add(index), byte) };
+        unsafe { core::ptr::write_volatile(register.wrapping_add(index), byte) };
     }
 }
 
 /// WRITE_REGISTER_BUFFER_USHORT.
-pub fn write_register_buffer_ushort(register: *mut u16, buffer: &[u16]) {
+///
+/// # Safety
+///
+/// As [`read_register_buffer_uchar`]'s.
+pub unsafe fn write_register_buffer_ushort(register: *mut u16, buffer: &[u16]) {
     for (index, &word) in buffer.iter().enumerate() {
         // SAFETY: as above.
-        unsafe { core::ptr::write_volatile(register.add(index), word) };
+        unsafe { core::ptr::write_volatile(register.wrapping_add(index), word) };
     }
 }
 
 /// WRITE_REGISTER_BUFFER_ULONG.
-pub fn write_register_buffer_ulong(register: *mut u32, buffer: &[u32]) {
+///
+/// # Safety
+///
+/// As [`read_register_buffer_uchar`]'s.
+pub unsafe fn write_register_buffer_ulong(register: *mut u32, buffer: &[u32]) {
     for (index, &dword) in buffer.iter().enumerate() {
         // SAFETY: as above.
-        unsafe { core::ptr::write_volatile(register.add(index), dword) };
+        unsafe { core::ptr::write_volatile(register.wrapping_add(index), dword) };
     }
 }
 
@@ -260,31 +312,34 @@ mod tests {
     #[test]
     fn register_access_is_volatile_over_the_range() {
         let mut registers = [0u32; 4];
-        write_register_ulong(registers.as_mut_ptr(), 0xAABB_CCDD);
-        assert_eq!(read_register_ulong(registers.as_ptr()), 0xAABB_CCDD);
-        write_register_uchar(registers.as_mut_ptr() as *mut u8, 0x5A);
-        assert_eq!(read_register_uchar(registers.as_ptr() as *const u8), 0x5A);
-        assert_eq!(
-            read_register_ushort(registers.as_ptr() as *const u16),
-            0xCC5A
-        );
+        // SAFETY: every access stays inside `registers`, plain memory standing in for a device's.
+        unsafe {
+            write_register_ulong(registers.as_mut_ptr(), 0xAABB_CCDD);
+            assert_eq!(read_register_ulong(registers.as_ptr()), 0xAABB_CCDD);
+            write_register_uchar(registers.as_mut_ptr() as *mut u8, 0x5A);
+            assert_eq!(read_register_uchar(registers.as_ptr() as *const u8), 0x5A);
+            assert_eq!(
+                read_register_ushort(registers.as_ptr() as *const u16),
+                0xCC5A
+            );
 
-        let written = [0x1111_2222u32, 0x3333_4444];
-        write_register_buffer_ulong(registers.as_mut_ptr(), &written);
-        let mut read_back = [0u32; 2];
-        read_register_buffer_ulong(registers.as_ptr(), &mut read_back);
-        assert_eq!(read_back, written);
+            let written = [0x1111_2222u32, 0x3333_4444];
+            write_register_buffer_ulong(registers.as_mut_ptr(), &written);
+            let mut read_back = [0u32; 2];
+            read_register_buffer_ulong(registers.as_ptr(), &mut read_back);
+            assert_eq!(read_back, written);
 
-        let bytes = [0x01u8, 0x02, 0x03];
-        write_register_buffer_uchar(registers.as_mut_ptr() as *mut u8, &bytes);
-        let mut bytes_back = [0u8; 3];
-        read_register_buffer_uchar(registers.as_ptr() as *const u8, &mut bytes_back);
-        assert_eq!(bytes_back, bytes);
+            let bytes = [0x01u8, 0x02, 0x03];
+            write_register_buffer_uchar(registers.as_mut_ptr() as *mut u8, &bytes);
+            let mut bytes_back = [0u8; 3];
+            read_register_buffer_uchar(registers.as_ptr() as *const u8, &mut bytes_back);
+            assert_eq!(bytes_back, bytes);
 
-        let words = [0xBEEFu16, 0xFEED];
-        write_register_buffer_ushort(registers.as_mut_ptr() as *mut u16, &words);
-        let mut words_back = [0u16; 2];
-        read_register_buffer_ushort(registers.as_ptr() as *const u16, &mut words_back);
-        assert_eq!(words_back, words);
+            let words = [0xBEEFu16, 0xFEED];
+            write_register_buffer_ushort(registers.as_mut_ptr() as *mut u16, &words);
+            let mut words_back = [0u16; 2];
+            read_register_buffer_ushort(registers.as_ptr() as *const u16, &mut words_back);
+            assert_eq!(words_back, words);
+        }
     }
 }

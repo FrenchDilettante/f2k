@@ -83,7 +83,10 @@ pub fn user_pte(vaddr: u32) -> EntryWord {
 /// Unaligned or kernel-window `vaddr`.
 #[cfg(target_arch = "x86")]
 pub fn set_user_pte(vaddr: u32, entry: EntryWord) {
-    assert!(vaddr % PAGE_SIZE == 0, "user address not page-aligned");
+    assert!(
+        vaddr.is_multiple_of(PAGE_SIZE),
+        "user address not page-aligned"
+    );
     assert!(
         vaddr < KERNEL_BASE,
         "user entries live below the kernel window"

@@ -93,7 +93,8 @@ pub fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
     }
     if let Some(name) = &name {
         if let Err(status) = with_io(|io| io.names.insert(name, Entry::Device(block))) {
-            release(block);
+            // SAFETY: the device's block, just made, on no list and under no name.
+            unsafe { release(block) };
             return Err(status);
         }
     }
@@ -112,6 +113,7 @@ fn free_device(device: u32) {
         // SAFETY: a device of the driver's (see `at`), and its driver's object, which its
         // devices keep (see `forget_driver`).
         let object = unsafe { at::<DeviceObject>(device) };
+        // SAFETY: as above.
         let driver = unsafe { at::<DriverObject>(object.driver_object) };
         let mut link = &mut driver.device_object;
         let mut hops = 0;
@@ -125,7 +127,9 @@ fn free_device(device: u32) {
             hops += 1;
         }
     });
-    release(device);
+    // SAFETY: the device's block, off every list now (its name went before it) and named by
+    // nothing more.
+    unsafe { release(device) };
 }
 
 /// IoDeleteDevice: the name gone, the device off its driver's list and freed; while an open
@@ -138,8 +142,9 @@ pub fn delete_device(device: u32) {
         // SAFETY: a device of the driver's (see `at`), and its DEVOBJ_EXTENSION.
         let object = unsafe { at::<DeviceObject>(device) };
         if object.reference_count > 0 {
-            unsafe { at::<DevObjExtension>(object.device_object_extension) }.extension_flags |=
-                DOE_DELETE_PENDING;
+            // SAFETY: as above.
+            let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
+            dope.extension_flags |= DOE_DELETE_PENDING;
             return false;
         }
         true
@@ -258,12 +263,11 @@ pub fn dereference_device(device: u32) {
                         .iter()
                         .flatten()
                         .any(|slot| slot.object == driver);
-                    // SAFETY: the driver's object, loaded (see `at`).
-                    loaded
-                        && unload_due(
-                            &mut unsafe { at::<DriverObject>(driver) }.flags,
-                            weights(unsafe { at::<DriverObject>(driver) }.device_object),
-                        )
+                    loaded && {
+                        // SAFETY: the driver's object, loaded (see `at`).
+                        let object = unsafe { at::<DriverObject>(driver) };
+                        unload_due(&mut object.flags, weights(object.device_object))
+                    }
                 });
                 if due {
                     run_unload(driver);
@@ -284,6 +288,7 @@ pub(super) fn weights(first: u32) -> impl Iterator<Item = UnloadWeight<'static>>
         hops += 1;
         // SAFETY: a device on its driver's list (see `at`), and its DEVOBJ_EXTENSION.
         let object = unsafe { at::<DeviceObject>(device) };
+        // SAFETY: as above.
         let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
         device = object.next_device;
         Some(UnloadWeight {

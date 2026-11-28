@@ -27,7 +27,7 @@ pub type Page = [u8; PAGE_BYTES];
 /// The largest paging file the bitmap covers: 65536 pages (256 MiB). Larger sizes are capped.
 pub const MAX_PAGES: u64 = 1 << 16;
 /// The bitmap's words.
-pub const MAX_WORDS: usize = (MAX_PAGES as usize + 63) / 64;
+pub const MAX_WORDS: usize = (MAX_PAGES as usize).div_ceil(64);
 /// How many pages one [`PagingFile::extend`] adds: 1024 (4 MiB).
 pub const EXTEND_PAGES: u64 = 1024;
 
@@ -80,11 +80,10 @@ pub trait PageStore {
     /// through [`Self::write_at`].
     fn write_at_many(&mut self, offset: u64, data: &[u8]) -> Result<(), StoreError> {
         assert!(
-            !data.is_empty() && data.len() % PAGE_BYTES == 0,
+            !data.is_empty() && data.len().is_multiple_of(PAGE_BYTES),
             "whole pages"
         );
-        for (index, page) in data.chunks_exact(PAGE_BYTES).enumerate() {
-            let page: &Page = page.try_into().expect("a whole page");
+        for (index, page) in data.as_chunks::<PAGE_BYTES>().0.iter().enumerate() {
             self.write_at(offset + index as u64 * PAGE_BYTES as u64, page)?;
         }
         Ok(())
@@ -95,11 +94,10 @@ pub trait PageStore {
     /// [`Self::read_at`].
     fn read_at_many(&mut self, offset: u64, data: &mut [u8]) -> Result<(), StoreError> {
         assert!(
-            !data.is_empty() && data.len() % PAGE_BYTES == 0,
+            !data.is_empty() && data.len().is_multiple_of(PAGE_BYTES),
             "whole pages"
         );
-        for (index, page) in data.chunks_exact_mut(PAGE_BYTES).enumerate() {
-            let page: &mut Page = page.try_into().expect("a whole page");
+        for (index, page) in data.as_chunks_mut::<PAGE_BYTES>().0.iter_mut().enumerate() {
             self.read_at(offset + index as u64 * PAGE_BYTES as u64, page)?;
         }
         Ok(())
@@ -268,7 +266,7 @@ impl<S: PageStore> PagingFile<S> {
     /// `data` is empty or not whole pages, or one of the run's slots is not allocated.
     pub fn write_pages(&mut self, first: u64, data: &[u8]) -> Result<(), StoreError> {
         assert!(
-            !data.is_empty() && data.len() % PAGE_BYTES == 0,
+            !data.is_empty() && data.len().is_multiple_of(PAGE_BYTES),
             "a multi-page write moves whole pages"
         );
         for index in 0..(data.len() / PAGE_BYTES) as u64 {
@@ -288,7 +286,7 @@ impl<S: PageStore> PagingFile<S> {
     /// `data` is empty or not whole pages, or one of the run's slots is not allocated.
     pub fn read_pages(&mut self, first: u64, data: &mut [u8]) -> Result<(), StoreError> {
         assert!(
-            !data.is_empty() && data.len() % PAGE_BYTES == 0,
+            !data.is_empty() && data.len().is_multiple_of(PAGE_BYTES),
             "a multi-page read moves whole pages"
         );
         for index in 0..(data.len() / PAGE_BYTES) as u64 {
@@ -369,7 +367,7 @@ impl<S: PageStore> PagingFile<S> {
 
     /// The bitmap's live words.
     fn words(&self) -> usize {
-        (self.pages as usize + 63) / 64
+        (self.pages as usize).div_ceil(64)
     }
 }
 
@@ -530,8 +528,7 @@ mod target {
                 .ok_or(StoreError::Io)?
                 .map_err(store_error);
             }
-            for (index, page) in data.chunks_exact_mut(PAGE_BYTES).enumerate() {
-                let page: &mut Page = page.try_into().map_err(|_| StoreError::Io)?;
+            for (index, page) in data.as_chunks_mut::<PAGE_BYTES>().0.iter_mut().enumerate() {
                 self.read_at(offset + (index * PAGE_BYTES) as u64, page)?;
             }
             Ok(())

@@ -158,16 +158,17 @@ pub(super) fn send(
     let block = allocate(TAIL as usize + size).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
     let irp = block + TAIL;
     let system_buffer = system.as_ref().map_or(0, Block::virtual_address);
-    // SAFETY: the record's room in the block just made; its event is named at its place.
+    // SAFETY: the record's room in the block just made...
     unsafe {
         tail(irp).write(Tail {
             progress: Progress::Sent,
             event: Event::new(EventKind::Notification, false),
             file,
             system,
-        });
-        (*tail(irp)).event.init();
-    }
+        })
+    };
+    // SAFETY: ... where its event, just written, is named at its place.
+    unsafe { (*tail(irp)).event.init() };
     if let Some(file) = file {
         with_io(|io| {
             if let Some(slot) = io.files.get_mut(file) {
@@ -244,7 +245,8 @@ pub(super) fn give_back(irp: u32) -> Option<Block> {
         let record = &mut *tail(irp);
         (record.file.take(), record.system.take())
     };
-    release(irp - TAIL);
+    // SAFETY: the IRP's block, its record read out: its request is over and nothing names it.
+    unsafe { release(irp - TAIL) };
     if let Some(file) = file {
         let close = with_io(|io| {
             let slot = io.files.get_mut(file)?;

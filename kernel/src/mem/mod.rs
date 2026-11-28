@@ -191,9 +191,8 @@ pub fn set_system_commit_limit(bytes: u64) {
 /// Note a charge (`delta` > 0) or discharge (`delta` < 0) of pages against
 /// the system's total committed pages.
 pub fn note_commit_charge_pages(delta: i32) {
-    let _ = TOTAL_COMMITTED_PAGES.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-        Some(cur.wrapping_add(delta as u32))
-    });
+    // An atomic add wraps, as the count's two's-complement charge and discharge need.
+    TOTAL_COMMITTED_PAGES.fetch_add(delta as u32, Ordering::Relaxed);
 }
 
 /// The total committed bytes across every process.

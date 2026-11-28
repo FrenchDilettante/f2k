@@ -93,13 +93,12 @@ impl Vads {
         if self.len as usize == self.pages as usize * VADS_PER_PAGE {
             self.grow()?;
         }
+        let at = self.at.wrapping_add(place);
         // SAFETY: the run has room for one more record past `len`; the tail moves up one place
-        // (`copy` allows the overlap) and the new record is written into the gap.
-        unsafe {
-            let at = self.at.add(place);
-            core::ptr::copy(at, at.add(1), self.len as usize - place);
-            at.write(vad);
-        }
+        // (`copy` allows the overlap)...
+        unsafe { core::ptr::copy(at, at.wrapping_add(1), self.len as usize - place) };
+        // SAFETY: ... and the new record is written into the gap, inside the run.
+        unsafe { at.write(vad) };
         self.len += 1;
         Ok(())
     }
@@ -107,13 +106,11 @@ impl Vads {
     /// Take the record at `index` out, the ones above it moving down.
     pub(super) fn remove(&mut self, index: usize) -> Vad {
         assert!(index < self.len as usize, "a record of the space");
-        // SAFETY: `index` names a written record; the tail above it moves down one place.
-        let vad = unsafe {
-            let at = self.at.add(index);
-            let vad = at.read();
-            core::ptr::copy(at.add(1), at, self.len as usize - index - 1);
-            vad
-        };
+        let at = self.at.wrapping_add(index);
+        // SAFETY: `index` names a written record (a plain `Copy` value)...
+        let vad = unsafe { at.read() };
+        // SAFETY: ... and the tail above it, inside the run, moves down one place.
+        unsafe { core::ptr::copy(at.wrapping_add(1), at, self.len as usize - index - 1) };
         self.len -= 1;
         vad
     }
@@ -133,10 +130,9 @@ impl Vads {
             // SAFETY: the old run's `len` records into the new, larger run (two distinct runs);
             // the old run was `from`'s, taken with `self.pages` pages, and nothing refers to it
             // any more.
-            unsafe {
-                core::ptr::copy_nonoverlapping(old.as_ptr(), at, self.len as usize);
-                crate::slots::Pages::give(self.from, old.cast(), self.pages as usize);
-            }
+            unsafe { core::ptr::copy_nonoverlapping(old.as_ptr(), at, self.len as usize) };
+            // SAFETY: as above: the old run, copied out, goes back to `from`.
+            unsafe { crate::slots::Pages::give(self.from, old.cast(), self.pages as usize) };
         }
         self.at = at;
         self.pages = pages;

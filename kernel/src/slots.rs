@@ -41,7 +41,9 @@ mod testkit;
 
 use core::ptr::NonNull;
 
-pub use codecs::{ClientId, GdiHandle, Id, KernelId, LowestFirst, NtHandle, UserHandle, GDI_STOCK};
+#[cfg(test)]
+pub use codecs::GDI_STOCK;
+pub use codecs::{ClientId, GdiHandle, Id, KernelId, LowestFirst, NtHandle, UserHandle};
 pub use dir::{ChunkDir, EmptyDir, Inline};
 #[cfg(not(target_arch = "x86"))]
 pub use kernel_pages::HostPages;

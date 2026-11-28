@@ -136,7 +136,7 @@ impl KernelHeap {
         self.check::<T>(off);
         // SAFETY: inside the pool and aligned (checked); the pool is the heap's for its lifetime,
         // and `T` is a tag or links record, plain words for which any bits are a value.
-        unsafe { self.base.as_ptr().add(off).cast::<T>().read() }
+        unsafe { self.base.as_ptr().wrapping_add(off).cast::<T>().read() }
     }
 
     /// Write `value` at pool offset `off`; panics as [`KernelHeap::read`].
@@ -144,7 +144,13 @@ impl KernelHeap {
         self.check::<T>(off);
         // SAFETY: as in `read`. The bytes are the heap's own: a tag, or a free block's payload,
         // which no caller holds.
-        unsafe { self.base.as_ptr().add(off).cast::<T>().write(value) }
+        unsafe {
+            self.base
+                .as_ptr()
+                .wrapping_add(off)
+                .cast::<T>()
+                .write(value)
+        }
     }
 
     /// Panic unless a `T` at pool offset `off` is aligned and inside the pool.
@@ -282,9 +288,15 @@ impl KernelHeap {
 
     /// Free an allocation returned by [`KernelHeap::alloc`].
     ///
-    /// Merges with the adjacent blocks when they are free. Panics on a pointer that is not a live
-    /// allocation head.
-    pub fn dealloc(&mut self, ptr: NonNull<u8>) {
+    /// Merges with the adjacent blocks when they are free. Panics on a pointer outside the pool,
+    /// and on a block already free.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` is an allocation of this heap's, not freed since, which nothing uses again: the heap
+    /// trusts the tag before it, and a pointer into a live payload would have it read and write
+    /// that payload's bytes as its own.
+    pub unsafe fn dealloc(&mut self, ptr: NonNull<u8>) {
         let base = self.base.as_ptr().addr();
         let payload = ptr.as_ptr().addr();
         assert!(
@@ -471,8 +483,10 @@ mod tests {
         // SAFETY: as above, read back after the heap's audit.
         let b_bytes = unsafe { b.as_ptr().cast::<[u8; 40]>().read() };
         assert!(b_bytes.iter().all(|&byte| byte == 0xBB));
-        heap.dealloc(a);
-        heap.dealloc(b);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(a) };
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(b) };
         assert_eq!(heap.audit(), Ok(()));
     }
 
@@ -481,7 +495,8 @@ mod tests {
         let mut heap = heap();
         let a = alloc(&mut heap, 64);
         let _b = alloc(&mut heap, 64);
-        heap.dealloc(a);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(a) };
         let c = alloc(&mut heap, 64);
         assert_eq!(a.as_ptr(), c.as_ptr(), "freed block should be first fit");
         assert_eq!(heap.audit(), Ok(()));
@@ -496,8 +511,10 @@ mod tests {
         let d = alloc(&mut heap, 100);
 
         // Free a then b: b merges backward into a.
-        heap.dealloc(a);
-        heap.dealloc(b);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(a) };
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(b) };
         assert_eq!(heap.audit(), Ok(()));
         // The merged hole fits a + b plus both headers: allocate it exactly (224 payload), so no
         // split remainder sits between the hole and c and the next merge starts at c.
@@ -505,8 +522,10 @@ mod tests {
         assert_eq!(a.as_ptr(), big.as_ptr());
 
         // Free c then d: c merges forward with d.
-        heap.dealloc(c);
-        heap.dealloc(d);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(c) };
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(d) };
         let big2 = alloc(&mut heap, 200);
         assert_eq!(c.as_ptr(), big2.as_ptr());
         assert_eq!(heap.audit(), Ok(()));
@@ -518,7 +537,8 @@ mod tests {
         // Take the whole pool with one allocation, then free it.
         let big = alloc(&mut heap, POOL - 64);
         assert_eq!(heap.alloc(Layout::from_size_align(POOL, 8).unwrap()), None);
-        heap.dealloc(big);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(big) };
 
         // A small allocation splits the big free block; the remainder still serves the rest.
         let small = alloc(&mut heap, 32);
@@ -541,7 +561,8 @@ mod tests {
         assert_eq!(heap.audit(), Ok(()));
         // Freeing everything restores one big block.
         for p in ptrs {
-            heap.dealloc(p);
+            // SAFETY: a live allocation of this heap, freed once.
+            unsafe { heap.dealloc(p) };
         }
         assert_eq!(heap.audit(), Ok(()));
         assert!(heap
@@ -554,8 +575,11 @@ mod tests {
     fn double_free_panics() {
         let mut heap = heap();
         let a = alloc(&mut heap, 16);
-        heap.dealloc(a);
-        heap.dealloc(a);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(a) };
+        // SAFETY: not so, on purpose: a block freed already, whose tags (still the heap's, as
+        // nothing reused the block) the heap reads and refuses.
+        unsafe { heap.dealloc(a) };
     }
 
     #[test]
@@ -568,6 +592,7 @@ mod tests {
         assert_ne!(heap.audit(), Ok(()));
         heap.write(off, Tag { size: 16, free: 0 });
         assert_eq!(heap.audit(), Ok(()));
-        heap.dealloc(a);
+        // SAFETY: a live allocation of this heap, freed once.
+        unsafe { heap.dealloc(a) };
     }
 }

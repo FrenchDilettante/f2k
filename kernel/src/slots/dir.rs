@@ -23,7 +23,18 @@ pub unsafe trait ChunkDir {
     /// Publish chunk `chunk`, fully written, at `at` (Release), with a compare-and-swap against
     /// none, so racing publishers make one chunk. The directory pages it needs come from `pages`,
     /// one at a time, and those of a lost race go back to it.
-    fn publish(&self, chunk: u32, at: NonNull<u8>, pages: &impl Pages) -> Result<(), Unpublished>;
+    ///
+    /// # Safety
+    ///
+    /// `at` is a chunk as the directory's users read it (its pages taken from the `pages` its
+    /// [`ChunkDir::release`] will be handed, every record written), which nothing else refers to:
+    /// once published, every pool resolving through the directory reads it.
+    unsafe fn publish(
+        &self,
+        chunk: u32,
+        at: NonNull<u8>,
+        pages: &impl Pages,
+    ) -> Result<(), Unpublished>;
 
     /// The directory pages publishing chunk `chunk` would take now.
     fn missing_pages(&self, chunk: u32) -> usize;
@@ -57,8 +68,14 @@ unsafe impl<D: ChunkDir> ChunkDir for &D {
         (**self).chunk(chunk)
     }
 
-    fn publish(&self, chunk: u32, at: NonNull<u8>, pages: &impl Pages) -> Result<(), Unpublished> {
-        (**self).publish(chunk, at, pages)
+    unsafe fn publish(
+        &self,
+        chunk: u32,
+        at: NonNull<u8>,
+        pages: &impl Pages,
+    ) -> Result<(), Unpublished> {
+        // SAFETY: the caller's contract.
+        unsafe { (**self).publish(chunk, at, pages) }
     }
 
     fn missing_pages(&self, chunk: u32) -> usize {
@@ -88,7 +105,12 @@ unsafe impl<const N: usize> ChunkDir for Inline<N> {
         NonNull::new(self.0.get(chunk as usize)?.load(Ordering::Acquire))
     }
 
-    fn publish(&self, chunk: u32, at: NonNull<u8>, _: &impl Pages) -> Result<(), Unpublished> {
+    unsafe fn publish(
+        &self,
+        chunk: u32,
+        at: NonNull<u8>,
+        _: &impl Pages,
+    ) -> Result<(), Unpublished> {
         let entry = self.0.get(chunk as usize).ok_or(Unpublished::Capacity)?;
         entry
             .compare_exchange(null_mut(), at.as_ptr(), Ordering::AcqRel, Ordering::Acquire)

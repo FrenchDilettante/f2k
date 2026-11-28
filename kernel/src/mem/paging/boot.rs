@@ -127,16 +127,13 @@ pub fn map_frame_database(tables: core::ops::Range<Pfn>, storage: core::ops::Ran
         "the boot loader's directory lies outside the kernel image window"
     );
     for index in 0..count {
-        let slot = (KERNEL_BASE + directory.get()) as *mut EntryWord;
         let entry = layout::FRAME_DATABASE.first_entry() + index as usize;
+        let slot = ((KERNEL_BASE + directory.get()) as *mut EntryWord).wrapping_add(entry);
         // SAFETY: the loader's directory lies in the kernel image window (checked above), which
         // maps physical `[0, 16 MiB)` at `KERNEL_BASE + phys`; the entry is the directory's own
         // (index below 1024). The region's entries are empty in the loader's directory and nothing
         // maps through them before this write: the processor walks only the window's entries.
-        unsafe {
-            slot.add(entry)
-                .write_volatile(Pte::kernel_rw(mapped.table(index)).raw())
-        };
+        unsafe { slot.write_volatile(Pte::kernel_rw(mapped.table(index)).raw()) };
     }
     FRAME_DATABASE_TABLES.set(mapped);
     tlb::flush_entire(Reach::ThisProcessor);

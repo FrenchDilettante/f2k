@@ -1,10 +1,11 @@
 //! [`SideTable`]: records by another pool's index; [`Records`]: one read as a growable array.
 
 use core::marker::PhantomData;
-use core::ptr::{addr_of_mut, NonNull};
+use core::ptr::NonNull;
 
 use super::reserve::Reserve;
 use super::{pages_of, ChunkDir, EmptyDir, Paged, Pages, Record, Unpublished, PAGE};
+use crate::sync::field::field_ptr;
 
 /// How many records of `T` a page holds in a side table: the `PER` of a [`SideTable`] whose chunk
 /// is one page.
@@ -76,20 +77,21 @@ impl<T: Record, const PER: usize, D: ChunkDir> SideTable<T, PER, D> {
         let at = pages.take(Self::CHUNK_PAGES).ok_or(Exhausted::NoPages)?;
         let entries = at.cast::<Entry<T>>().as_ptr();
         for offset in 0..PER {
+            let entry = entries.wrapping_add(offset);
+            let index = chunk * PER as u32 + offset as u32;
             // SAFETY: the pages hold PER entries, page-aligned, ours alone until published.
-            unsafe {
-                let entry = entries.add(offset);
-                let index = chunk * PER as u32 + offset as u32;
-                addr_of_mut!((*entry).index).write(index);
-                T::write_fresh(addr_of_mut!((*entry).value), index);
-            }
+            unsafe { field_ptr!(entry, Entry<T>, index).write(index) };
+            // SAFETY: as above; the record's address, valid for writes.
+            unsafe { T::write_fresh(field_ptr!(entry, Entry<T>, value), index) };
         }
         let published = loop {
             let Some(directory) = Reserve::take_from(self.chunks.missing_pages(chunk), pages)
             else {
                 break Err(Unpublished::NoPage);
             };
-            let published = self.chunks.publish(chunk, at, &directory);
+            // SAFETY: the chunk just taken from `pages` (which `release` is handed) and written
+            // whole above, ours alone.
+            let published = unsafe { self.chunks.publish(chunk, at, &directory) };
             directory.give_back(pages);
             // Racers only add pages, which never asks more of this publication, but for the
             // first: a tree made meanwhile where there was none may. Count again.
@@ -134,12 +136,11 @@ impl<T: Record, const PER: usize, D: ChunkDir> SideTable<T, PER, D> {
     #[inline(always)]
     pub fn address_in(chunks: &impl ChunkDir, index: u32) -> Option<NonNull<T>> {
         let base = chunks.chunk(index / PER as u32)?;
-        let entry = base.cast::<Entry<T>>();
-        // SAFETY: a published chunk holds PER entries; only the address is taken.
-        Some(unsafe {
-            let entry = entry.add(index as usize % PER).as_ptr();
-            NonNull::new_unchecked(addr_of_mut!((*entry).value))
-        })
+        let entry = base.cast::<Entry<T>>().as_ptr();
+        let entry = entry.wrapping_add(index as usize % PER);
+        // SAFETY: a field of an entry of a published chunk (PER of them), whose address is not
+        // null, so neither is the field's.
+        Some(unsafe { NonNull::new_unchecked(field_ptr!(entry, Entry<T>, value)) })
     }
 
     /// The index of the record at `at`: none for an address that is no record of the table.

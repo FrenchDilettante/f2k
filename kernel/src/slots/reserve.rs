@@ -34,16 +34,21 @@ impl Reserve {
                 reserve.give_back(pages);
                 return None;
             };
-            reserve.push(page.as_ptr());
+            // SAFETY: a page just taken from `pages`, zeroed, ours alone.
+            unsafe { reserve.push(page.as_ptr()) };
         }
         Some(reserve)
     }
 
     /// Add `page`, a zeroed page of ours, linking it ahead of the others.
-    fn push(&self, page: *mut u8) {
+    ///
+    /// # Safety
+    ///
+    /// `page` is a whole page, page-aligned, which nothing else refers to until it is handed out.
+    unsafe fn push(&self, page: *mut u8) {
         let count = self.count.get();
         assert!(count < RESERVE, "a reserve within its capacity");
-        // SAFETY: a whole page, ours alone and aligned for a pointer, until it is handed out.
+        // SAFETY: the caller's contract: ours alone, aligned for a pointer.
         unsafe { page.cast::<*mut u8>().write(self.head.get()) };
         self.head.set(page);
         self.count.set(count + 1);
@@ -83,6 +88,7 @@ impl Pages for Reserve {
         // SAFETY: the caller's contract: a page of ours, referred to no more. Zeroed, as `take`
         // hands pages out.
         unsafe { at.as_ptr().write_bytes(0, PAGE) };
-        self.push(at.as_ptr());
+        // SAFETY: as above: the caller's page, now zeroed.
+        unsafe { self.push(at.as_ptr()) };
     }
 }

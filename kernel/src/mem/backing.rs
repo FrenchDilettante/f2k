@@ -24,6 +24,8 @@
 // rules split a pass around the paging file's lock), so on the target build they see only tests.
 #![cfg_attr(not(test), allow(dead_code))]
 
+use core::ops::Range;
+
 use super::frame::{FrameDb, FrameHooks, FrameState};
 use super::pageout::{self, FrameMemory, PageWriter, PagingIo, SlotId, PAGE_SIZE};
 use super::phys::PhysAddr;
@@ -75,7 +77,7 @@ pub fn section_index_of(entry: EntryWord) -> u32 {
     pte::payload_slot(entry)
 }
 
-/// The PageFile arm: decode the slot from the entry, read it back from the store into a fresh
+/// The PageFile arm: decode the slot from `page`'s entry, read it back from the store into a fresh
 /// frame ([`pageout::page_in`], which releases the slot), and map the page present with the
 /// entry's protection. When no frame is left, `relieve` runs once and the allocation is retried
 /// once; false when no frame was left even then, or the read failed (the frame is given back, the
@@ -87,9 +89,9 @@ pub fn page_file_in<H: FrameHooks, Io: PagingIo, Mem: FrameMemory>(
     buf: &mut [u8; PAGE_SIZE],
     pages: &mut impl Pages,
     page: u32,
-    entry: EntryWord,
     relieve: &mut impl FnMut() -> bool,
 ) -> bool {
+    let entry = pages.entry(page);
     let slot = slot_of(entry);
     let protect = pte::soft_protect(entry);
     let frame = match fresh_frame(pages, relieve) {
@@ -132,16 +134,13 @@ pub struct Victim {
 /// transition one, its frame marked modified ([`pageout::to_modified`]) and queued to `writer` —
 /// and the writer pass then writes the queued pages out to the store, each entry becoming a
 /// paging-file one naming the slot its page holds (a page re-faulted meanwhile keeps its frame and
-/// the slot is released). Returns how many frames the pass made available (moved to Standby).
+/// the slot is released). The page-out side is the writer, the store and its scratch page.
+/// Returns how many frames the pass made available (moved to Standby).
 pub fn relieve_pass<H: FrameHooks, Io: PagingIo, Mem: FrameMemory>(
     db: &mut FrameDb<H>,
     pages: &mut impl Pages,
-    io: &mut Io,
-    mem: &mut Mem,
-    buf: &mut [u8; PAGE_SIZE],
-    writer: &mut PageWriter,
-    start: u32,
-    end: u32,
+    (writer, io, mem, buf): (&mut PageWriter, &mut Io, &mut Mem, &mut [u8; PAGE_SIZE]),
+    Range { start, end }: Range<u32>,
     private: &impl Fn(u32) -> bool,
     want: u32,
     victims: &mut [Victim],
@@ -722,7 +721,6 @@ mod tests {
         pages
             .entries
             .insert(page, page_file_entry(3, PAGE_READWRITE));
-        let entry = pages.entry(page);
         assert!(page_file_in(
             &mut db,
             &mut io,
@@ -730,7 +728,6 @@ mod tests {
             &mut buf,
             &mut pages,
             page,
-            entry,
             &mut || false,
         ));
         let entry = pages.entry(page);
@@ -761,7 +758,6 @@ mod tests {
             &mut buf,
             &mut pages,
             page,
-            before,
             &mut || false,
         ));
         assert_eq!(
@@ -776,7 +772,6 @@ mod tests {
             &mut buf,
             &mut pages,
             page,
-            before,
             &mut || {
                 grants.set(1);
                 true
@@ -804,7 +799,6 @@ mod tests {
             &mut buf,
             &mut pages,
             page,
-            before,
             &mut || false,
         ));
         assert_eq!(pages.entry(page), before);
@@ -866,12 +860,8 @@ mod tests {
         let freed = relieve_pass(
             &mut db,
             &mut pages,
-            &mut io,
-            &mut mem,
-            &mut buf,
-            &mut writer,
-            USER_LOW,
-            base + 6 * PAGE,
+            (&mut writer, &mut io, &mut mem, &mut buf),
+            USER_LOW..base + 6 * PAGE,
             &private,
             100,
             &mut victims,
@@ -910,8 +900,6 @@ mod tests {
         pages.next = 40;
         for page in 0..4u32 {
             let va = base + page * PAGE;
-            let entry = pages.entry(va);
-            let before = entry;
             assert!(page_file_in(
                 &mut db,
                 &mut io,
@@ -919,7 +907,6 @@ mod tests {
                 &mut buf,
                 &mut pages,
                 va,
-                before,
                 &mut || false,
             ));
             let (frame, _) = vm::decode(pages.entry(va)).unwrap();
@@ -967,12 +954,8 @@ mod tests {
         let freed = relieve_pass(
             &mut db,
             &mut pages,
-            &mut io,
-            &mut mem,
-            &mut buf,
-            &mut writer,
-            USER_LOW,
-            base + 2 * PAGE,
+            (&mut writer, &mut io, &mut mem, &mut buf),
+            USER_LOW..base + 2 * PAGE,
             &|_| true,
             100,
             &mut victims,

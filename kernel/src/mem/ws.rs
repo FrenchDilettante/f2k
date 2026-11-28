@@ -16,6 +16,7 @@
 //! and memory's lists is the glue that consumes [`WorkingSet::trim_to`]'s selection.
 
 use super::paging::PAGE_SIZE;
+use crate::sync::field::field_ptr;
 
 /// The entry table's capacity: the most pages one working set tracks.
 pub const CAPACITY: usize = 1024;
@@ -113,17 +114,17 @@ impl WorkingSet {
     ///
     /// `ws` is valid for writes and aligned; its previous contents are overwritten, not dropped.
     pub unsafe fn write_empty(ws: *mut Self) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; the table is written element by element.
-        unsafe {
-            let entries = addr_of_mut!((*ws).entries) as *mut Option<WsEntry>;
-            for index in 0..CAPACITY {
-                entries.add(index).write(None);
-            }
-            addr_of_mut!((*ws).count).write(0);
-            addr_of_mut!((*ws).min).write(DEFAULT_MIN);
-            addr_of_mut!((*ws).max).write(DEFAULT_MAX);
+        let entries = field_ptr!(ws, Self, entries).cast::<Option<WsEntry>>();
+        for index in 0..CAPACITY {
+            // SAFETY: the caller's contract; the table is written element by element.
+            unsafe { entries.wrapping_add(index).write(None) };
         }
+        // SAFETY: the caller's contract, for each field.
+        unsafe { field_ptr!(ws, Self, count).write(0) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(ws, Self, min).write(DEFAULT_MIN) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(ws, Self, max).write(DEFAULT_MAX) };
     }
 
     /// Make the set the empty one with the default limits again, in place: the form for a

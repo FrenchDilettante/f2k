@@ -166,7 +166,8 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
         Some(slot)
     });
     let Some(slot) = slot else {
-        release(driver);
+        // SAFETY: the driver's block, just made and named by nothing (no slot took it).
+        unsafe { release(driver) };
         loader::unmap_driver_image(&image);
         return Err(STATUS_INSUFFICIENT_RESOURCES);
     };
@@ -295,7 +296,8 @@ fn forget_driver(slot: u16) {
         );
         return;
     }
-    release(driver.object);
+    // SAFETY: the driver's block, off the table and holding no device: nothing names it.
+    unsafe { release(driver.object) };
     loader::unmap_driver_image(&driver.image);
 }
 
@@ -331,7 +333,9 @@ fn unload(units: &[u16]) -> Result<(), NtStatus> {
 pub(super) fn run_unload(object: u32) {
     // SAFETY: the driver's object (see `at`) and its DriverUnload(DriverObject), which
     // `check_unload` found set.
-    let unload = unsafe { routine::<UnloadRoutine>(at::<DriverObject>(object).driver_unload) };
+    let address = unsafe { at::<DriverObject>(object) }.driver_unload;
+    // SAFETY: as above.
+    let unload = unsafe { routine::<UnloadRoutine>(address) };
     as_worker(|| unload(object));
     let slot = with_io(|io| {
         io.drivers

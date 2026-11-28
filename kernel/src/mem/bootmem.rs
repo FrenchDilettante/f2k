@@ -149,8 +149,9 @@ pub(crate) fn with_identity_bytes<R>(addr: u32, len: usize, read: impl FnOnce(&[
     }
     // SAFETY: `[addr, addr + len)` lies inside the boot identity window (cut above), where physical
     // memory reads at its own address: the boot reads loader memory only in `boot::memory`'s steps
-    // that run before the window's teardown. The single-threaded boot writes none of it while the
-    // slice, which `read` cannot keep, is borrowed (the frame database's releases write no frame).
+    // that run before the window's teardown, before the first thread and before any other processor
+    // starts, so nothing else runs to write it while the slice, which `read` cannot keep, is
+    // borrowed (and the frame database's releases write no frame).
     read(unsafe { core::slice::from_raw_parts(addr as *const u8, len) })
 }
 
@@ -242,10 +243,9 @@ fn map_database(placement: &DatabasePlacement) -> &'static mut [FrameEntry] {
     // for the kernel's lifetime, so nothing else ever writes them. The region is aligned for
     // entries (a page boundary). Zeroed first, every entry is a valid fresh one, and the slice,
     // made once, is the only reference to them.
-    unsafe {
-        entries.write_bytes(0, len);
-        core::slice::from_raw_parts_mut(entries, len)
-    }
+    unsafe { entries.write_bytes(0, len) };
+    // SAFETY: as above; every entry just zeroed.
+    unsafe { core::slice::from_raw_parts_mut(entries, len) }
 }
 
 /// The pages of physical memory: the usable frames the boot's memory picture describes, whatever

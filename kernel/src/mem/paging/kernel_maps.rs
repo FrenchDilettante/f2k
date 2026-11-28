@@ -156,7 +156,10 @@ fn map_kernel_page_pte_in(
     vaddr: u32,
     entry: Pte,
 ) {
-    assert!(vaddr % PAGE_SIZE == 0, "kernel address not page-aligned");
+    assert!(
+        vaddr.is_multiple_of(PAGE_SIZE),
+        "kernel address not page-aligned"
+    );
     assert!(entry.frame().is_page_aligned(), "frame not page-aligned");
     let window = directory_index(vaddr);
     assert!(
@@ -240,7 +243,10 @@ pub fn unmap_kernel_page(vaddr: u32) -> PhysAddr {
 /// The same window rules as [`map_kernel_page`], or nothing mapped at `vaddr`.
 #[cfg(target_arch = "x86")]
 pub(super) fn unmap_kernel_page_in(frames: &mut FrameDb, vaddr: u32) -> PhysAddr {
-    assert!(vaddr % PAGE_SIZE == 0, "kernel address not page-aligned");
+    assert!(
+        vaddr.is_multiple_of(PAGE_SIZE),
+        "kernel address not page-aligned"
+    );
     let window = directory_index(vaddr);
     assert!(
         vaddr >= KERNEL_BASE,

@@ -6,11 +6,12 @@ mod growth;
 mod placement;
 
 use core::marker::PhantomData;
-use core::ptr::{addr_of_mut, NonNull};
+use core::ptr::NonNull;
 
 pub use growth::{Chunk, Refused};
 
 use super::{pages_of, ChunkDir, Codec, EmptyDir, Full, Match, Paged, Pages, Record, PAGE};
+use crate::sync::field::field_ptr;
 
 /// How many slots of `T` a page holds: the `PER` of a pool whose chunk is one page.
 pub const fn per_page<T>() -> usize {
@@ -157,9 +158,21 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
 
     /// Slot `index`'s uniqueness count and state.
     fn meta(&self, index: u32) -> (u16, State) {
-        let slot = self.at(index);
         // SAFETY: a made chunk's slot, written whole; its meta is the pool's alone.
-        unsafe { ((*slot).uniq, (*slot).state) }
+        unsafe { Self::meta_at(self.at(index)) }
+    }
+
+    /// The uniqueness count and state of the slot at `slot`, read field by field.
+    ///
+    /// # Safety
+    ///
+    /// `slot` is a made chunk's slot, written whole, whose meta nothing changes meanwhile.
+    unsafe fn meta_at(slot: *mut Slot<T>) -> (u16, State) {
+        // SAFETY: the caller's contract.
+        let uniq = unsafe { (*slot).uniq };
+        // SAFETY: as above.
+        let state = unsafe { (*slot).state };
+        (uniq, state)
     }
 
     fn set_uniq(&mut self, index: u32, uniq: u16) {
@@ -196,8 +209,8 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
             return None;
         }
         let slot = self.slot(index)?;
-        // SAFETY: a made chunk's slot, written whole; only the meta is read.
-        let (uniq, current) = unsafe { ((*slot.as_ptr()).uniq, (*slot.as_ptr()).state) };
+        // SAFETY: a made chunk's slot, written whole; `&self` keeps the pool's changes away.
+        let (uniq, current) = unsafe { Self::meta_at(slot.as_ptr()) };
         let matches = match wanted {
             Match::Exact(asked) => asked == uniq,
             Match::Any => true,
@@ -238,8 +251,8 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
             return None;
         }
         let slot = self.slot(index)?;
-        // SAFETY: a made chunk's slot, written whole; only the meta is read.
-        let (uniq, state) = unsafe { ((*slot.as_ptr()).uniq, (*slot.as_ptr()).state) };
+        // SAFETY: a made chunk's slot, written whole; `&self` keeps the pool's changes away.
+        let (uniq, state) = unsafe { Self::meta_at(slot.as_ptr()) };
         (state == State::Live).then(|| C::encode(index, uniq))
     }
 
@@ -277,7 +290,9 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
         (start.max(C::RESERVED_LOW)..self.high).filter_map(move |index| {
             let slot = self.slot(index)?.as_ptr();
             // SAFETY: a made chunk's slot, written whole; `&self` keeps the pool's changes away.
-            let (uniq, state, value) = unsafe { ((*slot).uniq, (*slot).state, &(*slot).value) };
+            let (uniq, state) = unsafe { Self::meta_at(slot) };
+            // SAFETY: as above, for the record.
+            let value = unsafe { &(*slot).value };
             (state == State::Live).then(|| (C::encode(index, uniq), value))
         })
     }
@@ -287,9 +302,12 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
         let this = &*self;
         (C::RESERVED_LOW..self.high).filter_map(move |index| {
             let slot = this.slot(index)?.as_ptr();
+            // SAFETY: a made chunk's slot, written whole; the exclusive borrow of the pool keeps
+            // its changes away.
+            let (uniq, state) = unsafe { Self::meta_at(slot) };
             // SAFETY: each index is visited once, so the records are distinct, and the exclusive
             // borrow of the pool lasts as long as the iterator.
-            let (uniq, state, value) = unsafe { ((*slot).uniq, (*slot).state, &mut (*slot).value) };
+            let value = unsafe { &mut (*slot).value };
             (state == State::Live).then(|| (C::encode(index, uniq), value))
         })
     }
@@ -346,8 +364,8 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
     /// while the owner changes it.
     pub fn address_in(chunks: &impl ChunkDir, index: u32) -> Option<NonNull<T>> {
         let slot = Self::slot_in(chunks, index)?;
-        // SAFETY: a made chunk's slot; only the address is taken.
-        Some(unsafe { NonNull::new_unchecked(addr_of_mut!((*slot.as_ptr()).value)) })
+        // SAFETY: a field of a slot, which is not null, so neither is it.
+        Some(unsafe { NonNull::new_unchecked(field_ptr!(slot.as_ptr(), Slot<T>, value)) })
     }
 
     /// The live slots.

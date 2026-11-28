@@ -129,12 +129,7 @@ pub fn init() {
     let pool = &mut ARENA_POOL.take().0;
     with_io(|io| io.heap = Some(KernelHeap::new(pool)));
     LOAD_LOCK.init();
-    {
-        let _masked = crate::pcr::pcr().mask_guard();
-        // SAFETY: the one direct reach into the event (see the `Sync` impl): nothing waits on
-        // it or sets it yet, and interrupts are masked for the reference's life.
-        unsafe { (*FREED.0.get()).init() };
-    }
+    FREED.init();
 }
 
 /// A zeroed block of the arena: its address.
@@ -152,13 +147,16 @@ pub(super) fn allocate(bytes: usize) -> Option<u32> {
 }
 
 /// A block of the arena given back.
-pub(super) fn release(address: u32) {
+///
+/// # Safety
+///
+/// `address` is a block [`allocate`] handed out, not given back since, which nothing uses again.
+pub(super) unsafe fn release(address: u32) {
     let at = NonNull::new(address as usize as *mut u8).expect("a block's address");
     with_io(|io| {
-        io.heap
-            .as_mut()
-            .expect("the I/O manager is started")
-            .dealloc(at)
+        let heap = io.heap.as_mut().expect("the I/O manager is started");
+        // SAFETY: the caller's contract.
+        unsafe { heap.dealloc(at) }
     });
 }
 
@@ -188,7 +186,7 @@ pub fn counted(address: u32) -> &'static [u16] {
         return &[];
     }
     // SAFETY: a driver's UNICODE_STRING (see `at`).
-    let string = unsafe { *at::<UnicodeString>(address) };
+    let string = *unsafe { at::<UnicodeString>(address) };
     units_at(string.buffer, usize::from(string.length) / 2)
 }
 
@@ -198,8 +196,9 @@ pub fn terminated(address: u32) -> &'static [u16] {
         return &[];
     }
     let mut count = 0;
+    let units = address as usize as *const u16;
     // SAFETY: a driver's string (see `at`), read up to its NUL.
-    while count < 0x7FFF && unsafe { *(address as usize as *const u16).add(count) } != 0 {
+    while count < 0x7FFF && unsafe { units.wrapping_add(count).read() } != 0 {
         count += 1;
     }
     units_at(address, count)
@@ -211,12 +210,13 @@ pub fn bytes_terminated(address: u32) -> &'static [u8] {
         return &[];
     }
     let mut count = 0;
+    let bytes = address as usize as *const u8;
     // SAFETY: a driver's string (see `at`), read up to its NUL.
-    while count < 0xFFF && unsafe { *(address as usize as *const u8).add(count) } != 0 {
+    while count < 0xFFF && unsafe { bytes.wrapping_add(count).read() } != 0 {
         count += 1;
     }
     // SAFETY: the bytes just read.
-    unsafe { core::slice::from_raw_parts(address as usize as *const u8, count) }
+    unsafe { core::slice::from_raw_parts(bytes, count) }
 }
 
 /// Copy `units` to `address`, and make the UNICODE_STRING at `string` count them (`room`
@@ -224,11 +224,12 @@ pub fn bytes_terminated(address: u32) -> &'static [u8] {
 pub(super) fn place_string(string: u32, address: u32, units: &[u16], room: usize) {
     // SAFETY: both are the caller's block (see `at`), the units' room inside it.
     unsafe {
-        core::ptr::copy_nonoverlapping(units.as_ptr(), address as usize as *mut u16, units.len());
-        *at::<UnicodeString>(string) = UnicodeString {
-            length: (units.len() * 2) as u16,
-            maximum_length: room as u16,
-            buffer: address,
-        };
-    }
+        core::ptr::copy_nonoverlapping(units.as_ptr(), address as usize as *mut u16, units.len())
+    };
+    // SAFETY: as above.
+    *unsafe { at::<UnicodeString>(string) } = UnicodeString {
+        length: (units.len() * 2) as u16,
+        maximum_length: room as u16,
+        buffer: address,
+    };
 }

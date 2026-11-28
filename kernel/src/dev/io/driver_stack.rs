@@ -1,12 +1,9 @@
 //! The stacks the drivers' code runs on, and the switch onto them.
 
-use core::cell::UnsafeCell;
-use core::ptr::NonNull;
-
 use super::*;
 use crate::level;
-use crate::sched::event::{Event, EventKind};
-use crate::sched::wait::{WaitReason, WaitableId};
+use crate::sched::event::WorkEvent;
+use crate::sched::wait::WaitReason;
 use crate::sync::SyncCell;
 
 /// A drivers' stack: 64 KiB of kernel memory. A 32 KiB kernel stack under a system service's
@@ -20,30 +17,9 @@ struct DriverStack([u8; DRIVER_STACK]);
 static STACKS: SyncCell<[DriverStack; DRIVER_STACKS]> =
     SyncCell::new([const { DriverStack([0; DRIVER_STACK]) }; DRIVER_STACKS]);
 
-/// The event a thread waiting for a free stack waits on, set as each is given up.
-// An event embedded in a static: named by its header's address (`WaitableId::Embedded`), and
-// reached only through the dispatcher once named.
-pub(super) struct StackFreed(pub(super) UnsafeCell<Event>);
-
-// SAFETY: one processor. The event is touched directly once, by `init` at boot, before any
-// driver's call; from then on only the dispatcher reaches its header, by its address,
-// serialized at the dispatch level.
-unsafe impl Sync for StackFreed {}
-
-pub(super) static FREED: StackFreed = StackFreed(UnsafeCell::new(Event::new(
-    EventKind::Synchronization,
-    false,
-)));
-
-impl StackFreed {
-    /// The event's name: its header's address. No reference to the event is formed.
-    fn id(&self) -> WaitableId {
-        // SAFETY: a projection inside the static's own cell: it computes the header's address
-        // and reads nothing.
-        let header = unsafe { core::ptr::addr_of_mut!((*self.0.get()).waitable) };
-        WaitableId::Embedded(NonNull::new(header).expect("a static is not null"))
-    }
-}
+/// The event a thread waiting for a free stack waits on, set as each is given up: named at boot
+/// ([`super::init`]), before any driver's call, then reached only through the dispatcher.
+pub(super) static FREED: WorkEvent = WorkEvent::new();
 
 /// Run `body` on a drivers' stack of the running thread's own, inside a critical region,
 /// waiting while every stack is taken; at once when already on one (a driver's call back). No

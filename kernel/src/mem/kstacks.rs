@@ -496,18 +496,23 @@ pub fn smoke() {
     // table: the processor walks that directory's own entry for the stack's window.
     let (low, high) = (stack.limit() as *mut u32, (stack.top() - 4) as *mut u32);
     let seen = raised::<High, _>(|_| {
-        // SAFETY: the stack is mapped in every directory (the check above) and no thread runs on
-        // it; interrupts are masked, so nothing runs in the early directory but these accesses.
-        unsafe {
-            low.write_volatile(0xF2C5_0000);
-            high.write_volatile(0xF2C5_FFFF);
-            let home = paging::current_directory_phys();
-            paging::activate_address_space(early);
-            let words = (low.read_volatile(), high.read_volatile());
-            high.write_volatile(0xF2C5_1111);
-            paging::activate_address_space(home);
-            (words, high.read_volatile())
-        }
+        // SAFETY: the stack is mapped in every directory (the check above), the early one too,
+        // and no thread runs on it. The early directory is loaded in this processor's own CR3,
+        // and with interrupts masked here nothing else runs on this processor meanwhile.
+        unsafe { low.write_volatile(0xF2C5_0000) };
+        // SAFETY: as above.
+        unsafe { high.write_volatile(0xF2C5_FFFF) };
+        let home = paging::current_directory_phys();
+        paging::activate_address_space(early);
+        // SAFETY: as above.
+        let words = (unsafe { low.read_volatile() }, unsafe {
+            high.read_volatile()
+        });
+        // SAFETY: as above.
+        unsafe { high.write_volatile(0xF2C5_1111) };
+        paging::activate_address_space(home);
+        // SAFETY: as above.
+        (words, unsafe { high.read_volatile() })
     });
     crate::klog!(
         Debug,

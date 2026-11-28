@@ -46,33 +46,6 @@ pub struct DeviceNode {
     pub bars: [Bar; 6],
 }
 
-impl DeviceNode {
-    pub const fn new(
-        bus: Bus,
-        address: BusAddress,
-        vendor: u16,
-        device: u16,
-        class_code: u32,
-        revision: u8,
-        interrupt_pin: u8,
-        interrupt: Option<Interrupt>,
-        bars: [Bar; 6],
-    ) -> Self {
-        DeviceNode {
-            id: NodeId(0),
-            bus,
-            address,
-            vendor,
-            device,
-            class_code,
-            revision,
-            interrupt_pin,
-            interrupt,
-            bars,
-        }
-    }
-}
-
 /// A node's id: its index in the registry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NodeId(pub u16);
@@ -80,21 +53,24 @@ pub struct NodeId(pub u16);
 /// The registry's capacity, matching the PCI scan table's.
 pub const MAX_NODES: usize = pci::MAX_DEVICES;
 
-const EMPTY_NODE: DeviceNode = DeviceNode::new(
-    Bus::Pci,
-    BusAddress {
+/// No device: a free entry, and the fields a new node leaves as they are (its id, which the
+/// registry sets).
+const EMPTY_NODE: DeviceNode = DeviceNode {
+    id: NodeId(0),
+    bus: Bus::Pci,
+    address: BusAddress {
         bus: 0,
         dev: 0,
         func: 0,
     },
-    0,
-    0,
-    0,
-    0,
-    0,
-    None,
-    [Bar::None; 6],
-);
+    vendor: 0,
+    device: 0,
+    class_code: 0,
+    revision: 0,
+    interrupt_pin: 0,
+    interrupt: None,
+    bars: [Bar::None; 6],
+};
 
 /// The device tree: a fixed-capacity table of nodes (no allocator at this layer).
 pub struct Nodes {
@@ -134,21 +110,22 @@ impl Nodes {
     ) {
         for d in devices {
             let interrupt = routing::route_interrupt(routes, d.bus, d.dev, d.func, d.interrupt_pin);
-            self.push(DeviceNode::new(
-                Bus::Pci,
-                BusAddress {
+            self.push(DeviceNode {
+                bus: Bus::Pci,
+                address: BusAddress {
                     bus: d.bus,
                     dev: d.dev,
                     func: d.func,
                 },
-                d.vendor,
-                d.device,
-                d.class_code,
-                d.revision,
-                d.interrupt_pin,
+                vendor: d.vendor,
+                device: d.device,
+                class_code: d.class_code,
+                revision: d.revision,
+                interrupt_pin: d.interrupt_pin,
                 interrupt,
-                d.bars,
-            ));
+                bars: d.bars,
+                ..EMPTY_NODE
+            });
         }
     }
 
