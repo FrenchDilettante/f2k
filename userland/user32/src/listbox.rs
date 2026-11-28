@@ -1,93 +1,89 @@
 //! The ListBox control: the class user32 registers in every process
-//! ([`crate::class::register_system_classes`]), its procedure here in its two forms
-//! ([`list_box_proc_w`], [`list_box_proc_a`]), as Windows 2000's user32 runs it; and the calls
-//! over it, DlgDirListA/W, DlgDirSelectExA/W and GetListBoxInfo.
+//! ([`crate::class::register_system_classes`]), its procedure in two forms ([`list_box_proc_w`],
+//! [`list_box_proc_a`]) as Windows 2000's user32 runs it, and DlgDirListA/W, DlgDirSelectExA/W and
+//! GetListBoxInfo.
 //!
-//! A list box's state is a fixed local block of its own ([`State`], Windows 2000's LBIV), found by
-//! its window in a table of the process's ([`kept`], over [`crate::records`]), as an edit's is (its
-//! window can be gone before its WM_NCDESTROY reaches the procedure). Its items are a fixed local
-//! block of [`Item`] records, grown as items come (LB_INITSTORAGE grows it ahead); an item's text
-//! is a fixed block of its UTF-16 units of its own, NUL-terminated (an ANSI list box's too,
-//! converted where a narrow message reads or writes it). No step locks a block, so the last error
-//! is left as it was (the listbox capture's err=- after each message that succeeds).
+//! A list box's state is a fixed local block ([`State`], Windows 2000's LBIV), found by its window
+//! in a process table ([`kept`], over [`crate::records`]), as an edit's is (the window can be gone
+//! before WM_NCDESTROY reaches the procedure). Its items are a fixed local block of [`Item`]
+//! records, grown as items come (LB_INITSTORAGE grows it ahead); an item's text is a fixed block of
+//! its UTF-16 units, NUL-terminated (an ANSI list box's too, converted where a narrow message reads
+//! or writes it). No step locks a block, so the last error is left as it was (the listbox
+//! capture's err=- after each message that succeeds).
 //!
-//! What it holds, as the creation's style sets it (a later SetWindowLong leaves the kind as it
-//! was, as Windows 2000's keeps it in the LBIV): strings (a list box that is not owner-drawn, or
-//! LBS_HASSTRINGS), or for an owner-drawn list box without LBS_HASSTRINGS a value for each item
-//! (LB_ADDSTRING's lParam, which LB_GETTEXT copies out as four bytes); LBS_NODATA's items hold
-//! nothing (LB_SETCOUNT). LBS_SORT puts LB_ADDSTRING's strings in order (CompareStringW in the
-//! list box's locale, ignoring case, as Windows 2000's Compare: the shorter of two strings equal
-//! as far as it goes first), an owner-drawn list box's values through WM_COMPAREITEM;
-//! LB_INSERTSTRING never sorts. As the listbox capture shows Windows 2000's:
+//! The creation's style sets what it holds (a later SetWindowLong leaves it, as Windows 2000's
+//! LBIV keeps it): strings (not owner-drawn, or LBS_HASSTRINGS); for an owner-drawn list box
+//! without LBS_HASSTRINGS a value per item (LB_ADDSTRING's lParam, which LB_GETTEXT copies out as
+//! four bytes); for LBS_NODATA nothing (LB_SETCOUNT). LBS_SORT orders LB_ADDSTRING's strings
+//! (CompareStringW in the list box's locale, ignoring case, as Windows 2000's Compare: of two
+//! strings equal as far as the shorter goes, the shorter first), an owner-drawn list box's values
+//! through WM_COMPAREITEM; LB_INSERTSTRING never sorts. As the listbox capture shows Windows
+//! 2000's:
 //!
 //! - an index past the items is LB_ERR with ERROR_INVALID_INDEX for LB_INSERTSTRING (whose -1 is
 //!   the end), LB_DELETESTRING, LB_GETTEXT, LB_GETTEXTLEN, LB_GETITEMDATA, LB_SETITEMDATA,
-//!   LB_SETTOPINDEX and LB_GETITEMRECT; LB_SETCURSEL's is LB_ERR with no error and the selection
-//!   kept (-1 clears it, and answers LB_ERR too); LB_GETSEL's LB_ERR with no error;
+//!   LB_SETTOPINDEX and LB_GETITEMRECT; for LB_SETCURSEL LB_ERR with no error, the selection kept
+//!   (-1 clears it and answers LB_ERR too); for LB_GETSEL LB_ERR with no error;
 //! - LB_FINDSTRING finds the first item from the one after wParam's, round the end, whose text
 //!   starts with lParam's (ignoring case), LB_FINDSTRINGEXACT the one whose text is lParam's;
-//!   LB_SELECTSTRING selects LB_FINDSTRING's item; an owner-drawn list box without strings finds
-//!   the item whose value is lParam;
+//!   LB_SELECTSTRING selects LB_FINDSTRING's item; without strings the item whose value is lParam;
 //! - LB_SETITEMDATA answers TRUE; LB_RESETCONTENT and LB_SETITEMHEIGHT 0; LB_DELETESTRING the items
 //!   left;
-//! - LB_GETITEMHEIGHT of a list box whose items are one height answers it whatever the index: the
-//!   font's (the System font's with none), or the parent's WM_MEASUREITEM answer for an
-//!   LBS_OWNERDRAWFIXED list box, which it sends once at its creation (itemHeight the font's); an
-//!   LBS_OWNERDRAWVARIABLE list box sends WM_MEASUREITEM for each item it takes, and keeps each
-//!   item's height; LB_SETITEMHEIGHT refuses a height past 255 (LB_ERR, ERROR_INVALID_PARAMETER);
-//! - LB_GETITEMRECT answers whether the item shows, its rectangle filled either way (above the top
-//!   index a negative one);
+//! - LB_GETITEMHEIGHT, items all one height, answers it whatever the index: the font's (the System
+//!   font's with none), or for LBS_OWNERDRAWFIXED the parent's WM_MEASUREITEM answer, sent once at
+//!   creation (itemHeight the font's); LBS_OWNERDRAWVARIABLE sends WM_MEASUREITEM per item taken
+//!   and keeps each height; LB_SETITEMHEIGHT refuses a height past 255 (LB_ERR,
+//!   ERROR_INVALID_PARAMETER);
+//! - LB_GETITEMRECT answers whether the item shows, its rectangle filled either way (negative above
+//!   the top index);
 //! - a single-selection list box answers LB_ERR to LB_SETSEL (ERROR_INVALID_PARAMETER),
 //!   LB_SELITEMRANGE (ERROR_INVALID_INDEX), LB_SELITEMRANGEEX (ERROR_INVALID_LB_MESSAGE),
 //!   LB_GETSELCOUNT and LB_GETSELITEMS (no error); a multiple-selection one (LBS_MULTIPLESEL or
-//!   LBS_EXTENDEDSEL) LB_ERR to LB_SETCURSEL, and its LB_GETCURSEL is its caret's item; LB_SETSEL
-//!   of -1 sets every item and leaves the caret, of an item moves the caret there, past the items
-//!   LB_ERR with ERROR_INVALID_PARAMETER; LB_SELITEMRANGEEX with its first index past its last
-//!   deselects the range;
-//! - WM_DELETEITEM goes to the parent for each LB_DELETESTRING (whatever the kind: its value), and
-//!   for each item of an owner-drawn list box when LB_RESETCONTENT or the destruction removes them
-//!   all (the last first);
+//!   LBS_EXTENDEDSEL) LB_ERR to LB_SETCURSEL, its LB_GETCURSEL the caret's item; LB_SETSEL of -1
+//!   sets every item and leaves the caret, of an item moves the caret there, past the items LB_ERR
+//!   with ERROR_INVALID_PARAMETER; LB_SELITEMRANGEEX with its first index past its last deselects;
+//! - WM_DELETEITEM goes to the parent for each LB_DELETESTRING (any kind: its value), and for each
+//!   item of an owner-drawn list box that LB_RESETCONTENT or the destruction removes (the last
+//!   first);
 //! - nothing a message changes is notified: LBN_SELCHANGE (with LBS_NOTIFY) follows the keys and
 //!   the mouse alone, LBN_DBLCLK a double click; LBN_SETFOCUS and LBN_KILLFOCUS go whatever the
 //!   style;
-//! - an owner-drawn list box's paint is WM_DRAWITEM (ODA_DRAWENTIRE) for each item it shows; a
-//!   selection a message changes is drawn at once, WM_DRAWITEM with ODA_SELECT for the item left
-//!   and the one selected; LB_DELETESTRING redraws the items from the one it removed;
-//! - LB_DIR lists the files (and with DDL_DIRECTORY, after them, the directories, "[name]", and
-//!   with DDL_DRIVES the drives, "[-x-]") its pattern finds, answering the last one's index and
-//!   leaving FindNextFileW's ERROR_NO_MORE_FILES; a pattern that finds nothing is LB_ERR with
-//!   FindFirstFileW's error; LB_INITSTORAGE grows the items' block ahead (the items it can hold
-//!   answered), LB_ERRSPACE with ERROR_NOT_ENOUGH_MEMORY when it cannot;
-//! - LB_GETLISTBOXINFO answers the items per column of an LBS_MULTICOLUMN list box, 0 for another;
+//! - an owner-drawn list box paints with WM_DRAWITEM (ODA_DRAWENTIRE) for each item shown; a
+//!   selection a message changes is drawn at once, ODA_SELECT for the item left and the one
+//!   selected; LB_DELETESTRING redraws from the item removed;
+//! - LB_DIR lists the files its pattern finds (with DDL_DIRECTORY then the directories, "[name]";
+//!   with DDL_DRIVES the drives, "[-x-]"), answering the last one's index and leaving
+//!   FindNextFileW's ERROR_NO_MORE_FILES; a pattern that finds nothing is LB_ERR with
+//!   FindFirstFileW's error; LB_INITSTORAGE grows the items' block ahead (answering the items it
+//!   holds), LB_ERRSPACE with ERROR_NOT_ENOUGH_MEMORY when it cannot;
+//! - LB_GETLISTBOXINFO answers the items per column of an LBS_MULTICOLUMN list box, else 0;
 //! - WM_GETDLGCODE is DLGC_WANTARROWS | DLGC_WANTCHARS.
 //!
-//! The keys: the arrows step the caret (Left and Right as Up and Down but in an LBS_MULTICOLUMN
-//! list box, where they step a column), PgUp and PgDn a page less an item, Home and End to the
-//! ends, the list scrolled to show the caret; a single-selection list box with no selection takes
-//! the caret's item for the first arrow; the selection follows the caret but in an
-//! LBS_MULTIPLESEL list box, where Space toggles the caret's item (LBS_EXTENDEDSEL: Shift extends
-//! from the anchor, Ctrl moves the caret alone, Ctrl+Space toggles); LBN_SELCHANGE follows each
-//! change of the caret or the selection. A character selects the next item (round the end) whose
-//! text starts with it. LBS_WANTKEYBOARDINPUT asks the parent first (WM_VKEYTOITEM, WM_CHARTOITEM:
-//! -2 done, -1 the list box's own handling, an index the item to go to). The mouse: a press takes
-//! the focus and the capture and selects the item under it (as the keys do, Shift and Ctrl for
-//! LBS_EXTENDEDSEL), a move under the capture follows, the release lets the capture go; a double
-//! click is LBN_DBLCLK.
+//! The keys: the arrows step the caret (Left and Right as Up and Down, but a column in an
+//! LBS_MULTICOLUMN list box), PgUp and PgDn a page less an item, Home and End to the ends, the list
+//! scrolled to show the caret; a single-selection list box with no selection takes the caret's
+//! item for the first arrow. The selection follows the caret but in LBS_MULTIPLESEL, where Space
+//! toggles the caret's item (LBS_EXTENDEDSEL: Shift extends from the anchor, Ctrl moves the caret
+//! alone, Ctrl+Space toggles); LBN_SELCHANGE follows each change. A character selects the next
+//! item (round the end) whose text starts with it. LBS_WANTKEYBOARDINPUT asks the parent first
+//! (WM_VKEYTOITEM, WM_CHARTOITEM: -2 done, -1 the list box's own handling, an index the item to go
+//! to). The mouse: a press takes the focus and the capture and selects the item under it (Shift and
+//! Ctrl as the keys for LBS_EXTENDEDSEL), a move under the capture follows, the release lets the
+//! capture go; a double click is LBN_DBLCLK.
 //!
-//! The list box paints in WM_PAINT: its background with the brush its parent's
-//! WM_CTLCOLORLISTBOX answers, each item's text from two pixels in (in its font, WM_SETFONT's or
-//! the System font), a selected item in COLOR_HIGHLIGHT and COLOR_HIGHLIGHTTEXT, disabled text in
-//! COLOR_GRAYTEXT, the caret's item framed with DrawFocusRect while it has the focus. WS_VSCROLL
-//! (WS_HSCROLL for LBS_MULTICOLUMN) is its own scroll bar, set to the items and shown only when
-//! they do not all show (LBS_DISABLENOSCROLL: disabled instead); WM_VSCROLL, WM_HSCROLL and
-//! WM_MOUSEWHEEL scroll. Without LBS_NOINTEGRALHEIGHT a list box whose items are one height is cut
-//! to show whole items.
+//! WM_PAINT: the background in the brush the parent's WM_CTLCOLORLISTBOX answers, each item's text
+//! two pixels in (WM_SETFONT's font or the System font), a selected item in COLOR_HIGHLIGHT and
+//! COLOR_HIGHLIGHTTEXT, disabled text in COLOR_GRAYTEXT, the caret's item framed with DrawFocusRect
+//! while focused. WS_VSCROLL (WS_HSCROLL for LBS_MULTICOLUMN) is its own scroll bar, set to the
+//! items and shown only when they do not all show (LBS_DISABLENOSCROLL: disabled instead);
+//! WM_VSCROLL, WM_HSCROLL and WM_MOUSEWHEEL scroll. Without LBS_NOINTEGRALHEIGHT a list box whose
+//! items are one height is cut to show whole items.
 //!
-//! A combo box's list (LBS_COMBOBOX, the ComboLBox class: [`crate::combobox`]) is a list box whose
-//! notifications and owner-draw messages go to its combo box, which its creation's lpCreateParams
-//! names (or [`set_owner`]); its WS_BORDER stays a border. What is not served is
-//! logged once: LB_SETTABSTOPS' own stops (LBS_USETABSTOPS expands tabs at the default stops),
-//! LB_SETHORIZONTALEXTENT's sideways scroll, a mouse drag past the list's edge (no autoscroll).
+//! A combo box's list (LBS_COMBOBOX, the ComboLBox class: [`crate::combobox`]) sends its
+//! notifications and owner-draw messages to its combo box, which its creation's lpCreateParams
+//! names (or [`set_owner`]); its WS_BORDER stays a border. Logged once, not served: LB_SETTABSTOPS'
+//! own stops (LBS_USETABSTOPS expands tabs at the default stops), LB_SETHORIZONTALEXTENT's
+//! sideways scroll, a drag past the list's edge (no autoscroll).
 
 use rtl::display::{COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT};
 use rtl::edge::{InStr, InWStr, OutBuf};
@@ -294,7 +290,7 @@ const MOST_HEIGHT: u32 = 255;
 /// The items the block first holds, and its least growth.
 const GROW: usize = 16;
 
-/// The list box's extra bytes: Windows 2000's hold the LBIV's address (F2K's state is in [`kept`]).
+/// The extra bytes: Windows 2000's hold the LBIV's address (F2K's state is in [`kept`]).
 pub const LISTBOX_EXTRA: i32 = 4;
 
 /// The cases logged in this process: a message, a style.
@@ -303,12 +299,10 @@ static LOGGED: rtl::stub::Logged<16> = rtl::stub::Logged::new();
 /// The control's procedure, as its log lines name it.
 const LISTBOX_PROC: rtl::stub::Entry = crate::stub::procedure("ListBoxWndProc");
 
-// --- The state
-// ---------------------------------------------------------------------------------------
+// --- The state -----------------------------------------------------------------------------------
 
-/// [`State::flags`]: the list box has the focus, holds the mouse's capture (a press being
-/// tracked), draws nothing (WM_SETREDRAW FALSE, LBS_NOREDRAW), is cutting itself to whole items,
-/// is tracking a double click's press.
+/// [`State::flags`]: focused, holding the capture (tracking a press), drawing nothing
+/// (WM_SETREDRAW FALSE, LBS_NOREDRAW), cutting itself to whole items, tracking a double click.
 const FOCUSED: u32 = 0x1;
 const CAPTURED: u32 = 0x2;
 const NO_REDRAW: u32 = 0x4;
@@ -323,8 +317,8 @@ struct State {
     items: usize,
     /// WM_SETFONT's font (0: the System font).
     font: usize,
-    /// The window its notifications and owner-draw messages go to: its parent (a combo box's
-    /// list: its combo box).
+    /// Where its notifications and owner-draw messages go: its parent (a combo box's list: the
+    /// combo box).
     owner: usize,
     count: u32,
     /// The first item shown (a column's first in an LBS_MULTICOLUMN list box).
@@ -348,8 +342,8 @@ struct State {
     style: u32,
 }
 
-// SAFETY: integers only, with no padding: three words first, then twelve 32-bit fields (an even
-// count, which ends at a word's boundary).
+// SAFETY: integers only, no padding: three words, then twelve 32-bit fields (an even count, ending
+// on a word boundary).
 unsafe impl Pod for State {}
 
 /// The kinds of owner-draw list box.
@@ -432,8 +426,7 @@ impl State {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Item {
-    /// Its text: a fixed local block of `length` units and a terminator (0: none, or an empty
-    /// string's).
+    /// Its text: a fixed local block of `length` units and a terminator (0: none, or empty).
     text: usize,
     /// Its value: LB_SETITEMDATA's, or an owner-drawn list box's item itself.
     data: usize,
@@ -475,17 +468,16 @@ mod kept {
     }
 }
 
-/// The fixed block `block` (a list box's state, its items, an item's text) as values of `T`; none
-/// for no block.
+/// The fixed block `block` (the state, the items, an item's text) as values of `T`; none for 0.
 fn fixed<T: Pod>(block: usize) -> Option<LocalFixed<T>> {
-    // SAFETY: the blocks a list box's state names, and the state block its window's record names,
-    // are its own fixed blocks, made LMEM_ZEROINIT or written whole before they are read, freed
-    // only once nothing names them; the value returned is read or written and dropped within one
-    // step of the list box's, which sends no message meanwhile, so no other value names the block.
+    // SAFETY: the state block and the blocks it names are the list box's own fixed blocks, made
+    // LMEM_ZEROINIT or written whole before being read, freed only once nothing names them; the
+    // value is used and dropped within one step, which sends no message meanwhile, so no other
+    // value names the block.
     unsafe { LocalFixed::new(block) }
 }
 
-/// The state of the list box `window`; none for a window this procedure keeps none for.
+/// The state of the list box `window`; none for a window with no state kept.
 fn load(window: usize) -> Option<State> {
     fixed::<State>(kept::block(window)?)?
         .as_slice()
@@ -507,14 +499,13 @@ pub fn is_list_box(window: usize) -> bool {
     kept::block(window).is_some()
 }
 
-/// Whether the list box `window` holds strings: whether a narrow caller's string messages reach
-/// its procedure converted (an owner-drawn list box's values are not strings).
+/// Whether the list box `window` holds strings, so a narrow caller's string messages reach it
+/// converted (an owner-drawn list box's values are not strings).
 pub fn holds_strings(window: usize) -> bool {
     load(window).is_some_and(|s| s.has_strings())
 }
 
-/// The window the list box `window`'s notifications go to set to `owner`: a combo box tells its
-/// list (LBS_COMBOBOX) so.
+/// The list box `window`'s notifications sent to `owner` from now on: a combo box's list's.
 pub fn set_owner(window: usize, owner: usize) {
     if let Some(mut s) = load(window) {
         s.owner = owner;
@@ -532,8 +523,7 @@ fn unserved(key: u32, what: &str, call: (usize, u32, u32, i32)) {
     crate::stub::message_once(&LOGGED, key, &LISTBOX_PROC, what, call);
 }
 
-// --- The items
-// ---------------------------------------------------------------------------------------
+// --- The items -----------------------------------------------------------------------------------
 
 /// The item at `index`; none past the items.
 fn item(s: &State, index: u32) -> Option<Item> {
@@ -603,8 +593,7 @@ fn reserve(s: &mut State, more: usize) -> bool {
     }
 }
 
-/// `value` put in at `index` (at most the count), the items after it moved on; false when the
-/// block has no room for it.
+/// `value` put in at `index` (at most the count), the items after it moved on; false for no room.
 fn insert_slot(s: &mut State, index: u32, value: Item) -> bool {
     if !reserve(s, 1) {
         return false;
@@ -632,8 +621,7 @@ fn remove_slot(s: &mut State, index: u32) -> Option<Item> {
     Some(taken)
 }
 
-/// A fixed block holding `units` and a terminator (0 for an empty string); none when there is no
-/// room.
+/// A fixed block holding `units` and a terminator (0 for an empty string); none for no room.
 fn keep_units(units: &[u16]) -> Option<usize> {
     if units.is_empty() {
         return Some(0);
@@ -662,8 +650,8 @@ fn free_item(value: &Item) {
     }
 }
 
-/// The text a message's lParam names (LB_ADDSTRING's, LB_FINDSTRING's...), in the narrow form for
-/// `ansi`, handed to `f` wide; none when its conversion found no room.
+/// The string a message's lParam names (narrow for `ansi`) handed to `f` wide; none when its
+/// conversion found no room.
 fn with_param_text<R>(lparam: i32, ansi: bool, f: impl FnOnce(&[u16]) -> R) -> Option<R> {
     if lparam == 0 {
         return Some(f(&[]));
@@ -685,8 +673,8 @@ fn with_param_text<R>(lparam: i32, ansi: bool, f: impl FnOnce(&[u16]) -> R) -> O
     Some(f(&units[..text.len()]))
 }
 
-/// `units` written into the buffer at `buffer` (narrow for `ansi`), terminated: the units (bytes)
-/// written before the terminator. The caller's buffer holds the text: LB_GETTEXTLEN's measure.
+/// `units` written terminated into `buffer` (narrow for `ansi`), which LB_GETTEXTLEN sized: the
+/// units (bytes) before the terminator.
 fn put_text(buffer: i32, ansi: bool, units: &[u16]) -> i32 {
     if buffer == 0 {
         return LB_ERR;
@@ -705,9 +693,8 @@ fn put_text(buffer: i32, ansi: bool, units: &[u16]) -> i32 {
     units.len() as i32
 }
 
-/// The order of two strings as Windows 2000's list box compares them: CompareStringW over the
-/// length of the shorter, ignoring case, in the list box's locale; two strings equal that far
-/// ordered by their lengths.
+/// Two strings' order as Windows 2000's list box compares them: CompareStringW over the shorter's
+/// length, ignoring case, in the list box's locale; then by length.
 fn compare(locale: u32, a: &[u16], b: &[u16]) -> core::cmp::Ordering {
     use core::cmp::Ordering;
     let shorter = a.len().min(b.len());
@@ -729,8 +716,7 @@ fn equals(locale: u32, text: &[u16], whole: &[u16]) -> bool {
     imports::compare_string(locale, NORM_IGNORECASE, text, whole) == 2
 }
 
-// --- The parent's messages
-// ---------------------------------------------------------------------------
+// --- The parent's messages -----------------------------------------------------------------------
 
 /// MEASUREITEMSTRUCT (winuser.h's), as WM_MEASUREITEM's lParam names it.
 #[repr(C)]
@@ -793,9 +779,8 @@ fn id_of(window: usize, s: &State) -> u32 {
     window::window_data(window).map_or(s.id, |data| data.id)
 }
 
-/// `message` with the structure `value` sent to the list box's owner, wParam its id: the owner's
-/// answer (0 for no owner). The structure lives on this frame for the send, which is the
-/// procedure's own call.
+/// `message` with the structure `value` sent to the owner, wParam the id: its answer (0 for no
+/// owner). The structure lives on the caller's frame for the send.
 fn to_owner<T>(window: usize, message: u32, value: &mut T) -> i32 {
     let Some(s) = load(window) else {
         return 0;
@@ -812,8 +797,7 @@ fn to_owner<T>(window: usize, message: u32, value: &mut T) -> i32 {
     .unwrap_or(0)
 }
 
-/// The notification `code` sent to the list box's owner (WM_COMMAND: its id and the code, the list
-/// box's handle).
+/// The notification `code` sent to the owner (WM_COMMAND: the id and the code, the handle).
 fn notify(window: usize, code: u32) {
     let Some(s) = load(window) else {
         return;
@@ -830,8 +814,7 @@ fn notify(window: usize, code: u32) {
     );
 }
 
-/// The notification `code`, sent only for an LBS_NOTIFY list box (LBN_SELCHANGE, LBN_DBLCLK,
-/// LBN_SELCANCEL).
+/// The notification `code`, sent only by an LBS_NOTIFY list box.
 fn notify_if_asked(window: usize, code: u32) {
     if load(window).is_some_and(|s| s.notifies()) {
         notify(window, code);
@@ -853,8 +836,8 @@ fn delete_item_message(window: usize, index: u32, data: usize) {
     to_owner(window, WM_DELETEITEM, &mut item);
 }
 
-/// WM_MEASUREITEM for the item `index` (its value or string `data`; the whole list box's height
-/// for an LBS_OWNERDRAWFIXED one) sent to the owner: the height it answers.
+/// WM_MEASUREITEM for the item `index` (its value or string `data`; for LBS_OWNERDRAWFIXED all
+/// items) sent to the owner: the height it answers.
 fn measure(window: usize, index: u32, data: usize) -> u32 {
     let Some(s) = load(window) else {
         return 0;
@@ -872,8 +855,7 @@ fn measure(window: usize, index: u32, data: usize) -> u32 {
     item.item_height
 }
 
-/// WM_COMPAREITEM of the values `a` (a new item) and `b` (the item `index`) sent to the owner: its
-/// answer's order.
+/// WM_COMPAREITEM of `a` (a new item's value) and `b` (the item `index`'s): the owner's order.
 fn compare_items(window: usize, a: usize, index: u32, b: usize) -> core::cmp::Ordering {
     let Some(s) = load(window) else {
         return core::cmp::Ordering::Equal;
@@ -891,8 +873,7 @@ fn compare_items(window: usize, a: usize, index: u32, b: usize) -> core::cmp::Or
     to_owner(window, WM_COMPAREITEM, &mut item).cmp(&0)
 }
 
-// --- The geometry
-// ------------------------------------------------------------------------------------
+// --- The geometry --------------------------------------------------------------------------------
 
 /// The list box's client area (its origin (0, 0)).
 fn client(window: usize) -> Rect {
@@ -1007,8 +988,8 @@ fn most_top(window: usize, s: &State) -> u32 {
     }
 }
 
-/// The item under the client point (`x`, `y`), and whether the point is past the items (outside
-/// the client area, or below the last item): the nearest item then.
+/// The item under the client point (`x`, `y`), or the nearest one and true when the point is past
+/// the items (outside the client area, or below the last item).
 fn item_at(window: usize, s: &State, x: i32, y: i32) -> (u32, bool) {
     if s.count == 0 {
         return (0, true);
@@ -1047,12 +1028,11 @@ fn item_at(window: usize, s: &State, x: i32, y: i32) -> (u32, bool) {
     }
 }
 
-// --- The scroll bars
-// ---------------------------------------------------------------------------------
+// --- The scroll bars -----------------------------------------------------------------------------
 
-/// The list box's own scroll bar set to its items: WS_VSCROLL's to the items and the top index,
-/// an LBS_MULTICOLUMN list box's WS_HSCROLL to its columns (hidden when everything shows, disabled
-/// with LBS_DISABLENOSCROLL).
+/// The list box's own scroll bar set: WS_VSCROLL's to the items and the top index, an
+/// LBS_MULTICOLUMN one's WS_HSCROLL to its columns (hidden when all show, disabled with
+/// LBS_DISABLENOSCROLL).
 fn update_scroll(window: usize) {
     let Some(s) = load(window) else {
         return;
@@ -1103,8 +1083,8 @@ fn update_scroll(window: usize) {
     unsafe { crate::scrollbar::set_scroll_info(window, bar, &info, 1) };
 }
 
-/// The top index set to `top` (kept to the items: a column's first in an LBS_MULTICOLUMN list box),
-/// the list box redrawn and its scroll bar set when it moved.
+/// The top index set to `top` (kept to the items; a column's first for LBS_MULTICOLUMN), the list
+/// box redrawn and its scroll bar set when it moved.
 fn set_top(window: usize, top: u32) {
     let Some(mut s) = load(window) else {
         return;
@@ -1158,8 +1138,7 @@ fn show_item(window: usize, index: u32) {
     }
 }
 
-// --- The drawing
-// -------------------------------------------------------------------------------------
+// --- The drawing ---------------------------------------------------------------------------------
 
 /// The whole client area to be repainted.
 fn invalidate(window: usize) {
@@ -1168,8 +1147,8 @@ fn invalidate(window: usize) {
     }
 }
 
-/// The client area from the item `index`'s top down to be repainted (all of it for an item above
-/// the top, or a multicolumn list box).
+/// The client area from the item `index`'s top down to be repainted (all of it above the top, or
+/// for LBS_MULTICOLUMN).
 fn invalidate_from(window: usize, index: u32) {
     let Some(s) = load(window) else {
         return;
@@ -1193,9 +1172,8 @@ fn draws(window: usize, s: &State) -> bool {
     s.flags & NO_REDRAW == 0 && window::is_window_visible(window) != 0
 }
 
-/// The list box's DC readied to draw: its font selected, its parent's WM_CTLCOLORLISTBOX sent
-/// (which sets the DC's colors): the brush it answered (the default procedure's for none), and the
-/// font it replaced.
+/// The DC readied: the font selected, the owner's WM_CTLCOLORLISTBOX sent (setting the colors).
+/// Answers the brush (the default procedure's for none) and the font replaced.
 fn ready_dc(window: usize, s: &State, dc: usize) -> (usize, Option<usize>) {
     let previous = (s.font != 0)
         .then(|| imports::select_object(dc, s.font))
@@ -1222,9 +1200,8 @@ fn is_selected(s: &State, index: u32) -> bool {
     }
 }
 
-/// The item `index` drawn into `dc` (readied, `brush` its background): an owner-drawn one by its
-/// owner (WM_DRAWITEM with `action`), another's text in the list box's colors, its focus rectangle
-/// when it has the caret and the list box the focus.
+/// The item `index` drawn into the readied `dc` over `brush`: an owner-drawn one by the owner
+/// (WM_DRAWITEM with `action`), else its text, with the focus rectangle on the focused caret.
 fn draw_item(window: usize, s: &State, dc: usize, brush: usize, index: u32, action: u32) {
     let rect = item_rect(window, s, index);
     let selected = is_selected(s, index);
@@ -1302,8 +1279,7 @@ fn draw_item(window: usize, s: &State, dc: usize, brush: usize, index: u32, acti
     }
 }
 
-/// What a step changed for the drawing: items to draw at once (each with its owner-draw action),
-/// or the whole list box to repaint.
+/// What a step changed: items to draw at once (each with its owner-draw action), or everything.
 struct Marks {
     items: [(u32, u32); 6],
     len: usize,
@@ -1333,8 +1309,8 @@ impl Marks {
     }
 }
 
-/// The marked items drawn at once in a DC of the list box's own (when it draws: shown, its redraw
-/// on), or the whole of it invalidated.
+/// The marked items drawn at once in the list box's own DC (when shown, its redraw on), or all of
+/// it invalidated.
 fn draw_marks(window: usize, marks: &Marks) {
     if marks.all {
         invalidate(window);
@@ -1371,8 +1347,8 @@ fn draw_marks(window: usize, marks: &Marks) {
     crate::dc::release_dc(window, dc);
 }
 
-/// WM_PAINT: each item the update region holds drawn (an owner-drawn one ODA_DRAWENTIRE), the rest
-/// of the client area in the background's brush, then an owner-drawn caret's focus (ODA_FOCUS).
+/// WM_PAINT: each item in the update region drawn (owner-drawn: ODA_DRAWENTIRE), the rest in the
+/// background brush, then an owner-drawn caret's focus (ODA_FOCUS).
 fn paint(window: usize) {
     let Some(painting) = paint::Painting::begin(window) else {
         return;
@@ -1422,11 +1398,10 @@ fn paint(window: usize) {
     }
 }
 
-// --- Adding and removing
-// -----------------------------------------------------------------------------
+// --- Adding and removing -------------------------------------------------------------------------
 
 /// Where LB_ADDSTRING puts `text` (`data` without strings) in a sorted list box: after the items
-/// that sort before it or equal it.
+/// sorting before or equal to it.
 fn sorted_place(window: usize, s: &State, text: &[u16], data: usize) -> u32 {
     let (mut low, mut high) = (0u32, s.count);
     while low < high {
@@ -1448,10 +1423,9 @@ fn sorted_place(window: usize, s: &State, text: &[u16], data: usize) -> u32 {
     low
 }
 
-/// An item put in at `index` (none: LB_ADDSTRING's place, sorted when LBS_SORT; -1 the end) from
-/// the message's lParam (`text` its string, wide): its index, or LB_ERR (ERROR_INVALID_INDEX) for
-/// an index past the end, LB_ERRSPACE (LBN_ERRSPACE sent) when there is no room. An
-/// LBS_OWNERDRAWVARIABLE list box measures it (WM_MEASUREITEM).
+/// An item put in at `index` (none: LB_ADDSTRING's place, sorted for LBS_SORT; -1: the end) from
+/// lParam (`text` its string, wide): its index, LB_ERR (ERROR_INVALID_INDEX) past the end, or
+/// LB_ERRSPACE (LBN_ERRSPACE sent) for no room. LBS_OWNERDRAWVARIABLE measures it.
 fn insert(window: usize, index: Option<i32>, text: &[u16], lparam: i32) -> i32 {
     let Some(s) = load(window) else {
         return LB_ERR;
@@ -1533,8 +1507,7 @@ fn insert(window: usize, index: Option<i32>, text: &[u16], lparam: i32) -> i32 {
     at as i32
 }
 
-/// The item `index` removed (WM_DELETEITEM sent first): the items left, or LB_ERR
-/// (ERROR_INVALID_INDEX) for no such item.
+/// The item `index` removed (WM_DELETEITEM first): the items left, or LB_ERR (ERROR_INVALID_INDEX).
 fn delete(window: usize, index: u32) -> i32 {
     let Some(s) = load(window) else {
         return LB_ERR;
@@ -1577,8 +1550,8 @@ fn delete(window: usize, index: u32) -> i32 {
     s.count as i32
 }
 
-/// Every item removed (WM_DELETEITEM sent for each of an owner-drawn list box's, the last first),
-/// the selection, the caret and the top index back to their start.
+/// Every item removed (owner-drawn: WM_DELETEITEM for each, the last first), the selection, the
+/// caret and the top index reset.
 fn remove_all(window: usize) {
     let Some(s) = load(window) else {
         return;
@@ -1614,11 +1587,10 @@ fn remove_all(window: usize) {
     store(window, &s);
 }
 
-// --- Finding
-// -----------------------------------------------------------------------------------------
+// --- Finding -------------------------------------------------------------------------------------
 
-/// The first item from the one after `start` (-1, or one past the items: from the first), round
-/// the end, that `matches`: its index, or LB_ERR.
+/// The first item after `start` (-1 or past the items: from the first), round the end, that
+/// `matches`: its index, or LB_ERR.
 fn find_from(s: &State, start: i32, mut matches: impl FnMut(u32, &Item) -> bool) -> i32 {
     if s.count == 0 {
         return LB_ERR;
@@ -1639,8 +1611,8 @@ fn find_from(s: &State, start: i32, mut matches: impl FnMut(u32, &Item) -> bool)
     LB_ERR
 }
 
-/// LB_FINDSTRING (`exact` false) and LB_FINDSTRINGEXACT: the item whose text starts with (is)
-/// `text`, or without strings whose value is lParam.
+/// LB_FINDSTRING and (`exact`) LB_FINDSTRINGEXACT: the item whose text starts with (is) `text`;
+/// without strings, whose value is lParam.
 fn find(window: usize, start: i32, text: &[u16], lparam: i32, exact: bool) -> i32 {
     let Some(s) = load(window) else {
         return LB_ERR;
@@ -1660,11 +1632,10 @@ fn find(window: usize, start: i32, text: &[u16], lparam: i32, exact: bool) -> i3
     })
 }
 
-// --- The selection
-// -----------------------------------------------------------------------------------
+// --- The selection -------------------------------------------------------------------------------
 
-/// A single-selection list box's selection moved to `index` (-1: none), the caret with it: the
-/// items left and taken drawn (ODA_SELECT), the list scrolled to show it; whether it changed.
+/// A single-selection list box's selection (and caret) moved to `index` (-1: none), both items
+/// drawn (ODA_SELECT), the list scrolled to show it; whether it changed.
 fn select_one(window: usize, index: i32) -> bool {
     let Some(mut s) = load(window) else {
         return false;
@@ -1697,8 +1668,8 @@ fn select_one(window: usize, index: i32) -> bool {
     old != index
 }
 
-/// A multiple-selection list box's items `from` to `to` (inclusive) selected or not: the ones that
-/// changed drawn; whether any did.
+/// A multiple-selection list box's items `from` to `to` (inclusive) set to `on`, the changed ones
+/// drawn; whether any changed.
 fn select_range(window: usize, from: u32, to: u32, on: bool) -> bool {
     let Some(s) = load(window) else {
         return false;
@@ -1723,8 +1694,8 @@ fn select_range(window: usize, from: u32, to: u32, on: bool) -> bool {
     changed
 }
 
-/// The caret moved to `index` (its old item and its new one redrawn while the list box has the
-/// focus), the list scrolled to show it unless `partial`; whether it moved.
+/// The caret moved to `index` (both items redrawn while focused), the list scrolled to show it
+/// unless `partial`; whether it moved.
 fn move_caret(window: usize, index: u32, partial: bool) -> bool {
     let Some(mut s) = load(window) else {
         return false;
@@ -1750,8 +1721,7 @@ fn move_caret(window: usize, index: u32, partial: bool) -> bool {
     true
 }
 
-/// The selected items' indices into the caller's array at `buffer` (as many as `room` holds): how
-/// many were written.
+/// The selected items' indices into the caller's array at `buffer` (at most `room`): how many.
 fn selected_items(s: &State, room: u32, buffer: i32) -> i32 {
     if buffer == 0 {
         return 0;
@@ -1768,17 +1738,15 @@ fn selected_items(s: &State, room: u32, buffer: i32) -> i32 {
     count as i32
 }
 
-// --- The keys and the mouse
-// --------------------------------------------------------------------------
+// --- The keys and the mouse ----------------------------------------------------------------------
 
 /// Whether the key `vk` is down.
 fn down(vk: u32) -> bool {
     crate::keyboard::get_key_state(vk as i32) < 0
 }
 
-/// The list box's selection taken to the item `target` (the caret's new place) as the keyboard or
-/// the mouse takes it (`toggle`: Space, a click in an LBS_MULTIPLESEL list box): see the module
-/// notes; whether the caret or the selection changed.
+/// The caret and selection taken to `target` as the keys or the mouse take them (`toggle`: Space,
+/// or an LBS_MULTIPLESEL click; see the module notes); whether either changed.
 fn go_to(window: usize, target: u32, toggle: bool) -> bool {
     let Some(s) = load(window) else {
         return false;
@@ -1945,9 +1913,8 @@ fn typed(window: usize, unit: u16) {
     }
 }
 
-/// A press (or a double click's, `double`) at the client point (`x`, `y`): the focus and the
-/// capture taken, the item under it selected (LBN_SELCHANGE when that changed anything), LBN_DBLCLK
-/// for a double click.
+/// A press (`double`: a double click's) at the client point (`x`, `y`): the focus and the capture
+/// taken, the item under it selected (LBN_SELCHANGE on a change), LBN_DBLCLK for `double`.
 fn press(window: usize, x: i32, y: i32, double: bool) {
     if crate::focus::get_focus() != window {
         crate::focus::set_focus(window);
@@ -1979,8 +1946,7 @@ fn press(window: usize, x: i32, y: i32, double: bool) {
     }
 }
 
-/// A move under the press's capture: the selection follows the item under it (a single-selection or
-/// LBS_EXTENDEDSEL list box's).
+/// A move under the capture: the selection follows (single-selection and LBS_EXTENDEDSEL).
 fn drag(window: usize, x: i32, y: i32) {
     let Some(s) = load(window) else {
         return;
@@ -2026,8 +1992,7 @@ fn release(window: usize) {
     crate::mouse::release_capture();
 }
 
-// --- The scrolling
-// -----------------------------------------------------------------------------------
+// --- The scrolling -------------------------------------------------------------------------------
 
 /// WM_VSCROLL (WM_HSCROLL for an LBS_MULTICOLUMN list box, by columns): the top index moved.
 fn scroll(window: usize, request: u32, position: u32) {
@@ -2054,12 +2019,10 @@ fn scroll(window: usize, request: u32, position: u32) {
     set_top(window, target);
 }
 
-// --- Creation, size and font
-// -------------------------------------------------------------------------
+// --- Creation, size and font ---------------------------------------------------------------------
 
-/// WM_NCCREATE: the list box's state made, WS_BORDER turned into WS_EX_CLIENTEDGE (a combo box's
-/// list keeps it, its owner the combo box its CREATESTRUCT's lpCreateParams names); false when
-/// there was no room for it.
+/// WM_NCCREATE: the state made, WS_BORDER turned into WS_EX_CLIENTEDGE (a combo box's list keeps
+/// it, its owner the combo box lpCreateParams names); false for no room.
 fn create(window: usize, lparam: i32) -> bool {
     let Ok(data) = window::window_data(window) else {
         return false;
@@ -2117,9 +2080,8 @@ fn create(window: usize, lparam: i32) -> bool {
     true
 }
 
-/// WM_CREATE: the item height taken from the font (an LBS_OWNERDRAWFIXED list box's from its
-/// parent's WM_MEASUREITEM), a multicolumn list box's columns' width set, the list box cut to whole
-/// items, its scroll bar set.
+/// WM_CREATE: the item height from the font (LBS_OWNERDRAWFIXED: from WM_MEASUREITEM), the column
+/// width set, the list box cut to whole items, its scroll bar set.
 fn created(window: usize) {
     let Some(mut s) = load(window) else {
         return;
@@ -2155,8 +2117,8 @@ fn average_width(window: usize, font: usize) -> u32 {
     width
 }
 
-/// Without LBS_NOINTEGRALHEIGHT, a list box whose items are one height cut to show whole items (its
-/// client area's height a multiple of the item height), as Windows 2000's sizes itself.
+/// Without LBS_NOINTEGRALHEIGHT, a list box of one item height cut to show whole items (its client
+/// height a multiple of it), as Windows 2000's sizes itself.
 fn fit_whole_items(window: usize) {
     let Some(mut s) = load(window) else {
         return;
@@ -2194,8 +2156,8 @@ fn fit_whole_items(window: usize) {
     }
 }
 
-/// WM_NCDESTROY: the items removed (an owner-drawn list box's WM_DELETEITEMs), the state freed, its
-/// record dropped first.
+/// WM_NCDESTROY: the items removed (owner-drawn: WM_DELETEITEMs), the record dropped, the state
+/// freed.
 fn destroy(window: usize) {
     remove_all(window);
     let Some(s) = load(window) else {
@@ -2210,11 +2172,9 @@ fn destroy(window: usize) {
     imports::local_free(block);
 }
 
-// --- The procedure
-// -----------------------------------------------------------------------------------
+// --- The procedure -------------------------------------------------------------------------------
 
-/// LB_SETITEMHEIGHT: the items' height (the item `index`'s in an LBS_OWNERDRAWVARIABLE list box)
-/// set to `height`.
+/// LB_SETITEMHEIGHT: the items' height (LBS_OWNERDRAWVARIABLE: the item `index`'s) set.
 fn set_item_height(window: usize, index: u32, height: u32) -> i32 {
     let Some(mut s) = load(window) else {
         return LB_ERR;
@@ -2262,8 +2222,8 @@ fn get_item_rect(window: usize, index: u32, buffer: i32) -> i32 {
     (!rect.intersect(client(window)).is_empty()) as i32
 }
 
-/// LB_GETTEXT: the item's text into the caller's buffer (an owner-drawn list box's value without
-/// strings, four bytes): its length.
+/// LB_GETTEXT: the item's text into the caller's buffer (without strings its value, four bytes):
+/// its length.
 fn get_text(window: usize, index: u32, buffer: i32, ansi: bool) -> i32 {
     let Some(s) = load(window) else {
         return LB_ERR;
@@ -2615,8 +2575,8 @@ fn list_message(window: usize, message: u32, wparam: u32, lparam: i32, ansi: boo
     }
 }
 
-/// The list box's procedure, for a message of the narrow (`ansi`) or wide form (the ComboLBox
-/// class's too, for what it does not take itself).
+/// The list box's procedure, narrow (`ansi`) or wide (the ComboLBox class's too, for what it does
+/// not take itself).
 pub fn list_box_procedure(
     window: usize,
     message: u32,
@@ -2806,8 +2766,7 @@ pub extern "system" fn list_box_proc_a(
     list_box_procedure(window, message, wparam, lparam, true)
 }
 
-// --- LB_DIR
-// --------------------------------------------------------------------------------------------
+// --- LB_DIR --------------------------------------------------------------------------------------
 
 /// `units` NUL-terminated in a buffer of `N` units; none when they do not fit.
 fn terminated<const N: usize>(units: &[u16]) -> Option<[u16; N]> {
@@ -2831,9 +2790,8 @@ fn until_nul(units: &[u16]) -> &[u16] {
         .unwrap_or(units.len())]
 }
 
-/// Whether LB_DIR lists a file whose attributes are `attributes` for `wanted`: with DDL_EXCLUSIVE
-/// one that has an attribute it names, without it one that is neither hidden nor a system file
-/// unless it names those.
+/// Whether LB_DIR lists a file of `attributes` for `wanted`: with DDL_EXCLUSIVE one with an
+/// attribute it names, else one neither hidden nor system unless it names those.
 fn lists_file(attributes: u32, wanted: u32) -> bool {
     if wanted & DDL_EXCLUSIVE != 0 {
         attributes & wanted & FILE_BITS != 0
@@ -2842,16 +2800,15 @@ fn lists_file(attributes: u32, wanted: u32) -> bool {
     }
 }
 
-/// An entry LB_DIR adds: `text` put in at LB_ADDSTRING's place (`sorted`) or the end: its index,
-/// or none when there was no room.
+/// An LB_DIR entry put in at LB_ADDSTRING's place (`sorted`) or the end: its index; none for no
+/// room.
 fn add_entry(window: usize, text: &[u16], sorted: bool) -> Option<i32> {
     let at = insert(window, if sorted { None } else { Some(-1) }, text, 0);
     (at >= 0).then_some(at)
 }
 
 /// LB_DIR: the files `spec` finds as `attributes` asks (see the module notes): the last entry's
-/// index, LB_ERR with FindFirstFileW's error when the pattern finds nothing, LB_ERRSPACE when there
-/// is no room.
+/// index, LB_ERR with FindFirstFileW's error for nothing found, LB_ERRSPACE for no room.
 fn dir(window: usize, attributes: u32, spec: &[u16]) -> i32 {
     let Some(pattern) = terminated::<264>(spec) else {
         imports::set_last_error(ERROR_INVALID_PARAMETER);
@@ -2922,8 +2879,7 @@ fn dir(window: usize, attributes: u32, spec: &[u16]) -> i32 {
     last
 }
 
-// --- DlgDirList, DlgDirSelectEx, GetListBoxInfo
-// ------------------------------------------------------
+// --- DlgDirList, DlgDirSelectEx, GetListBoxInfo --------------------------------------------------
 
 /// The units of a path's directory part and its file part: split after the last backslash or colon.
 fn split_path(path: &[u16]) -> (&[u16], &[u16]) {
@@ -2971,12 +2927,11 @@ pub const COMBO_DIR_MESSAGES: DirMessages = DirMessages {
     get_text: crate::combobox::CB_GETLBTEXT,
 };
 
-/// DlgDirList's core over the wide path `path` (the caller's, read): the current directory changed
-/// to its directory part, the list box `list_id` of `dialog` filled (LB_DIR of the file part as
-/// `attributes` asks for files, then the directories and the drives), the static `static_id` given
-/// the current directory. Its answer and the file part to write back into the caller's buffer
-/// (uppercased; "*.*" for none), none when the directory could not be entered (the answer 0 then,
-/// SetCurrentDirectory's error left).
+/// DlgDirList's core over the wide `path`: the current directory changed to its directory part,
+/// the list `list_id` of `dialog` filled (LB_DIR of the file part for files, then the directories
+/// and the drives, as `attributes` asks), the static `static_id` given the current directory.
+/// Answers the result and the file part to write back (uppercased; "*.*" for none); none when the
+/// directory cannot be entered (result 0, SetCurrentDirectory's error left).
 fn dlg_dir_list(
     messages: &DirMessages,
     dialog: usize,
@@ -3074,10 +3029,9 @@ fn dlg_dir_list(
     (1, Some(file_part))
 }
 
-/// DlgDirListW: the list box `list_id` of `dialog` filled with the files and directories `path`
-/// names, the current directory changed to its directory, the file part written back (see
-/// [`dlg_dir_list`]); TRUE, or FALSE with the last error when the directory cannot be entered (a
-/// missing list box is ERROR_LISTBOX_ID_NOT_FOUND, the answer TRUE).
+/// DlgDirListW (see [`dlg_dir_list`]), the file part written back into `path`; TRUE, or FALSE with
+/// the last error when the directory cannot be entered (a missing list box: TRUE with
+/// ERROR_LISTBOX_ID_NOT_FOUND).
 ///
 /// # Safety
 ///
@@ -3204,10 +3158,9 @@ pub unsafe fn dlg_dir_list_with_a(
     answer
 }
 
-/// DlgDirSelectEx's core: the selected entry of the list box `list_id` of `dialog` as a path into
-/// `out` (a directory's "[name]" as "name\", a drive's "[-x-]" as "x:", a file without an extension
-/// with a dot after it), cut to the buffer; whether it is a directory or a drive. Nothing selected
-/// leaves the buffer as it was and answers FALSE.
+/// DlgDirSelectEx's core: the selected entry of the list `list_id` of `dialog` as a path into
+/// `out`, cut to fit ("[name]" as "name\", "[-x-]" as "x:", a file without an extension with a dot
+/// after it); whether it is a directory or a drive. Nothing selected: `out` untouched, FALSE.
 fn dlg_dir_select(messages: &DirMessages, dialog: usize, out: &mut [u16], list_id: i32) -> i32 {
     let list = crate::dialog::get_dlg_item(dialog, list_id);
     if list == 0 || out.is_empty() {
@@ -3257,8 +3210,7 @@ fn dlg_dir_select(messages: &DirMessages, dialog: usize, out: &mut [u16], list_i
     directory as i32
 }
 
-/// DlgDirSelectExW: the list box's selected entry as a path into the caller's buffer of `count`
-/// units (see [`dlg_dir_select`]); whether it is a directory or a drive.
+/// DlgDirSelectExW: [`dlg_dir_select`] into the caller's buffer of `count` units.
 ///
 /// # Safety
 ///
@@ -3303,8 +3255,8 @@ pub unsafe fn dlg_dir_select_with_w(
     answer
 }
 
-/// DlgDirSelectExA: DlgDirSelectExW's into a wide buffer of its own, written back narrow whatever
-/// it holds (nothing selected: the empty string).
+/// DlgDirSelectExA: DlgDirSelectExW's into a wide buffer, written back narrow whatever it holds
+/// (nothing selected: the empty string).
 ///
 /// # Safety
 ///
@@ -3344,9 +3296,8 @@ pub unsafe fn dlg_dir_select_with_a(
     answer
 }
 
-/// GetListBoxInfo: the items per column of an LBS_MULTICOLUMN list box (LB_GETLISTBOXINFO), 0 for
-/// another; 0 with 1400 for a handle naming no window, ERROR_INVALID_PARAMETER for a window that
-/// is no list box.
+/// GetListBoxInfo: LB_GETLISTBOXINFO's answer; 0 with 1400 for no window, with
+/// ERROR_INVALID_PARAMETER for a window that is no list box.
 #[unsafe(export_name = "f2k_export_GetListBoxInfo")]
 pub extern "system" fn get_list_box_info(window: usize) -> u32 {
     if answered(window::window_info(window)).is_none() {
@@ -3365,8 +3316,7 @@ mod tests {
 
     use super::*;
 
-    /// A list box's state with no window behind it (its window services fail, which the items'
-    /// handling does not need), of the style `style`.
+    /// A list box's state of `style` with no window behind it (the items' handling needs none).
     fn list_with(window: usize, style: u32) {
         let block = imports::local_alloc(LMEM_FIXED | LMEM_ZEROINIT, core::mem::size_of::<State>())
             .unwrap();
