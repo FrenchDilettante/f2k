@@ -20,10 +20,9 @@
 //!
 //! A pool takes no lock: its owner's lock gives the `&mut self` every change needs. Only chunk and
 //! directory-page publication is atomic (Release stores, Acquire loads), so resolving an address
-//! takes no lock. A reader without the owner's lock cannot borrow the pool while the owner holds
-//! it mutably, so a pool resolved that way is built on a directory kept apart from it
-//! ([`Slots::on`] with a `&'static Paged`), which the reader resolves through alone
-//! ([`Slots::address_in`], [`SideTable::address_in`], [`SideTable::index_at_in`]).
+//! takes no lock. A reader without the owner's lock, which cannot borrow the pool, resolves
+//! through a directory kept apart from it ([`Slots::on`] with a `&'static Paged`):
+//! [`Slots::address_in`], [`SideTable::address_in`], [`SideTable::index_at_in`].
 
 // Only the process records (a `SideTable`), win32k's menus, menu items, accelerator tables and
 // sent messages, and ob's non-dispatcher kinds, image segments and names (`Slots`) have moved onto
@@ -78,9 +77,8 @@ pub enum Reuse {
     /// The one freed first: for kernel-internal ids, so a stale id aliases a new object only
     /// after every free slot has gone round its uniqueness range.
     Fifo,
-    /// The lowest freed index: the order of the fixed arrays the window manager's pools were
-    /// (a window's, class's or cursor's place among the live ones, which some walks follow,
-    /// stays as it was). Freeing walks the free list to keep it sorted.
+    /// The lowest freed index, as the window manager's former fixed arrays took (some walks
+    /// follow that order). Freeing walks the free list to keep it sorted.
     Lowest,
 }
 
@@ -537,11 +535,10 @@ impl<const F: usize> EmptyDir for Paged<F> {
 /// root for each and the chunk's own page below each.
 const RESERVE: usize = 32;
 
-/// Directory pages taken ahead and handed out one at a time, so a publication draws on these
-/// alone: where taking pages is not legal (inside a `LevelCell<High>`), and so a publication that
-/// would fail for want of pages fails before it changes anything. The pages are linked through
-/// their first word (zeroed again as each is handed out), so a reserve is two words however many
-/// it holds, and a [`Chunk`] carrying one is small enough to hand back by value.
+/// Directory pages taken ahead and handed out one at a time, so a publication takes none where
+/// that is not legal (inside a `LevelCell<High>`) and fails for want of pages before it changes
+/// anything. Linked through their first word (zeroed as each is handed out): two words however
+/// many it holds, so a [`Chunk`] carrying one goes back by value.
 struct Reserve {
     head: Cell<*mut u8>,
     count: Cell<usize>,
@@ -964,10 +961,9 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
     }
 
     /// Publish a chunk made outside the owner's lock ([`Chunk::make`]) as the next one, with the
-    /// directory pages it carries: takes no page and gives none back, so it is legal where neither
-    /// is (inside a `LevelCell<High>`). A chunk not the next one (another took its place meanwhile,
-    /// or the pool is at its limit) is handed back whole, the pool as it was, for its maker to give
-    /// back where that is legal ([`Chunk::give_back`]).
+    /// directory pages it carries: takes and gives back no page, so it is legal inside a
+    /// `LevelCell<High>`. A chunk not the next (another took its place, or the pool is at its
+    /// limit) is handed back whole, the pool unchanged, for its maker to give back.
     pub fn adopt(&mut self, chunk: Chunk<T, PER, D>) -> Result<(), Refused<T, PER, D>> {
         let refused = if self.at_limit() {
             Some(Full::Limit)
@@ -979,8 +975,7 @@ impl<T: Record, C: Codec, const PER: usize, D: ChunkDir> Slots<T, C, PER, D> {
         if let Some(why) = refused {
             return Err(Refused { why, chunk });
         }
-        // A failed publication puts back every directory page it took, so the chunk goes back
-        // as it came.
+        // A failed publication puts back the directory pages it took: the chunk goes back whole.
         match self
             .chunks
             .publish(chunk.number, chunk.at, &chunk.directory)
@@ -1222,9 +1217,8 @@ impl<T: Record, C: Codec, const PER: usize, D: EmptyDir> Default for Slots<T, C,
     }
 }
 
-/// A chunk of `PER` fresh slots with the directory pages its publication needs, made outside its
-/// pool's owner's lock (where taking pages is not legal inside it) and handed to
-/// [`Slots::adopt`], which publishes it or hands it back.
+/// A chunk of `PER` fresh slots with the directory pages its publication needs, made outside the
+/// owner's lock (where taking pages is legal) for [`Slots::adopt`] to publish or hand back.
 #[must_use = "a chunk not adopted holds its pages"]
 pub struct Chunk<T: Record, const PER: usize, D: ChunkDir = Paged> {
     number: u32,
@@ -1465,10 +1459,9 @@ impl<T: Record, const PER: usize, D: EmptyDir> Default for SideTable<T, PER, D> 
     }
 }
 
-/// A [`SideTable`] read as a growable array: records `0..len()` made, `len()` one past the highest
-/// index ever made (the table keeps its peak), indexed as an array is. For an owner that hands out
-/// its own indices (the lowest record not in use, as a fixed array's did) under its own lock, and
-/// walks them all.
+/// A [`SideTable`] read as a growable array: records `0..len()` made, `len()` keeping its peak.
+/// For an owner that hands out its own indices (the lowest unused, as a fixed array's) under its
+/// own lock, and walks them all.
 pub struct Records<T: Record, const PER: usize, D: ChunkDir = Paged> {
     table: SideTable<T, PER, D>,
     len: u32,
@@ -1641,8 +1634,8 @@ impl<K> Codec for KernelId<K> {
 }
 
 /// Kernel-internal ids ([`Id`]) reused lowest index first ([`Reuse::Lowest`]): the window
-/// manager's windows, classes, cursors and update regions, whose fixed arrays took the lowest free
-/// record, an order some of their walks (an exposed area's repaint, the WM_PAINT search) follow.
+/// manager's windows, classes, cursors and update regions, whose walks (an exposed area's repaint,
+/// the WM_PAINT search) follow their fixed arrays' order.
 pub struct LowestFirst<K>(PhantomData<fn() -> K>);
 
 impl<K> Codec for LowestFirst<K> {
@@ -1777,8 +1770,8 @@ pub struct NonpagedPages;
 #[cfg(target_arch = "x86")]
 static CHUNK_FRAMES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
-/// The frames the pools' chunks and directory pages hold: permanent at quiescence, when only the
-/// pools that keep their peak hold any, so the teardown audits count them with the free frames.
+/// The frames the pools' chunks and directory pages hold: at quiescence only the pools that keep
+/// their peak hold any, so the teardown audits count them with the free frames.
 #[cfg(target_arch = "x86")]
 pub fn chunk_frames() -> u32 {
     CHUNK_FRAMES.load(Ordering::Relaxed)
@@ -1802,8 +1795,7 @@ impl Pages for NonpagedPages {
 }
 
 /// Pages from the host allocator, counted, with a budget a test lowers to make `take` fail: the
-/// host builds' [`KERNEL_PAGES`] (the unit tests, and the plain library the documentation tests
-/// build against), and the pools' own tests'.
+/// host builds' [`KERNEL_PAGES`] and the pools' own tests'.
 #[cfg(not(target_arch = "x86"))]
 pub struct HostPages {
     /// How many more pages `take` hands out.
@@ -1876,8 +1868,7 @@ impl Pages for HostPages {
 #[cfg(target_arch = "x86")]
 pub static KERNEL_PAGES: NonpagedPages = NonpagedPages;
 
-/// The pages the kernel's own pools grow from: the host allocator in the host builds, where the
-/// owners' tests run.
+/// The pages the kernel's own pools grow from: the host allocator in the host builds.
 #[cfg(not(target_arch = "x86"))]
 pub static KERNEL_PAGES: HostPages = HostPages::new();
 
