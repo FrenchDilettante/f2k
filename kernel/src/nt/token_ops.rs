@@ -309,7 +309,7 @@ mod services {
             let take = left.min(CHUNK);
             cursor.read(&mut buffer[..take * 8])?;
             cursor = cursor.offset((take * 8) as u32);
-            for entry in buffer[..take * 8].chunks_exact(8) {
+            for entry in buffer[..take * 8].as_chunks::<8>().0 {
                 let sid = read_required_sid(u32::from_le_bytes(entry[..4].try_into().unwrap()))?;
                 each(sid, u32::from_le_bytes(entry[4..8].try_into().unwrap()))?;
             }

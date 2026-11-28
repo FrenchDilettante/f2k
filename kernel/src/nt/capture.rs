@@ -25,7 +25,7 @@ pub struct CallerMemory;
 
 impl Memory for CallerMemory {
     fn probe(&self, addr: u32, align: u32, len: u32) -> Result<(), NtStatus> {
-        if align != 0 && addr % align != 0 {
+        if align != 0 && !addr.is_multiple_of(align) {
             return Err(sd::STATUS_DATATYPE_MISALIGNMENT);
         }
         UserAddr(addr).probe(len)?;
@@ -33,7 +33,7 @@ impl Memory for CallerMemory {
     }
 
     fn read(&self, addr: u32, align: u32, buf: &mut [u8]) -> Result<(), NtStatus> {
-        if align != 0 && addr % align != 0 {
+        if align != 0 && !addr.is_multiple_of(align) {
             return Err(sd::STATUS_DATATYPE_MISALIGNMENT);
         }
         UserAddr(addr).read(buf)?;

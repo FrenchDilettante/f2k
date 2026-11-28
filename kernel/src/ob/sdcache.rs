@@ -23,8 +23,10 @@
 //! (the directory's, a record's), so whoever holds one sees the bytes the insert wrote.
 
 use core::fmt;
+use core::marker::PhantomData;
 use core::ops::Deref;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering::Relaxed};
 
 use crate::cm;
 #[cfg(target_arch = "x86")]
@@ -35,123 +37,94 @@ use crate::slots::{Pages, PAGE};
 const BUCKETS: usize = 256;
 
 /// One cached descriptor: the chain link, its reference count, its full hash and length, then
-/// its bytes (self-relative) at whatever length they take.
+/// its bytes (self-relative) at whatever length they take. The link and the count change only
+/// with the cache reached; they are atomics (read and written relaxed, the cell's lock ordering
+/// them) so that a handle's view of the header, taken outside the cell, never overlaps a plain
+/// write. The hash and length are written once, before the insert chains the entry.
 #[repr(C)]
 struct Entry {
-    next: Option<NonNull<Entry>>,
-    refs: u32,
+    next: AtomicPtr<Entry>,
+    refs: AtomicU32,
     hash: u32,
     len: u32,
 }
 
 impl Entry {
-    /// # Safety
-    ///
-    /// `at` names a live entry: the chain holds live entries only, and a handle's reference keeps
-    /// its entry alive.
-    unsafe fn next(at: NonNull<Entry>) -> Option<NonNull<Entry>> {
-        // SAFETY: the caller's contract; the field is read through a raw pointer, which no
-        // reference to the entry aliases.
-        unsafe { core::ptr::addr_of!((*at.as_ptr()).next).read() }
+    /// The next entry in the chain.
+    fn next(&self) -> Option<NonNull<Entry>> {
+        NonNull::new(self.next.load(Relaxed))
     }
 
-    /// # Safety
-    ///
-    /// As [`Entry::next`], and the entry is being unlinked or chained, so the write is the
-    /// table's own.
-    unsafe fn set_next(at: NonNull<Entry>, next: Option<NonNull<Entry>>) {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of_mut!((*at.as_ptr()).next).write(next) }
+    /// Make `next` the next entry in the chain: with the cache reached.
+    fn set_next(&self, next: Option<NonNull<Entry>>) {
+        self.next.store(link(next), Relaxed);
     }
 
-    /// # Safety
-    ///
-    /// As [`Entry::next`].
-    unsafe fn refs(at: NonNull<Entry>) -> u32 {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of!((*at.as_ptr()).refs).read() }
+    /// The reference count.
+    fn refs(&self) -> u32 {
+        self.refs.load(Relaxed)
     }
 
-    /// # Safety
-    ///
-    /// As [`Entry::set_next`]: the count changes only with the cache reached, so the write is the
-    /// table's own.
-    unsafe fn set_refs(at: NonNull<Entry>, refs: u32) {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of_mut!((*at.as_ptr()).refs).write(refs) }
-    }
-
-    /// # Safety
-    ///
-    /// As [`Entry::next`].
-    unsafe fn hash(at: NonNull<Entry>) -> u32 {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of!((*at.as_ptr()).hash).read() }
-    }
-
-    /// # Safety
-    ///
-    /// As [`Entry::set_next`]: written once, at the entry's insert.
-    unsafe fn set_hash(at: NonNull<Entry>, hash: u32) {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of_mut!((*at.as_ptr()).hash).write(hash) }
-    }
-
-    /// # Safety
-    ///
-    /// As [`Entry::next`].
-    unsafe fn len(at: NonNull<Entry>) -> u32 {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of!((*at.as_ptr()).len).read() }
-    }
-
-    /// # Safety
-    ///
-    /// As [`Entry::set_next`]: written once, at the entry's insert.
-    unsafe fn set_len(at: NonNull<Entry>, len: u32) {
-        // SAFETY: as the caller's contract.
-        unsafe { core::ptr::addr_of_mut!((*at.as_ptr()).len).write(len) }
-    }
-
-    /// The entry's descriptor bytes, at the header's end.
-    ///
-    /// # Safety
-    ///
-    /// As [`Entry::next`]: the caller keeps the entry alive (a reference on it) for as long as it
-    /// reads the bytes.
-    unsafe fn bytes(at: NonNull<Entry>) -> *mut u8 {
-        // SAFETY: the entry's allocation holds the header and then the bytes.
-        unsafe { at.as_ptr().cast::<u8>().add(core::mem::size_of::<Entry>()) }
+    /// Set the reference count: with the cache reached.
+    fn set_refs(&self, refs: u32) {
+        self.refs.store(refs, Relaxed);
     }
 }
 
-/// Whether the entry at `at`'s descriptor bytes equal `bytes`: word for word, then the tail.
-///
-/// # Safety
-///
-/// As [`Entry::bytes`].
-unsafe fn entry_bytes_eq(at: NonNull<Entry>, bytes: &[u8]) -> bool {
-    // SAFETY: the caller's contract; the entry's allocation holds `bytes.len()` bytes past its
-    // header.
-    let entry = unsafe { Entry::bytes(at) };
+/// A chain link as its field holds it: null for the chain's end.
+fn link(next: Option<NonNull<Entry>>) -> *mut Entry {
+    next.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
+/// Where the descriptor bytes of the entry at `at` start: at the header's end.
+fn bytes_at(at: NonNull<Entry>) -> *mut u8 {
+    at.as_ptr()
+        .cast::<u8>()
+        .wrapping_add(core::mem::size_of::<Entry>())
+}
+
+/// A live entry, for `'a`: made once from its address, then read safely.
+#[derive(Clone, Copy)]
+struct Live<'a>(NonNull<Entry>, PhantomData<&'a Entry>);
+
+impl<'a> Live<'a> {
+    /// # Safety
+    ///
+    /// `at` names a written entry that stays live (not given back to the pages) for `'a`: the
+    /// chain holds live entries only, which the cache reached keeps so, and a handle's reference
+    /// keeps its entry alive for the handle's life.
+    unsafe fn new(at: NonNull<Entry>) -> Live<'a> {
+        Live(at, PhantomData)
+    }
+
+    /// The entry's header.
+    fn header(self) -> &'a Entry {
+        // SAFETY: `new`'s contract: the entry is written and live for `'a`, and after its insert
+        // wrote the header it changes only through the header's atomics.
+        unsafe { self.0.as_ref() }
+    }
+
+    /// The entry's descriptor bytes.
+    fn bytes(self) -> &'a [u8] {
+        let len = self.header().len as usize;
+        // SAFETY: the entry's allocation holds `len` bytes past its header (`alloc_entry`),
+        // written before the insert chained the entry and never after, and live for `'a`
+        // (`new`'s contract).
+        unsafe { core::slice::from_raw_parts(bytes_at(self.0), len) }
+    }
+}
+
+/// Whether an entry's descriptor bytes `entry` equal `bytes`: the lengths, word for word, then
+/// the tail.
+fn same_bytes(entry: &[u8], bytes: &[u8]) -> bool {
     let (words, tail) = bytes.as_chunks::<8>();
-    let mut offset = 0;
-    for word in words {
-        // SAFETY: the entry holds at least `offset + 8` bytes past its header.
-        if unsafe { core::ptr::read_unaligned(entry.add(offset).cast::<u64>()) }
-            != u64::from_le_bytes(*word)
-        {
-            return false;
-        }
-        offset += 8;
-    }
-    for (index, byte) in tail.iter().enumerate() {
-        // SAFETY: the entry holds at least `offset + index + 1` bytes past its header.
-        if unsafe { core::ptr::read(entry.add(offset + index)) } != *byte {
-            return false;
-        }
-    }
-    true
+    let (theirs, their_tail) = entry.as_chunks::<8>();
+    entry.len() == bytes.len()
+        && words
+            .iter()
+            .zip(theirs)
+            .all(|(word, their)| u64::from_le_bytes(*word) == u64::from_le_bytes(*their))
+        && tail == their_tail
 }
 
 /// The cache's table: the buckets' chains, and how many entries they hold.
@@ -181,54 +154,59 @@ impl Cache {
         let full = hash(bytes);
         let bucket = (full as usize) & (BUCKETS - 1);
         let mut at = self.buckets[bucket];
-        while let Some(entry) = at {
-            // SAFETY: the chain holds live entries only, and the walk holds no reference of its
-            // own: the table is reached, so no other walk or count runs meanwhile.
-            unsafe {
-                if Entry::hash(entry) == full && entry_bytes_eq(entry, bytes) {
-                    Entry::set_refs(entry, Entry::refs(entry) + 1);
-                    return Some(SdRef(Some(entry)));
-                }
-                at = Entry::next(entry);
+        while let Some(chained) = at {
+            // SAFETY: the chain holds live entries only, and the table is reached for the walk,
+            // so none is unlinked or freed meanwhile.
+            let entry = unsafe { Live::new(chained) };
+            let header = entry.header();
+            if header.hash == full && same_bytes(entry.bytes(), bytes) {
+                header.set_refs(header.refs() + 1);
+                return Some(SdRef(Some(chained)));
             }
+            at = header.next();
         }
         let entry = alloc_entry(bytes)?;
-        // SAFETY: the new entry is ours alone until it is chained, and the fields are written
-        // whole.
-        unsafe {
-            Entry::set_next(entry, self.buckets[bucket]);
-            Entry::set_refs(entry, 1);
-            Entry::set_hash(entry, full);
-            Entry::set_len(entry, bytes.len() as u32);
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), Entry::bytes(entry), bytes.len());
-        }
+        let header = Entry {
+            next: AtomicPtr::new(link(self.buckets[bucket])),
+            refs: AtomicU32::new(1),
+            hash: full,
+            len: bytes.len() as u32,
+        };
+        // SAFETY: the new entry's pages are ours alone until it is chained, and hold its header.
+        unsafe { entry.write(header) };
+        // SAFETY: as above, and they hold `bytes.len()` more bytes past it, which `bytes` (the
+        // caller's) does not overlap.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), bytes_at(entry), bytes.len()) };
         self.buckets[bucket] = Some(entry);
         self.entries += 1;
         Some(SdRef(Some(entry)))
     }
 
-    /// Take the entry `at` out of its bucket.
+    /// Take `entry` out of its bucket.
     ///
-    /// # Safety
+    /// # Panics
     ///
-    /// `at` is chained in the table.
-    fn unlink(&mut self, at: NonNull<Entry>) {
-        let bucket = (unsafe { Entry::hash(at) } as usize) & (BUCKETS - 1);
-        // The link that points at `at`: the bucket's head, or the entry before it in the chain.
-        let mut link = core::ptr::addr_of_mut!(self.buckets[bucket]);
-        loop {
-            // SAFETY: `link` names a link of the chain, and the chain holds live entries only.
-            let entry = unsafe { *link }.expect("the entry is chained");
-            if entry == at {
-                // SAFETY: `entry` is live, and its `next` is read and the link rewritten through
-                // raw pointers, which no reference aliases.
-                unsafe { *link = Entry::next(entry) };
-                self.entries -= 1;
-                return;
+    /// `entry` is not chained in the table.
+    fn unlink(&mut self, entry: Live<'_>) {
+        let header = entry.header();
+        let bucket = (header.hash as usize) & (BUCKETS - 1);
+        let mut before = self.buckets[bucket].expect("the entry is chained");
+        if before == entry.0 {
+            self.buckets[bucket] = header.next();
+        } else {
+            loop {
+                // SAFETY: the chain holds live entries only, and the table is reached for the
+                // walk, so none is unlinked or freed meanwhile.
+                let link = unsafe { Live::new(before) }.header();
+                let next = link.next().expect("the entry is chained");
+                if next == entry.0 {
+                    link.set_next(header.next());
+                    break;
+                }
+                before = next;
             }
-            // SAFETY: `entry` is live, so its `next` field is the chain's next link.
-            link = unsafe { core::ptr::addr_of_mut!((*entry.as_ptr()).next) };
         }
+        self.entries -= 1;
     }
 }
 
@@ -303,9 +281,10 @@ fn alloc_entry(bytes: &[u8]) -> Option<NonNull<Entry>> {
 /// # Safety
 ///
 /// `at` came from one `alloc_entry` of those bytes, is not given back since, and nothing refers to
-/// the entry any more: its refcount reached zero.
+/// the entry any more: its refcount reached zero, and it is unlinked.
 unsafe fn free_entry(at: NonNull<Entry>) {
-    let len = unsafe { Entry::len(at) } as usize;
+    // SAFETY: the caller's contract: the entry lives until the give below.
+    let len = unsafe { Live::new(at) }.header().len as usize;
     let size = entry_size(len);
     // SAFETY: the caller's contract.
     unsafe { pages().give(at.cast(), size.div_ceil(PAGE).max(1)) };
@@ -341,18 +320,10 @@ impl SdRef {
             None => Some(f(&[])),
             Some(at) => {
                 // SAFETY: the handle's reference keeps the entry alive for the copy.
-                let len = unsafe { Entry::len(at) } as usize;
-                let mut buffer = PoolBuf::take(len)?;
-                // SAFETY: the entry's allocation holds `len` bytes past its header, and the
-                // buffer's block holds `len` of its own; both are ours alone for the copy.
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        Entry::bytes(at),
-                        AsMut::<[u8]>::as_mut(&mut buffer.block).as_mut_ptr(),
-                        len,
-                    );
-                }
-                Some(f(AsRef::as_ref(&buffer.block)))
+                let bytes = unsafe { Live::new(at) }.bytes();
+                let mut buffer = PoolBuf::take(bytes.len())?;
+                buffer.as_mut_slice().copy_from_slice(bytes);
+                Some(f(buffer.as_slice()))
             }
         }
     }
@@ -373,7 +344,8 @@ impl Clone for SdRef {
             Some(at) => {
                 with(|_| {
                     // SAFETY: the handle's reference keeps the entry alive.
-                    unsafe { Entry::set_refs(at, Entry::refs(at) + 1) }
+                    let header = unsafe { Live::new(at) }.header();
+                    header.set_refs(header.refs() + 1);
                 });
                 SdRef(Some(at))
             }
@@ -385,17 +357,17 @@ impl Drop for SdRef {
     fn drop(&mut self) {
         if let Some(at) = self.0.take() {
             with(|cache| {
-                // SAFETY: the handle's reference is one of the entry's, so the count is nonzero.
-                let refs = unsafe { Entry::refs(at) } - 1;
+                // SAFETY: the handle's reference, one of the entry's, keeps it alive until it is
+                // released here.
+                let entry = unsafe { Live::new(at) };
+                let refs = entry.header().refs() - 1;
                 if refs == 0 {
-                    // SAFETY: the entry is chained, and nothing refers to it once freed.
-                    unsafe {
-                        cache.unlink(at);
-                        free_entry(at);
-                    }
+                    cache.unlink(entry);
+                    // SAFETY: the count reached zero with the cache reached, so no handle names
+                    // the entry, and it is unlinked: nothing refers to it any more.
+                    unsafe { free_entry(at) };
                 } else {
-                    // SAFETY: as above.
-                    unsafe { Entry::set_refs(at, refs) };
+                    entry.header().set_refs(refs);
                 }
             });
         }
@@ -440,7 +412,7 @@ pub fn refs(handle: &SdRef) -> u32 {
     with(|_| match handle.0 {
         None => 0,
         // SAFETY: the handle's reference keeps the entry alive.
-        Some(at) => unsafe { Entry::refs(at) },
+        Some(at) => unsafe { Live::new(at) }.header().refs(),
     })
 }
 
@@ -543,11 +515,10 @@ mod tests {
             let head = with(|cache| cache.buckets.iter().copied().find_map(|head| head));
             let Some(at) = head else { break };
             with(|cache| {
-                // SAFETY: the entry is chained, and nothing refers to it once freed.
-                unsafe {
-                    cache.unlink(at);
-                    free_entry(at);
-                }
+                // SAFETY: the entry is chained, so live while the cache is reached.
+                cache.unlink(unsafe { Live::new(at) });
+                // SAFETY: the entry is unlinked, and the test drops no handle to it after.
+                unsafe { free_entry(at) };
             });
         }
         assert_eq!(entries(), 0);
@@ -607,6 +578,23 @@ mod tests {
         assert_eq!(entries(), 2);
         drop(a);
         drop(b);
+    }
+
+    /// A descriptor that hashes alike because it only adds zero bytes is still its own: the
+    /// lengths differ, so the byte compare refuses whichever is logged first.
+    #[test]
+    fn a_zero_padded_descriptor_is_not_its_prefix() {
+        rig();
+        let short = [1u8, 2, 3, 4];
+        let long = [1u8, 2, 3, 4, 0, 0, 0, 0];
+        assert_eq!(hash(&short), hash(&long), "zero dwords add nothing");
+        let a = log(&short).unwrap();
+        let b = log(&long).unwrap();
+        assert!(!a.same(&b), "the longer one is not the shorter's entry");
+        assert_eq!(bytes(&b), long);
+        let c = log(&short).unwrap();
+        assert!(c.same(&a) && !c.same(&b), "nor the shorter the longer's");
+        assert_eq!(entries(), 2);
     }
 
     /// The last reference frees the entry back to the pages: the count reaches zero, the entry

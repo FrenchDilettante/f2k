@@ -490,6 +490,8 @@ RAW_ACCESS_ALLOWED = {
     " tables",
     "kernel/src/mem/vm/vads.rs": "an address space's region records (its VADs), a run of pages of the"
     " nonpaged pool (the host tests' heap): no program's memory",
+    "kernel/src/ob/sdcache.rs": "the security-descriptor cache's entries, the kernel's slot pages:"
+    " a program's descriptor reaches them only as a captured copy",
     "kernel/src/perf.rs": "(perf-trace builds only) the frame-pointer walk of a sampled stack, each"
     " frame checked against the kernel window or the live page tables first",
     "kernel/src/user/syscall.rs": "the copy primitives themselves and the attribution flag",

@@ -636,7 +636,7 @@ fn query_type(
     information.write(rtl::pod::Pod::as_bytes(&answer))?;
     // The name's characters and their terminator, ASCII all of them.
     let mut units = [0u8; 2 * 16];
-    for (pair, byte) in units.chunks_exact_mut(2).zip(name.bytes()) {
+    for (pair, byte) in units.as_chunks_mut::<2>().0.iter_mut().zip(name.bytes()) {
         pair[0] = byte;
     }
     let header = core::mem::size_of::<ObjectTypeInformation>() as u32;

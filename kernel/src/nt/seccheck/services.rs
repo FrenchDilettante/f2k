@@ -150,7 +150,7 @@ pub fn access_check(
         open_check(privilege_set, privilege_set_length, generic_mapping, token)?;
     let sd = capture_sd(security_descriptor)?;
     let input = CheckInput {
-        sd: sd.as_ref().map(|sd| sec::bytes(sd)),
+        sd: sd.as_ref().map(sec::bytes),
         token: Some(&body),
         desired: desired_access,
         mapping,
@@ -193,7 +193,7 @@ pub fn access_check_by_type(
     let principal_self = read_sid(principal_self_sid)?;
     let sd = capture_sd(security_descriptor)?;
     let input = CheckInput {
-        sd: sd.as_ref().map(|sd| sec::bytes(sd)),
+        sd: sd.as_ref().map(sec::bytes),
         token: Some(&body),
         desired: desired_access,
         mapping,
@@ -241,7 +241,7 @@ pub fn access_check_by_type_result_list(
     let object_types = capture_type_list(object_type_list, object_type_list_length)?;
     let principal_self = read_sid(principal_self_sid)?;
     let sd = capture_sd(security_descriptor)?;
-    let sd_bytes = sd.as_ref().map(|sd| sec::bytes(sd));
+    let sd_bytes = sd.as_ref().map(sec::bytes);
     let self_bytes = principal_self.as_ref().map(|sid| sid.as_slice());
     // One walk per list entry, each with the types up to and including it.
     let mut used = ArrayVec::new();
@@ -311,10 +311,7 @@ pub fn privilege_check(
     probe_out(result, 4)?;
     let mut set = sec::allocate(bytes).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
     required_privileges.read(sec::bytes_mut(&mut set))?;
-    let privileges = match body.information(se::Class::Privileges, 0) {
-        Ok(reply) => parse_privileges(&reply),
-        Err(status) => return Err(status),
-    };
+    let privileges = parse_privileges(&body.information(se::Class::Privileges, 0)?);
     let held = check_privileges(sec::bytes_mut(&mut set), privileges.as_slice());
     // The entries go back with their used-for-access bits; the header is untouched.
     required_privileges

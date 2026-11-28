@@ -64,11 +64,9 @@ pub fn granted_access(
 /// per sub-authority.
 fn sid_bytes(sid: &crate::se::Sid, out: &mut ArrayVec<u8, 72>) {
     out.try_extend_from_slice(&[1, sid.sub.len() as u8, 0, 0, 0, 0, 0, sid.authority])
-        .ok()
         .expect("a SID's bytes fit");
     for &sub in sid.sub {
         out.try_extend_from_slice(&sub.to_le_bytes())
-            .ok()
             .expect("a SID's bytes fit");
     }
 }

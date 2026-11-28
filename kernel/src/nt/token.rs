@@ -545,9 +545,9 @@ mod services {
                 } else {
                     let acl = read_acl(information.cast::<u32>().read()?)?;
                     ob::locked(|directory| {
-                        directory.token(token.id()).map(|body| {
-                            body.set_default_dacl(acl.as_ref().map(|acl| crate::sec::bytes(acl)))
-                        })
+                        directory
+                            .token(token.id())
+                            .map(|body| body.set_default_dacl(acl.as_ref().map(crate::sec::bytes)))
                     })
                     .ok_or(STATUS_INVALID_HANDLE)?
                 }

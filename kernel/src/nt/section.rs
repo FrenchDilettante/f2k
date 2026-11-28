@@ -351,7 +351,7 @@ pub fn view(
     if protect == PAGE_READWRITE && !writable {
         return Err(STATUS_SECTION_PROTECTION);
     }
-    if offset % GRANULARITY as u64 != 0 || base % GRANULARITY != 0 {
+    if !offset.is_multiple_of(GRANULARITY as u64) || !base.is_multiple_of(GRANULARITY) {
         return Err(STATUS_MAPPED_ALIGNMENT);
     }
     if offset >= size as u64 {

@@ -89,7 +89,7 @@ fn word(bytes: &[u8], at: usize) -> u32 {
 
 /// The SID a SID_AND_ATTRIBUTES entry at `at` in a TOKEN_USER or TOKEN_GROUPS answer names:
 /// the answers are built at base 0, so the entry's pointer is an offset into the answer.
-fn reply_sid<'a>(reply: &'a [u8], at: usize) -> &'a [u8] {
+fn reply_sid(reply: &[u8], at: usize) -> &[u8] {
     let at = word(reply, at) as usize;
     let bytes = reply.get(at..).unwrap_or(&[]);
     let len = sid::length(bytes).unwrap_or(0);

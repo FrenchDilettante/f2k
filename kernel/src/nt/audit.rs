@@ -179,7 +179,7 @@ mod services {
     ) -> NtResult {
         let sd = capture_sd(security_descriptor)?;
         let input = CheckInput {
-            sd: sd.as_ref().map(|sd| sec::bytes(sd)),
+            sd: sd.as_ref().map(sec::bytes),
             token,
             desired: desired_access,
             mapping,
@@ -225,7 +225,7 @@ mod services {
         let object_types = capture_type_list(object_type_list, object_type_list_length)?;
         let principal_self = read_sid(principal_self_sid)?;
         let sd = capture_sd(security_descriptor)?;
-        let sd_bytes = sd.as_ref().map(|sd| sec::bytes(sd));
+        let sd_bytes = sd.as_ref().map(sec::bytes);
         let self_bytes = principal_self.as_ref().map(|sid| sid.as_slice());
         let mut granted_out = [0u32; MAX_TYPE_LIST];
         let mut status_out = [0u32; MAX_TYPE_LIST];

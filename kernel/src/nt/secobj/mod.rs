@@ -166,7 +166,7 @@ struct OwnerRules {
 impl OwnerRules {
     fn of(token: &crate::se::TokenBody) -> Self {
         OwnerRules {
-            user: token.user.clone(),
+            user: token.user,
             restore: token.enabled(SE_RESTORE_PRIVILEGE),
         }
     }
