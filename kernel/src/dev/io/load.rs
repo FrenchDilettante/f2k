@@ -1,0 +1,378 @@
+//! NtLoadDriver and NtUnloadDriver: the service key read, the driver's image mapped and its
+//! DRIVER_OBJECT made, DriverEntry and DriverUnload run; and RtlWriteRegistryValue.
+
+use core::mem::size_of;
+
+use rtl::cstr::ascii_into;
+
+use super::*;
+use crate::cm::{with_registry, Key};
+use crate::dev::loader::{self, LoadError, MappedImage};
+use crate::dev::ntddk::*;
+use crate::status::*;
+
+/// `\Registry\`, which a service key's name starts with.
+const REGISTRY: &str = "\\Registry\\";
+
+/// The longest registry path a load reads, in units.
+const MAX_PATH: usize = 260;
+
+/// The service key the caller names (`\Registry\Machine\System\CurrentControlSet\Services\X`):
+/// the key, and its own name (the driver's). STATUS_OBJECT_NAME_NOT_FOUND when it does not
+/// exist.
+fn service_key(units: &[u16]) -> Result<(Key, ObName), NtStatus> {
+    if !starts_with(units, REGISTRY) {
+        return Err(STATUS_OBJECT_NAME_NOT_FOUND);
+    }
+    let below = &units[REGISTRY.len()..];
+    let mut path = [0u16; MAX_PATH];
+    let length = registry_path_below_root(below, &mut path).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let key = with_registry(|registry| registry.open(registry.root(), &path[..length]))?;
+    let (_, own) = split(units);
+    let own = ObName::of(own).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    Ok((key, own))
+}
+
+/// The registry's own spelling of each component of `below` (a path below `\Registry`), into
+/// `out` as the object manager names the key: its length.
+fn registry_path(below: &[u16], out: &mut [u16]) -> Option<usize> {
+    /// The longest key name the registry's spelling is read for, in units (a key name's
+    /// limit on Windows 2000 is 255).
+    const UNITS: usize = 256;
+    let mut path = [0u16; MAX_PATH];
+    let length = registry_path_below_root(below, &mut path)?;
+    let path = &path[..length];
+    let mut written = 0;
+    let mut root = [0u16; 8];
+    let n = ascii_into(&mut root, b"REGISTRY");
+    push_object_component(0, &root[..n], out, &mut written)?;
+    let mut so_far = 0;
+    for (index, component) in path.split(|&unit| unit == SEPARATOR).enumerate() {
+        so_far += component.len() + usize::from(index > 0);
+        let mut spelled = [0u16; UNITS];
+        let n = with_registry(|registry| {
+            let key = registry.open(registry.root(), &path[..so_far]).ok()?;
+            let name = registry.info(key).ok()?.name.as_chunks::<2>().0;
+            for (slot, pair) in spelled.get_mut(..name.len())?.iter_mut().zip(name) {
+                *slot = u16::from_le_bytes(*pair);
+            }
+            Some(name.len())
+        })?;
+        push_object_component(index + 1, &spelled[..n], out, &mut written)?;
+    }
+    Some(written)
+}
+
+/// A value of `key` as units (REG_SZ or REG_EXPAND_SZ, its NUL dropped), into `out`: its
+/// length; none when the key has no such string.
+fn string_value(key: Key, name: &str, out: &mut [u16]) -> Option<usize> {
+    let mut units = [0u16; 32];
+    let n = ascii_into(&mut units, name.as_bytes());
+    with_registry(|registry| {
+        let value = registry.query_value(key, &units[..n]).ok()?;
+        if !matches!(value.kind, 1 | 2) {
+            return None;
+        }
+        let mut length = 0;
+        for pair in value.data.as_chunks::<2>().0 {
+            let unit = u16::from_le_bytes([pair[0], pair[1]]);
+            if unit == 0 {
+                break;
+            }
+            *out.get_mut(length)? = unit;
+            length += 1;
+        }
+        Some(length)
+    })
+}
+
+/// The loaded driver named `name`: its slot.
+fn driver_named(name: &ObName) -> Option<u16> {
+    with_io(|io| match io.names.get(name) {
+        Some(Entry::Driver(slot)) => Some(slot),
+        _ => None,
+    })
+}
+
+/// The image's status as NtLoadDriver reports it.
+fn load_status(error: LoadError) -> NtStatus {
+    match error {
+        LoadError::NotAnImage(_) | LoadError::Malformed | LoadError::NoRelocations => {
+            STATUS_INVALID_IMAGE_FORMAT
+        }
+        LoadError::UnsupportedRelocation(_) => STATUS_INVALID_IMAGE_FORMAT,
+        LoadError::Unresolved => STATUS_DRIVER_ENTRYPOINT_NOT_FOUND,
+        LoadError::OutOfRegion | LoadError::OutOfFrames => STATUS_INSUFFICIENT_RESOURCES,
+    }
+}
+
+/// NtLoadDriver's work, for the service key `units` names (see [`super`]'s notes).
+pub fn load_driver(units: &[u16]) -> Result<(), NtStatus> {
+    serialized(|| on_driver_stack(|| load(units)))
+}
+
+/// The `\Driver\<name>` name.
+fn driver_name(own: &ObName) -> Option<ObName> {
+    let mut prefix = [0u16; 8];
+    let n = ascii_into(&mut prefix, b"\\Driver\\");
+    ObName::joined(&[&prefix[..n], own.units()])
+}
+
+fn load(units: &[u16]) -> Result<(), NtStatus> {
+    let (key, own) = service_key(units)?;
+    let name = driver_name(&own).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    if driver_named(&name).is_some() {
+        return Err(STATUS_IMAGE_ALREADY_LOADED);
+    }
+    let mut image_path = [0u16; MAX_PATH];
+    let Some(length) = string_value(key, "ImagePath", &mut image_path) else {
+        crate::dbgprint::unhandled(
+            "ntoskrnl",
+            "NtLoadDriver",
+            format_args!("DriverServiceName={}", Units(units)),
+            format_args!("a service key without an ImagePath is not yet implemented"),
+        );
+        return Err(STATUS_OBJECT_NAME_NOT_FOUND);
+    };
+    let image_path = &image_path[..length];
+    // The RegistryPath before the image is mapped: its refusal leaves nothing mapped.
+    let mut registry = [0u16; MAX_PATH];
+    let registry_length =
+        registry_path(&units[REGISTRY.len()..], &mut registry).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let file = crate::nt::file::read_whole_file(image_path)?;
+    let image = loader::map_driver_image(file.as_ref()).map_err(load_status)?;
+    drop(file);
+    let driver = match make_driver_object(
+        &image,
+        &name,
+        &own,
+        image_path,
+        &registry[..registry_length],
+    ) {
+        Some(driver) => driver,
+        None => {
+            loader::unmap_driver_image(&image);
+            return Err(STATUS_INSUFFICIENT_RESOURCES);
+        }
+    };
+    let slot = with_io(|io| {
+        let slot = io.drivers.iter().position(Option::is_none)?;
+        io.names.insert(&name, Entry::Driver(slot as u16)).ok()?;
+        io.drivers[slot] = Some(DriverSlot {
+            object: driver,
+            image,
+            name,
+        });
+        Some(slot)
+    });
+    let Some(slot) = slot else {
+        release(driver);
+        loader::unmap_driver_image(&image);
+        return Err(STATUS_INSUFFICIENT_RESOURCES);
+    };
+    // SAFETY: the image's entry point, DriverEntry(DriverObject, RegistryPath).
+    let entry = unsafe { routine::<DriverEntryRoutine>(image.entry_va) };
+    let registry_string = driver + REGISTRY_PATH_AT;
+    let status = NtStatus(as_worker(|| entry(driver, registry_string)) as u32);
+    if nt_error(status) {
+        forget_driver(slot as u16);
+        return Err(status);
+    }
+    // IopReadyDeviceObjects: the driver's devices are ready once DriverEntry returns.
+    with_io(|_| {
+        // SAFETY: the driver's object and its devices (see `at`).
+        let mut device = unsafe { at::<DriverObject>(driver) }.device_object;
+        let mut hops = 0;
+        while device != 0 && hops < 1024 {
+            // SAFETY: a device on the driver's list.
+            let object = unsafe { at::<DeviceObject>(device) };
+            object.flags &= !DO_DEVICE_INITIALIZING;
+            device = object.next_device;
+            hops += 1;
+        }
+    });
+    Ok(())
+}
+
+/// Where the driver's block keeps its parts.
+const EXTENSION_AT: u32 = 0xA8;
+const MODULE_AT: u32 = 0xC0;
+const HARDWARE_AT: u32 = 0xF8;
+const REGISTRY_PATH_AT: u32 = 0x100;
+const STRINGS_AT: u32 = 0x108;
+
+/// The hardware database's key, as every DRIVER_OBJECT names it.
+const HARDWARE_DATABASE: &str = "\\REGISTRY\\MACHINE\\HARDWARE\\DESCRIPTION\\SYSTEM";
+
+/// The driver's block: its DRIVER_OBJECT (every MajorFunction entry the I/O manager's
+/// refusal), its DRIVER_EXTENSION (ServiceKeyName), its module record, and the strings they
+/// name: the driver's name, the service key's, the RegistryPath, the hardware database's.
+fn make_driver_object(
+    image: &MappedImage,
+    name: &ObName,
+    service: &ObName,
+    image_path: &[u16],
+    registry: &[u16],
+) -> Option<u32> {
+    let mut hardware = [0u16; 48];
+    let hardware_length = ascii_into(&mut hardware, HARDWARE_DATABASE.as_bytes());
+    let hardware = &hardware[..hardware_length];
+    let base_name = image_path
+        .rsplit(|&unit| unit == SEPARATOR)
+        .next()
+        .unwrap_or(image_path);
+    let strings = [
+        name.units(),
+        service.units(),
+        registry,
+        hardware,
+        image_path,
+        base_name,
+    ];
+    let room: usize = strings.iter().map(|units| units.len() * 2 + 2).sum();
+    let block = allocate(STRINGS_AT as usize + room)?;
+    let mut at_string = block + STRINGS_AT;
+    let mut place = |string: u32, units: &[u16], room: usize| {
+        place_string(string, at_string, units, room);
+        at_string += (units.len() * 2 + 2) as u32;
+    };
+    // SAFETY: the block just made (see `at`): the DRIVER_OBJECT at its start, its parts at
+    // their offsets.
+    let driver = unsafe { at::<DriverObject>(block) };
+    driver.kind = IO_TYPE_DRIVER;
+    driver.size = size_of::<DriverObject>() as u16;
+    driver.flags = DRVO_LEGACY_DRIVER;
+    driver.driver_start = image.base;
+    driver.driver_size = image.size;
+    driver.driver_section = block + MODULE_AT;
+    driver.driver_extension = block + EXTENSION_AT;
+    driver.hardware_database = block + HARDWARE_AT;
+    driver.driver_init = image.entry_va;
+    driver.major_function = [invalid_device_request as *const () as u32; MAJOR_FUNCTIONS];
+    let names = core::mem::offset_of!(DriverObject, driver_name) as u32;
+    place(block + names, name.units(), name.units().len() * 2);
+    // SAFETY: the extension inside the block.
+    let extension = unsafe { at::<DriverExtension>(block + EXTENSION_AT) };
+    extension.driver_object = block;
+    let service_name =
+        block + EXTENSION_AT + core::mem::offset_of!(DriverExtension, service_key_name) as u32;
+    place(service_name, service.units(), service.units().len() * 2 + 2);
+    place(block + REGISTRY_PATH_AT, registry, registry.len() * 2);
+    place(block + HARDWARE_AT, hardware, hardware.len() * 2 + 2);
+    // SAFETY: the module record inside the block.
+    let module = unsafe { at::<ModuleEntry>(block + MODULE_AT) };
+    module.dll_base = image.base;
+    module.entry_point = image.entry_va;
+    module.size_of_image = image.size;
+    let full = block + MODULE_AT + core::mem::offset_of!(ModuleEntry, full_dll_name) as u32;
+    let base = block + MODULE_AT + core::mem::offset_of!(ModuleEntry, base_dll_name) as u32;
+    place(full, image_path, image_path.len() * 2 + 2);
+    place(base, base_name, base_name.len() * 2 + 2);
+    Some(block)
+}
+
+/// A driver's slot and name gone; its block and image too, unless devices of its remain
+/// (they name it: kept, as Windows 2000 keeps a driver object its devices reference).
+fn forget_driver(slot: u16) {
+    let Some(driver) = with_io(|io| {
+        let driver = io.drivers[usize::from(slot)].take()?;
+        io.names.remove(&driver.name);
+        Some(driver)
+    }) else {
+        return;
+    };
+    // SAFETY: the driver's object (see `at`): a device deleted while open stays on its list
+    // until its last close, so the block and image stay for it.
+    if with_io(|_| unsafe { at::<DriverObject>(driver.object) }.device_object) != 0 {
+        crate::dbgprint::unhandled(
+            "ntoskrnl",
+            "IopDeleteDriver",
+            format_args!("DriverName={}", Units(driver.name.units())),
+            format_args!(
+                "a driver whose devices outlive it keeps its image: their deletion with the \
+                 driver is not yet implemented"
+            ),
+        );
+        return;
+    }
+    release(driver.object);
+    loader::unmap_driver_image(&driver.image);
+}
+
+/// NtUnloadDriver's work, for the service key `units` names (see [`super`]'s notes).
+pub fn unload_driver(units: &[u16]) -> Result<(), NtStatus> {
+    serialized(|| on_driver_stack(|| unload(units)))
+}
+
+fn unload(units: &[u16]) -> Result<(), NtStatus> {
+    let (_, own) = service_key(units)?;
+    let name = driver_name(&own).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let slot = driver_named(&name).ok_or(STATUS_OBJECT_NAME_NOT_FOUND)?;
+    let object = with_io(|io| io.drivers[usize::from(slot)].map(|driver| driver.object))
+        .ok_or(STATUS_OBJECT_NAME_NOT_FOUND)?;
+    let now = with_io(|_| {
+        // SAFETY: the driver's object (see `at`).
+        let driver = unsafe { at::<DriverObject>(object) };
+        check_unload(
+            &mut driver.flags,
+            driver.driver_unload != 0,
+            weights(driver.device_object),
+        )
+    })?;
+    if now {
+        run_unload(object);
+    }
+    Ok(())
+}
+
+/// The unload itself, DRVO_UNLOAD_INVOKED set (by [`check_unload`] or [`unload_due`]):
+/// DriverUnload run as the System process's worker, then the driver's name gone (a second
+/// NtUnloadDriver's STATUS_OBJECT_NAME_NOT_FOUND) and its block and image with it.
+pub(super) fn run_unload(object: u32) {
+    // SAFETY: the driver's object (see `at`) and its DriverUnload(DriverObject), which
+    // `check_unload` found set.
+    let unload = unsafe { routine::<UnloadRoutine>(at::<DriverObject>(object).driver_unload) };
+    as_worker(|| unload(object));
+    let slot = with_io(|io| {
+        io.drivers
+            .iter()
+            .position(|slot| slot.is_some_and(|driver| driver.object == object))
+    });
+    if let Some(slot) = slot {
+        forget_driver(slot as u16);
+    }
+}
+
+/// RtlWriteRegistryValue's work, RTL_REGISTRY_ABSOLUTE: `value` of `key` (an absolute path,
+/// which must exist) set to `data` of type `kind`.
+pub fn write_registry_value(
+    path: &[u16],
+    value: &[u16],
+    kind: u32,
+    data: &[u8],
+) -> Result<(), NtStatus> {
+    if !starts_with(path, REGISTRY) {
+        return Err(STATUS_OBJECT_NAME_NOT_FOUND);
+    }
+    let mut below = [0u16; MAX_PATH];
+    let length = registry_path_below_root(&path[REGISTRY.len()..], &mut below)
+        .ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let now = crate::time::system_filetime();
+    crate::cm::storing(|registry| {
+        let key = registry.open(registry.root(), &below[..length])?;
+        registry.set_bytes(key, value, kind, data, now)
+    })
+}
+
+/// Units shown as text, for a stub's line.
+struct Units<'a>(&'a [u16]);
+
+impl core::fmt::Display for Units<'_> {
+    fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        out.write_str("\"")?;
+        for unit in char::decode_utf16(self.0.iter().copied()) {
+            core::fmt::Write::write_char(out, unit.unwrap_or('?'))?;
+        }
+        out.write_str("\"")
+    }
+}

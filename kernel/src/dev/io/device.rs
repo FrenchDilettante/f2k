@@ -1,0 +1,295 @@
+//! Devices and links (IoCreateDevice, IoDeleteDevice, IoCreateSymbolicLink), and the references
+//! an open holds on a device.
+
+use core::mem::size_of;
+use core::sync::atomic::Ordering;
+
+use super::*;
+use crate::dev::ntddk::*;
+use crate::status::*;
+
+/// What IoCreateDevice is asked.
+pub struct DeviceRequest<'a> {
+    pub driver: u32,
+    pub extension: u32,
+    pub name: Option<&'a [u16]>,
+    pub device_type: u32,
+    pub characteristics: u32,
+    pub exclusive: bool,
+}
+
+/// Whether a device of this type carries a volume (IopCreateVpb's types).
+fn has_volume(device_type: u32) -> bool {
+    matches!(
+        device_type,
+        FILE_DEVICE_DISK | FILE_DEVICE_CD_ROM | FILE_DEVICE_TAPE | FILE_DEVICE_VIRTUAL_DISK
+    )
+}
+
+/// IoCreateDevice: the DEVICE_OBJECT made (its extension after it, zeroed; its
+/// DEVOBJ_EXTENSION; a VPB for a volume's type), named (a name's errors before anything is
+/// made), and put first on its driver's list, DO_DEVICE_INITIALIZING set.
+pub fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
+    let name = request.name.map(normalize).transpose()?;
+    if let Some(name) = &name {
+        // The name's refusals first: the same checks the insert below makes.
+        with_io(|io| {
+            let (directory, _) = split(name.units());
+            if !is_directory(directory) {
+                return Err(STATUS_OBJECT_PATH_NOT_FOUND);
+            }
+            match io.names.get(name) {
+                Some(_) => Err(STATUS_OBJECT_NAME_COLLISION),
+                None => Ok(()),
+            }
+        })?;
+    }
+    let extension = (request.extension as usize).next_multiple_of(8);
+    let volume = has_volume(request.device_type);
+    let device_size = size_of::<DeviceObject>();
+    let dope_at = device_size + extension;
+    let vpb_at = dope_at + size_of::<DevObjExtension>();
+    let total = vpb_at + if volume { size_of::<Vpb>() } else { 0 };
+    let block = allocate(total).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
+    // SAFETY: the block just made, a DEVICE_OBJECT at its start (see `at`).
+    let device = unsafe { at::<DeviceObject>(block) };
+    device.kind = IO_TYPE_DEVICE;
+    device.size = (device_size + request.extension as usize) as u16;
+    device.driver_object = request.driver;
+    device.flags = DO_DEVICE_INITIALIZING
+        | if name.is_some() {
+            DO_DEVICE_HAS_NAME
+        } else {
+            0
+        }
+        | if request.exclusive { DO_EXCLUSIVE } else { 0 };
+    device.characteristics = request.characteristics;
+    device.device_extension = if request.extension > 0 {
+        block + device_size as u32
+    } else {
+        0
+    };
+    device.device_type = request.device_type;
+    device.stack_size = 1;
+    device.alignment_requirement = 0;
+    device.sector_size = match request.device_type {
+        FILE_DEVICE_DISK | FILE_DEVICE_VIRTUAL_DISK => 512,
+        FILE_DEVICE_CD_ROM => 2048,
+        _ => 0,
+    };
+    device.device_object_extension = block + dope_at as u32;
+    // SAFETY: the DEVOBJ_EXTENSION inside the block.
+    let dope = unsafe { at::<DevObjExtension>(block + dope_at as u32) };
+    dope.kind = IO_TYPE_DEVICE_OBJECT_EXTENSION;
+    dope.size = size_of::<DevObjExtension>() as u16;
+    dope.device_object = block;
+    if volume {
+        device.vpb = block + vpb_at as u32;
+        // SAFETY: the VPB inside the block.
+        let vpb = unsafe { at::<Vpb>(device.vpb) };
+        vpb.kind = IO_TYPE_VPB;
+        vpb.size = size_of::<Vpb>() as u16;
+        vpb.real_device = block;
+    }
+    if let Some(name) = &name {
+        if let Err(status) = with_io(|io| io.names.insert(name, Entry::Device(block))) {
+            release(block);
+            return Err(status);
+        }
+    }
+    with_io(|_| {
+        // SAFETY: the driver's object (see `at`).
+        let driver = unsafe { at::<DriverObject>(request.driver) };
+        device.next_device = driver.device_object;
+        driver.device_object = block;
+    });
+    Ok(block)
+}
+
+/// The device off its driver's list, and its block given back, its VPB with it.
+fn free_device(device: u32) {
+    with_io(|_| {
+        // SAFETY: a device of the driver's (see `at`), and its driver's object, which its
+        // devices keep (see `forget_driver`).
+        let object = unsafe { at::<DeviceObject>(device) };
+        let driver = unsafe { at::<DriverObject>(object.driver_object) };
+        let mut link = &mut driver.device_object;
+        let mut hops = 0;
+        while *link != 0 && hops < 1024 {
+            if *link == device {
+                *link = object.next_device;
+                break;
+            }
+            // SAFETY: a device on the driver's list.
+            link = unsafe { &mut at::<DeviceObject>(*link).next_device };
+            hops += 1;
+        }
+    });
+    release(device);
+}
+
+/// IoDeleteDevice: the name gone, the device off its driver's list and freed; while an open
+/// holds it, at its last close instead (DOE_DELETE_PENDING), staying listed meanwhile so it
+/// holds the driver's unload, object and image, as IopCompleteUnloadOrDelete keeps it. The
+/// check and mark are one step with [`dereference_device`]'s drop.
+pub fn delete_device(device: u32) {
+    let now = with_io(|io| {
+        io.names.remove_device(device);
+        // SAFETY: a device of the driver's (see `at`), and its DEVOBJ_EXTENSION.
+        let object = unsafe { at::<DeviceObject>(device) };
+        if object.reference_count > 0 {
+            unsafe { at::<DevObjExtension>(object.device_object_extension) }.extension_flags |=
+                DOE_DELETE_PENDING;
+            return false;
+        }
+        true
+    });
+    if now {
+        free_device(device);
+    }
+}
+
+/// IoCreateSymbolicLink: `link` names `target` (not looked at until an open follows it).
+pub fn create_link(link: &[u16], target: &[u16]) -> Result<(), NtStatus> {
+    let link = normalize(link)?;
+    let target = ObName::of(target).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    with_io(|io| io.names.insert(&link, Entry::Link(target)))
+}
+
+/// IoDeleteSymbolicLink: STATUS_OBJECT_NAME_NOT_FOUND for a name that is no link.
+pub fn delete_link(link: &[u16]) -> Result<(), NtStatus> {
+    let link = normalize(link)?;
+    with_io(|io| match io.names.get(&link) {
+        Some(Entry::Link(_)) => {
+            io.names.remove(&link);
+            Ok(())
+        }
+        Some(_) => Err(STATUS_OBJECT_TYPE_MISMATCH),
+        None => Err(STATUS_OBJECT_NAME_NOT_FOUND),
+    })
+}
+
+/// A device an open holds a reference on: dropped, the reference goes
+/// ([`dereference_device`]); a create takes it over ([`create`]).
+pub struct Referenced(pub(super) Resolved);
+
+impl Drop for Referenced {
+    fn drop(&mut self) {
+        dereference_device(self.0.device);
+    }
+}
+
+/// An open of `units` resolved to a device and the device referenced for it (its
+/// ReferenceCount, as IopParseDevice counts it before IRP_MJ_CREATE): none when the name is
+/// no name of the I/O manager's. A device still initializing, being deleted or whose driver's
+/// unload is pending is STATUS_NO_SUCH_DEVICE, an exclusive one already open
+/// STATUS_ACCESS_DENIED ([`open_refusal`]).
+pub fn reference_device(units: &[u16]) -> Option<Result<Referenced, NtStatus>> {
+    on_driver_stack(|| reference(units))
+}
+
+fn reference(units: &[u16]) -> Option<Result<Referenced, NtStatus>> {
+    with_io(|io| {
+        let resolved = match io.names.resolve(units)? {
+            Ok(resolved) => resolved,
+            Err(status) => return Some(Err(status)),
+        };
+        // SAFETY: a named device (see `at`): a name goes before its device's block does.
+        let device = unsafe { at::<DeviceObject>(resolved.device) };
+        // SAFETY: its DEVOBJ_EXTENSION.
+        let dope = unsafe { at::<DevObjExtension>(device.device_object_extension) };
+        if let Some(status) =
+            open_refusal(device.flags, device.reference_count, dope.extension_flags)
+        {
+            return Some(Err(status));
+        }
+        device.reference_count += 1;
+        Some(Ok(Referenced(resolved)))
+    })
+}
+
+/// Whether an open of `units` is the I/O manager's to resolve (see [`Namespace::resolve`]).
+pub fn is_device_name(units: &[u16]) -> bool {
+    // Every open asks: the system service's own frames leave little stack, so the answer is
+    // had at once while no driver named anything, and on the drivers' stack otherwise.
+    NAMED.load(Ordering::Acquire) != 0
+        && on_driver_stack(|| with_io(|io| io.names.resolve(units).is_some()))
+}
+
+/// The FILE_DEVICE_* type of the device an open is of.
+pub fn device_type(file: DeviceFile) -> u32 {
+    open_of(file).map_or(0, |(_, device)| {
+        // SAFETY: an open's device (see `at`): the open references it.
+        unsafe { at::<DeviceObject>(device) }.device_type
+    })
+}
+
+/// An open's reference on `device` dropped (IopDecrementDeviceObjectRef): with the last, a
+/// device deleted meanwhile goes, and a pending unload of its driver runs once none of the
+/// driver's devices is referenced any more ([`unload_due`]; on the drivers' stack, as the
+/// System process's worker, as Windows 2000 runs it from the last close).
+pub fn dereference_device(device: u32) {
+    let (driver, last, flags) = with_io(|_| {
+        // SAFETY: a referenced device (see `at`).
+        let object = unsafe { at::<DeviceObject>(device) };
+        object.reference_count -= 1;
+        // SAFETY: its DEVOBJ_EXTENSION.
+        let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
+        (
+            object.driver_object,
+            object.reference_count == 0,
+            dope.extension_flags,
+        )
+    });
+    if !last {
+        return;
+    }
+    if flags & DOE_DELETE_PENDING != 0 {
+        free_device(device);
+    }
+    if flags & DOE_UNLOAD_PENDING != 0 {
+        serialized(|| {
+            on_driver_stack(|| {
+                let due = with_io(|io| {
+                    // Another thread's unload may have run since the reference went: the
+                    // driver is weighed only while it is still loaded.
+                    let loaded = io
+                        .drivers
+                        .iter()
+                        .flatten()
+                        .any(|slot| slot.object == driver);
+                    // SAFETY: the driver's object, loaded (see `at`).
+                    loaded
+                        && unload_due(
+                            &mut unsafe { at::<DriverObject>(driver) }.flags,
+                            weights(unsafe { at::<DriverObject>(driver) }.device_object),
+                        )
+                });
+                if due {
+                    run_unload(driver);
+                }
+            })
+        });
+    }
+}
+
+/// The devices on a driver's list from `first` (NextDevice), as an unload weighs each.
+pub(super) fn weights(first: u32) -> impl Iterator<Item = UnloadWeight<'static>> {
+    let mut device = first;
+    let mut hops = 0;
+    core::iter::from_fn(move || {
+        if device == 0 || hops >= 1024 {
+            return None;
+        }
+        hops += 1;
+        // SAFETY: a device on its driver's list (see `at`), and its DEVOBJ_EXTENSION.
+        let object = unsafe { at::<DeviceObject>(device) };
+        let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
+        device = object.next_device;
+        Some(UnloadWeight {
+            references: object.reference_count,
+            attached: object.attached_device != 0,
+            extension_flags: &mut dope.extension_flags,
+        })
+    })
+}
