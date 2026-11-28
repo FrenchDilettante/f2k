@@ -246,6 +246,18 @@ pub fn objects() -> usize {
     with_table(|table| table.objects())
 }
 
+/// The System process's client id: Windows 2000's (the toolhelp fixture's capture lists it as the
+/// lowest id after the idle process's 0, and Windows 2000's is 8). The process listing shows it
+/// (`crate::nt::system::listing`); its threads are the kernel's system threads.
+pub const SYSTEM_PROCESS_ID: u32 = 8;
+
+/// The first client id handed out: NT never hands out 0 (no object) or 4, and 8 is the System
+/// process's (see this table).
+pub const FIRST_CLIENT_ID: u32 = SYSTEM_PROCESS_ID + CLIENT_ID_STEP;
+
+/// How far apart client ids are: four, as the platform's are (handle-table indices there).
+pub const CLIENT_ID_STEP: u32 = 4;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +409,18 @@ mod tests {
         assert!(destroy(id, process(7)));
         assert_eq!(lookup(id), None);
         assert_eq!(super::create(Named::SystemThread), id);
+    }
+
+    /// Client ids are NT's: never 0 or 4, 8 the System process's, stepping by four, one space for
+    /// processes and threads.
+    #[test]
+    fn client_ids_step_by_four_past_the_system_process() {
+        assert_eq!(SYSTEM_PROCESS_ID, 8);
+        assert_eq!(FIRST_CLIENT_ID, 12);
+        assert_eq!(CLIENT_ID_STEP, 4);
+        assert_eq!(
+            crate::process::eprocess::tests::record_at(0x0090_0000).id(),
+            FIRST_CLIENT_ID
+        );
     }
 }

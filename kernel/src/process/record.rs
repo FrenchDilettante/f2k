@@ -1,6 +1,7 @@
 //! A process record written in place, at its final address in the process pool's side table.
 
-use super::{Identity, IdentityCell, Process, ProcessState};
+use super::eprocess::{Process, ProcessState};
+use super::identity::{Identity, IdentityCell};
 use crate::mem::phys::PhysAddr;
 use crate::mem::vm::AddressSpace;
 use crate::mem::ws::WorkingSet;
