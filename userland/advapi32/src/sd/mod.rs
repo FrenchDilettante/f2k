@@ -16,14 +16,13 @@ pub(crate) mod sddl;
 #[cfg(test)]
 mod tests;
 
-use rtl::heap::ProcessHeap as _;
 use rtl::pod::Pod;
 use rtl::stub::Memory as _;
 use rtl::winerror::{ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_DATA, ERROR_INVALID_PARAMETER};
 
 use crate::acl::edit::valid_acl;
 use crate::acl::{caller_acl, ACL_HEADER};
-use crate::imports::{self as nt, Probed, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock, Probed};
 use crate::sid::{
     caller_sid,
     ptr_field,
@@ -201,27 +200,21 @@ unsafe fn guarded_acl<'a>(at: usize) -> Option<&'a [u8]> {
     Some(acl)
 }
 
-/// The SID component `index` of the descriptor at `base`, read whole (its count says how long).
+/// The component `index` of the descriptor at `base`, read whole: a SID (the owner, the group) as
+/// its count says, an ACL as its header's size says.
 ///
 /// # Safety
 ///
 /// The descriptor and its component are readable.
-unsafe fn component_sid<'a>(base: usize, sd: &[u8], index: usize) -> Option<&'a [u8]> {
-    let at = component_addr(base, sd, index)?;
-    // SAFETY: the component's address resolves into memory the call may read.
-    unsafe { caller_sid(at as *const u8) }
-}
-
-/// The ACL component `index` of the descriptor at `base`, read whole (its header's size says
-/// how long).
-///
-/// # Safety
-///
-/// As [`component_sid`]'s.
-unsafe fn component_acl<'a>(base: usize, sd: &[u8], index: usize) -> Option<&'a [u8]> {
-    let at = component_addr(base, sd, index)?;
-    // SAFETY: the component's address resolves into memory the call may read.
-    unsafe { caller_acl(at as *const u8) }
+pub(crate) unsafe fn component<'a>(base: usize, sd: &[u8], index: usize) -> Option<&'a [u8]> {
+    let at = component_addr(base, sd, index)? as *const u8;
+    if matches!(index, FIELD_OWNER | FIELD_GROUP) {
+        // SAFETY: the component's address resolves into memory the call may read.
+        unsafe { caller_sid(at) }
+    } else {
+        // SAFETY: as for the SIDs.
+        unsafe { caller_acl(at) }
+    }
 }
 
 /// Whether the descriptor at `base` is valid: revision 1, and every component it names (owner
@@ -232,29 +225,22 @@ pub(crate) fn valid_sd(base: usize, sd: &[u8]) -> bool {
     if !readable(base, SD_TARGET_HEADER) || sd.first() != Some(&SD_REVISION) {
         return false;
     }
-    // SAFETY: the descriptor's components are read as it names them, probed.
-    unsafe {
-        // A component the descriptor names but whose bytes cannot be read makes it invalid: the
-        // platform's check reads them under a guard and answers "not valid" where the read faults.
-        for index in [FIELD_OWNER, FIELD_GROUP] {
-            match component_addr(base, sd, index) {
-                None => {}
-                Some(at) => match guarded_sid(at) {
-                    Some(sid) if valid_sid(sid) => {}
-                    _ => return false,
-                },
+    // A component the descriptor names but whose bytes cannot be read makes it invalid: the
+    // platform's check reads them under a guard and answers "not valid" where the read faults.
+    for index in [FIELD_OWNER, FIELD_GROUP] {
+        if let Some(at) = component_addr(base, sd, index) {
+            // SAFETY: the descriptor's component, probed.
+            if !unsafe { guarded_sid(at) }.is_some_and(valid_sid) {
+                return false;
             }
         }
-        if control(sd) & SE_DACL_PRESENT != 0 {
-            match component_addr(base, sd, FIELD_DACL).and_then(|at| guarded_acl(at)) {
-                Some(dacl) if valid_acl(dacl) => {}
-                _ => return false,
-            }
-        }
-        if control(sd) & SE_SACL_PRESENT != 0 {
-            match component_addr(base, sd, FIELD_SACL).and_then(|at| guarded_acl(at)) {
-                Some(sacl) if valid_acl(sacl) => {}
-                _ => return false,
+    }
+    for (index, present) in [(FIELD_DACL, SE_DACL_PRESENT), (FIELD_SACL, SE_SACL_PRESENT)] {
+        if control(sd) & present != 0 {
+            // SAFETY: the descriptor's component, probed.
+            let acl = component_addr(base, sd, index).and_then(|at| unsafe { guarded_acl(at) });
+            if !acl.is_some_and(valid_acl) {
+                return false;
             }
         }
     }
@@ -267,23 +253,15 @@ pub(crate) fn valid_sd(base: usize, sd: &[u8]) -> bool {
 ///
 /// The descriptor's components are read as it names them.
 pub(crate) unsafe fn sd_length(base: usize, sd: &[u8]) -> usize {
-    let mut sum = SD_TARGET_HEADER;
-    // SAFETY: as [`valid_sd`]'s.
-    unsafe {
-        if let Some(owner) = component_sid(base, sd, FIELD_OWNER) {
-            sum += long_align(owner.len());
-        }
-        if let Some(group) = component_sid(base, sd, FIELD_GROUP) {
-            sum += long_align(group.len());
-        }
-        if let Some(dacl) = component_acl(base, sd, FIELD_DACL) {
-            sum += long_align(dacl.len().max(ACL_HEADER));
-        }
-        if let Some(sacl) = component_acl(base, sd, FIELD_SACL) {
-            sum += long_align(sacl.len().max(ACL_HEADER));
-        }
-    }
-    sum
+    // SAFETY: as this function's.
+    let [owner, group, sacl, dacl] = unsafe { sd_components(base, sd) };
+    let sid = |sid: &[u8]| long_align(sid.len());
+    let acl = |acl: &[u8]| long_align(acl.len().max(ACL_HEADER));
+    SD_TARGET_HEADER
+        + owner.map_or(0, sid)
+        + group.map_or(0, sid)
+        + dacl.map_or(0, acl)
+        + sacl.map_or(0, acl)
 }
 
 /// The components' sizes the packing needs: (owner, group, sacl, dacl) byte slices, for the
@@ -293,15 +271,8 @@ pub(crate) unsafe fn sd_length(base: usize, sd: &[u8]) -> usize {
 ///
 /// As [`valid_sd`]'s.
 pub(crate) unsafe fn sd_components(base: usize, sd: &[u8]) -> [Option<&[u8]>; 4] {
-    // SAFETY: as [`valid_sd`]'s.
-    unsafe {
-        [
-            component_sid(base, sd, FIELD_OWNER),
-            component_sid(base, sd, FIELD_GROUP),
-            component_acl(base, sd, FIELD_SACL),
-            component_acl(base, sd, FIELD_DACL),
-        ]
-    }
+    // SAFETY: as this function's, for each of the components (indexed as the fields).
+    core::array::from_fn(|index| unsafe { component(base, sd, index) })
 }
 
 /// The total of the header and the long-aligned component sizes.
@@ -313,21 +284,49 @@ pub(crate) fn packed_size(components: &[Option<&[u8]>; 4]) -> usize {
     sum
 }
 
-/// A growable buffer of `T` on the process heap (the DLL's code has no allocator): doubled when
-/// it runs out of room, freed when dropped. Its methods answer none when the heap has no room.
-struct HeapVec<T: Copy> {
-    block: *mut T,
-    len: usize,
-    cap: usize,
+/// The values a [`HeapVec`] holds: bytes or UTF-16 units, a heap block's either way.
+trait Unit: Copy {
+    /// The block's values.
+    fn all(block: &HeapBlock) -> &[Self];
+    /// The block's values, to write.
+    fn all_mut(block: &mut HeapBlock) -> &mut [Self];
 }
 
-impl<T: Copy> HeapVec<T> {
+impl Unit for u8 {
+    fn all(block: &HeapBlock) -> &[u8] {
+        block.bytes()
+    }
+
+    fn all_mut(block: &mut HeapBlock) -> &mut [u8] {
+        block.bytes_mut()
+    }
+}
+
+impl Unit for u16 {
+    fn all(block: &HeapBlock) -> &[u16] {
+        block.units()
+    }
+
+    fn all_mut(block: &mut HeapBlock) -> &mut [u16] {
+        block.units_mut()
+    }
+}
+
+/// A growable buffer of `T` on the process heap (the DLL's code has no allocator): doubled when
+/// it runs out of room, freed when dropped. Its methods answer none when the heap has no room.
+struct HeapVec<T: Unit> {
+    block: Option<HeapBlock>,
+    len: usize,
+    unit: core::marker::PhantomData<T>,
+}
+
+impl<T: Unit> HeapVec<T> {
     /// An empty buffer.
     fn new() -> Self {
         Self {
-            block: core::ptr::null_mut(),
+            block: None,
             len: 0,
-            cap: 0,
+            unit: core::marker::PhantomData,
         }
     }
 
@@ -351,67 +350,47 @@ impl<T: Copy> HeapVec<T> {
 
     /// The values, as a slice.
     fn as_slice(&self) -> &[T] {
-        if self.len == 0 {
-            &[]
-        } else {
-            // SAFETY: the block holds `len` values, ours until dropped.
-            unsafe { core::slice::from_raw_parts(self.block, self.len) }
-        }
+        self.block
+            .as_ref()
+            .map_or(&[], |block| &T::all(block)[..self.len])
     }
 
     /// The values, as a writable slice.
     fn as_mut_slice(&mut self) -> &mut [T] {
-        if self.len == 0 {
-            &mut []
-        } else {
-            // SAFETY: as `as_slice`'s, writable.
-            unsafe { core::slice::from_raw_parts_mut(self.block, self.len) }
+        match &mut self.block {
+            Some(block) => &mut T::all_mut(block)[..self.len],
+            None => &mut [],
         }
     }
 
     /// Room for `extra` more values.
     fn reserve(&mut self, extra: usize) -> Option<()> {
         let needed = self.len.checked_add(extra)?;
-        if needed <= self.cap {
+        let room = self.block.as_ref().map_or(0, |block| T::all(block).len());
+        if needed <= room {
             return Some(());
         }
-        let mut cap = self.cap.max(16);
+        let mut cap = room.max(16);
         while cap < needed {
             cap = cap.checked_mul(2)?;
         }
-        let block = ProcessHeap::allocate(cap * core::mem::size_of::<T>());
-        if block.is_null() {
-            return None;
-        }
-        if !self.block.is_null() {
-            // SAFETY: the old block's `len` values copied into the new one; both ours, the old
-            // freed once.
-            unsafe {
-                core::ptr::copy_nonoverlapping(self.block, block.cast::<T>(), self.len);
-                ProcessHeap::free(self.block.cast());
-            }
-        }
-        self.block = block.cast();
-        self.cap = cap;
+        let mut block = HeapBlock::new(cap.checked_mul(core::mem::size_of::<T>())?)?;
+        T::all_mut(&mut block)[..self.len].copy_from_slice(self.as_slice());
+        // The old block, if any, is freed as it is replaced.
+        self.block = Some(block);
         Some(())
     }
 
     /// `value` added at the end.
     fn push(&mut self, value: T) -> Option<()> {
-        self.reserve(1)?;
-        // SAFETY: the block has room for one more.
-        unsafe { self.block.add(self.len).write(value) };
-        self.len += 1;
-        Some(())
+        self.extend_from_slice(&[value])
     }
 
     /// `values` added at the end.
     fn extend_from_slice(&mut self, values: &[T]) -> Option<()> {
         self.reserve(values.len())?;
-        // SAFETY: room for all of them in the block.
-        unsafe {
-            core::ptr::copy_nonoverlapping(values.as_ptr(), self.block.add(self.len), values.len())
-        };
+        let block = self.block.as_mut()?;
+        T::all_mut(block)[self.len..self.len + values.len()].copy_from_slice(values);
         self.len += values.len();
         Some(())
     }
@@ -425,22 +404,13 @@ impl<T: Copy> HeapVec<T> {
     }
 }
 
-impl<T: Copy> Default for HeapVec<T> {
+impl<T: Unit> Default for HeapVec<T> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T: Copy> Drop for HeapVec<T> {
-    fn drop(&mut self) {
-        if !self.block.is_null() {
-            // SAFETY: the block is one `allocate` answered, not freed since.
-            unsafe { ProcessHeap::free(self.block.cast()) };
-        }
-    }
-}
-
-impl<T: Copy> core::ops::Deref for HeapVec<T> {
+impl<T: Unit> core::ops::Deref for HeapVec<T> {
     type Target = [T];
 
     fn deref(&self) -> &[T] {
@@ -448,7 +418,7 @@ impl<T: Copy> core::ops::Deref for HeapVec<T> {
     }
 }
 
-impl<T: Copy> core::ops::DerefMut for HeapVec<T> {
+impl<T: Unit> core::ops::DerefMut for HeapVec<T> {
     fn deref_mut(&mut self) -> &mut [T] {
         self.as_mut_slice()
     }
@@ -473,6 +443,7 @@ pub unsafe extern "system" fn initialize_security_descriptor(sd: *mut u8, revisi
     let buffer = unsafe { caller_bytes_mut(sd, SD_HEADER) };
     let Some(buffer) = buffer else {
         // A null descriptor: the header's write faults the caller.
+        // SAFETY: `sd` is null: the write faults the caller, deliberately, as the platform's does.
         unsafe { sd.write(0) };
         unreachable!("the write above faults")
     };
@@ -513,6 +484,7 @@ pub unsafe extern "system" fn get_security_descriptor_length(sd: *const u8) -> u
         // A null descriptor: the revision's read faults the caller. The read is volatile so
         // the fault is the read's, not the optimizer's (a plain read of a null pointer is
         // undefined behavior, which the optimizer turns into a trap).
+        // SAFETY: `sd` is null: the read faults the caller, deliberately, as the platform's does.
         unsafe { core::ptr::read_volatile(sd) };
         unreachable!("the read above faults")
     };
@@ -536,17 +508,16 @@ pub unsafe extern "system" fn get_security_descriptor_control(
     revision: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's descriptor and places.
-    let (buffer, mut control_out, mut revision) = unsafe {
-        (
-            caller_sd(sd),
-            Out::optional(control_out),
-            Out::optional(revision),
-        )
-    };
+    let (buffer, mut control_out, mut revision) = (
+        unsafe { caller_sd(sd) },
+        unsafe { Out::optional(control_out) },
+        unsafe { Out::optional(revision) },
+    );
     let Some(buffer) = buffer else {
         // A null descriptor: the revision's read faults the caller. The read is volatile so
         // the fault is the read's, not the optimizer's (a plain read of a null pointer is
         // undefined behavior, which the optimizer turns into a trap).
+        // SAFETY: `sd` is null: the read faults the caller, deliberately, as the platform's does.
         unsafe { core::ptr::read_volatile(sd) };
         unreachable!("the read above faults")
     };
@@ -610,14 +581,12 @@ unsafe fn get_component(
     defaulted_out: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's descriptor and places.
-    let (buffer, mut present_out, mut out, mut defaulted_out) = unsafe {
-        (
-            caller_sd(sd),
-            Out::optional(present_out),
-            Out::optional(out),
-            Out::optional(defaulted_out),
-        )
-    };
+    let (buffer, mut present_out, mut out, mut defaulted_out) = (
+        unsafe { caller_sd(sd) },
+        unsafe { Out::optional(present_out) },
+        unsafe { Out::optional(out) },
+        unsafe { Out::optional(defaulted_out) },
+    );
     let (Some(buffer), Some(out)) = (buffer, out.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -701,6 +670,7 @@ pub unsafe extern "system" fn get_security_descriptor_dacl(
     dacl: *mut *mut u8,
     defaulted: *mut u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         get_component(
             sd,
@@ -727,6 +697,7 @@ pub unsafe extern "system" fn set_security_descriptor_dacl(
     dacl: *const u8,
     defaulted: u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         set_component(
             sd,
@@ -752,6 +723,7 @@ pub unsafe extern "system" fn get_security_descriptor_sacl(
     sacl: *mut *mut u8,
     defaulted: *mut u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         get_component(
             sd,
@@ -777,6 +749,7 @@ pub unsafe extern "system" fn set_security_descriptor_sacl(
     sacl: *const u8,
     defaulted: u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         set_component(
             sd,
@@ -801,6 +774,7 @@ pub unsafe extern "system" fn get_security_descriptor_owner(
     owner: *mut *mut u8,
     defaulted: *mut u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         get_component(
             sd,
@@ -825,6 +799,7 @@ pub unsafe extern "system" fn set_security_descriptor_owner(
     owner: *const u8,
     defaulted: u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { set_component(sd, FIELD_OWNER, 0, SE_OWNER_DEFAULTED, 1, owner, defaulted) }
 }
 
@@ -839,6 +814,7 @@ pub unsafe extern "system" fn get_security_descriptor_group(
     group: *mut *mut u8,
     defaulted: *mut u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         get_component(
             sd,
@@ -863,6 +839,7 @@ pub unsafe extern "system" fn set_security_descriptor_group(
     group: *const u8,
     defaulted: u32,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { set_component(sd, FIELD_GROUP, 0, SE_GROUP_DEFAULTED, 1, group, defaulted) }
 }
 
@@ -878,7 +855,7 @@ pub unsafe extern "system" fn get_security_descriptor_rm_control(
     rm: *mut u8,
 ) -> u32 {
     // SAFETY: the caller's descriptor and byte.
-    let (buffer, mut rm) = unsafe { (caller_sd(sd), Out::optional(rm)) };
+    let (buffer, mut rm) = (unsafe { caller_sd(sd) }, unsafe { Out::optional(rm) });
     let (Some(buffer), Some(rm)) = (buffer, rm.as_mut()) else {
         return ERROR_INVALID_PARAMETER;
     };
@@ -902,7 +879,7 @@ pub unsafe extern "system" fn set_security_descriptor_rm_control(
     rm: *const u8,
 ) -> u32 {
     // SAFETY: the caller's descriptor and byte.
-    let (buffer, rm) = unsafe { (caller_sd_mut(sd), caller_bytes(rm, 1)) };
+    let (buffer, rm) = (unsafe { caller_sd_mut(sd) }, unsafe { caller_bytes(rm, 1) });
     let Some(buffer) = buffer else {
         return ERROR_INVALID_PARAMETER;
     };
@@ -936,7 +913,9 @@ pub unsafe extern "system" fn make_self_relative_sd(
     length: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's descriptor and place.
-    let (source, mut room) = unsafe { (caller_sd(absolute), Out::optional(length)) };
+    let source = unsafe { caller_sd(absolute) };
+    // SAFETY: as above.
+    let mut room = unsafe { Out::optional(length) };
     let (Some(source), Some(room)) = (source, room.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;

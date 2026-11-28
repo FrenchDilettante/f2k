@@ -9,7 +9,6 @@
 //! failure. The A and W forms share the body: the parts they build are SID-form trustees either
 //! way.
 
-use rtl::heap::ProcessHeap as _;
 use rtl::winerror::{ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
 
 use crate::acl::FAILED_ACCESS_ACE_FLAG;
@@ -36,7 +35,7 @@ use crate::explicit::{
     SET_AUDIT_FAILURE,
     SET_AUDIT_SUCCESS,
 };
-use crate::imports::{self as nt, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock};
 use crate::sd::{caller_sd, sd_components, FIELD_DACL, FIELD_GROUP, FIELD_OWNER, FIELD_SACL};
 use crate::sid::{set_ptr_field, ERROR_INVALID_SECURITY_DESCR};
 use crate::trustee::{
@@ -140,19 +139,35 @@ fn set_dword_local(bytes: &mut [u8], at: usize, value: u32) {
 /// SID in the same block: its address, or null when there is no room. The block is the caller's
 /// to free.
 fn sid_trustee_block(sid: &[u8]) -> usize {
-    let size = TRUSTEE_SIZE + sid.len();
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(TRUSTEE_SIZE + sid.len()) else {
         return 0;
-    }
-    // SAFETY: the block is ours, of `size` bytes.
-    unsafe {
-        let bytes = core::slice::from_raw_parts_mut(block, size);
-        let (trustee, sid_copy) = bytes.split_at_mut(TRUSTEE_SIZE);
-        sid_trustee(trustee, block as usize + TRUSTEE_SIZE);
-        sid_copy.copy_from_slice(sid);
-    }
-    block as usize
+    };
+    let bytes = block.bytes_mut();
+    let base = bytes.as_ptr() as usize;
+    let (trustee, sid_copy) = bytes.split_at_mut(TRUSTEE_SIZE);
+    sid_trustee(trustee, base + TRUSTEE_SIZE);
+    sid_copy.copy_from_slice(sid);
+    crate::handed_over(block) as usize
+}
+
+/// An EXPLICIT_ACCESS whose trustee is of the SID form, the SID at `sid`, written at the start
+/// of `out` (the fields at their offsets; the rest of a zeroed block stays zero).
+fn put_sid_entry(out: &mut [u8], mask: u32, mode: u32, inheritance: u32, sid: usize) {
+    use core::mem::offset_of;
+    let trustee = offset_of!(ExplicitAccess, trustee);
+    set_dword_local(
+        out,
+        offset_of!(ExplicitAccess, grf_access_permissions),
+        mask,
+    );
+    set_dword_local(out, offset_of!(ExplicitAccess, grf_access_mode), mode);
+    set_dword_local(
+        out,
+        offset_of!(ExplicitAccess, grf_inheritance),
+        inheritance,
+    );
+    set_dword_local(out, trustee + offset_of!(Trustee, trustee_form), FORM_SID);
+    set_ptr_field(out, trustee + offset_of!(Trustee, ptstr_name), sid);
 }
 
 /// The ACL's entries as a heap EXPLICIT_ACCESS array, each entry's trustee a SID-form trustee
@@ -188,17 +203,14 @@ fn entries_block(acl: Option<&[u8]>) -> (usize, u32) {
     if kept == 0 {
         return (0, 0);
     }
-    let size = kept as usize * ENTRY_SIZE + sid_bytes;
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(kept as usize * ENTRY_SIZE + sid_bytes) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return (0, 0);
-    }
+    };
     // Second pass: the entries, then the SID copies after them.
-    // SAFETY: the block is ours, of `size` bytes.
-    unsafe {
-        let bytes = core::slice::from_raw_parts_mut(block, size);
-        let entries = bytes.as_mut_ptr();
+    {
+        let bytes = block.bytes_mut();
+        let base = bytes.as_ptr() as usize;
         let mut sid_place = kept as usize * ENTRY_SIZE;
         let mut written = 0u32;
         let mut at = ACL_HEADER;
@@ -216,22 +228,8 @@ fn entries_block(acl: Option<&[u8]>) -> (usize, u32) {
             let offset = ace_sid_offset(acl, at, kind);
             let sid = offset.and_then(|offset| sid_at(acl, at + offset));
             if let (Some(mode), Some(sid)) = (mode, sid) {
-                let entry = ExplicitAccess {
-                    grf_access_permissions: mask,
-                    grf_access_mode: mode,
-                    grf_inheritance: flags,
-                    trustee: Trustee {
-                        p_multiple_trustee: 0,
-                        multiple_trustee_operation: 0,
-                        trustee_form: FORM_SID,
-                        trustee_type: 0,
-                        ptstr_name: block as usize + sid_place,
-                    },
-                };
-                core::ptr::write_unaligned(
-                    entries.add(written as usize * ENTRY_SIZE).cast(),
-                    entry,
-                );
+                let entry = &mut bytes[written as usize * ENTRY_SIZE..];
+                put_sid_entry(entry, mask, mode, flags, base + sid_place);
                 bytes[sid_place..sid_place + sid.len()].copy_from_slice(sid);
                 sid_place += sid.len();
                 written += 1;
@@ -239,7 +237,7 @@ fn entries_block(acl: Option<&[u8]>) -> (usize, u32) {
             at += size;
         }
     }
-    (block as usize, kept)
+    (crate::handed_over(block) as usize, kept)
 }
 
 /// LookupSecurityDescriptorPartsA/W's body: the descriptor's parts into the caller's places.
@@ -294,13 +292,12 @@ unsafe fn lookup_parts(
         }
         let (address, found) = entries_block(component);
         // SAFETY: the caller's places.
-        unsafe {
-            if let Some(mut count) = Out::optional(count) {
-                count.set(found);
-            }
-            if let Some(mut list) = Out::optional(list) {
-                list.set(address);
-            }
+        if let Some(mut count) = unsafe { Out::optional(count) } {
+            count.set(found);
+        }
+        // SAFETY: as for the count.
+        if let Some(mut list) = unsafe { Out::optional(list) } {
+            list.set(address);
         }
     }
     0

@@ -170,13 +170,11 @@ pub unsafe extern "system" fn lookup_privilege_value_w(
     luid: *mut Luid,
 ) -> u32 {
     // SAFETY: the caller's strings and out parameter.
-    let (system, name, mut luid) = unsafe {
-        (
-            optional_wide(system),
-            optional_wide(name),
-            Out::optional(luid),
-        )
-    };
+    let (system, name, mut luid) = (
+        unsafe { optional_wide(system) },
+        unsafe { optional_wide(name) },
+        unsafe { Out::optional(luid) },
+    );
     bool_of(lookup_privilege_value(system, name, luid.as_mut()))
 }
 
@@ -192,13 +190,11 @@ pub unsafe extern "system" fn lookup_privilege_value_a(
     luid: *mut Luid,
 ) -> u32 {
     // SAFETY: the caller's strings and out parameter.
-    let (system, name, mut luid) = unsafe {
-        (
-            optional_ansi(system),
-            optional_ansi(name),
-            Out::optional(luid),
-        )
-    };
+    let (system, name, mut luid) = (
+        unsafe { optional_ansi(system) },
+        unsafe { optional_ansi(name) },
+        unsafe { Out::optional(luid) },
+    );
     let converted = |text: Option<&[u8]>| text.map(nt::ansi_to_unicode).transpose();
     let (system, name) = match (converted(system), converted(name)) {
         (Ok(system), Ok(name)) => (system, name),
@@ -256,13 +252,11 @@ pub unsafe extern "system" fn adjust_token_privileges(
     return_length: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's memory, handed to the service.
-    let (new_state, previous_state, return_length) = unsafe {
-        (
-            Passed::new(new_state as usize),
-            Passed::new(previous_state as usize),
-            Passed::new(return_length as usize),
-        )
-    };
+    let (new_state, previous_state, return_length) = (
+        unsafe { Passed::new(new_state as usize) },
+        unsafe { Passed::new(previous_state as usize) },
+        unsafe { Passed::new(return_length as usize) },
+    );
     let status = nt::adjust_privileges_token(
         token,
         disable_all != 0,
@@ -291,12 +285,9 @@ pub unsafe extern "system" fn get_token_information(
     return_length: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's memory, handed to the service.
-    let (information, return_length) = unsafe {
-        (
-            Passed::new(information as usize),
-            Passed::new(return_length as usize),
-        )
-    };
+    let information = unsafe { Passed::new(information as usize) };
+    // SAFETY: as above.
+    let return_length = unsafe { Passed::new(return_length as usize) };
     match nt::query_information_token(token, class, information, length, return_length) {
         Ok(()) => 1,
         Err(status) => failed(status),
@@ -357,10 +348,10 @@ pub unsafe extern "system" fn duplicate_token_ex(
     new_token: *mut u32,
 ) -> u32 {
     // LPSECURITY_ATTRIBUTES: its length, its security descriptor and its inherit-handle flag.
-    // SAFETY: the caller's attributes, when it gave them.
     let (descriptor, inherit) = if attributes.is_null() {
         (core::ptr::null(), false)
     } else {
+        // SAFETY: the caller's attributes, when it gave them.
         match unsafe { caller_bytes(attributes, 12) } {
             Some(bytes) => (
                 u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as *const u8,
@@ -384,9 +375,9 @@ pub unsafe extern "system" fn duplicate_token_ex(
         object_name: core::ptr::null(),
         attributes: if inherit { rtl::nt::OBJ_INHERIT } else { 0 },
         security_descriptor: descriptor,
-        security_quality_of_service: (&quality as *const QualityOfService).cast(),
+        security_quality_of_service: (&raw const quality).cast(),
     };
-    match services::duplicate_token(token, access, &attributes, kind, new_token) {
+    match services::duplicate_token(token, access, &raw const attributes, kind, new_token) {
         Ok(()) => 1,
         Err(status) => failed(status),
     }
@@ -395,16 +386,11 @@ pub unsafe extern "system" fn duplicate_token_ex(
 /// A count-headered copy of the caller's `count` 8-byte entries (SID_AND_ATTRIBUTES or
 /// LUID_AND_ATTRIBUTES) on the process heap: none for a zero count, STATUS_INVALID_PARAMETER
 /// for a count with no array or no room.
-fn counted_copy(count: u32, entries: *const u8) -> Result<Option<HeapBlock>, NtStatus> {
+fn counted_copy(count: u32, entries: Option<&[u8]>) -> Result<Option<HeapBlock>, NtStatus> {
     if count == 0 {
         return Ok(None);
     }
-    if entries.is_null() {
-        return Err(NtStatus(STATUS_INVALID_PARAMETER));
-    }
-    // SAFETY: the caller's array of `count` entries.
-    let bytes = unsafe { caller_bytes(entries, 8 * count as usize) }
-        .ok_or(NtStatus(STATUS_INVALID_PARAMETER))?;
+    let bytes = entries.ok_or(NtStatus(STATUS_INVALID_PARAMETER))?;
     let mut block =
         HeapBlock::new(4 + 8 * count as usize).ok_or(NtStatus(STATUS_INSUFFICIENT_RESOURCES))?;
     let all = block.bytes_mut();
@@ -420,11 +406,11 @@ fn filtered(
     token: u32,
     flags: u32,
     disable_sid_count: u32,
-    sids_to_disable: *const u8,
+    sids_to_disable: Option<&[u8]>,
     delete_privilege_count: u32,
-    privileges_to_delete: *const u8,
+    privileges_to_delete: Option<&[u8]>,
     restricted_sid_count: u32,
-    sids_to_restrict: *const u8,
+    sids_to_restrict: Option<&[u8]>,
     new_token: *mut u32,
 ) -> Result<(), NtStatus> {
     let disabled = counted_copy(disable_sid_count, sids_to_disable)?;
@@ -466,15 +452,17 @@ pub unsafe extern "system" fn create_restricted_token(
     sids_to_restrict: *const u8,
     new_token: *mut u32,
 ) -> u32 {
+    // SAFETY: the caller's arrays, each of its count's 8-byte entries.
+    let entries = |at, count: u32| unsafe { caller_bytes(at, 8 * count as usize) };
     match filtered(
         token,
         flags,
         disable_sid_count,
-        sids_to_disable,
+        entries(sids_to_disable, disable_sid_count),
         delete_privilege_count,
-        privileges_to_delete,
+        entries(privileges_to_delete, delete_privilege_count),
         restricted_sid_count,
-        sids_to_restrict,
+        entries(sids_to_restrict, restricted_sid_count),
         new_token,
     ) {
         Ok(()) => 1,
@@ -607,7 +595,11 @@ pub fn privilege_name(luid: &Luid) -> Option<&'static str> {
 /// (ANSI), terminator included: too small a room fails ERROR_INSUFFICIENT_BUFFER with `*cch` the
 /// needed count including the terminator; a fitting room gets the name, `*cch` the count without
 /// it, and ERROR_IO_PENDING as the last error (a successful lookup's leftover).
-pub(crate) fn deliver_name(
+///
+/// # Safety
+///
+/// `buffer` is null or the caller's buffer of `*cch` units (wide) or bytes.
+pub(crate) unsafe fn deliver_name(
     name: &str,
     wide: bool,
     buffer: *mut u8,
@@ -685,20 +677,19 @@ pub unsafe extern "system" fn lookup_privilege_display_name_w(
     lp_language_id: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's strings, count and language id.
-    let (system, name, mut cch, mut language) = unsafe {
-        (
-            optional_wide(system),
-            optional_wide(name),
-            Out::optional(cch_display_name),
-            Out::optional(lp_language_id),
-        )
-    };
+    let (system, name, mut cch, mut language) = (
+        unsafe { optional_wide(system) },
+        unsafe { optional_wide(name) },
+        unsafe { Out::optional(cch_display_name) },
+        unsafe { Out::optional(lp_language_id) },
+    );
     let Some(cch) = cch.as_mut() else {
         nt::set_last_error(ERROR_NOACCESS);
         return 0;
     };
     match display_name_for(system, name, language.as_mut())
-        .and_then(|text| deliver_name(text, true, display_name as *mut u8, cch))
+        // SAFETY: the caller's buffer of `*cch` units.
+        .and_then(|text| unsafe { deliver_name(text, true, display_name.cast::<u8>(), cch) })
     {
         Ok(()) => 1,
         Err(error) => bool_of(Err(error)),
@@ -719,14 +710,12 @@ pub unsafe extern "system" fn lookup_privilege_display_name_a(
     lp_language_id: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's strings, count and language id.
-    let (system, name, mut cch, mut language) = unsafe {
-        (
-            optional_ansi(system),
-            optional_ansi(name),
-            Out::optional(cch_display_name),
-            Out::optional(lp_language_id),
-        )
-    };
+    let (system, name, mut cch, mut language) = (
+        unsafe { optional_ansi(system) },
+        unsafe { optional_ansi(name) },
+        unsafe { Out::optional(cch_display_name) },
+        unsafe { Out::optional(lp_language_id) },
+    );
     let Some(cch) = cch.as_mut() else {
         nt::set_last_error(ERROR_NOACCESS);
         return 0;
@@ -743,7 +732,8 @@ pub unsafe extern "system" fn lookup_privilege_display_name_a(
         name.as_ref().map(Counted::units),
         language.as_mut(),
     )
-    .and_then(|text| deliver_name(text, false, display_name, cch))
+    // SAFETY: the caller's buffer of `*cch` bytes.
+    .and_then(|text| unsafe { deliver_name(text, false, display_name, cch) })
     {
         Ok(()) => 1,
         Err(error) => bool_of(Err(error)),

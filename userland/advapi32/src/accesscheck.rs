@@ -18,6 +18,7 @@
 //! SE_*_PRIVILEGE), where Windows 2000's asks the local security authority, which F2K does not
 //! have.
 
+use rtl::edge::In;
 use rtl::nt::access::TOKEN_QUERY;
 use rtl::nt::Luid;
 use rtl::status::{NtStatus, STATUS_BUFFER_TOO_SMALL};
@@ -389,7 +390,7 @@ pub(crate) mod services {
                 priv_set,
                 priv_len,
                 granted,
-                &mut access_status,
+                &raw mut access_status,
             )
         };
         (NtStatus(status), NtStatus(access_status))
@@ -423,7 +424,7 @@ pub(crate) mod services {
                 priv_set,
                 priv_len,
                 granted,
-                &mut access_status,
+                &raw mut access_status,
             )
         };
         (NtStatus(status), NtStatus(access_status))
@@ -468,7 +469,7 @@ pub(crate) mod services {
         let mut result = 0u8;
         // SAFETY: the caller's privilege set handed through, which the service probes; the one
         // other place it writes is the local.
-        let status = unsafe { raw::NtPrivilegeCheck(token, required, &mut result) };
+        let status = unsafe { raw::NtPrivilegeCheck(token, required, &raw mut result) };
         (NtStatus(status), u32::from(result))
     }
 
@@ -484,7 +485,7 @@ pub(crate) mod services {
                 class,
                 information.as_mut_ptr(),
                 information.len() as u32,
-                &mut length,
+                &raw mut length,
             )
         };
         Answer {
@@ -574,34 +575,37 @@ pub(crate) mod services {
 fn answer(
     service: NtStatus,
     real: NtStatus,
-    status: Option<&mut Out<'_, u32>>,
-    pf_generate_on_close: *mut u32,
+    status: Option<Out<'_, u32>>,
+    pf_generate_on_close: Option<Out<'_, u32>>,
 ) -> u32 {
     if !service.is_success() {
         nt::set_last_error(nt::dos_error(service));
         return 0;
     }
-    if let Some(status) = status {
+    if let Some(mut status) = status {
         status.set(u32::from(real.is_success()));
     }
     if !real.is_success() {
         nt::set_last_error(nt::dos_error(real));
     }
-    // SAFETY: the caller's place, when it gave one.
-    if !pf_generate_on_close.is_null() {
-        unsafe { pf_generate_on_close.write(0) };
+    if let Some(mut pf) = pf_generate_on_close {
+        pf.set(0);
     }
     1
 }
 
 /// The result-list check's status list as Win32 errors, converted in place where the service
 /// left it: STATUS_SUCCESS to NO_ERROR, anything else to its Win32 mapping.
-fn convert_status_list(list: *mut u32, length: u32) {
+///
+/// # Safety
+///
+/// `list` is null or the caller's `length` dwords, which the service just wrote.
+unsafe fn convert_status_list(list: *mut u32, length: u32) {
     if list.is_null() {
         return;
     }
     // SAFETY: the caller's list of `length` dwords the service just wrote.
-    let Some(bytes) = (unsafe { caller_bytes_mut(list as *mut u8, 4 * length as usize) }) else {
+    let Some(bytes) = (unsafe { caller_bytes_mut(list.cast::<u8>(), 4 * length as usize) }) else {
         return;
     };
     for entry in bytes.chunks_exact_mut(4) {
@@ -637,7 +641,7 @@ pub unsafe extern "system" fn access_check(
     access_status: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's place for the status.
-    let mut status = unsafe { Out::optional(access_status) };
+    let status = unsafe { Out::optional(access_status) };
     let (service, real) = services::access_check(
         security_descriptor,
         client_token,
@@ -647,7 +651,7 @@ pub unsafe extern "system" fn access_check(
         privilege_set_length,
         granted_access,
     );
-    answer(service, real, status.as_mut(), core::ptr::null_mut())
+    answer(service, real, status, None)
 }
 
 /// AccessCheckByType: AccessCheck over an object-type list (and the principal-self SID the
@@ -672,7 +676,7 @@ pub unsafe extern "system" fn access_check_by_type(
     access_status: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's place for the status.
-    let mut status = unsafe { Out::optional(access_status) };
+    let status = unsafe { Out::optional(access_status) };
     let (service, real) = services::access_check_by_type(
         security_descriptor,
         principal_self_sid,
@@ -685,7 +689,7 @@ pub unsafe extern "system" fn access_check_by_type(
         privilege_set_length,
         granted_access,
     );
-    answer(service, real, status.as_mut(), core::ptr::null_mut())
+    answer(service, real, status, None)
 }
 
 /// AccessCheckByTypeResultList: AccessCheckByType with a granted mask and a status per type-list
@@ -727,27 +731,22 @@ pub unsafe extern "system" fn access_check_by_type_result_list(
         nt::set_last_error(nt::dos_error(service));
         return 0;
     }
-    convert_status_list(access_status_list, object_type_list_length);
+    // SAFETY: the caller's status list, which the service just wrote.
+    unsafe { convert_status_list(access_status_list, object_type_list_length) };
     1
 }
 
 /// AreAllAccessesGranted: whether the granted mask has every bit the desired one has; the last
 /// error is untouched.
 #[unsafe(export_name = "f2k_export_AreAllAccessesGranted")]
-pub unsafe extern "system" fn are_all_accesses_granted(
-    granted_access: u32,
-    desired_access: u32,
-) -> u32 {
+pub extern "system" fn are_all_accesses_granted(granted_access: u32, desired_access: u32) -> u32 {
     u32::from(granted_access & desired_access == desired_access)
 }
 
 /// AreAnyAccessesGranted: whether the granted mask has any bit the desired one has; the last
 /// error is untouched.
 #[unsafe(export_name = "f2k_export_AreAnyAccessesGranted")]
-pub unsafe extern "system" fn are_any_accesses_granted(
-    granted_access: u32,
-    desired_access: u32,
-) -> u32 {
+pub extern "system" fn are_any_accesses_granted(granted_access: u32, desired_access: u32) -> u32 {
     u32::from(granted_access & desired_access != 0)
 }
 
@@ -783,8 +782,8 @@ fn alarm_check(
     desired: u32,
     mapping: *const u8,
     granted: *mut u32,
-    status: *mut u32,
-    pf: *mut u32,
+    status: Option<Out<'_, u32>>,
+    pf: Option<Out<'_, u32>>,
 ) -> u32 {
     let Some((mut set, mut length)) = private_privilege_set() else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
@@ -796,11 +795,10 @@ fn alarm_check(
         desired,
         mapping,
         set.bytes_mut().as_mut_ptr(),
-        &mut length,
+        &raw mut length,
         granted,
     );
-    // SAFETY: the caller's place for the status.
-    answer(service, real, unsafe { Out::optional(status) }.as_mut(), pf)
+    answer(service, real, status, pf)
 }
 
 /// The by-type alarm forms' shared work: the plain by-type check against `token`.
@@ -814,8 +812,8 @@ fn alarm_check_by_type(
     list_len: u32,
     mapping: *const u8,
     granted: *mut u32,
-    status: *mut u32,
-    pf: *mut u32,
+    status: Option<Out<'_, u32>>,
+    pf: Option<Out<'_, u32>>,
 ) -> u32 {
     let Some((mut set, mut length)) = private_privilege_set() else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
@@ -830,17 +828,20 @@ fn alarm_check_by_type(
         list_len,
         mapping,
         set.bytes_mut().as_mut_ptr(),
-        &mut length,
+        &raw mut length,
         granted,
     );
-    // SAFETY: the caller's place for the status.
-    answer(service, real, unsafe { Out::optional(status) }.as_mut(), pf)
+    answer(service, real, status, pf)
 }
 
 /// The result-list alarm forms' shared work: the plain result-list check against `token`, the
 /// status list converted to Win32 errors.
+///
+/// # Safety
+///
+/// As the result-list export's.
 #[allow(clippy::too_many_arguments)]
-fn alarm_check_by_type_result_list(
+unsafe fn alarm_check_by_type_result_list(
     sd: *const u8,
     self_sid: *const u8,
     token: u32,
@@ -865,19 +866,20 @@ fn alarm_check_by_type_result_list(
         list_len,
         mapping,
         set.bytes_mut().as_mut_ptr(),
-        &mut length,
+        &raw mut length,
         granted_list,
         status_list,
     );
     // SAFETY: the caller's place, when it gave one.
-    if !pf.is_null() {
-        unsafe { pf.write(0) };
+    if let Some(mut pf) = unsafe { Out::optional(pf) } {
+        pf.set(0);
     }
     if !service.is_success() {
         nt::set_last_error(nt::dos_error(service));
         return 0;
     }
-    convert_status_list(status_list, list_len);
+    // SAFETY: the caller's status list, which the service just wrote.
+    unsafe { convert_status_list(status_list, list_len) };
     1
 }
 
@@ -905,14 +907,15 @@ pub unsafe extern "system" fn access_check_and_audit_alarm_w(
         Ok(token) => token,
         Err(status) => return failed(status),
     };
+    // SAFETY: the caller's places.
     alarm_check(
         security_descriptor,
         token.0,
         desired_access,
         generic_mapping,
         granted_access,
-        access_status,
-        pf_generate_on_close,
+        unsafe { Out::optional(access_status) },
+        unsafe { Out::optional(pf_generate_on_close) },
     )
 }
 
@@ -982,6 +985,7 @@ pub unsafe extern "system" fn access_check_by_type_and_audit_alarm_w(
         Ok(token) => token,
         Err(status) => return failed(status),
     };
+    // SAFETY: the caller's places.
     alarm_check_by_type(
         security_descriptor,
         principal_self_sid,
@@ -991,8 +995,8 @@ pub unsafe extern "system" fn access_check_by_type_and_audit_alarm_w(
         object_type_list_length,
         generic_mapping,
         granted_access,
-        access_status,
-        pf_generate_on_close,
+        unsafe { Out::optional(access_status) },
+        unsafe { Out::optional(pf_generate_on_close) },
     )
 }
 
@@ -1072,18 +1076,21 @@ pub unsafe extern "system" fn access_check_by_type_result_list_and_audit_alarm_w
         Ok(token) => token,
         Err(status) => return failed(status),
     };
-    alarm_check_by_type_result_list(
-        security_descriptor,
-        principal_self_sid,
-        token.0,
-        desired_access,
-        object_type_list,
-        object_type_list_length,
-        generic_mapping,
-        granted_access_list,
-        access_status_list,
-        pf_generate_on_close,
-    )
+    // SAFETY: this export's contract is the shared body's.
+    unsafe {
+        alarm_check_by_type_result_list(
+            security_descriptor,
+            principal_self_sid,
+            token.0,
+            desired_access,
+            object_type_list,
+            object_type_list_length,
+            generic_mapping,
+            granted_access_list,
+            access_status_list,
+            pf_generate_on_close,
+        )
+    }
 }
 
 /// AccessCheckByTypeResultListAndAuditAlarmA: the W form, the alarm skipped.
@@ -1159,18 +1166,21 @@ pub unsafe extern "system" fn access_check_by_type_result_list_and_audit_alarm_b
     access_status_list: *mut u32,
     pf_generate_on_close: *mut u32,
 ) -> u32 {
-    alarm_check_by_type_result_list(
-        security_descriptor,
-        principal_self_sid,
-        client_token,
-        desired_access,
-        object_type_list,
-        object_type_list_length,
-        generic_mapping,
-        granted_access_list,
-        access_status_list,
-        pf_generate_on_close,
-    )
+    // SAFETY: this export's contract is the shared body's.
+    unsafe {
+        alarm_check_by_type_result_list(
+            security_descriptor,
+            principal_self_sid,
+            client_token,
+            desired_access,
+            object_type_list,
+            object_type_list_length,
+            generic_mapping,
+            granted_access_list,
+            access_status_list,
+            pf_generate_on_close,
+        )
+    }
 }
 
 /// AccessCheckByTypeResultListAndAuditAlarmByHandleA: the W form, the alarm skipped.
@@ -1261,19 +1271,19 @@ pub unsafe extern "system" fn lookup_privilege_name_w(
     cch_name: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's string, LUID and count.
-    let (system, luid, mut cch) = unsafe {
-        (
-            optional_wide(system),
-            Out::optional(luid as *mut Luid).map(|luid| luid.get()),
-            Out::optional(cch_name),
-        )
-    };
+    let (system, luid) = (
+        unsafe { optional_wide(system) },
+        unsafe { In::optional(luid) }.map(|luid| luid.read()),
+    );
+    // SAFETY: as above.
+    let mut cch = unsafe { Out::optional(cch_name) };
     let Some(cch) = cch.as_mut() else {
         nt::set_last_error(ERROR_NOACCESS);
         return 0;
     };
     match name_for_luid(system, luid)
-        .and_then(|text| deliver_name(text, true, name as *mut u8, cch))
+        // SAFETY: the caller's buffer of `*cch` units.
+        .and_then(|text| unsafe { deliver_name(text, true, name.cast::<u8>(), cch) })
     {
         Ok(()) => 1,
         Err(error) => bool_of(Err(error)),
@@ -1294,13 +1304,12 @@ pub unsafe extern "system" fn lookup_privilege_name_a(
     cch_name: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's strings, LUID and count.
-    let (system, luid, mut cch) = unsafe {
-        (
-            optional_ansi(system),
-            Out::optional(luid as *mut Luid).map(|luid| luid.get()),
-            Out::optional(cch_name),
-        )
-    };
+    let (system, luid) = (
+        unsafe { optional_ansi(system) },
+        unsafe { In::optional(luid) }.map(|luid| luid.read()),
+    );
+    // SAFETY: as above.
+    let mut cch = unsafe { Out::optional(cch_name) };
     let Some(cch) = cch.as_mut() else {
         nt::set_last_error(ERROR_NOACCESS);
         return 0;
@@ -1312,7 +1321,8 @@ pub unsafe extern "system" fn lookup_privilege_name_a(
     };
     let system = system.as_ref().map(|wide| wide.counted());
     match name_for_luid(system.as_ref().map(Counted::units), luid)
-        .and_then(|text| deliver_name(text, false, name, cch))
+        // SAFETY: the caller's buffer of `*cch` bytes.
+        .and_then(|text| unsafe { deliver_name(text, false, name, cch) })
     {
         Ok(()) => 1,
         Err(error) => bool_of(Err(error)),
@@ -1344,7 +1354,7 @@ fn restricted(token: u32) -> Result<bool, u32> {
 /// IsTokenRestricted: whether the token has restricted SIDs; the return value is the answer
 /// itself, the last error untouched on the success path and the failure's error on a failure.
 #[unsafe(export_name = "f2k_export_IsTokenRestricted")]
-pub unsafe extern "system" fn is_token_restricted(token: u32) -> u32 {
+pub extern "system" fn is_token_restricted(token: u32) -> u32 {
     match restricted(token) {
         Ok(restricted) => u32::from(restricted),
         Err(error) => {
@@ -1399,18 +1409,12 @@ mod tests {
     #[test]
     fn are_all_and_any_are_mask_math() {
         arm();
-        assert_eq!(unsafe { are_all_accesses_granted(0x000F_01FF, 1) }, 1);
-        assert_eq!(unsafe { are_all_accesses_granted(1, 0x000F_01FF) }, 0);
-        assert_eq!(
-            unsafe { are_all_accesses_granted(0x000F_01FF, 0x000F_01FF) },
-            1
-        );
-        assert_eq!(unsafe { are_any_accesses_granted(1, 0x000F_01FF) }, 1);
-        assert_eq!(unsafe { are_any_accesses_granted(0, 0x000F_01FF) }, 0);
-        assert_eq!(
-            unsafe { are_any_accesses_granted(0x0010_0000, 0x000F_01FF) },
-            0
-        );
+        assert_eq!(are_all_accesses_granted(0x000F_01FF, 1), 1);
+        assert_eq!(are_all_accesses_granted(1, 0x000F_01FF), 0);
+        assert_eq!(are_all_accesses_granted(0x000F_01FF, 0x000F_01FF), 1);
+        assert_eq!(are_any_accesses_granted(1, 0x000F_01FF), 1);
+        assert_eq!(are_any_accesses_granted(0, 0x000F_01FF), 0);
+        assert_eq!(are_any_accesses_granted(0x0010_0000, 0x000F_01FF), 0);
         assert_eq!(last_error(), 0xF2F2);
     }
 
@@ -1809,26 +1813,17 @@ mod tests {
         };
         TOKEN_REPLY.with(|reply| *reply.borrow_mut() = Ok(groups(2)));
         arm();
-        assert_eq!(
-            (unsafe { is_token_restricted(TOKEN) }, last_error()),
-            (1, 0xF2F2)
-        );
+        assert_eq!((is_token_restricted(TOKEN), last_error()), (1, 0xF2F2));
         TOKEN_REPLY.with(|reply| *reply.borrow_mut() = Ok(groups(0)));
         arm();
-        assert_eq!(
-            (unsafe { is_token_restricted(TOKEN) }, last_error()),
-            (0, 0xF2F2)
-        );
+        assert_eq!((is_token_restricted(TOKEN), last_error()), (0, 0xF2F2));
         assert_eq!(
             calls().last(),
             Some(&("NtQueryInformationToken", TOKEN, 11, 0))
         );
         TOKEN_REPLY.with(|reply| *reply.borrow_mut() = Err(0xC000_0008));
         arm();
-        assert_eq!(
-            (unsafe { is_token_restricted(TOKEN) }, last_error()),
-            (0, 6)
-        );
+        assert_eq!((is_token_restricted(TOKEN), last_error()), (0, 6));
         clear();
     }
 }

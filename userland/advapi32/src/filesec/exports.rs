@@ -62,7 +62,9 @@ pub unsafe extern "system" fn get_named_security_info_w(
     sd: *mut usize,
 ) -> u32 {
     // SAFETY: the caller's string and out parameters.
-    let (name, mut outs) = unsafe { (wide_text(name), five_outs(owner, group, dacl, sacl, sd)) };
+    let name = unsafe { wide_text(name) };
+    // SAFETY: as above.
+    let mut outs = unsafe { five_outs(owner, group, dacl, sacl, sd) };
     named_get(&Counted::new(name), object_type, info, &mut outs)
 }
 
@@ -83,7 +85,9 @@ pub unsafe extern "system" fn get_named_security_info_a(
     sd: *mut usize,
 ) -> u32 {
     // SAFETY: the caller's string and out parameters.
-    let (name, mut outs) = unsafe { (ansi_text(name), five_outs(owner, group, dacl, sacl, sd)) };
+    let name = unsafe { ansi_text(name) };
+    // SAFETY: as above.
+    let mut outs = unsafe { five_outs(owner, group, dacl, sacl, sd) };
     let name = match wide(name) {
         Ok(name) => name,
         Err(code) => return code,
@@ -111,15 +115,18 @@ pub unsafe extern "system" fn set_named_security_info_w(
 ) -> u32 {
     // SAFETY: the caller's string.
     let name = unsafe { wide_text(name) };
-    named_set(
-        &Counted::new(name),
-        object_type,
-        info,
-        owner,
-        group,
-        dacl,
-        sacl,
-    )
+    // SAFETY: the caller's components.
+    unsafe {
+        named_set(
+            &Counted::new(name),
+            object_type,
+            info,
+            owner,
+            group,
+            dacl,
+            sacl,
+        )
+    }
 }
 
 /// SetNamedSecurityInfoA: SetNamedSecurityInfoW of the name converted.
@@ -143,7 +150,8 @@ pub unsafe extern "system" fn set_named_security_info_a(
         Ok(name) => name,
         Err(code) => return code,
     };
-    named_set(&name.counted(), object_type, info, owner, group, dacl, sacl)
+    // SAFETY: the caller's components.
+    unsafe { named_set(&name.counted(), object_type, info, owner, group, dacl, sacl) }
 }
 
 /// GetNamedSecurityInfoExW: GetNamedSecurityInfoW's answer with the access and audit lists out
@@ -166,12 +174,9 @@ pub unsafe extern "system" fn get_named_security_info_ex_w(
     group: *mut usize,
 ) -> u32 {
     // SAFETY: the caller's string and out parameters.
-    let (name, mut outs) = unsafe {
-        (
-            wide_text(name),
-            ex_outs(access_list, audit_list, owner, group),
-        )
-    };
+    let name = unsafe { wide_text(name) };
+    // SAFETY: as above.
+    let mut outs = unsafe { ex_outs(access_list, audit_list, owner, group) };
     ex_get(&Counted::new(name), object_type, info, &mut outs, true)
 }
 
@@ -194,12 +199,9 @@ pub unsafe extern "system" fn get_named_security_info_ex_a(
     group: *mut usize,
 ) -> u32 {
     // SAFETY: the caller's string and out parameters.
-    let (name, mut outs) = unsafe {
-        (
-            ansi_text(name),
-            ex_outs(access_list, audit_list, owner, group),
-        )
-    };
+    let name = unsafe { ansi_text(name) };
+    // SAFETY: as above.
+    let mut outs = unsafe { ex_outs(access_list, audit_list, owner, group) };
     let name = match wide(name) {
         Ok(name) => name,
         Err(code) => return code,
@@ -272,9 +274,11 @@ pub unsafe extern "system" fn get_file_security_w(
     length: u32,
     needed: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string.
+    // SAFETY: the caller's string, buffer and place.
     let name = unsafe { wide_text(name) };
-    file_get(&Counted::new(name), info, descriptor, length, needed)
+    // SAFETY: as above.
+    let out = unsafe { SdOut::new(descriptor, length, needed) };
+    file_get(&Counted::new(name), info, out)
 }
 
 /// GetFileSecurityA: GetFileSecurityW of the name converted.
@@ -299,7 +303,10 @@ pub unsafe extern "system" fn get_file_security_a(
             return 0;
         }
     };
-    file_get(&name.counted(), info, descriptor, length, needed)
+    // SAFETY: the caller's buffer and place.
+    file_get(&name.counted(), info, unsafe {
+        SdOut::new(descriptor, length, needed)
+    })
 }
 
 /// SetFileSecurityW: the named file's `info` parts set to the caller's `descriptor`.
@@ -365,7 +372,11 @@ pub unsafe extern "system" fn get_kernel_object_security(
         Ok(block) => block,
         Err(_) => return 0,
     };
-    give_sd(descriptor, length, needed, sd_block.bytes())
+    // SAFETY: the caller's buffer and place.
+    give_sd(
+        unsafe { SdOut::new(descriptor, length, needed) },
+        sd_block.bytes(),
+    )
 }
 
 /// SetKernelObjectSecurity: the kernel object `handle`'s `info` parts set to the caller's

@@ -124,10 +124,10 @@ pub unsafe extern "system" fn get_access_permissions_for_object_w(
     // SAFETY: as the A form's.
     unsafe {
         get_access_permissions_for_object_a(
-            _lp_object as *const u8,
+            _lp_object.cast::<u8>(),
             _object_type,
-            _lp_obj_type as *const u8,
-            _lp_provider as *const u8,
+            _lp_obj_type.cast::<u8>(),
+            _lp_provider.cast::<u8>(),
             pc_entries,
             _pp_access_info_list,
             _pc_rights,

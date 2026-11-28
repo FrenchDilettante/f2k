@@ -16,7 +16,7 @@ pub(crate) fn read_object_sd(
     let mut needed = 0u32;
     // SAFETY: no descriptor and no length; the service writes the local's size.
     let status =
-        unsafe { query_security_object(handle, info, core::ptr::null_mut(), 0, &mut needed) };
+        unsafe { query_security_object(handle, info, core::ptr::null_mut(), 0, &raw mut needed) };
     if status.0 != STATUS_BUFFER_TOO_SMALL && !status.is_success() {
         return Err(fail(status));
     }
@@ -35,7 +35,7 @@ pub(crate) fn read_object_sd(
             info,
             kernel.bytes_mut().as_mut_ptr(),
             needed,
-            &mut needed,
+            &raw mut needed,
         )
     };
     if !status.is_success() {
@@ -49,22 +49,48 @@ pub(crate) fn read_object_sd(
     Ok(kernel)
 }
 
+/// The caller's buffer protocol for a descriptor: its buffer of `length` bytes (null: none), and
+/// its place for the size.
+pub(crate) struct SdOut<'a> {
+    buffer: Option<OutBuf<'a, u8>>,
+    length: u32,
+    needed: Option<Out<'a, u32>>,
+}
+
+impl SdOut<'_> {
+    /// The caller's `descriptor` of `length` bytes and its place `needed`.
+    ///
+    /// # Safety
+    ///
+    /// `descriptor` is null or `length` writable bytes; `needed` null or the caller's place.
+    pub(crate) unsafe fn new(descriptor: *mut u8, length: u32, needed: *mut u32) -> Self {
+        // SAFETY: the caller's buffer and place.
+        let buffer = unsafe { OutBuf::optional(descriptor, length as usize) };
+        // SAFETY: as for the buffer.
+        let needed = unsafe { Out::optional(needed) };
+        SdOut {
+            buffer,
+            length,
+            needed,
+        }
+    }
+}
+
 /// Answer the caller's buffer protocol with the descriptor `bytes`: what fits of it copied into
-/// `descriptor` of `length` bytes, its whole size into `needed`, ERROR_INSUFFICIENT_BUFFER and
-/// FALSE when the buffer is short, TRUE when it all fit (the last error untouched on success).
-pub(crate) fn give_sd(descriptor: *mut u8, length: u32, needed: *mut u32, bytes: &[u8]) -> u32 {
+/// the buffer, its whole size into the place, ERROR_INSUFFICIENT_BUFFER and FALSE when the buffer
+/// is short, TRUE when it all fit (the last error untouched on success).
+pub(crate) fn give_sd(out: SdOut<'_>, bytes: &[u8]) -> u32 {
+    let SdOut {
+        buffer,
+        length,
+        needed,
+    } = out;
     let copy = (length as usize).min(bytes.len());
-    // SAFETY: the caller's buffer of `length` bytes and its size; the copy stays inside the
-    // buffer.
-    unsafe {
-        if !descriptor.is_null() && copy > 0 {
-            if let Some(buffer) = caller_bytes_mut(descriptor, copy) {
-                buffer.copy_from_slice(&bytes[..copy]);
-            }
-        }
-        if let Some(mut out) = Out::optional(needed) {
-            out.set(bytes.len() as u32);
-        }
+    if let Some(mut buffer) = buffer.filter(|_| copy > 0) {
+        buffer.put(&bytes[..copy]);
+    }
+    if let Some(mut needed) = needed {
+        needed.set(bytes.len() as u32);
     }
     if (length as usize) < bytes.len() {
         nt::set_last_error(ERROR_INSUFFICIENT_BUFFER);
@@ -152,7 +178,11 @@ pub(crate) fn named_get(name: &Counted, object_type: u32, info: u32, outs: &mut 
 
 /// SetNamedSecurityInfo's core: the named object opened with the set access, a self-relative
 /// descriptor assembled from the components the mask names, set on its handle. The error code.
-pub(crate) fn named_set(
+///
+/// # Safety
+///
+/// The components are null or the caller's SIDs and ACLs, read once the object is open.
+pub(crate) unsafe fn named_set(
     name: &Counted,
     object_type: u32,
     info: u32,
@@ -170,14 +200,9 @@ pub(crate) fn named_set(
     };
     // The caller's components are read (probed as the service would read them).
     // SAFETY: the caller's components.
-    let _ = unsafe {
-        (
-            caller_sid(owner),
-            caller_sid(group),
-            caller_acl(dacl),
-            caller_acl(sacl),
-        )
-    };
+    let _ = (unsafe { caller_sid(owner) }, unsafe { caller_sid(group) });
+    // SAFETY: as for the SIDs.
+    let _ = (unsafe { caller_acl(dacl) }, unsafe { caller_acl(sacl) });
     // F2K's files keep no security descriptor to set: the open succeeds, the set answers
     // ERROR_INVALID_FUNCTION.
     let _ = nt::close(handle);
@@ -188,13 +213,7 @@ pub(crate) fn named_set(
 /// GetFileSecurity's core: the named file opened with the query access, its descriptor of the
 /// `info` parts into the caller's `descriptor` of `length` bytes, its size into `needed`: TRUE,
 /// or FALSE with the status's error as the last error.
-pub(crate) fn file_get(
-    name: &Counted,
-    info: u32,
-    descriptor: *mut u8,
-    length: u32,
-    needed: *mut u32,
-) -> u32 {
+pub(crate) fn file_get(name: &Counted, info: u32, out: SdOut<'_>) -> u32 {
     let handle = match open_named(name, query_access_mask(info)) {
         Ok(handle) => handle,
         Err(status) => {
@@ -209,7 +228,7 @@ pub(crate) fn file_get(
             return 0;
         }
     };
-    let code = give_sd(descriptor, length, needed, sd_block.bytes());
+    let code = give_sd(out, sd_block.bytes());
     let _ = nt::close(handle);
     code
 }
@@ -286,14 +305,13 @@ pub(crate) unsafe fn ex_outs<'a>(
     owner: *mut usize,
     group: *mut usize,
 ) -> ExOuts<'a> {
-    // SAFETY: the caller's places.
-    unsafe {
-        ExOuts {
-            access: Out::optional(access_list),
-            audit: Out::optional(audit_list),
-            owner: Out::optional(owner),
-            group: Out::optional(group),
-        }
+    // SAFETY: the caller's places, each.
+    let place = |at| unsafe { Out::optional(at) };
+    ExOuts {
+        access: place(access_list),
+        audit: place(audit_list),
+        owner: place(owner),
+        group: place(group),
     }
 }
 

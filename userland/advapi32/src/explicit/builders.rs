@@ -31,7 +31,11 @@ fn fill_explicit_access(
         trustee,
     };
     // SAFETY: the caller's entry, written unaligned.
-    unsafe { (p_explicit_access as *mut ExplicitAccess).write_unaligned(entry) };
+    unsafe {
+        p_explicit_access
+            .cast::<ExplicitAccess>()
+            .write_unaligned(entry)
+    };
 }
 
 /// BuildExplicitAccessWithNameA: the entry grants (or denies, or sets) `access_permissions` to

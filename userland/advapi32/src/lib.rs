@@ -40,6 +40,12 @@ pub mod trustee;
 /// A caller's out parameter and buffers, as every system DLL's exports take them.
 pub use rtl::edge::{caller_bytes, caller_bytes_mut, Out};
 
+/// A heap block handed over whole (an answer the caller frees: LocalFree, FreeSid): its address,
+/// no longer freed here.
+pub(crate) fn handed_over(block: imports::HeapBlock) -> *mut u8 {
+    core::mem::ManuallyDrop::new(block).bytes_mut().as_mut_ptr()
+}
+
 // The exports' descriptions (`spec`) and the stubbed exports' bodies, generated from exports.toml
 // (tools/exportgen; see `stub`).
 include!(concat!(env!("OUT_DIR"), "/exports.rs"));

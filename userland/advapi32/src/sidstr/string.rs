@@ -5,7 +5,6 @@
 //! units (see [`parse_sid_string`]); the SID it makes is a block of the process heap, which the
 //! caller frees with LocalFree or FreeSid.
 
-use rtl::heap::ProcessHeap as _;
 // ERROR_INVALID_PARAMETER: a null argument. ERROR_INVALID_SID: a string that is not a SID.
 // ERROR_NOT_ENOUGH_MEMORY: no room for a SID or a string.
 use rtl::winerror::{ERROR_INVALID_PARAMETER, ERROR_INVALID_SID, ERROR_NOT_ENOUGH_MEMORY};
@@ -15,7 +14,7 @@ use super::{SID_HEADER, SID_MAX_SUB_AUTHORITIES};
 /// A parsed SID string: its revision, its identifier authority's six bytes, and its
 /// sub-authorities with how many of the array they fill.
 type ParsedSid = (u8, [u8; 6], ([u32; SID_MAX_SUB_AUTHORITIES], usize));
-use crate::imports::{self as nt, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock};
 use crate::token::{bool_of, failed, optional_ansi, optional_wide};
 use crate::Out;
 
@@ -96,13 +95,8 @@ fn parse_sid_string(units: &[u16]) -> Option<ParsedSid> {
 /// the process heap, its address into `place`. The error the call fails with.
 fn string_to_sid(units: &[u16], place: &mut Out<'_, *mut u8>) -> Result<(), u32> {
     let (revision, authority, (subs, count)) = parse_sid_string(units).ok_or(ERROR_INVALID_SID)?;
-    let size = SID_HEADER + 4 * count;
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
-        return Err(ERROR_NOT_ENOUGH_MEMORY);
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours until the caller frees it.
-    let bytes = unsafe { core::slice::from_raw_parts_mut(block, size) };
+    let mut block = HeapBlock::new(SID_HEADER + 4 * count).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+    let bytes = block.bytes_mut();
     bytes[0] = revision;
     bytes[1] = count as u8;
     bytes[2..SID_HEADER].copy_from_slice(&authority);
@@ -110,7 +104,7 @@ fn string_to_sid(units: &[u16], place: &mut Out<'_, *mut u8>) -> Result<(), u32>
         bytes[SID_HEADER + 4 * index..SID_HEADER + 4 * index + 4]
             .copy_from_slice(&sub.to_le_bytes());
     }
-    place.set(block);
+    place.set(crate::handed_over(block));
     Ok(())
 }
 
@@ -136,7 +130,9 @@ pub unsafe extern "system" fn convert_string_sid_to_sid_w(
     sid: *mut *mut u8,
 ) -> u32 {
     // SAFETY: the caller's string and place.
-    let (text, mut place) = unsafe { (optional_wide(string_sid), Out::optional(sid)) };
+    let text = unsafe { optional_wide(string_sid) };
+    // SAFETY: as above.
+    let mut place = unsafe { Out::optional(sid) };
     let (Some(text), Some(place)) = (text, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -159,7 +155,9 @@ pub unsafe extern "system" fn convert_string_sid_to_sid_a(
     sid: *mut *mut u8,
 ) -> u32 {
     // SAFETY: the caller's string and place.
-    let (text, mut place) = unsafe { (optional_ansi(string_sid), Out::optional(sid)) };
+    let text = unsafe { optional_ansi(string_sid) };
+    // SAFETY: as above.
+    let mut place = unsafe { Out::optional(sid) };
     let (Some(text), Some(place)) = (text, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -178,10 +176,12 @@ pub unsafe extern "system" fn convert_string_sid_to_sid_a(
 
 #[cfg(test)]
 mod tests {
+    use rtl::heap::ProcessHeap as _;
     use rtl::testing::sec::sid;
     use rtl::testing::{wide, wide_z};
 
     use super::*;
+    use crate::imports::ProcessHeap;
     use crate::testkit::{arm, last_error};
 
     /// The units of the NUL-terminated wide string at `block`.

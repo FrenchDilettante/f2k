@@ -429,12 +429,14 @@ pub(crate) unsafe fn trustee_sid<'a>(trustee: *const u8) -> Option<Option<&'a [u
     let form = dword(bytes, TRUSTEE_FORM)?;
     let name = ptr_field(bytes, TRUSTEE_NAME)?;
     match form {
+        // SAFETY: the SID the trustee points at.
         FORM_SID => Some(unsafe { caller_sid(name as *const u8) }),
         FORM_NAME => Some(None),
         FORM_OBJECTS_AND_SID => {
             // SAFETY: the objects-and-SID structure the trustee points at.
             let objects = unsafe { caller_bytes(name as *const u8, OAS_SIZE) }?;
             let sid = ptr_field(objects, OAS_SID)?;
+            // SAFETY: the SID the structure points at.
             Some(unsafe { caller_sid(sid as *const u8) })
         }
         _ => None,

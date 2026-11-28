@@ -24,6 +24,7 @@
 //! to their error.
 
 use rtl::cstr;
+use rtl::edge::OutBuf;
 use rtl::file::{FILE_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
 use rtl::heap::ProcessHeap as _;
 use rtl::nt::access::{READ_CONTROL, WRITE_DAC, WRITE_OWNER};
@@ -47,7 +48,7 @@ use rtl::winerror::{
 use crate::defaults;
 use crate::imports::{self as nt, Counted, HeapBlock, ProcessHeap};
 use crate::sid::ERROR_NONE_MAPPED;
-use crate::{caller_bytes, caller_bytes_mut, Out};
+use crate::{caller_bytes, Out};
 
 /// An OBJECT_ATTRIBUTES as NtOpenFile reads it: a name, below a root handle (zero: the
 /// namespace's root), with no security descriptor or quality of service.
@@ -368,9 +369,9 @@ fn translate(dos: &[u16]) -> Option<Translated> {
     let ok = unsafe {
         raw::RtlDosPathNameToNtPathName_U(
             dos.as_ptr(),
-            &mut nt,
+            &raw mut nt,
             core::ptr::null_mut(),
-            &mut relative,
+            &raw mut relative,
         )
     };
     if ok == 0 {
@@ -397,7 +398,7 @@ fn open_named(name: &Counted, access: u32) -> Result<u32, NtStatus> {
     let attributes = Attributes {
         length: core::mem::size_of::<Attributes>() as u32,
         root_directory: translated.root,
-        object_name: &translated.name,
+        object_name: &raw const translated.name,
         attributes: OBJ_CASE_INSENSITIVE,
         security_descriptor: core::ptr::null(),
         security_quality_of_service: core::ptr::null(),
@@ -409,16 +410,26 @@ fn open_named(name: &Counted, access: u32) -> Result<u32, NtStatus> {
     // across the calls; the handle and the status block are the locals.
     let status = unsafe {
         raw::NtOpenFile(
-            &mut handle,
+            &raw mut handle,
             access,
-            &attributes,
-            &mut io,
+            &raw const attributes,
+            &raw mut io,
             FILE_SHARE_ALL,
             FILE_OPEN_REPARSE_POINT,
         )
     };
     let status = if status == STATUS_INVALID_PARAMETER {
-        unsafe { raw::NtOpenFile(&mut handle, access, &attributes, &mut io, FILE_SHARE_ALL, 0) }
+        // SAFETY: as for the first open.
+        unsafe {
+            raw::NtOpenFile(
+                &raw mut handle,
+                access,
+                &raw const attributes,
+                &raw mut io,
+                FILE_SHARE_ALL,
+                0,
+            )
+        }
     } else {
         status
     };
@@ -643,15 +654,14 @@ unsafe fn five_outs<'a>(
     sacl: *mut usize,
     sd: *mut usize,
 ) -> Outs<'a> {
-    // SAFETY: the caller's places.
-    unsafe {
-        Outs {
-            owner: Out::optional(owner),
-            group: Out::optional(group),
-            dacl: Out::optional(dacl),
-            sacl: Out::optional(sacl),
-            sd: Out::optional(sd),
-        }
+    // SAFETY: the caller's places, each.
+    let place = |at| unsafe { Out::optional(at) };
+    Outs {
+        owner: place(owner),
+        group: place(group),
+        dacl: place(dacl),
+        sacl: place(sacl),
+        sd: place(sd),
     }
 }
 

@@ -24,6 +24,7 @@ pub mod entries;
 
 use core::mem::size_of;
 
+use rtl::pod::Pod;
 use rtl::status::{checked, NtStatus};
 
 use crate::caller_bytes;
@@ -479,7 +480,7 @@ pub(crate) mod services {
     pub fn get_ace(acl: *const u8, index: u32) -> Result<*mut u8, NtStatus> {
         let mut ace = core::ptr::null_mut();
         // SAFETY: the caller's ACL, and the local the helper writes.
-        checked(unsafe { raw::RtlGetAce(acl, index, &mut ace) })?;
+        checked(unsafe { raw::RtlGetAce(acl, index, &raw mut ace) })?;
         Ok(ace)
     }
 
@@ -515,36 +516,24 @@ pub(crate) fn fail(error: u32) -> u32 {
     error
 }
 
-/// Read a dword of the caller's memory, unaligned.
+/// Read a dword of the caller's memory, unaligned (the tests' reads of the ACLs built).
+#[cfg(test)]
 pub(crate) fn dword(at: *const u8) -> u32 {
     // SAFETY: the caller's dword, read unaligned.
-    unsafe { (at as *const u32).read_unaligned() }
+    unsafe { at.cast::<u32>().read_unaligned() }
 }
 
-/// Read a word of the caller's memory, unaligned.
-pub(crate) fn word(at: *const u8) -> u16 {
-    // SAFETY: the caller's word, read unaligned.
-    unsafe { (at as *const u16).read_unaligned() }
-}
-
-/// A trustee whole, read unaligned.
+/// The ACE at `ace`, whole (its header's size says how long).
 ///
 /// # Safety
 ///
-/// `at` is the caller's TRUSTEE.
-pub(crate) unsafe fn read_trustee(at: *const u8) -> Trustee {
-    // SAFETY: the caller's trustee, read unaligned.
-    unsafe { (at as *const Trustee).read_unaligned() }
-}
-
-/// An entry of the caller's EXPLICIT_ACCESS array, read unaligned.
-///
-/// # Safety
-///
-/// `entries` is the caller's array of `ENTRY_SIZE`-byte entries.
-pub(crate) unsafe fn entry_at(entries: *const u8, index: usize) -> ExplicitAccess {
-    // SAFETY: the caller's array, read unaligned.
-    unsafe { (entries.add(index * ENTRY_SIZE) as *const ExplicitAccess).read_unaligned() }
+/// `ace` is an ACE inside an ACL the call may read, one RtlGetAce answered.
+pub(crate) unsafe fn ace_at<'a>(ace: *const u8) -> &'a [u8] {
+    // SAFETY: the ACE's header.
+    let header = unsafe { caller_bytes(ace, 4) }.unwrap_or_default();
+    let size = u16::read_from(header, 2).map_or(0, usize::from);
+    // SAFETY: the ACE's bytes, as its header counts them.
+    unsafe { caller_bytes(ace, size) }.unwrap_or_default()
 }
 
 /// The caller's SID at `sid`: its bytes, by its count.
@@ -563,14 +552,14 @@ pub(crate) unsafe fn caller_sid<'a>(sid: *const u8) -> Option<&'a [u8]> {
     unsafe { caller_bytes(sid, 8 + 4 * count) }
 }
 
-/// Where the SID starts in the ACE at `ace`: after the header and mask, past the GUIDs an
-/// object ACE carries.
-pub(crate) fn sid_offset(ace_type: u8, ace: *const u8) -> usize {
-    match ace_type {
+/// Where the SID starts in the ACE `ace`: after the header and mask, past the GUIDs an object
+/// ACE carries.
+pub(crate) fn sid_offset(ace: &[u8]) -> usize {
+    match ace.first().copied().unwrap_or(0) {
         0..=3 => 8,
         4 => 12,
         _ => {
-            let flags = dword(unsafe { ace.add(8) });
+            let flags = u32::read_from(ace, 8).unwrap_or(0);
             let mut guids = 0;
             if flags & ACE_OBJECT_TYPE_PRESENT != 0 {
                 guids += 16;

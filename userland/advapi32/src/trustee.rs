@@ -163,7 +163,9 @@ unsafe fn build_objects_and_sid(
     sid: *const u8,
 ) {
     // SAFETY: the caller's structures and GUIDs.
-    let (trustee, objects) = unsafe { (trustee_mut(trustee), caller_bytes_mut(objects, OAS_SIZE)) };
+    let trustee = unsafe { trustee_mut(trustee) };
+    // SAFETY: as above.
+    let objects = unsafe { caller_bytes_mut(objects, OAS_SIZE) };
     let (Some(trustee), Some(objects)) = (trustee, objects) else {
         return;
     };
@@ -207,6 +209,7 @@ pub unsafe extern "system" fn build_trustee_with_objects_and_sid_a(
     inherited_object_type: *const u8,
     sid: *const u8,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { build_objects_and_sid(trustee, objects, object_type, inherited_object_type, sid) }
 }
 
@@ -223,6 +226,7 @@ pub unsafe extern "system" fn build_trustee_with_objects_and_sid_w(
     inherited_object_type: *const u8,
     sid: *const u8,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { build_objects_and_sid(trustee, objects, object_type, inherited_object_type, sid) }
 }
 
@@ -241,7 +245,9 @@ unsafe fn build_objects_and_name(
     name: *const u8,
 ) {
     // SAFETY: the caller's structures.
-    let (trustee, objects) = unsafe { (trustee_mut(trustee), caller_bytes_mut(objects, OAN_SIZE)) };
+    let trustee = unsafe { trustee_mut(trustee) };
+    // SAFETY: as above.
+    let objects = unsafe { caller_bytes_mut(objects, OAN_SIZE) };
     let (Some(trustee), Some(objects)) = (trustee, objects) else {
         return;
     };
@@ -288,6 +294,7 @@ pub unsafe extern "system" fn build_trustee_with_objects_and_name_a(
     inherited_object_type_name: *const u8,
     name: *const u8,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         build_objects_and_name(
             trustee,
@@ -313,6 +320,7 @@ pub unsafe extern "system" fn build_trustee_with_objects_and_name_w(
     inherited_object_type_name: *const u16,
     name: *const u16,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         build_objects_and_name(
             trustee,
@@ -333,7 +341,9 @@ pub unsafe extern "system" fn build_trustee_with_objects_and_name_w(
 /// Both are TRUSTEEs the call may read and write.
 unsafe fn build_impersonate_trustee(source: *const u8, trustee: *mut u8) {
     // SAFETY: the caller's trustees.
-    let (source, dest) = unsafe { (caller_bytes(source, TRUSTEE_SIZE), trustee_mut(trustee)) };
+    let source = unsafe { caller_bytes(source, TRUSTEE_SIZE) };
+    // SAFETY: as above.
+    let dest = unsafe { trustee_mut(trustee) };
     let (Some(source), Some(dest)) = (source, dest) else {
         return;
     };
@@ -351,6 +361,7 @@ pub unsafe extern "system" fn build_impersonate_trustee_a(
     trustee: *const u8,
     impersonate: *mut u8,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { build_impersonate_trustee(trustee, impersonate) }
 }
 
@@ -364,6 +375,7 @@ pub unsafe extern "system" fn build_impersonate_trustee_w(
     trustee: *const u8,
     impersonate: *mut u8,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { build_impersonate_trustee(trustee, impersonate) }
 }
 
@@ -412,6 +424,7 @@ pub unsafe extern "system" fn build_impersonate_explicit_access_with_name_a(
     mode: u32,
     inheritance: u32,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { build_impersonate_explicit_access(ea, name, multiple, permissions, mode, inheritance) }
 }
 
@@ -429,6 +442,7 @@ pub unsafe extern "system" fn build_impersonate_explicit_access_with_name_w(
     mode: u32,
     inheritance: u32,
 ) {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         build_impersonate_explicit_access(ea, name.cast(), multiple, permissions, mode, inheritance)
     }

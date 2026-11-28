@@ -35,13 +35,11 @@ unsafe fn effective_rights_from_acl(
     wide: bool,
 ) -> u32 {
     // SAFETY: the caller's ACL, trustee and place.
-    let (buffer, trustee_bytes, mut place) = unsafe {
-        (
-            caller_acl(acl),
-            caller_bytes(trustee, TRUSTEE_SIZE),
-            Out::optional(access),
-        )
-    };
+    let (buffer, trustee_bytes, mut place) = (
+        unsafe { caller_acl(acl) },
+        unsafe { caller_bytes(trustee, TRUSTEE_SIZE) },
+        unsafe { Out::optional(access) },
+    );
     if buffer.is_none() || trustee_bytes.is_none() || place.is_none() {
         return fail(ERROR_INVALID_PARAMETER);
     }

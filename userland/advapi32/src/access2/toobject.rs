@@ -56,6 +56,7 @@ unsafe fn trustee_access_to_object(
     // The object's descriptor, through the named-security call (a file object); its error is
     // already the last error.
     let mut sd = 0usize;
+    // SAFETY: the caller's name; the one place written is the local.
     let code = unsafe {
         get_named_security_info_w(
             name,
@@ -65,7 +66,7 @@ unsafe fn trustee_access_to_object(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             core::ptr::null_mut(),
-            &mut sd,
+            &raw mut sd,
         )
     };
     if code != 0 {
@@ -73,7 +74,8 @@ unsafe fn trustee_access_to_object(
     }
     // The descriptor's heap block is ours until the end of the call.
     let sd_ptr = sd as *const u8;
-    let result = check_trustee(sd_ptr, trustee);
+    // SAFETY: the descriptor's block, and the caller's trustee.
+    let result = unsafe { check_trustee(sd_ptr, trustee) };
     // SAFETY: the block the named-security call allocated, freed once.
     unsafe { ProcessHeap::free(sd_ptr.cast_mut()) };
     result
@@ -112,8 +114,8 @@ unsafe fn check_trustee(sd: *const u8, trustee: *const u8) -> u32 {
         MAXIMUM_ALLOWED,
         mapping.as_ptr(),
         set.bytes_mut().as_mut_ptr(),
-        &mut length,
-        &mut granted,
+        &raw mut length,
+        &raw mut granted,
     );
     if !service.is_success() {
         return fail(nt::dos_error(service));

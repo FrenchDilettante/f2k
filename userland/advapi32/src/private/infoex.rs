@@ -9,7 +9,6 @@
 //! A failed service's NTSTATUS maps to the Win32 error through RtlNtStatusToDosError and is set
 //! as the last error.
 
-use rtl::heap::ProcessHeap as _;
 use rtl::status::{NtStatus, STATUS_BUFFER_TOO_SMALL};
 use rtl::winerror::{ERROR_INVALID_SID, ERROR_NOT_ENOUGH_MEMORY, ERROR_SUCCESS};
 
@@ -24,7 +23,7 @@ use crate::filesec::{
     OWNER_SECURITY_INFORMATION,
     SACL_SECURITY_INFORMATION,
 };
-use crate::imports::{self as nt};
+use crate::imports::{self as nt, HeapBlock};
 use crate::sd::{
     long_align,
     SD_REVISION,
@@ -147,6 +146,29 @@ struct ExOuts<'a> {
     group: Option<Out<'a, usize>>,
 }
 
+impl ExOuts<'_> {
+    /// The caller's places for the lists, the owner and the group (null: none).
+    ///
+    /// # Safety
+    ///
+    /// Each is null or the caller's place for a pointer.
+    unsafe fn new(
+        access: *mut usize,
+        audit: *mut usize,
+        owner: *mut usize,
+        group: *mut usize,
+    ) -> Self {
+        // SAFETY: the caller's places, each.
+        let place = |at| unsafe { Out::optional(at) };
+        ExOuts {
+            access: place(access),
+            audit: place(audit),
+            owner: place(owner),
+            group: place(group),
+        }
+    }
+}
+
 /// GetSecurityInfoEx's core (a NULL provider): the object `handle`'s descriptor of the `info`
 /// parts, sized, read whole into a process-heap block, and split into `outs` (the access list
 /// the DACL, the audit list the SACL). The error code, also the last error on a failure; the block
@@ -155,7 +177,7 @@ fn info_ex_get_core(handle: u32, info: u32, outs: &mut ExOuts<'_>) -> u32 {
     let mut needed = 0u32;
     // SAFETY: no descriptor and no length; the service writes the local's size.
     let status = unsafe {
-        filesec::query_security_object(handle, info, core::ptr::null_mut(), 0, &mut needed)
+        filesec::query_security_object(handle, info, core::ptr::null_mut(), 0, &raw mut needed)
     };
     if status == NtStatus(STATUS_BUFFER_TOO_SMALL) {
         // A success leaves the sizing query's error as the last error.
@@ -163,24 +185,21 @@ fn info_ex_get_core(handle: u32, info: u32, outs: &mut ExOuts<'_>) -> u32 {
     } else if !status.is_success() {
         return fail(status);
     }
-    let size = needed.max(1) as usize;
-    let block = nt::ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(needed.max(1) as usize) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours until the caller frees it; then the block
-    // is the descriptor's buffer of `needed` bytes, the local the size.
-    let status =
-        unsafe { filesec::query_security_object(handle, info, block, needed, &mut needed) };
+    };
+    // SAFETY: the block is the descriptor's buffer of `needed` bytes, the local the size (a
+    // failure frees the block as it drops).
+    let status = unsafe {
+        let at = block.bytes_mut().as_mut_ptr();
+        filesec::query_security_object(handle, info, at, needed, &raw mut needed)
+    };
     if !status.is_success() {
-        // SAFETY: our own block, freed once.
-        unsafe { nt::ProcessHeap::free(block) };
         return fail(status);
     }
-    // SAFETY: the block holds the descriptor's `needed` bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(block, size) };
-    let base = block as usize;
+    let bytes = block.bytes();
+    let base = bytes.as_ptr() as usize;
     give_part(
         outs.owner.as_mut(),
         base,
@@ -209,29 +228,15 @@ fn info_ex_get_core(handle: u32, info: u32, outs: &mut ExOuts<'_>) -> u32 {
         12,
         info & SACL_SECURITY_INFORMATION != 0,
     );
+    // The block is the caller's now (freed with LocalFree).
+    let _ = crate::handed_over(block);
     ERROR_SUCCESS
 }
 
 /// SetSecurityInfoEx's core (a NULL provider): a self-relative descriptor assembled from the
 /// components the `info` mask names (the access list as the DACL, the audit list as the SACL) set
 /// on the object `handle`. The error code, also the last error on a failure.
-fn info_ex_set_core(
-    handle: u32,
-    info: u32,
-    owner: *const u8,
-    group: *const u8,
-    access_list: *const u8,
-    audit_list: *const u8,
-) -> u32 {
-    // SAFETY: the caller's components.
-    let (owner, group, dacl, sacl) = unsafe {
-        (
-            caller_sid(owner),
-            caller_sid(group),
-            caller_acl(access_list),
-            caller_acl(audit_list),
-        )
-    };
+fn info_ex_set_core(handle: u32, info: u32, [owner, group, dacl, sacl]: [Option<&[u8]>; 4]) -> u32 {
     let block = match build_service_sd(info, owner, group, dacl, sacl) {
         Ok(block) => block,
         Err(code) => {
@@ -278,14 +283,7 @@ pub unsafe extern "system" fn get_security_info_ex_w(
         return ERROR_BAD_PROVIDER;
     }
     // SAFETY: the caller's out places.
-    let mut outs = unsafe {
-        ExOuts {
-            access: Out::optional(access_list),
-            audit: Out::optional(audit_list),
-            owner: Out::optional(owner),
-            group: Out::optional(group),
-        }
-    };
+    let mut outs = unsafe { ExOuts::new(access_list, audit_list, owner, group) };
     info_ex_get_core(handle, info, &mut outs)
 } // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
@@ -312,16 +310,30 @@ pub unsafe extern "system" fn get_security_info_ex_a(
         return ERROR_BAD_PROVIDER;
     }
     // SAFETY: the caller's out places.
-    let mut outs = unsafe {
-        ExOuts {
-            access: Out::optional(access_list),
-            audit: Out::optional(audit_list),
-            owner: Out::optional(owner),
-            group: Out::optional(group),
-        }
-    };
+    let mut outs = unsafe { ExOuts::new(access_list, audit_list, owner, group) };
     info_ex_get_core(handle, info, &mut outs)
 } // jscpd:ignore-end
+
+/// SetSecurityInfoExA/W's body: a provider given is ERROR_BAD_PROVIDER; otherwise the caller's
+/// owner, group, access and audit lists read and set through [`info_ex_set_core`].
+///
+/// # Safety
+///
+/// The components are null or the caller's SIDs and ACLs.
+unsafe fn set_ex(handle: u32, info: u32, no_provider: bool, parts: [*const u8; 4]) -> u32 {
+    if !no_provider {
+        nt::set_last_error(ERROR_BAD_PROVIDER);
+        return ERROR_BAD_PROVIDER;
+    }
+    let [owner, group, access_list, audit_list] = parts;
+    // SAFETY: the caller's components.
+    let (owner, group) = (unsafe { caller_sid(owner) }, unsafe { caller_sid(group) });
+    // SAFETY: as for the SIDs.
+    let dacl = unsafe { caller_acl(access_list) };
+    // SAFETY: as above.
+    let sacl = unsafe { caller_acl(audit_list) };
+    info_ex_set_core(handle, info, [owner, group, dacl, sacl])
+}
 
 /// SetSecurityInfoExW: the object handle's `info` parts set from the access and audit lists and
 /// the owner and group; a non-NULL provider is answered ERROR_BAD_PROVIDER.
@@ -342,11 +354,15 @@ pub unsafe extern "system" fn set_security_info_ex_w(
     owner: *const u8,
     group: *const u8,
 ) -> u32 {
-    if !provider.is_null() {
-        nt::set_last_error(ERROR_BAD_PROVIDER);
-        return ERROR_BAD_PROVIDER;
+    // SAFETY: the caller's components, as the export's kinds say.
+    unsafe {
+        set_ex(
+            handle,
+            info,
+            provider.is_null(),
+            [owner, group, access_list, audit_list],
+        )
     }
-    info_ex_set_core(handle, info, owner, group, access_list, audit_list)
 }
 
 /// SetSecurityInfoExA: SetSecurityInfoExW of the ANSI provider and property.
@@ -367,15 +383,20 @@ pub unsafe extern "system" fn set_security_info_ex_a(
     owner: *const u8,
     group: *const u8,
 ) -> u32 {
-    if !provider.is_null() {
-        nt::set_last_error(ERROR_BAD_PROVIDER);
-        return ERROR_BAD_PROVIDER;
+    // SAFETY: the caller's components, as the export's kinds say.
+    unsafe {
+        set_ex(
+            handle,
+            info,
+            provider.is_null(),
+            [owner, group, access_list, audit_list],
+        )
     }
-    info_ex_set_core(handle, info, owner, group, access_list, audit_list)
 }
 
 #[cfg(test)]
 mod tests {
+    use rtl::heap::ProcessHeap as _;
     use rtl::status::STATUS_NOT_IMPLEMENTED;
     use rtl::winerror::ERROR_INVALID_SID;
 
@@ -546,10 +567,7 @@ mod tests {
             info_ex_set_core(
                 0x58,
                 DACL_SECURITY_INFORMATION,
-                core::ptr::null(),
-                core::ptr::null(),
-                dacl.as_ptr(),
-                core::ptr::null()
+                [None, None, Some(&dacl), None]
             ),
             ERROR_SUCCESS
         );
@@ -565,10 +583,7 @@ mod tests {
             info_ex_set_core(
                 0x58,
                 DACL_SECURITY_INFORMATION,
-                core::ptr::null(),
-                core::ptr::null(),
-                dacl.as_ptr(),
-                core::ptr::null()
+                [None, None, Some(&dacl), None]
             ),
             5
         );
@@ -581,10 +596,7 @@ mod tests {
             info_ex_set_core(
                 0x58,
                 OWNER_SECURITY_INFORMATION,
-                bad.as_ptr(),
-                core::ptr::null(),
-                core::ptr::null(),
-                core::ptr::null()
+                [Some(&bad), None, None, None]
             ),
             ERROR_INVALID_SID
         );

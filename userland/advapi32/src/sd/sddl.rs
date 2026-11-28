@@ -9,7 +9,6 @@
 //! heap, which the caller frees; their scratch buffers are heap blocks too ([`HeapVec`]).
 
 use rtl::edge::{InStr, InWStr};
-use rtl::heap::ProcessHeap as _;
 use rtl::winerror::{ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
 
 use super::{
@@ -71,7 +70,7 @@ use crate::acl::{
     SYSTEM_AUDIT_ACE_TYPE,
     SYSTEM_AUDIT_OBJECT_ACE_TYPE,
 };
-use crate::imports::{self as nt, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock};
 use crate::sid::{
     sid_len,
     sid_parts_bytes,
@@ -369,37 +368,36 @@ unsafe fn sd_to_string(base: usize, sd: &[u8], info: u32) -> Option<Units> {
     let mut units = Units::new();
     let current = control(sd);
     // SAFETY: the components are read as the descriptor names them.
-    unsafe {
-        if info & OWNER_SECURITY_INFORMATION != 0 {
-            if let Some(owner) = component_sid(base, sd, FIELD_OWNER) {
-                push_str(&mut units, "O:")?;
-                push_sid(&mut units, owner)?;
-            }
+    let part = |index| unsafe { component(base, sd, index) };
+    if info & OWNER_SECURITY_INFORMATION != 0 {
+        if let Some(owner) = part(FIELD_OWNER) {
+            push_str(&mut units, "O:")?;
+            push_sid(&mut units, owner)?;
         }
-        if info & GROUP_SECURITY_INFORMATION != 0 {
-            if let Some(group) = component_sid(base, sd, FIELD_GROUP) {
-                push_str(&mut units, "G:")?;
-                push_sid(&mut units, group)?;
-            }
+    }
+    if info & GROUP_SECURITY_INFORMATION != 0 {
+        if let Some(group) = part(FIELD_GROUP) {
+            push_str(&mut units, "G:")?;
+            push_sid(&mut units, group)?;
         }
-        if info & DACL_SECURITY_INFORMATION != 0 && current & SE_DACL_PRESENT != 0 {
-            if let Some(dacl) = component_acl(base, sd, FIELD_DACL) {
-                push_str(&mut units, "D:")?;
-                push_acl(&mut units, dacl, false, current)?;
-            }
+    }
+    if info & DACL_SECURITY_INFORMATION != 0 && current & SE_DACL_PRESENT != 0 {
+        if let Some(dacl) = part(FIELD_DACL) {
+            push_str(&mut units, "D:")?;
+            push_acl(&mut units, dacl, false, current)?;
         }
-        if info & SACL_SECURITY_INFORMATION != 0 && current & SE_SACL_PRESENT != 0 {
-            if let Some(sacl) = component_acl(base, sd, FIELD_SACL) {
-                push_str(&mut units, "S:")?;
-                push_acl(&mut units, sacl, true, current)?;
-            }
+    }
+    if info & SACL_SECURITY_INFORMATION != 0 && current & SE_SACL_PRESENT != 0 {
+        if let Some(sacl) = part(FIELD_SACL) {
+            push_str(&mut units, "S:")?;
+            push_acl(&mut units, sacl, true, current)?;
         }
     }
     Some(units)
 }
 
-// The component readers, shared with the module root through `super`.
-use super::{component_acl, component_sid};
+// The component reader, shared with the module root through `super`.
+use super::component;
 
 // --- The string to descriptor --------------------------------------------------------------------
 
@@ -882,8 +880,9 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_w(
     length: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's descriptor and places.
-    let (buffer, mut string, mut length) =
-        unsafe { (caller_sd(sd), Out::optional(string), Out::optional(length)) };
+    let (buffer, mut string) = (unsafe { caller_sd(sd) }, unsafe { Out::optional(string) });
+    // SAFETY: as above.
+    let mut length = unsafe { Out::optional(length) };
     let (Some(string), Some(length), Some(buffer)) = (string.as_mut(), length.as_mut(), buffer)
     else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
@@ -902,16 +901,13 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_w(
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let block = ProcessHeap::allocate(2 * (units.len() + 1));
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(2 * (units.len() + 1)) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block, ours until the caller frees it.
-    let out = unsafe { core::slice::from_raw_parts_mut(block.cast::<u16>(), units.len() + 1) };
-    out[..units.len()].copy_from_slice(&units);
-    out[units.len()] = 0;
-    string.set(block.cast());
+    };
+    // The block comes zeroed: the terminator is there.
+    block.units_mut()[..units.len()].copy_from_slice(&units);
+    string.set(crate::handed_over(block).cast());
     length.set((units.len() + 1) as u32);
     nt::set_last_error(0);
     1
@@ -932,8 +928,9 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_a(
     length: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's descriptor and places.
-    let (buffer, mut string, mut length) =
-        unsafe { (caller_sd(sd), Out::optional(string), Out::optional(length)) };
+    let (buffer, mut string) = (unsafe { caller_sd(sd) }, unsafe { Out::optional(string) });
+    // SAFETY: as above.
+    let mut length = unsafe { Out::optional(length) };
     let (Some(string), Some(length), Some(buffer)) = (string.as_mut(), length.as_mut(), buffer)
     else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
@@ -957,15 +954,12 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_a(
         return 0;
     }
     let bytes = nt::unicode_to_multi_byte_size(&units) as usize;
-    let block = ProcessHeap::allocate(bytes);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(bytes) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block, ours until the caller frees it.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, bytes) };
-    let written = nt::unicode_to_multi_byte(out, &units);
-    string.set(block);
+    };
+    let written = nt::unicode_to_multi_byte(block.bytes_mut(), &units);
+    string.set(crate::handed_over(block));
     length.set(written as u32);
     nt::set_last_error(0);
     1
@@ -974,7 +968,12 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_a(
 /// ConvertStringSecurityDescriptorToSecurityDescriptorW's body: the string parsed into a
 /// self-relative descriptor in a process-heap block, its address into `sd` and its size into
 /// `size`.
-fn string_to_sd(units: &[u16], revision: u32, sd: *mut *mut u8, size: *mut u32) -> u32 {
+fn string_to_sd(
+    units: &[u16],
+    revision: u32,
+    sd: Option<Out<'_, *mut u8>>,
+    size: Option<Out<'_, u32>>,
+) -> u32 {
     if revision != 1 {
         nt::set_last_error(ERROR_UNKNOWN_REVISION);
         return 0;
@@ -983,22 +982,17 @@ fn string_to_sd(units: &[u16], revision: u32, sd: *mut *mut u8, size: *mut u32) 
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
-    let block = ProcessHeap::allocate(image.len());
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(image.len()) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
+    };
+    block.bytes_mut().copy_from_slice(&image);
+    let block = crate::handed_over(block); // With no place for it, left, as on the platform.
+    if let Some(mut sd) = sd {
+        sd.set(block);
     }
-    // SAFETY: the heap's new block, ours until the caller frees it.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, image.len()) };
-    out.copy_from_slice(&image);
-    // SAFETY: the caller's places.
-    unsafe {
-        if let Some(mut sd) = Out::optional(sd) {
-            sd.set(block);
-        }
-        if let Some(mut size) = Out::optional(size) {
-            size.set(image.len() as u32);
-        }
+    if let Some(mut size) = size {
+        size.set(image.len() as u32);
     }
     nt::set_last_error(0);
     1
@@ -1028,6 +1022,8 @@ pub unsafe extern "system" fn convert_string_sd_to_sd_w(
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
     }
+    // SAFETY: the caller's places.
+    let (sd, size) = (unsafe { Out::optional(sd) }, unsafe { Out::optional(size) });
     string_to_sd(&units, revision, sd, size)
 }
 
@@ -1052,5 +1048,7 @@ pub unsafe extern "system" fn convert_string_sd_to_sd_a(
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
+    // SAFETY: the caller's places.
+    let (sd, size) = (unsafe { Out::optional(sd) }, unsafe { Out::optional(size) });
     string_to_sd(wide.counted().units(), revision, sd, size)
 }

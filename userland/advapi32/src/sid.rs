@@ -317,20 +317,19 @@ pub unsafe extern "system" fn allocate_and_initialize_sid(
         nt::set_last_error(ERROR_INVALID_SID);
         return 0;
     }
-    // SAFETY: the caller's authority and place.
-    let (authority, mut place) = unsafe { (caller_bytes(authority, 6), Out::optional(sid)) };
+    // SAFETY: the caller's authority.
+    let authority = unsafe { caller_bytes(authority, 6) };
+    // SAFETY: the caller's place.
+    let mut place = unsafe { Out::optional(sid) };
     let (Some(authority), Some(place)) = (authority, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
-    let size = 8 + 4 * count;
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(8 + 4 * count) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours until the caller frees it.
-    let bytes = unsafe { core::slice::from_raw_parts_mut(block, size) };
+    };
+    let bytes = block.bytes_mut();
     bytes[0] = 1;
     bytes[1] = count as u8;
     bytes[2..8].copy_from_slice(authority);
@@ -341,7 +340,7 @@ pub unsafe extern "system" fn allocate_and_initialize_sid(
     {
         bytes[8 + 4 * at..12 + 4 * at].copy_from_slice(&sub.to_le_bytes());
     }
-    place.set(block);
+    place.set(crate::handed_over(block));
     1
 }
 
@@ -354,7 +353,7 @@ pub unsafe extern "system" fn allocate_and_initialize_sid(
 #[unsafe(export_name = "f2k_export_EqualSid")]
 pub unsafe extern "system" fn equal_sid(first: *const u8, second: *const u8) -> u32 {
     // SAFETY: the caller's SIDs.
-    let (first, second) = unsafe { (caller_sid(first), caller_sid(second)) };
+    let (first, second) = (unsafe { caller_sid(first) }, unsafe { caller_sid(second) });
     nt::set_last_error(0);
     u32::from(first.is_some() && first == second)
 }
@@ -386,12 +385,9 @@ pub unsafe extern "system" fn free_sid(sid: *mut u8) -> *mut u8 {
 pub unsafe extern "system" fn initialize_sid(sid: *mut u8, authority: *const u8, count: u8) -> u32 {
     let count = count as usize;
     // SAFETY: the caller's SID header and authority.
-    let (sid, authority) = unsafe {
-        (
-            caller_bytes_mut(sid, SID_HEADER),
-            caller_bytes(authority, 6),
-        )
-    };
+    let sid = unsafe { caller_bytes_mut(sid, SID_HEADER) };
+    // SAFETY: as above.
+    let authority = unsafe { caller_bytes(authority, 6) };
     let (Some(sid), Some(authority)) = (sid, authority) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -449,7 +445,7 @@ pub unsafe extern "system" fn is_valid_sid(sid: *const u8) -> u32 {
 #[unsafe(export_name = "f2k_export_EqualPrefixSid")]
 pub unsafe extern "system" fn equal_prefix_sid(first: *const u8, second: *const u8) -> u32 {
     // SAFETY: the caller's SIDs.
-    let (first, second) = unsafe { (caller_sid(first), caller_sid(second)) };
+    let (first, second) = (unsafe { caller_sid(first) }, unsafe { caller_sid(second) });
     nt::set_last_error(0);
     u32::from(
         first.is_some() && second.is_some() && sid_prefix_equal(first.unwrap(), second.unwrap()),
@@ -469,12 +465,9 @@ pub unsafe extern "system" fn copy_sid(
     source: *const u8,
 ) -> u32 {
     // SAFETY: the caller's SID and destination.
-    let (source, destination) = unsafe {
-        (
-            caller_sid(source),
-            caller_bytes_mut(destination, length as usize),
-        )
-    };
+    let source = unsafe { caller_sid(source) };
+    // SAFETY: as above.
+    let destination = unsafe { caller_bytes_mut(destination, length as usize) };
     let (Some(source), Some(destination)) = (source, destination) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -596,7 +589,7 @@ pub unsafe extern "system" fn convert_sid_to_string_sid_w(
     string: *mut *mut u16,
 ) -> u32 {
     // SAFETY: the caller's SID and place.
-    let (sid, mut place) = unsafe { (caller_sid(sid), Out::optional(string)) };
+    let (sid, mut place) = (unsafe { caller_sid(sid) }, unsafe { Out::optional(string) });
     let (Some(sid), Some(place)) = (sid, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -606,16 +599,13 @@ pub unsafe extern "system" fn convert_sid_to_string_sid_w(
         nt::set_last_error(ERROR_INVALID_SID);
         return 0;
     };
-    let block = ProcessHeap::allocate(2 * (len + 1));
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(2 * (len + 1)) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block of 2*(len+1) bytes, ours until the caller frees it.
-    let out = unsafe { core::slice::from_raw_parts_mut(block.cast::<u16>(), len + 1) };
-    out[..len].copy_from_slice(&units[..len]);
-    out[len] = 0;
-    place.set(block.cast());
+    };
+    // The block comes zeroed: the terminator is there.
+    block.units_mut()[..len].copy_from_slice(&units[..len]);
+    place.set(crate::handed_over(block).cast());
     nt::set_last_error(0);
     1
 } // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
@@ -632,7 +622,7 @@ pub unsafe extern "system" fn convert_sid_to_string_sid_a(
     string: *mut *mut u8,
 ) -> u32 {
     // SAFETY: the caller's SID and place.
-    let (sid, mut place) = unsafe { (caller_sid(sid), Out::optional(string)) };
+    let (sid, mut place) = (unsafe { caller_sid(sid) }, unsafe { Out::optional(string) });
     let (Some(sid), Some(place)) = (sid, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -645,15 +635,12 @@ pub unsafe extern "system" fn convert_sid_to_string_sid_a(
     units[len] = 0;
     let wide = &units[..len + 1];
     let bytes = nt::unicode_to_multi_byte_size(wide) as usize;
-    let block = ProcessHeap::allocate(bytes);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(bytes) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block of `bytes` bytes, ours until the caller frees it.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, bytes) };
-    nt::unicode_to_multi_byte(out, wide);
-    place.set(block);
+    };
+    nt::unicode_to_multi_byte(block.bytes_mut(), wide);
+    place.set(crate::handed_over(block));
     nt::set_last_error(0);
     1
 } // jscpd:ignore-end
@@ -676,7 +663,9 @@ pub unsafe extern "system" fn create_well_known_sid(
     size: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's domain SID and place.
-    let (domain, mut room) = unsafe { (caller_sid(domain), Out::optional(size)) };
+    let domain = unsafe { caller_sid(domain) };
+    // SAFETY: as above.
+    let mut room = unsafe { Out::optional(size) };
     let Some(room) = room.as_mut() else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -739,8 +728,11 @@ pub unsafe extern "system" fn equal_domain_sid(
     equal: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's SIDs and place.
-    let (first, second, mut place) =
-        unsafe { (caller_sid(first), caller_sid(second), Out::optional(equal)) };
+    let (first, second, mut place) = (
+        unsafe { caller_sid(first) },
+        unsafe { caller_sid(second) },
+        unsafe { Out::optional(equal) },
+    );
     let (Some(first), Some(second)) = (first, second) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -871,7 +863,9 @@ pub unsafe extern "system" fn check_token_membership(
     is_member: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's SID and place.
-    let (sid, mut place) = unsafe { (caller_sid(sid), Out::optional(is_member)) };
+    let sid = unsafe { caller_sid(sid) };
+    // SAFETY: as above.
+    let mut place = unsafe { Out::optional(is_member) };
     let Some(place) = place.as_mut() else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;

@@ -9,7 +9,6 @@
 
 use rtl::array_vec::ArrayVec;
 use rtl::edge::{InBuf, InStr, InWStr};
-use rtl::heap::ProcessHeap as _;
 use rtl::pod::Pod;
 use rtl::winerror::{
     ERROR_INSUFFICIENT_BUFFER,
@@ -49,7 +48,7 @@ use crate::acl::{
     SUCCESSFUL_ACCESS_ACE_FLAG,
     SYSTEM_AUDIT_ACE_TYPE,
 };
-use crate::imports::{self as nt, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock};
 use crate::sid::{
     caller_sid,
     ptr_field,
@@ -190,7 +189,12 @@ unsafe fn trustee_sid(trustee: *const u8, wide: bool) -> Option<SidBytes> {
     let bytes = unsafe { caller_bytes(trustee, TRUSTEE_SIZE) }?;
     let form = dword(bytes, TRUSTEE_FORM)?;
     let name = ptr_field(bytes, TRUSTEE_NAME)?;
-    fn sid_bytes(sid: *const u8) -> Option<SidBytes> {
+    /// The SID at `sid`, copied.
+    ///
+    /// # Safety
+    ///
+    /// `sid` is null or a SID the call may read.
+    unsafe fn sid_bytes(sid: *const u8) -> Option<SidBytes> {
         // SAFETY: the caller's SID.
         let sid = unsafe { caller_sid(sid) }?;
         let mut bytes = SidBytes::new();
@@ -198,7 +202,8 @@ unsafe fn trustee_sid(trustee: *const u8, wide: bool) -> Option<SidBytes> {
         Some(bytes)
     }
     match form {
-        FORM_SID => sid_bytes(name as *const u8),
+        // SAFETY: the SID the trustee points at.
+        FORM_SID => unsafe { sid_bytes(name as *const u8) },
         FORM_NAME => {
             let kind = if wide {
                 // SAFETY: the caller's wide name.
@@ -215,7 +220,8 @@ unsafe fn trustee_sid(trustee: *const u8, wide: bool) -> Option<SidBytes> {
             // SAFETY: the objects-and-SID structure the trustee points at.
             let objects = unsafe { caller_bytes(name as *const u8, OAS_SIZE) }?;
             let sid = ptr_field(objects, OAS_SID)?;
-            sid_bytes(sid as *const u8)
+            // SAFETY: the SID the structure points at.
+            unsafe { sid_bytes(sid as *const u8) }
         }
         _ => None,
     }
@@ -404,13 +410,15 @@ unsafe fn build_security_descriptor(
     new_sd: *mut *mut u8,
     wide: bool,
 ) -> u32 {
-    // SAFETY: the caller's trustees and lists.
+    // SAFETY: the caller's trustees.
     let owner = unsafe { trustee_sid(owner, wide) };
+    // SAFETY: as above.
     let group = unsafe { trustee_sid(group, wide) };
     let (Some(owner), Some(group)) = (owner, group) else {
         nt::set_last_error(ERROR_NONE_MAPPED);
         return 0;
     };
+    // SAFETY: the caller's access list.
     let access = match unsafe { entries_of(access_list, access_count, wide) } {
         Ok(entries) => entries,
         Err(error) => {
@@ -418,6 +426,7 @@ unsafe fn build_security_descriptor(
             return 0;
         }
     };
+    // SAFETY: the caller's audit list.
     let audit = match unsafe { entries_of(audit_list, audit_count, wide) } {
         Ok(entries) => entries,
         Err(error) => {
@@ -479,6 +488,7 @@ pub unsafe extern "system" fn build_security_descriptor_a(
     size: *mut u32,
     new_sd: *mut *mut u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         build_security_descriptor(
             owner,
@@ -513,6 +523,7 @@ pub unsafe extern "system" fn build_security_descriptor_w(
     size: *mut u32,
     new_sd: *mut *mut u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         build_security_descriptor(
             owner,
@@ -546,8 +557,12 @@ unsafe fn convert_access_to_sd(
     new_sd: *mut *mut u8,
     wide: bool,
 ) -> u32 {
-    // The list structure is a count and a pointer to the entries.
-    fn read_list(list: *const u8, wide: bool) -> Result<Entries, u32> {
+    /// The list structure: a count and a pointer to the entries.
+    ///
+    /// # Safety
+    ///
+    /// `list` is null or the caller's list structure, its entries readable.
+    unsafe fn read_list(list: *const u8, wide: bool) -> Result<Entries, u32> {
         if list.is_null() {
             return Ok(Entries::new());
         }
@@ -561,12 +576,16 @@ unsafe fn convert_access_to_sd(
             .map_err(|_| ERROR_INVALID_PARAMETER)
     }
     // SAFETY: the caller's lists.
-    let (Ok(access), Ok(audit)) = (read_list(access_list, wide), read_list(audit_list, wide))
-    else {
+    let access = unsafe { read_list(access_list, wide) };
+    // SAFETY: as above.
+    let audit = unsafe { read_list(audit_list, wide) };
+    let (Ok(access), Ok(audit)) = (access, audit) else {
         return ERROR_INVALID_PARAMETER;
     };
-    let owner = name_sid(owner_name, wide);
-    let group = name_sid(group_name, wide);
+    // SAFETY: the caller's names.
+    let owner = unsafe { name_sid(owner_name, wide) };
+    // SAFETY: as above.
+    let group = unsafe { name_sid(group_name, wide) };
     let (Some(owner), Some(group)) = (owner, group) else {
         return ERROR_NONE_MAPPED;
     };
@@ -586,12 +605,9 @@ unsafe fn convert_access_to_sd(
         components[FIELD_DACL] = Some(empty);
     }
     let (_, used) = built_sizes(&components);
-    let block = ProcessHeap::allocate(used);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(used) else {
         return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    // SAFETY: the heap's new block of `used` bytes, ours until the caller frees it.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, used) };
+    };
     let extra = SE_DACL_PRESENT
         | SE_DACL_AUTO_INHERIT_REQ
         | if components[FIELD_SACL].is_some() {
@@ -599,7 +615,9 @@ unsafe fn convert_access_to_sd(
         } else {
             0
         };
-    write_absolute(out, &components, extra);
+    write_absolute(block.bytes_mut(), &components, extra);
+    // With no place for it, the block is left, as the platform leaves it.
+    let block = crate::handed_over(block);
     // SAFETY: the caller's place.
     if let Some(mut new_sd) = unsafe { Out::optional(new_sd) } {
         new_sd.set(block);
@@ -620,7 +638,7 @@ unsafe fn name_sid(name: *const u8, wide: bool) -> Option<SidBytes> {
     }
     let kind = if wide {
         // SAFETY: the caller's wide name.
-        let name = unsafe { InWStr::optional(name as *const u16) }?;
+        let name = unsafe { InWStr::optional(name.cast::<u16>()) }?;
         wide_name_kind(name.units())?
     } else {
         // SAFETY: the caller's ANSI name.
@@ -643,6 +661,7 @@ pub unsafe extern "system" fn convert_access_to_security_descriptor_a(
     group_name: *const u8,
     new_sd: *mut *mut u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         convert_access_to_sd(
             access_list,
@@ -668,6 +687,7 @@ pub unsafe extern "system" fn convert_access_to_security_descriptor_w(
     group_name: *const u16,
     new_sd: *mut *mut u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         convert_access_to_sd(
             access_list,
@@ -682,8 +702,7 @@ pub unsafe extern "system" fn convert_access_to_security_descriptor_w(
 
 /// ConvertSecurityDescriptorToAccessA/W's body: F2K objects carry no security descriptor, so the
 /// answer is ERROR_INVALID_PRIMARY_GROUP and nothing is touched.
-#[allow(clippy::too_many_arguments)]
-unsafe fn convert_sd_to_access() -> u32 {
+fn convert_sd_to_access() -> u32 {
     ERROR_INVALID_PRIMARY_GROUP
 }
 
@@ -703,7 +722,7 @@ pub unsafe extern "system" fn convert_security_descriptor_to_access_a(
     _owner_name: *mut *mut u8,
     _group_name: *mut *mut u8,
 ) -> u32 {
-    unsafe { convert_sd_to_access() }
+    convert_sd_to_access()
 }
 
 /// ConvertSecurityDescriptorToAccessW: as the A form.
@@ -722,7 +741,7 @@ pub unsafe extern "system" fn convert_security_descriptor_to_access_w(
     _owner_name: *mut *mut u8,
     _group_name: *mut *mut u8,
 ) -> u32 {
-    unsafe { convert_sd_to_access() }
+    convert_sd_to_access()
 }
 
 /// ConvertSecurityDescriptorToAccessNamedA: as the A form, the object named.
@@ -741,7 +760,7 @@ pub unsafe extern "system" fn convert_security_descriptor_to_access_named_a(
     _owner_name: *mut *mut u8,
     _group_name: *mut *mut u8,
 ) -> u32 {
-    unsafe { convert_sd_to_access() }
+    convert_sd_to_access()
 }
 
 /// ConvertSecurityDescriptorToAccessNamedW: as the named A form, a wide name.
@@ -760,5 +779,5 @@ pub unsafe extern "system" fn convert_security_descriptor_to_access_named_w(
     _owner_name: *mut *mut u8,
     _group_name: *mut *mut u8,
 ) -> u32 {
-    unsafe { convert_sd_to_access() }
+    convert_sd_to_access()
 }

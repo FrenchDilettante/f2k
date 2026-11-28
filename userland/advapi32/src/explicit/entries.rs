@@ -5,26 +5,24 @@
 //! inherited ACEs, the inherited ACL restored — and hands its address out for the caller to
 //! free. Both return NO_ERROR, or the error, which is also set as the last error.
 
+use rtl::edge::{In, InBuf, OutBuf};
+use rtl::pod::Pod;
 use rtl::status::NtStatus;
 use rtl::winerror::{ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
 
 use super::{
+    ace_at,
     ace_count,
     caller_sid,
-    dword,
-    entry_at,
     fail,
-    read_trustee,
     services,
     sid_offset,
-    word,
     ExplicitAccess,
     Trustee,
     ACCESS_ALLOWED_ACE_TYPE,
     ACCESS_DENIED_ACE_TYPE,
     ACL_REVISION,
     DENY_ACCESS,
-    ENTRY_SIZE,
     ERROR_INVALID_ACL,
     ERROR_NONE_MAPPED,
     FAILED_ACCESS_ACE_FLAG,
@@ -43,7 +41,7 @@ use super::{
     TRUSTEE_IS_UNKNOWN,
 };
 use crate::imports::{self as nt, HeapBlock};
-use crate::Out;
+use crate::{caller_bytes, Out};
 
 /// The SID a trustee names: its name pointer for the SID form, the multiple trustee's for an
 /// impersonation one. A name form is ERROR_NONE_MAPPED (F2K resolves no account names), any
@@ -55,7 +53,7 @@ use crate::Out;
 unsafe fn trustee_sid(trustee: &Trustee) -> Result<*const u8, u32> {
     if trustee.multiple_trustee_operation == IMPERSONATION && trustee.p_multiple_trustee != 0 {
         // SAFETY: the caller's multiple trustee.
-        let source = unsafe { read_trustee(trustee.p_multiple_trustee as *const u8) };
+        let source = unsafe { In::new(trustee.p_multiple_trustee as *const Trustee) }.read();
         // SAFETY: as above.
         return unsafe { trustee_sid(&source) };
     }
@@ -91,14 +89,17 @@ unsafe fn explicit_entries_from_acl(p_acl: *const u8, pc_count: *mut u32, p_list
     if found > capacity {
         return fail(ERROR_INSUFFICIENT_BUFFER);
     }
+    // SAFETY: the caller's array of the capacity it gave.
+    let mut list = unsafe { OutBuf::new(p_list.cast::<ExplicitAccess>(), capacity as usize) };
     for index in 0..found {
         let ace = match services::get_ace(p_acl, index) {
             Ok(ace) => ace,
             Err(status) => return fail(nt::dos_error(status)),
         };
-        // SAFETY: the ACE is inside the caller's ACL.
-        let ace_type = unsafe { *ace };
-        let ace_flags = unsafe { *ace.add(1) };
+        // SAFETY: the ACE is inside the caller's ACL, which ntdll found valid.
+        let ace = unsafe { ace_at(ace) };
+        let (ace_type, ace_flags) = (ace.first().copied(), ace.get(1).copied().unwrap_or(0));
+        let ace_type = ace_type.unwrap_or(0);
         let mode = match ace_type {
             ACCESS_DENIED_ACE_TYPE | 6 => DENY_ACCESS,
             SYSTEM_AUDIT_ACE_TYPE | 7 | 3 | 8 => {
@@ -110,10 +111,10 @@ unsafe fn explicit_entries_from_acl(p_acl: *const u8, pc_count: *mut u32, p_list
             }
             _ => GRANT_ACCESS,
         };
-        // SAFETY: the SID is inside the ACE, at its type's offset.
-        let sid = unsafe { ace.add(sid_offset(ace_type, ace)) };
+        // The SID is inside the ACE, at its type's offset.
+        let sid = ace.as_ptr().wrapping_add(sid_offset(ace));
         let entry = ExplicitAccess {
-            grf_access_permissions: dword(unsafe { ace.add(4) }),
+            grf_access_permissions: u32::read_from(ace, 4).unwrap_or(0),
             grf_access_mode: mode,
             grf_inheritance: u32::from(ace_flags),
             trustee: Trustee {
@@ -124,10 +125,7 @@ unsafe fn explicit_entries_from_acl(p_acl: *const u8, pc_count: *mut u32, p_list
                 ptstr_name: sid as usize,
             },
         };
-        // SAFETY: the caller's array, this entry's place written unaligned.
-        unsafe {
-            (p_list.add(index as usize * ENTRY_SIZE) as *mut ExplicitAccess).write_unaligned(entry)
-        };
+        list.set(index as usize, entry);
     }
     rtl::status::STATUS_SUCCESS
 }
@@ -138,8 +136,8 @@ fn remove_for(acl: *mut u8, sid: *const u8) -> Result<(), NtStatus> {
     while index > 0 {
         index -= 1;
         let ace = services::get_ace(acl, index)?;
-        // SAFETY: the ACE's type and SID are inside the ACL.
-        let ace_sid = unsafe { ace.add(sid_offset(*ace, ace)) };
+        // SAFETY: the ACE is inside the ACL, which ntdll found it in.
+        let ace_sid = ace.wrapping_add(sid_offset(unsafe { ace_at(ace) }));
         if services::equal_sid(ace_sid, sid) {
             services::delete_ace(acl, index)?;
         }
@@ -198,6 +196,8 @@ unsafe fn set_entries_in_acl(
     if count > 0 && p_entries.is_null() {
         return fail(ERROR_INVALID_PARAMETER);
     }
+    // SAFETY: the caller's array of `count` entries.
+    let entries = unsafe { InBuf::new(p_entries.cast::<ExplicitAccess>(), count as usize) };
     // The old ACL, when given: it must be valid; its revision and size size the new one.
     let (old_revision, old_size) = if p_old_acl.is_null() {
         (ACL_REVISION, 0)
@@ -206,16 +206,16 @@ unsafe fn set_entries_in_acl(
             return fail(ERROR_INVALID_ACL);
         }
         // SAFETY: the caller's ACL header.
+        let header = unsafe { caller_bytes(p_old_acl, 4) }.unwrap_or_default();
         (
-            u32::from(unsafe { *p_old_acl }),
-            usize::from(word(unsafe { p_old_acl.add(2) })),
+            u32::from(header[0]),
+            u16::read_from(header, 2).map_or(0, usize::from),
         )
     };
     // Size the new ACL first: the old one's room plus each entry's ACE (header, mask, SID).
     let mut size = old_size.max(8) + 8;
     for index in 0..count as usize {
-        // SAFETY: the caller's entries array.
-        let entry = unsafe { entry_at(p_entries, index) };
+        let entry = entries.get(index);
         // SAFETY: the entry's trustee is the caller's.
         let sid = match unsafe { trustee_sid(&entry.trustee) } {
             Ok(sid) => sid,
@@ -248,12 +248,12 @@ unsafe fn set_entries_in_acl(
                 Ok(ace) => ace,
                 Err(status) => return fail(nt::dos_error(status)),
             };
-            // SAFETY: the ACE's flags and size are inside the old ACL.
-            let flags = unsafe { *ace.add(1) };
-            if inherited_only && flags & INHERITED_ACE == 0 {
+            // SAFETY: the ACE is inside the old ACL, which ntdll found valid.
+            let bytes = unsafe { ace_at(ace) };
+            if inherited_only && bytes.get(1).is_some_and(|flags| flags & INHERITED_ACE == 0) {
                 continue;
             }
-            let ace_size = usize::from(word(unsafe { ace.add(2) }));
+            let ace_size = bytes.len();
             if let Err(status) = services::add_ace(acl, old_revision, ace, ace_size as u32) {
                 return fail(nt::dos_error(status));
             }
@@ -263,8 +263,7 @@ unsafe fn set_entries_in_acl(
     // rest then append the entry's own ACE.
     let mut buffer = [0u8; 128];
     for index in 0..count as usize {
-        // SAFETY: as above.
-        let entry = unsafe { entry_at(p_entries, index) };
+        let entry = entries.get(index);
         // SAFETY: as above.
         let sid = match unsafe { trustee_sid(&entry.trustee) } {
             Ok(sid) => sid,
@@ -408,6 +407,7 @@ mod tests {
     use super::*;
     use crate::explicit::tests_support::{ace_of, count_of, make_acl, sid};
     use crate::explicit::{
+        dword,
         ACCESS_ALLOWED_ACE_TYPE,
         DENY_ACCESS,
         ERROR_INVALID_ACL,

@@ -34,7 +34,7 @@ use super::{
     SEF_DACL_AUTO_INHERIT,
     SEF_SACL_AUTO_INHERIT,
 };
-use crate::imports::{self as nt, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock, ProcessHeap};
 use crate::sd::{
     component_addr,
     control,
@@ -95,6 +95,7 @@ fn create_core(parent: *const u8, creator: *const u8, new_out: *mut usize, sef_f
                 }
             }
         }
+        // SAFETY: the caller's descriptor.
         match unsafe { read_parts(creator) } {
             Some(parts) => Some(parts),
             None => {
@@ -118,16 +119,12 @@ fn create_core(parent: *const u8, creator: *const u8, new_out: *mut usize, sef_f
     if sef_flags & SEF_SACL_AUTO_INHERIT != 0 && parent[FIELD_SACL].is_some() {
         control_bits |= SE_SACL_AUTO_INHERITED;
     }
-    let size = storage_size(&parts);
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(storage_size(&parts)) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours to write.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, size) };
-    write_self_relative(out, control_bits, &parts);
-    new_out.set(block as usize);
+    };
+    write_self_relative(block.bytes_mut(), control_bits, &parts);
+    new_out.set(crate::handed_over(block) as usize);
     1
 }
 
@@ -143,7 +140,9 @@ fn get_core(
     return_length: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's descriptor and size place.
-    let (object, mut return_length) = unsafe { (read_sd(object), Out::optional(return_length)) };
+    let object = unsafe { read_sd(object) };
+    // SAFETY: as above.
+    let mut return_length = unsafe { Out::optional(return_length) };
     let Some((base, header)) = object else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -218,10 +217,10 @@ fn set_core(info: u32, modification: *const u8, objects: *mut usize, sef_flags: 
         current_parts = parts;
         control_bits = control(header);
     }
-    // SAFETY: the caller's modification descriptor.
     let modification_parts = if modification.is_null() {
         [None, None, None, None]
     } else {
+        // SAFETY: the caller's modification descriptor.
         match unsafe { read_parts(modification) } {
             Some(parts) => parts,
             None => {
@@ -244,21 +243,17 @@ fn set_core(info: u32, modification: *const u8, objects: *mut usize, sef_flags: 
     if sef_flags & SEF_SACL_AUTO_INHERIT != 0 {
         control_bits |= SE_SACL_AUTO_INHERIT_REQ;
     }
-    let size = storage_size(&merged);
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(storage_size(&merged)) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours to write.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, size) };
-    write_self_relative(out, control_bits, &merged);
+    };
+    write_self_relative(block.bytes_mut(), control_bits, &merged);
     if current_ptr != 0 {
         // SAFETY: the block CreatePrivateObjectSecurity handed out, freed once, nothing uses it
         // past the call.
         unsafe { ProcessHeap::free(current_ptr as *mut u8) };
     }
-    objects.set(block as usize);
+    objects.set(crate::handed_over(block) as usize);
     1
 }
 
@@ -292,7 +287,7 @@ fn convert_core(parent: *const u8, current: *const u8, new_out: *mut usize) -> u
         return 0;
     };
     // SAFETY: the caller's descriptors.
-    let (current, parent_sd) = unsafe { (read_sd(current), read_sd(parent)) };
+    let (current, parent_sd) = (unsafe { read_sd(current) }, unsafe { read_sd(parent) });
     let Some((base, header)) = current else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -306,6 +301,7 @@ fn convert_core(parent: *const u8, current: *const u8, new_out: *mut usize) -> u
         }
     };
     let parent_parts = match parent_sd {
+        // SAFETY: as for the current descriptor's.
         Some((base, header)) => match unsafe { sd_parts(base, header) } {
             Some(parts) => Some(parts),
             None => {
@@ -339,16 +335,12 @@ fn convert_core(parent: *const u8, current: *const u8, new_out: *mut usize) -> u
             _ => SE_SACL_PROTECTED,
         };
     }
-    let size = storage_size(&parts);
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(storage_size(&parts)) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return 0;
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours to write.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, size) };
-    write_self_relative(out, control_bits, &parts);
-    new_out.set(block as usize);
+    };
+    write_self_relative(block.bytes_mut(), control_bits, &parts);
+    new_out.set(crate::handed_over(block) as usize);
     1
 }
 

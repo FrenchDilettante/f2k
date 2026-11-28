@@ -2,7 +2,6 @@
 //! FindFirstFreeAce, and the audit pair (GetAuditedPermissionsFromAclA/W,
 //! SetEntriesInAuditListA/W).
 
-use rtl::heap::ProcessHeap as _;
 use rtl::status::{NtStatus, STATUS_BUFFER_TOO_SMALL, STATUS_INVALID_PARAMETER, STATUS_SUCCESS};
 use rtl::winerror::{
     ERROR_ENVVAR_NOT_FOUND,
@@ -15,7 +14,7 @@ use rtl::winerror::{
 
 use super::edit::*;
 use super::*;
-use crate::imports::{self as nt, ProcessHeap};
+use crate::imports::{self as nt, HeapBlock};
 use crate::sid::{caller_sid, set_ptr_field, sid_equal, ERROR_INVALID_ACL, PTR};
 use crate::trustee::TRUSTEE_SIZE;
 use crate::{caller_bytes, Out};
@@ -63,14 +62,12 @@ unsafe fn add_ace_call(
         return 0;
     }
     // SAFETY: the caller's ACL, GUIDs and SID.
-    let (buffer, object_type, inherited_object_type, sid) = unsafe {
-        (
-            caller_acl_mut(acl),
-            caller_bytes(object_type, GUID_SIZE),
-            caller_bytes(inherited_object_type, GUID_SIZE),
-            caller_sid(sid),
-        )
-    };
+    let (buffer, object_type, inherited_object_type, sid) = (
+        unsafe { caller_acl_mut(acl) },
+        unsafe { caller_bytes(object_type, GUID_SIZE) },
+        unsafe { caller_bytes(inherited_object_type, GUID_SIZE) },
+        unsafe { caller_sid(sid) },
+    );
     fn to_guid(bytes: Option<&[u8]>) -> Option<&[u8; GUID_SIZE]> {
         bytes.and_then(|b| <&[u8; GUID_SIZE]>::try_from(b).ok())
     }
@@ -127,6 +124,7 @@ pub unsafe extern "system" fn initialize_acl(acl: *mut u8, length: u32, revision
     let buffer = unsafe { caller_bytes_mut(acl, length as usize) };
     let Some(buffer) = buffer else {
         // A null ACL: the header's write faults the caller.
+        // SAFETY: `acl` is null: the write faults the caller, deliberately, as the platform's does.
         unsafe { acl.write(revision as u8) };
         unreachable!("the write above faults")
     };
@@ -169,12 +167,9 @@ pub unsafe extern "system" fn add_ace(
     list_length: u32,
 ) -> u32 {
     // SAFETY: the caller's ACL and ACE list.
-    let (buffer, list) = unsafe {
-        (
-            caller_acl_mut(acl),
-            caller_bytes(list, list_length as usize),
-        )
-    };
+    let buffer = unsafe { caller_acl_mut(acl) };
+    // SAFETY: as above.
+    let list = unsafe { caller_bytes(list, list_length as usize) };
     let (Some(buffer), Some(list)) = (buffer, list) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -212,14 +207,14 @@ pub unsafe extern "system" fn delete_ace(acl: *mut u8, index: u32) -> u32 {
 #[unsafe(export_name = "f2k_export_GetAce")]
 pub unsafe extern "system" fn get_ace(acl: *const u8, index: u32, ace: *mut *mut u8) -> u32 {
     // SAFETY: the caller's ACL and place.
-    let (buffer, mut place) = unsafe { (caller_acl(acl), Out::optional(ace)) };
+    let (buffer, mut place) = (unsafe { caller_acl(acl) }, unsafe { Out::optional(ace) });
     let (Some(buffer), Some(place)) = (buffer, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
     };
     match ace_offset(buffer, index) {
         Ok(at) => {
-            place.set(unsafe { acl.add(at) }.cast_mut());
+            place.set(acl.wrapping_add(at).cast_mut());
             1
         }
         Err(status) => fail(status),
@@ -235,7 +230,7 @@ pub unsafe extern "system" fn get_ace(acl: *const u8, index: u32, ace: *mut *mut
 #[unsafe(export_name = "f2k_export_FindFirstFreeAce")]
 pub unsafe extern "system" fn find_first_free_ace(acl: *const u8, ace: *mut *mut u8) -> u32 {
     // SAFETY: the caller's ACL and place.
-    let (buffer, mut place) = unsafe { (caller_acl(acl), Out::optional(ace)) };
+    let (buffer, mut place) = (unsafe { caller_acl(acl) }, unsafe { Out::optional(ace) });
     let (Some(buffer), Some(place)) = (buffer, place.as_mut()) else {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -243,7 +238,7 @@ pub unsafe extern "system" fn find_first_free_ace(acl: *const u8, ace: *mut *mut
     match first_free(buffer) {
         Ok(free) => {
             place.set(free.map_or(::core::ptr::null_mut(), |at| {
-                unsafe { acl.add(at) }.cast_mut()
+                acl.wrapping_add(at).cast_mut()
             }));
             1
         }
@@ -266,6 +261,7 @@ pub unsafe extern "system" fn add_access_allowed_ace(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         add_ace_call(
             acl,
@@ -295,6 +291,7 @@ pub unsafe extern "system" fn add_access_allowed_ace_ex(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         add_ace_call(
             acl,
@@ -323,6 +320,7 @@ pub unsafe extern "system" fn add_access_denied_ace(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         add_ace_call(
             acl,
@@ -352,6 +350,7 @@ pub unsafe extern "system" fn add_access_denied_ace_ex(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         add_ace_call(
             acl,
@@ -382,18 +381,21 @@ pub unsafe extern "system" fn add_audit_access_ace(
     audit_success: u32,
     audit_failure: u32,
 ) -> u32 {
-    audit_ace_call(
-        acl,
-        ace_revision,
-        0,
-        mask,
-        core::ptr::null(),
-        core::ptr::null(),
-        sid,
-        audit_success,
-        audit_failure,
-        false,
-    )
+    // SAFETY: this export's contract is the shared body's.
+    unsafe {
+        audit_ace_call(
+            acl,
+            ace_revision,
+            0,
+            mask,
+            core::ptr::null(),
+            core::ptr::null(),
+            sid,
+            audit_success,
+            audit_failure,
+            false,
+        )
+    }
 }
 
 /// AddAuditAccessAceEx: as AddAuditAccessAce, with flags.
@@ -411,18 +413,21 @@ pub unsafe extern "system" fn add_audit_access_ace_ex(
     audit_success: u32,
     audit_failure: u32,
 ) -> u32 {
-    audit_ace_call(
-        acl,
-        ace_revision,
-        flags,
-        mask,
-        core::ptr::null(),
-        core::ptr::null(),
-        sid,
-        audit_success,
-        audit_failure,
-        true,
-    )
+    // SAFETY: this export's contract is the shared body's.
+    unsafe {
+        audit_ace_call(
+            acl,
+            ace_revision,
+            flags,
+            mask,
+            core::ptr::null(),
+            core::ptr::null(),
+            sid,
+            audit_success,
+            audit_failure,
+            true,
+        )
+    }
 }
 
 /// AddAccessAllowedObjectAce: the allowed object kind, the GUIDs optional (both null: the plain
@@ -441,6 +446,7 @@ pub unsafe extern "system" fn add_access_allowed_object_ace(
     inherited_object_type: *const u8,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         add_ace_call(
             acl,
@@ -472,6 +478,7 @@ pub unsafe extern "system" fn add_access_denied_object_ace(
     inherited_object_type: *const u8,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe {
         add_ace_call(
             acl,
@@ -506,18 +513,21 @@ pub unsafe extern "system" fn add_audit_access_object_ace(
     audit_success: u32,
     audit_failure: u32,
 ) -> u32 {
-    audit_ace_call(
-        acl,
-        ace_revision,
-        flags,
-        mask,
-        object_type,
-        inherited_object_type,
-        sid,
-        audit_success,
-        audit_failure,
-        true,
-    )
+    // SAFETY: this export's contract is the shared body's.
+    unsafe {
+        audit_ace_call(
+            acl,
+            ace_revision,
+            flags,
+            mask,
+            object_type,
+            inherited_object_type,
+            sid,
+            audit_success,
+            audit_failure,
+            true,
+        )
+    }
 }
 
 /// The audit Add*ACE calls' shared body: the success/failure flags OR'd into `flags`.
@@ -545,18 +555,21 @@ unsafe fn audit_ace_call(
     if audit_failure != 0 {
         flags |= FAILED_ACCESS_ACE_FLAG;
     }
-    add_ace_call(
-        acl,
-        ace_revision,
-        flags,
-        mask,
-        object_type,
-        inherited_object_type,
-        sid,
-        SYSTEM_AUDIT_ACE_TYPE,
-        SYSTEM_AUDIT_OBJECT_ACE_TYPE,
-        ex,
-    )
+    // SAFETY: as this function's.
+    unsafe {
+        add_ace_call(
+            acl,
+            ace_revision,
+            flags,
+            mask,
+            object_type,
+            inherited_object_type,
+            sid,
+            SYSTEM_AUDIT_ACE_TYPE,
+            SYSTEM_AUDIT_OBJECT_ACE_TYPE,
+            ex,
+        )
+    }
 }
 
 // --- The audit pair ----------------------------------------------------------------------------
@@ -583,27 +596,24 @@ unsafe fn set_entries_in_audit_list(entries: u32, list: *const u8, new_list: *mu
         return ERROR_INVALID_PARAMETER;
     };
     let count = entries as usize;
-    // SAFETY: the caller's entries.
     let source = if count == 0 {
         &[][..]
     } else {
+        // SAFETY: the caller's entries.
         match unsafe { caller_bytes(list, count * ENTRY_SIZE) } {
             Some(bytes) => bytes,
             None => return ERROR_INVALID_PARAMETER,
         }
     };
-    let size = LIST_SIZE + count * ENTRY_SIZE;
-    let block = ProcessHeap::allocate(size);
-    if block.is_null() {
+    let Some(mut block) = HeapBlock::new(LIST_SIZE + count * ENTRY_SIZE) else {
         nt::set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return ERROR_NOT_ENOUGH_MEMORY;
-    }
-    // SAFETY: the heap's new block of `size` bytes, ours to write.
-    let out = unsafe { core::slice::from_raw_parts_mut(block, size) };
+    };
+    let out = block.bytes_mut();
     out[..4].copy_from_slice(&entries.to_le_bytes());
-    set_ptr_field(out, 4, block as usize + LIST_SIZE);
+    set_ptr_field(out, 4, out.as_ptr() as usize + LIST_SIZE);
     out[LIST_SIZE..LIST_SIZE + source.len()].copy_from_slice(source);
-    place.set(block);
+    place.set(crate::handed_over(block));
     nt::set_last_error(ERROR_IO_PENDING);
     0
 }
@@ -622,6 +632,7 @@ pub unsafe extern "system" fn set_entries_in_audit_list_a(
     _old_list: *const u8,
     new_list: *mut *mut u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { set_entries_in_audit_list(entries, list, new_list) }
 }
 
@@ -639,6 +650,7 @@ pub unsafe extern "system" fn set_entries_in_audit_list_w(
     _old_list: *const u8,
     new_list: *mut *mut u8,
 ) -> u32 {
+    // SAFETY: this export's contract is the shared body's.
     unsafe { set_entries_in_audit_list(entries, list, new_list) }
 }
 /// GetAuditedPermissionsFromAclA/W: the accesses the ACL's audit ACEs say are audited for the
@@ -657,7 +669,8 @@ pub unsafe extern "system" fn get_audited_permissions_from_acl_a(
     success: *mut u32,
     failure: *mut u32,
 ) -> u32 {
-    audited_permissions(acl, trustee, success, failure)
+    // SAFETY: this export's contract is the shared body's.
+    unsafe { audited_permissions(acl, trustee, success, failure) }
 }
 
 /// GetAuditedPermissionsFromAclW: as the A form.
@@ -672,7 +685,8 @@ pub unsafe extern "system" fn get_audited_permissions_from_acl_w(
     success: *mut u32,
     failure: *mut u32,
 ) -> u32 {
-    audited_permissions(acl, trustee, success, failure)
+    // SAFETY: this export's contract is the shared body's.
+    unsafe { audited_permissions(acl, trustee, success, failure) }
 }
 
 /// The audit query's body.
@@ -687,14 +701,12 @@ unsafe fn audited_permissions(
     failure: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's ACL, trustee and places.
-    let (buffer, trustee, mut success, mut failure) = unsafe {
-        (
-            caller_acl(acl),
-            trustee_sid(trustee),
-            Out::optional(success),
-            Out::optional(failure),
-        )
-    };
+    let (buffer, trustee, mut success, mut failure) = (
+        unsafe { caller_acl(acl) },
+        unsafe { trustee_sid(trustee) },
+        unsafe { Out::optional(success) },
+        unsafe { Out::optional(failure) },
+    );
     if buffer.is_none() || trustee.is_none() || success.is_none() || failure.is_none() {
         nt::set_last_error(ERROR_INVALID_PARAMETER);
         return ERROR_INVALID_PARAMETER;
