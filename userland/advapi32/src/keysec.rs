@@ -99,20 +99,10 @@ pub unsafe extern "system" fn reg_set_key_security(
     if let Some(code) = deleted(key) {
         return code;
     }
-    // SAFETY: the caller's descriptor.
-    let status = unsafe { set_descriptor(key, info, descriptor) };
+    // SAFETY: the caller's descriptor, in the self-relative form the service takes (an absolute
+    // one converted into a heap block first).
+    let status = unsafe { defaults::set_object_sd(key, info, descriptor) };
     nt::dos_error(status)
-}
-
-/// The caller's descriptor to the service in the self-relative form the service takes: an
-/// absolute one converted into a heap block first, a self-relative one as it is.
-///
-/// # Safety
-///
-/// `descriptor` is the caller's security descriptor.
-unsafe fn set_descriptor(key: u32, info: u32, descriptor: *const u8) -> rtl::status::NtStatus {
-    // SAFETY: the caller's descriptor.
-    unsafe { defaults::set_object_sd(key, info, descriptor) }
 }
 
 #[cfg(test)]

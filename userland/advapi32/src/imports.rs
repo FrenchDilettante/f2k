@@ -15,7 +15,7 @@ use core::ffi::CStr;
 use core::marker::PhantomData;
 
 use rtl::heap::HEAP_ZERO_MEMORY;
-use rtl::status::{checked, NtStatus};
+use rtl::status::{checked, written, NtStatus};
 use rtl::string::{AnsiString, UnicodeString};
 
 /// An OBJECT_ATTRIBUTES (`rtl::nt`'s) as the key services read it: its name and security pointers
@@ -275,7 +275,7 @@ impl Wide {
 impl Drop for Wide {
     fn drop(&mut self) {
         // SAFETY: the string RtlAnsiStringToUnicodeString allocated, freed once.
-        unsafe { raw::RtlFreeUnicodeString(&mut self.string) };
+        unsafe { raw::RtlFreeUnicodeString(&raw mut self.string) };
     }
 } // jscpd:ignore-start: the process heap through this DLL's own imports, as gdi32's, by design
 
@@ -313,7 +313,7 @@ impl<'a> KeyAttributes<'a> {
             raw: ObjectAttributes {
                 length: core::mem::size_of::<ObjectAttributes>() as u32,
                 root_directory: root,
-                object_name: &name.string,
+                object_name: &raw const name.string,
                 attributes,
                 security_descriptor: core::ptr::null(),
                 security_quality_of_service: core::ptr::null(),
@@ -366,7 +366,7 @@ pub fn computer_name(buffer: &mut [u16]) -> Option<usize> {
     let mut size = buffer.len() as u32;
     // SAFETY: the call writes at most the buffer's size of characters into it, and the length
     // into the local.
-    let ok = unsafe { raw::GetComputerNameW(buffer.as_mut_ptr(), &mut size) };
+    let ok = unsafe { raw::GetComputerNameW(buffer.as_mut_ptr(), &raw mut size) };
     (ok != 0).then_some(size as usize)
 }
 
@@ -386,18 +386,14 @@ pub fn dos_error(status: NtStatus) -> u32 {
 
 /// RtlOpenCurrentUser: the current user's hive, opened with `access`.
 pub fn open_current_user(access: u32) -> Result<u32, NtStatus> {
-    let mut key = 0u32;
     // SAFETY: the call writes the handle into the local.
-    checked(unsafe { raw::RtlOpenCurrentUser(access, &mut key) })?;
-    Ok(key)
+    written(|key| unsafe { raw::RtlOpenCurrentUser(access, key) })
 }
 
 /// NtOpenKey: the key `attributes` name, opened with `access`.
 pub fn open_key(attributes: &KeyAttributes, access: u32) -> Result<u32, NtStatus> {
-    let mut key = 0u32;
     // SAFETY: the attributes and their name live across the call; the handle goes into the local.
-    checked(unsafe { raw::NtOpenKey(&mut key, access, &attributes.raw) })?;
-    Ok(key)
+    written(|key| unsafe { raw::NtOpenKey(key, access, &raw const attributes.raw) })
 }
 
 /// NtCreateKey: the key `attributes` name, made (of `class`, with `options`) when its last name is
@@ -409,20 +405,18 @@ pub fn create_key(
     options: u32,
 ) -> Result<(u32, u32), NtStatus> {
     let (mut key, mut disposition) = (0u32, 0u32);
-    let class = class.map_or(core::ptr::null(), |class| {
-        &class.string as *const UnicodeString
-    });
+    let class = class.map_or(core::ptr::null(), |class| &raw const class.string);
     // SAFETY: the attributes, their name and the class live across the call; the handle and the
     // disposition go into the locals.
     checked(unsafe {
         raw::NtCreateKey(
-            &mut key,
+            &raw mut key,
             access,
-            &attributes.raw,
+            &raw const attributes.raw,
             0,
             class,
             options,
-            &mut disposition,
+            &raw mut disposition,
         )
     })?;
     Ok((key, disposition))
@@ -496,32 +490,19 @@ pub fn query_information_token(
 /// NtOpenProcessToken for advapi32's own use: a handle to the token of the process `process`
 /// names, opened with `access`.
 pub fn open_own_process_token(process: u32, access: u32) -> Result<u32, NtStatus> {
-    let mut token = 0u32;
     // SAFETY: the service writes the handle into the local.
-    checked(unsafe { raw::NtOpenProcessToken(process, access, &mut token) })?;
-    Ok(token)
+    written(|token| unsafe { raw::NtOpenProcessToken(process, access, token) })
 }
 
 /// NtQueryInformationToken for advapi32's own use: the token's information of `class` into
 /// `information` (see [`Answer`]: a buffer too small is STATUS_BUFFER_TOO_SMALL, the size the
 /// answer takes its length).
 pub fn query_token(token: u32, class: u32, information: &mut [u8]) -> Answer {
-    let mut length = 0u32;
     // SAFETY: the service writes at most the buffer's length into it, and the length into the
     // local.
-    let status = unsafe {
-        raw::NtQueryInformationToken(
-            token,
-            class,
-            information.as_mut_ptr(),
-            information.len() as u32,
-            &mut length,
-        )
-    };
-    Answer {
-        status: NtStatus(status),
-        length,
-    }
+    answered(information, |at, len, out| unsafe {
+        raw::NtQueryInformationToken(token, class, at, len, out)
+    })
 }
 
 /// SECURITY_QUALITY_OF_SERVICE: its size, the impersonation level, the context tracking (static,
@@ -556,12 +537,19 @@ pub fn duplicate_token(
         object_name: core::ptr::null(),
         attributes: 0,
         security_descriptor: core::ptr::null(),
-        security_quality_of_service: (&quality as *const QualityOfService).cast(),
+        security_quality_of_service: (&raw const quality).cast(),
     };
     // SAFETY: the attributes and their quality of service live across the call; the one place
     // the service writes is the caller's, which it probes.
     checked(unsafe {
-        raw::NtDuplicateToken(token, access, &attributes, 0, kind, duplicate.0 as *mut u32)
+        raw::NtDuplicateToken(
+            token,
+            access,
+            &raw const attributes,
+            0,
+            kind,
+            duplicate.0 as *mut u32,
+        )
     })
 }
 
@@ -586,65 +574,45 @@ pub struct Answer {
     pub length: u32,
 }
 
-/// NtEnumerateKey: subkey `index` of `key`'s information of `class`, into `information` (see
-/// [`Answer`]).
-pub fn enumerate_key_answer(key: u32, index: u32, class: u32, information: &mut [u8]) -> Answer {
+/// A service's [`Answer`] into `information`: `call` is handed its address, its length and the
+/// place of the length the information takes.
+fn answered(information: &mut [u8], call: impl FnOnce(*mut u8, u32, *mut u32) -> u32) -> Answer {
     let mut length = 0u32;
-    // SAFETY: the call writes at most the buffer's length into it, and the length into the local.
-    let status = unsafe {
-        raw::NtEnumerateKey(
-            key,
-            index,
-            class,
-            information.as_mut_ptr(),
-            information.len() as u32,
-            &mut length,
-        )
-    };
+    let status = call(
+        information.as_mut_ptr(),
+        information.len() as u32,
+        &raw mut length,
+    );
     Answer {
         status: NtStatus(status),
         length,
     }
+}
+
+/// NtEnumerateKey: subkey `index` of `key`'s information of `class`, into `information` (see
+/// [`Answer`]).
+pub fn enumerate_key_answer(key: u32, index: u32, class: u32, information: &mut [u8]) -> Answer {
+    // SAFETY: the call writes at most the buffer's length into it, and the length into the local.
+    answered(information, |at, len, out| unsafe {
+        raw::NtEnumerateKey(key, index, class, at, len, out)
+    })
 }
 
 /// NtEnumerateValueKey: value `index` of `key`'s information of `class`, into `information` (see
 /// [`Answer`]).
 pub fn enumerate_value_key(key: u32, index: u32, class: u32, information: &mut [u8]) -> Answer {
-    let mut length = 0u32;
     // SAFETY: the call writes at most the buffer's length into it, and the length into the local.
-    let status = unsafe {
-        raw::NtEnumerateValueKey(
-            key,
-            index,
-            class,
-            information.as_mut_ptr(),
-            information.len() as u32,
-            &mut length,
-        )
-    };
-    Answer {
-        status: NtStatus(status),
-        length,
-    }
+    answered(information, |at, len, out| unsafe {
+        raw::NtEnumerateValueKey(key, index, class, at, len, out)
+    })
 }
 
 /// NtQueryKey: `key`'s own information of `class`, into `information` (see [`Answer`]).
 pub fn query_key(key: u32, class: u32, information: &mut [u8]) -> Answer {
-    let mut length = 0u32;
     // SAFETY: the call writes at most the buffer's length into it, and the length into the local.
-    let status = unsafe {
-        raw::NtQueryKey(
-            key,
-            class,
-            information.as_mut_ptr(),
-            information.len() as u32,
-            &mut length,
-        )
-    };
-    Answer {
-        status: NtStatus(status),
-        length,
-    }
+    answered(information, |at, len, out| unsafe {
+        raw::NtQueryKey(key, class, at, len, out)
+    })
 }
 
 /// NtQueryValueKey: `name`'s value of `key`, its information of `class` into `information`: the
@@ -662,11 +630,11 @@ pub fn query_value_key(
     checked(unsafe {
         raw::NtQueryValueKey(
             key,
-            &name.string,
+            &raw const name.string,
             class,
             information.as_mut_ptr(),
             information.len() as u32,
-            &mut length,
+            &raw mut length,
         )
     })?;
     Ok(length)
@@ -676,7 +644,14 @@ pub fn query_value_key(
 pub fn set_value_key(key: u32, name: &Counted, kind: u32, data: &[u8]) -> Result<(), NtStatus> {
     // SAFETY: the name and the data live across the call, which reads the data's length of it.
     checked(unsafe {
-        raw::NtSetValueKey(key, &name.string, 0, kind, data.as_ptr(), data.len() as u32)
+        raw::NtSetValueKey(
+            key,
+            &raw const name.string,
+            0,
+            kind,
+            data.as_ptr(),
+            data.len() as u32,
+        )
     })
 }
 
@@ -696,7 +671,7 @@ pub fn ansi_to_unicode(text: &[u8]) -> Result<Wide, NtStatus> {
     };
     // SAFETY: the source holds its length and is only read; the call allocates the destination's
     // buffer.
-    checked(unsafe { raw::RtlAnsiStringToUnicodeString(&mut string, &source, 1) })?;
+    checked(unsafe { raw::RtlAnsiStringToUnicodeString(&raw mut string, &raw const source, 1) })?;
     Ok(Wide { string })
 }
 
@@ -710,7 +685,9 @@ pub fn unicode_to_ansi_string(source: &Counted, destination: &mut [u8]) -> Resul
         buffer: destination.as_mut_ptr(),
     };
     // SAFETY: the source lives across the call; the call writes at most the destination's room.
-    checked(unsafe { raw::RtlUnicodeStringToAnsiString(&mut ansi, &source.string, 0) })
+    checked(unsafe {
+        raw::RtlUnicodeStringToAnsiString(&raw mut ansi, &raw const source.string, 0)
+    })
 }
 
 /// RtlUnicodeToMultiByteN: as many of `source`'s units as `destination` holds, converted: the bytes
@@ -735,7 +712,9 @@ pub fn multi_byte_to_unicode(destination: &mut [u16], source: &[u8]) -> usize {
 pub fn unicode_to_multi_byte_size(source: &[u16]) -> u32 {
     let mut bytes = 0u32;
     // SAFETY: the call reads the source's units and writes the size into the local.
-    unsafe { raw::RtlUnicodeToMultiByteSize(&mut bytes, source.as_ptr(), 2 * source.len() as u32) };
+    unsafe {
+        raw::RtlUnicodeToMultiByteSize(&raw mut bytes, source.as_ptr(), 2 * source.len() as u32)
+    };
     bytes
 }
 

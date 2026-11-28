@@ -3,9 +3,12 @@
 //! with no account database behind the well-known names: the well-known names resolve to their
 //! SIDs and back, everything else is ERROR_NONE_MAPPED, and there is no account domain or site
 //! SID to find (the domain of a well-known account is the empty string).
+//!
+//! The exports make the caller's buffers and places [`OutBuf`]s and [`Out`]s on entry (a buffer
+//! the length of the answer, written only when the caller's count says it has room for it).
 
 use rtl::array_vec::ArrayVec;
-use rtl::edge::{InStr, InWStr};
+use rtl::edge::{InStr, InWStr, OutBuf};
 use rtl::winerror::{ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_SID, ERROR_IO_PENDING};
 
 use crate::imports::{self as nt};
@@ -19,7 +22,7 @@ use crate::sid::{
     MAX_SUB_AUTHORITIES,
     SID_HEADER,
 };
-use crate::{caller_bytes_mut, Out};
+use crate::Out;
 
 // The Win32 error GetWindowsAccountDomainSid reports for an account with no domain behind it
 // (rtl::winerror does not carry it), by its public value.
@@ -42,141 +45,115 @@ fn well_known_bytes(kind: u32) -> Option<ArrayVec<u8, SID_MAX>> {
     Some(bytes)
 }
 
-/// Write the empty referenced-domain name (a lone terminator) into the caller's domain buffer and
-/// 1 into its count place: no domain behind a well-known account. `wide` selects the wide buffer
-/// (the count is in units either way).
-///
-/// # Safety
-///
-/// `domain` is null or the caller's domain buffer; `cch_domain` its count place or null.
-unsafe fn write_empty_domain(wide: bool, domain: *mut u8, cch_domain: *mut u32) {
-    // SAFETY: the caller's buffer and place.
-    unsafe {
-        if wide {
-            if let Some(slot) = caller_bytes_mut(domain, 2) {
-                slot.copy_from_slice(&0u16.to_le_bytes());
-            }
-        } else if let Some(slot) = caller_bytes_mut(domain, 1) {
-            slot[0] = 0;
+/// The account name of the well-known SID `sid`, if it is one.
+fn account_name(sid: &[u8]) -> Option<&'static str> {
+    // The kind came from the well-known names, so it has a name.
+    kind_of_sid(sid).map(|kind| kind_name(kind).expect("a kind of the names has a name"))
+}
+
+/// A failed lookup: the last error `error`, FALSE.
+fn failed(error: u32) -> u32 {
+    nt::set_last_error(error);
+    0
+}
+
+/// The caller's places a lookup answers in besides its buffer: the buffer's count, the referenced
+/// domain's buffer (the room of its terminator alone) and count, and the account type.
+struct Places<'a> {
+    count: Option<Out<'a, u32>>,
+    domain: Option<OutBuf<'a, u8>>,
+    cch_domain: Option<Out<'a, u32>>,
+    pe_use: Option<Out<'a, u32>>,
+}
+
+impl Places<'_> {
+    /// The places at the caller's pointers, the domain buffer a wide one when `wide` is.
+    ///
+    /// # Safety
+    ///
+    /// Each pointer is null or the caller's (at any alignment): `count`, `cch_domain` and `pe_use`
+    /// dwords the call may read and write, `domain` the room of a terminator (two bytes wide, one
+    /// narrow).
+    unsafe fn new(
+        wide: bool,
+        count: *mut u32,
+        domain: *mut u8,
+        cch_domain: *mut u32,
+        pe_use: *mut u32,
+    ) -> Self {
+        // SAFETY: the caller's contract, each place.
+        let place = |at| unsafe { Out::optional(at) };
+        Places {
+            count: place(count),
+            // SAFETY: as above.
+            domain: unsafe { OutBuf::optional(domain, 1 + usize::from(wide)) },
+            cch_domain: place(cch_domain),
+            pe_use: place(pe_use),
         }
-        if let Some(mut cch) = Out::optional(cch_domain) {
+    }
+
+    /// The answer of `needed` (in the count's units) into `buffer` by `fill`, when the buffer is
+    /// given and the count (when given) says it has room: TRUE, the count `needed`, the empty
+    /// domain, the well-known group's type and the last error `last_error`. Without room: the
+    /// count `needed` and the empty domain, ERROR_INSUFFICIENT_BUFFER and FALSE.
+    fn answer(
+        mut self,
+        buffer: Option<OutBuf<'_, u8>>,
+        needed: usize,
+        last_error: u32,
+        fill: impl FnOnce(&mut OutBuf<'_, u8>),
+    ) -> u32 {
+        let needed = needed as u32;
+        let room = buffer.is_some() && self.count.as_ref().is_none_or(|n| n.get() >= needed);
+        let mut buffer = buffer.filter(|_| room);
+        if let Some(buffer) = buffer.as_mut() {
+            fill(buffer);
+        }
+        if let Some(count) = self.count.as_mut() {
+            count.set(needed);
+        }
+        if let Some(domain) = self.domain.as_mut() {
+            let terminator = domain.len();
+            domain.put(&[0, 0][..terminator]);
+        }
+        if let Some(cch) = self.cch_domain.as_mut() {
             cch.set(1);
         }
+        if buffer.is_none() {
+            return failed(ERROR_INSUFFICIENT_BUFFER);
+        }
+        if let Some(use_) = self.pe_use.as_mut() {
+            use_.set(SID_TYPE_WELL_KNOWN_GROUP);
+        }
+        nt::set_last_error(last_error);
+        1
     }
 }
 
-/// The body of LookupAccountNameA/W: the well-known `kind`'s SID into the caller's buffers, or the
-/// size it needs when they are short. The last error ERROR_SUCCESS on the answer,
-/// ERROR_INSUFFICIENT_BUFFER on the size query. `wide` selects the wide domain buffer.
+/// The body of LookupAccountNameA/W: the well-known `kind`'s SID into the caller's `sid` buffer
+/// (see [`Places::answer`]), the last error ERROR_SUCCESS; ERROR_NONE_MAPPED for no such account.
 ///
 /// # Safety
 ///
-/// The pointers are the caller's, as the export's kinds say.
+/// `sid` is null or the caller's buffer, of the size `count` says; the places as
+/// [`Places::new`]'s.
 unsafe fn lookup_name(
     wide: bool,
-    kind: u32,
+    kind: Option<u32>,
     sid: *mut u8,
-    cb_sid: *mut u32,
+    count: *mut u32,
     domain: *mut u8,
     cch_domain: *mut u32,
     pe_use: *mut u32,
 ) -> u32 {
-    let Some(bytes) = well_known_bytes(kind) else {
-        nt::set_last_error(ERROR_NONE_MAPPED);
-        return 0;
+    let Some(bytes) = kind.and_then(well_known_bytes) else {
+        return failed(ERROR_NONE_MAPPED);
     };
-    let len = bytes.len();
-    // SAFETY: the caller's places.
-    let (cb, pe_use) = unsafe { (Out::optional(cb_sid), Out::optional(pe_use)) };
-    let room = !sid.is_null() && cb.as_ref().map_or(true, |cb| cb.get() >= len as u32);
-    if !room {
-        if let Some(mut cb) = cb {
-            cb.set(len as u32);
-        }
-        // SAFETY: the caller's domain buffer and place.
-        unsafe { write_empty_domain(wide, domain, cch_domain) };
-        nt::set_last_error(ERROR_INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    // SAFETY: the caller's SID buffer, with room for the SID.
-    if let Some(buffer) = unsafe { caller_bytes_mut(sid, len) } {
-        buffer.copy_from_slice(&bytes);
-    }
-    if let Some(mut cb) = cb {
-        cb.set(len as u32);
-    }
-    // SAFETY: the caller's domain buffer and place.
-    unsafe { write_empty_domain(wide, domain, cch_domain) };
-    if let Some(mut use_) = pe_use {
-        use_.set(SID_TYPE_WELL_KNOWN_GROUP);
-    }
-    nt::set_last_error(0);
-    1
-}
-
-/// The body of LookupAccountSidA/W: the account name of the well-known SID `sid` into the caller's
-/// buffers, or the size the name needs when they are short. The last error ERROR_IO_PENDING on the
-/// answer, ERROR_INSUFFICIENT_BUFFER on the size query, ERROR_NONE_MAPPED for a SID no well-known
-/// account holds. `wide` selects the wide name and domain buffers (the counts in units).
-///
-/// # Safety
-///
-/// The pointers are the caller's, as the export's kinds say.
-unsafe fn lookup_sid(
-    wide: bool,
-    sid: &[u8],
-    name: *mut u8,
-    cch_name: *mut u32,
-    domain: *mut u8,
-    cch_domain: *mut u32,
-    pe_use: *mut u32,
-) -> u32 {
-    let Some(kind) = kind_of_sid(sid) else {
-        nt::set_last_error(ERROR_NONE_MAPPED);
-        return 0;
-    };
-    // The kind came from the well-known names, so it has a name.
-    let text = kind_name(kind).expect("a kind of the names has a name");
-    let needed = if wide {
-        text.encode_utf16().count() + 1
-    } else {
-        text.len() + 1
-    };
-    // SAFETY: the caller's places.
-    let (cch, pe_use) = unsafe { (Out::optional(cch_name), Out::optional(pe_use)) };
-    let room = !name.is_null() && cch.as_ref().map_or(true, |cch| cch.get() >= needed as u32);
-    if !room {
-        if let Some(mut cch) = cch {
-            cch.set(needed as u32);
-        }
-        // SAFETY: the caller's domain buffer and place.
-        unsafe { write_empty_domain(wide, domain, cch_domain) };
-        nt::set_last_error(ERROR_INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    // SAFETY: the caller's name buffer, with room for the name and its terminator.
-    unsafe {
-        if wide {
-            if let Some(buffer) = caller_bytes_mut(name, 2 * needed) {
-                for (index, unit) in text.encode_utf16().chain([0]).enumerate() {
-                    buffer[2 * index..2 * index + 2].copy_from_slice(&unit.to_le_bytes());
-                }
-            }
-        } else if let Some(buffer) = caller_bytes_mut(name, needed) {
-            buffer[..text.len()].copy_from_slice(text.as_bytes());
-            buffer[text.len()] = 0;
-        }
-    }
-    if let Some(mut cch) = cch {
-        cch.set(needed as u32);
-    }
-    // SAFETY: the caller's domain buffer and place.
-    unsafe { write_empty_domain(wide, domain, cch_domain) };
-    if let Some(mut use_) = pe_use {
-        use_.set(SID_TYPE_WELL_KNOWN_GROUP);
-    }
-    nt::set_last_error(ERROR_IO_PENDING);
-    1
+    // SAFETY: the caller's contract: the SID's bytes, written when the count says they fit.
+    let sid = unsafe { OutBuf::optional(sid, bytes.len()) };
+    // SAFETY: the caller's contract.
+    let places = unsafe { Places::new(wide, count, domain, cch_domain, pe_use) };
+    places.answer(sid, bytes.len(), 0, |buffer| buffer.put(&bytes))
 }
 
 /// LookupAccountNameA: the well-known account `name` (a narrow string) resolved to its SID.
@@ -197,16 +174,9 @@ pub unsafe extern "system" fn lookup_account_name_a(
     let _ = system;
     // SAFETY: the caller's name.
     let name = unsafe { InStr::optional(name) };
-    match name.and_then(|name| name_kind(name.bytes())) {
-        Some(kind) => {
-            // SAFETY: the caller's buffers and places.
-            unsafe { lookup_name(false, kind, sid, cb_sid, domain, cch_domain, pe_use) }
-        }
-        None => {
-            nt::set_last_error(ERROR_NONE_MAPPED);
-            0
-        }
-    }
+    let kind = name.and_then(|name| name_kind(name.bytes()));
+    // SAFETY: the caller's buffers and places.
+    unsafe { lookup_name(false, kind, sid, cb_sid, domain, cch_domain, pe_use) }
 }
 
 /// LookupAccountNameW: as [`lookup_account_name_a`], for a wide name and wide domain buffer.
@@ -227,29 +197,14 @@ pub unsafe extern "system" fn lookup_account_name_w(
     let _ = system;
     // SAFETY: the caller's name.
     let name = unsafe { InWStr::optional(name) };
-    match name.and_then(|name| wide_name_kind(name.units())) {
-        Some(kind) => {
-            // SAFETY: the caller's buffers and places.
-            unsafe {
-                lookup_name(
-                    true,
-                    kind,
-                    sid,
-                    cb_sid,
-                    domain as *mut u8,
-                    cch_domain,
-                    pe_use,
-                )
-            }
-        }
-        None => {
-            nt::set_last_error(ERROR_NONE_MAPPED);
-            0
-        }
-    }
+    let kind = name.and_then(|name| wide_name_kind(name.units()));
+    // SAFETY: the caller's buffers and places.
+    unsafe { lookup_name(true, kind, sid, cb_sid, domain.cast(), cch_domain, pe_use) }
 }
 
-/// LookupAccountSidA: the account name of the SID `sid` (a narrow name out).
+/// LookupAccountSidA: the account name of the SID `sid` (a narrow name out) and its terminator
+/// (see [`Places::answer`]), the last error ERROR_IO_PENDING; ERROR_NONE_MAPPED for a SID no
+/// well-known account holds.
 ///
 /// # Safety
 ///
@@ -266,19 +221,24 @@ pub unsafe extern "system" fn lookup_account_sid_a(
 ) -> u32 {
     let _ = system;
     // SAFETY: the caller's SID.
-    match unsafe { caller_sid(sid) } {
-        Some(sid) => {
-            // SAFETY: the caller's buffers and places.
-            unsafe { lookup_sid(false, sid, name, cch_name, domain, cch_domain, pe_use) }
-        }
-        None => {
-            nt::set_last_error(ERROR_INVALID_SID);
-            0
-        }
-    }
+    let Some(sid) = (unsafe { caller_sid(sid) }) else {
+        return failed(ERROR_INVALID_SID);
+    };
+    let Some(text) = account_name(sid) else {
+        return failed(ERROR_NONE_MAPPED);
+    };
+    // SAFETY: the caller's name buffer, written when its count says the name fits, and places.
+    let name = unsafe { OutBuf::optional(name, text.len() + 1) };
+    // SAFETY: as above.
+    let places = unsafe { Places::new(false, cch_name, domain, cch_domain, pe_use) };
+    places.answer(name, text.len() + 1, ERROR_IO_PENDING, |buffer| {
+        buffer.put(text.as_bytes());
+        buffer.set(text.len(), 0);
+    })
 }
 
-/// LookupAccountSidW: as [`lookup_account_sid_a`], for a wide name and domain buffer.
+/// LookupAccountSidW: as [`lookup_account_sid_a`], for a wide name and domain buffer (the counts
+/// in units).
 ///
 /// # Safety
 ///
@@ -295,26 +255,22 @@ pub unsafe extern "system" fn lookup_account_sid_w(
 ) -> u32 {
     let _ = system;
     // SAFETY: the caller's SID.
-    match unsafe { caller_sid(sid) } {
-        Some(sid) => {
-            // SAFETY: the caller's buffers and places.
-            unsafe {
-                lookup_sid(
-                    true,
-                    sid,
-                    name as *mut u8,
-                    cch_name,
-                    domain as *mut u8,
-                    cch_domain,
-                    pe_use,
-                )
-            }
+    let Some(sid) = (unsafe { caller_sid(sid) }) else {
+        return failed(ERROR_INVALID_SID);
+    };
+    let Some(text) = account_name(sid) else {
+        return failed(ERROR_NONE_MAPPED);
+    };
+    let needed = text.encode_utf16().count() + 1;
+    // SAFETY: the caller's name buffer, written when its count says the name fits, and places.
+    let name = unsafe { OutBuf::optional(name.cast(), 2 * needed) };
+    // SAFETY: as above.
+    let places = unsafe { Places::new(true, cch_name, domain.cast(), cch_domain, pe_use) };
+    places.answer(name, needed, ERROR_IO_PENDING, |buffer| {
+        for (index, unit) in text.encode_utf16().chain([0]).enumerate() {
+            buffer.put_at(2 * index, &unit.to_le_bytes());
         }
-        None => {
-            nt::set_last_error(ERROR_INVALID_SID);
-            0
-        }
-    }
+    })
 }
 
 /// GetWindowsAccountDomainSid: no account domain in F2K, so no domain SID for any account: the
@@ -332,25 +288,15 @@ pub unsafe extern "system" fn get_windows_account_domain_sid(
     let _ = (domain_sid, cb_domain_sid);
     // SAFETY: the caller's SID.
     match unsafe { caller_sid(sid) } {
-        Some(_) => {
-            nt::set_last_error(ERROR_NO_ACCOUNT_DOMAIN);
-            0
-        }
-        None => {
-            nt::set_last_error(ERROR_INVALID_SID);
-            0
-        }
+        Some(_) => failed(ERROR_NO_ACCOUNT_DOMAIN),
+        None => failed(ERROR_INVALID_SID),
     }
 }
 
 /// GetSiteSidFromToken: F2K's tokens carry no site SID: success with none found, the last error
-/// and the out place untouched.
-///
-/// # Safety
-///
-/// `site_sid` is the caller's place for the site SID.
+/// and the out place untouched (the caller's place is not read or written).
 #[unsafe(export_name = "f2k_export_GetSiteSidFromToken")]
-pub unsafe extern "system" fn get_site_sid_from_token(token: u32, site_sid: *mut u8) -> u32 {
+pub extern "system" fn get_site_sid_from_token(token: u32, site_sid: *mut u8) -> u32 {
     let _ = (token, site_sid);
     0
 }
@@ -553,7 +499,7 @@ mod tests {
 
         let mut site: usize = 0xF2F2;
         arm();
-        let ret = unsafe { get_site_sid_from_token(0, &mut site as *mut usize as *mut u8) };
+        let ret = get_site_sid_from_token(0, (&raw mut site).cast());
         assert_eq!(ret, 0);
         assert_eq!(last_error(), 0xF2F2, "no error touched");
         assert_eq!(site, 0xF2F2, "the site SID untouched");

@@ -5,12 +5,9 @@
 //! leaves the last error — GenerateOnClose included — untouched.
 
 /// ObjectOpenAuditAlarmW: the alarm skipped, TRUE.
-///
-/// # Safety
-/// The pointers are the caller's; the form reads none of them.
 #[unsafe(export_name = "f2k_export_ObjectOpenAuditAlarmW")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn object_open_audit_alarm_w(
+pub extern "system" fn object_open_audit_alarm_w(
     _subsystem_name: *const u16,
     _handle_id: *const u8,
     _object_type_name: *const u16,
@@ -28,12 +25,9 @@ pub unsafe extern "system" fn object_open_audit_alarm_w(
 }
 
 /// ObjectOpenAuditAlarmA: the W form's no-op, the narrow names dropped.
-///
-/// # Safety
-/// As the W form's.
 #[unsafe(export_name = "f2k_export_ObjectOpenAuditAlarmA")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn object_open_audit_alarm_a(
+pub extern "system" fn object_open_audit_alarm_a(
     _subsystem_name: *const u8,
     _handle_id: *const u8,
     _object_type_name: *const u8,
@@ -51,12 +45,9 @@ pub unsafe extern "system" fn object_open_audit_alarm_a(
 }
 
 /// ObjectCloseAuditAlarmW: the alarm skipped, TRUE.
-///
-/// # Safety
-/// The pointers are the caller's; the form reads none of them.
 #[unsafe(export_name = "f2k_export_ObjectCloseAuditAlarmW")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn object_close_audit_alarm_w(
+pub extern "system" fn object_close_audit_alarm_w(
     _subsystem_name: *const u16,
     _handle_id: *const u8,
     _object_type_name: *const u16,
@@ -72,12 +63,9 @@ pub unsafe extern "system" fn object_close_audit_alarm_w(
 }
 
 /// ObjectCloseAuditAlarmA: the W form's no-op, the narrow names dropped.
-///
-/// # Safety
-/// As the W form's.
 #[unsafe(export_name = "f2k_export_ObjectCloseAuditAlarmA")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn object_close_audit_alarm_a(
+pub extern "system" fn object_close_audit_alarm_a(
     _subsystem_name: *const u8,
     _handle_id: *const u8,
     _object_type_name: *const u8,
@@ -93,12 +81,9 @@ pub unsafe extern "system" fn object_close_audit_alarm_a(
 }
 
 /// ObjectDeleteAuditAlarmW: the alarm skipped, TRUE.
-///
-/// # Safety
-/// The pointers are the caller's; the form reads none of them.
 #[unsafe(export_name = "f2k_export_ObjectDeleteAuditAlarmW")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn object_delete_audit_alarm_w(
+pub extern "system" fn object_delete_audit_alarm_w(
     _subsystem_name: *const u16,
     _handle_id: *const u8,
     _object_type_name: *const u16,
@@ -114,12 +99,9 @@ pub unsafe extern "system" fn object_delete_audit_alarm_w(
 }
 
 /// ObjectDeleteAuditAlarmA: the W form's no-op, the narrow names dropped.
-///
-/// # Safety
-/// As the W form's.
 #[unsafe(export_name = "f2k_export_ObjectDeleteAuditAlarmA")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn object_delete_audit_alarm_a(
+pub extern "system" fn object_delete_audit_alarm_a(
     _subsystem_name: *const u8,
     _handle_id: *const u8,
     _object_type_name: *const u8,
@@ -135,11 +117,8 @@ pub unsafe extern "system" fn object_delete_audit_alarm_a(
 }
 
 /// ObjectPrivilegeAuditAlarmW: the alarm skipped, TRUE.
-///
-/// # Safety
-/// The pointers are the caller's; the form reads none of them.
 #[unsafe(export_name = "f2k_export_ObjectPrivilegeAuditAlarmW")]
-pub unsafe extern "system" fn object_privilege_audit_alarm_w(
+pub extern "system" fn object_privilege_audit_alarm_w(
     _subsystem_name: *const u16,
     _handle_id: *const u8,
     _client_token: u32,
@@ -150,11 +129,8 @@ pub unsafe extern "system" fn object_privilege_audit_alarm_w(
 }
 
 /// ObjectPrivilegeAuditAlarmA: the W form's no-op, the narrow name dropped.
-///
-/// # Safety
-/// As the W form's.
 #[unsafe(export_name = "f2k_export_ObjectPrivilegeAuditAlarmA")]
-pub unsafe extern "system" fn object_privilege_audit_alarm_a(
+pub extern "system" fn object_privilege_audit_alarm_a(
     _subsystem_name: *const u8,
     _handle_id: *const u8,
     _client_token: u32,
@@ -165,11 +141,8 @@ pub unsafe extern "system" fn object_privilege_audit_alarm_a(
 }
 
 /// PrivilegedServiceAuditAlarmW: the alarm skipped, TRUE.
-///
-/// # Safety
-/// The pointers are the caller's; the form reads none of them.
 #[unsafe(export_name = "f2k_export_PrivilegedServiceAuditAlarmW")]
-pub unsafe extern "system" fn privileged_service_audit_alarm_w(
+pub extern "system" fn privileged_service_audit_alarm_w(
     _subsystem_name: *const u16,
     _service_name: *const u16,
     _client_token: u32,
@@ -180,11 +153,8 @@ pub unsafe extern "system" fn privileged_service_audit_alarm_w(
 }
 
 /// PrivilegedServiceAuditAlarmA: the W form's no-op, the narrow names dropped.
-///
-/// # Safety
-/// As the W form's.
 #[unsafe(export_name = "f2k_export_PrivilegedServiceAuditAlarmA")]
-pub unsafe extern "system" fn privileged_service_audit_alarm_a(
+pub extern "system" fn privileged_service_audit_alarm_a(
     _subsystem_name: *const u8,
     _service_name: *const u8,
     _client_token: u32,
@@ -206,157 +176,137 @@ mod tests {
         let mut generate_on_close = 0xF2F2;
         arm();
         assert_eq!(
-            unsafe {
-                object_open_audit_alarm_w(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    0,
-                    1,
-                    &mut generate_on_close,
-                )
-            },
+            object_open_audit_alarm_w(
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                0,
+                1,
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_open_audit_alarm_a(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    0,
-                    1,
-                    &mut generate_on_close,
-                )
-            },
+            object_open_audit_alarm_a(
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                0,
+                1,
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_close_audit_alarm_w(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    &mut generate_on_close,
-                )
-            },
+            object_close_audit_alarm_w(
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_close_audit_alarm_a(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    &mut generate_on_close,
-                )
-            },
+            object_close_audit_alarm_a(
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_delete_audit_alarm_w(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    &mut generate_on_close,
-                )
-            },
+            object_delete_audit_alarm_w(
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_delete_audit_alarm_a(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    &mut generate_on_close,
-                )
-            },
+            object_delete_audit_alarm_a(
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_privilege_audit_alarm_w(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    core::ptr::null(),
-                    1,
-                )
-            },
+            object_privilege_audit_alarm_w(
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                core::ptr::null(),
+                1,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_privilege_audit_alarm_a(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    core::ptr::null(),
-                    1,
-                )
-            },
+            object_privilege_audit_alarm_a(
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                core::ptr::null(),
+                1,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                privileged_service_audit_alarm_w(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    core::ptr::null(),
-                    1,
-                )
-            },
+            privileged_service_audit_alarm_w(
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                core::ptr::null(),
+                1,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                privileged_service_audit_alarm_a(
-                    core::ptr::null(),
-                    core::ptr::null(),
-                    0x58,
-                    core::ptr::null(),
-                    1,
-                )
-            },
+            privileged_service_audit_alarm_a(
+                core::ptr::null(),
+                core::ptr::null(),
+                0x58,
+                core::ptr::null(),
+                1,
+            ),
             1
         );
         assert_eq!((last_error(), generate_on_close), (0xF2F2, 0xF2F2));
@@ -371,80 +321,70 @@ mod tests {
         let mut generate_on_close = 0xF2F2;
         arm();
         assert_eq!(
-            unsafe {
-                object_open_audit_alarm_a(
-                    subsystem.as_ptr(),
-                    core::ptr::null(),
-                    object.as_ptr(),
-                    object.as_ptr(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    0,
-                    1,
-                    &mut generate_on_close,
-                )
-            },
+            object_open_audit_alarm_a(
+                subsystem.as_ptr(),
+                core::ptr::null(),
+                object.as_ptr(),
+                object.as_ptr(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                0,
+                1,
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_close_audit_alarm_a(
-                    subsystem.as_ptr(),
-                    core::ptr::null(),
-                    object.as_ptr(),
-                    object.as_ptr(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    &mut generate_on_close,
-                )
-            },
+            object_close_audit_alarm_a(
+                subsystem.as_ptr(),
+                core::ptr::null(),
+                object.as_ptr(),
+                object.as_ptr(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_delete_audit_alarm_a(
-                    subsystem.as_ptr(),
-                    core::ptr::null(),
-                    object.as_ptr(),
-                    object.as_ptr(),
-                    core::ptr::null(),
-                    0x58,
-                    1,
-                    2,
-                    core::ptr::null(),
-                    &mut generate_on_close,
-                )
-            },
+            object_delete_audit_alarm_a(
+                subsystem.as_ptr(),
+                core::ptr::null(),
+                object.as_ptr(),
+                object.as_ptr(),
+                core::ptr::null(),
+                0x58,
+                1,
+                2,
+                core::ptr::null(),
+                &mut generate_on_close,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                object_privilege_audit_alarm_a(
-                    subsystem.as_ptr(),
-                    core::ptr::null(),
-                    0x58,
-                    core::ptr::null(),
-                    1,
-                )
-            },
+            object_privilege_audit_alarm_a(
+                subsystem.as_ptr(),
+                core::ptr::null(),
+                0x58,
+                core::ptr::null(),
+                1,
+            ),
             1
         );
         assert_eq!(
-            unsafe {
-                privileged_service_audit_alarm_a(
-                    subsystem.as_ptr(),
-                    service.as_ptr(),
-                    0x58,
-                    core::ptr::null(),
-                    1,
-                )
-            },
+            privileged_service_audit_alarm_a(
+                subsystem.as_ptr(),
+                service.as_ptr(),
+                0x58,
+                core::ptr::null(),
+                1,
+            ),
             1
         );
         assert_eq!((last_error(), generate_on_close), (0xF2F2, 0xF2F2));

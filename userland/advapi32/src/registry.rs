@@ -25,10 +25,12 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use rtl::cstr;
+use rtl::edge::In;
 // The key rights the calls ask for.
 use rtl::nt::access::{DELETE, KEY_QUERY_VALUE, KEY_SET_VALUE, MAXIMUM_ALLOWED};
 // OBJECT_ATTRIBUTES' attributes: the handle inherited, the name compared case-insensitively.
 use rtl::nt::{OBJ_CASE_INSENSITIVE, OBJ_INHERIT};
+use rtl::pod::Pod;
 use rtl::status::{
     NtStatus,
     STATUS_BUFFER_OVERFLOW,
@@ -362,20 +364,16 @@ fn delete_key(key: u32, path: &Counted) -> u32 {
     self::code(nt::delete_key(handle.0))
 }
 
-/// A subkey's name as NtEnumerateKey reads it: KEY_BASIC_INFORMATION and room for the longest
-/// name.
+/// A subkey's name as NtEnumerateKey reads it: KEY_BASIC_INFORMATION (its name's length at byte
+/// 12) and room for the longest name, in units.
 #[repr(C, align(8))]
-struct BasicName {
-    bytes: [u8; BASIC_NAME + 2 * MAX_KEY_NAME + 2],
-}
+struct BasicName([u16; BASIC_NAME / 2 + MAX_KEY_NAME + 1]);
 
 impl BasicName {
     /// The name's units.
     fn units(&self) -> &[u16] {
-        let length = u32::from_le_bytes(self.bytes[12..16].try_into().unwrap()) as usize / 2;
-        let length = length.min(MAX_KEY_NAME + 1);
-        // SAFETY: the name's units, within the structure (8-aligned, so the units are aligned).
-        unsafe { core::slice::from_raw_parts(self.bytes[BASIC_NAME..].as_ptr().cast(), length) }
+        let length = u32::read_from(self.0.as_bytes(), 12).unwrap_or(0) as usize / 2;
+        &self.0[BASIC_NAME / 2..][..length.min(MAX_KEY_NAME + 1)]
     }
 }
 
@@ -385,10 +383,8 @@ fn enum_key(key: u32, index: u32) -> Result<BasicName, u32> {
         return Err(ERROR_INVALID_HANDLE);
     }
     let key = map(key)?;
-    let mut name = BasicName {
-        bytes: [0; BASIC_NAME + 2 * MAX_KEY_NAME + 2],
-    };
-    nt::enumerate_key(key, index, KEY_BASIC_INFORMATION, &mut name.bytes).map_err(error)?;
+    let mut name = BasicName([0; BASIC_NAME / 2 + MAX_KEY_NAME + 1]);
+    nt::enumerate_key(key, index, KEY_BASIC_INFORMATION, name.0.as_bytes_mut()).map_err(error)?;
     Ok(name)
 }
 
@@ -579,7 +575,7 @@ fn set_value_a(key: u32, name: &Counted, kind: u32, data: &[u8]) -> u32 {
 /// RegCloseKey: the handle closed; a predefined key's kept handle closed (the next use opens it
 /// again).
 #[unsafe(export_name = "f2k_export_RegCloseKey")]
-pub unsafe extern "system" fn reg_close_key(key: u32) -> u32 {
+pub extern "system" fn reg_close_key(key: u32) -> u32 {
     if key == 0 {
         return ERROR_INVALID_HANDLE;
     }
@@ -613,16 +609,10 @@ pub unsafe extern "system" fn reg_create_key_ex_w(
     result: *mut u32,
     disposition: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's strings, structure and out parameters.
-    let (path, class_units, inherit, mut result, mut disposition) = unsafe {
-        (
-            wide_text(sub_key),
-            wide_text(class),
-            inherits(security),
-            Out::optional(result),
-            Out::optional(disposition),
-        )
-    };
+    // SAFETY: the caller's strings (each), structure and out parameters.
+    let (path, class_units) = (unsafe { wide_text(sub_key) }, unsafe { wide_text(class) });
+    // SAFETY: as above.
+    let (inherit, mut result, mut disposition) = unsafe { places(security, result, disposition) };
     let class_name = Counted::new(class_units);
     create_key(
         key,
@@ -654,16 +644,10 @@ pub unsafe extern "system" fn reg_create_key_ex_a(
     result: *mut u32,
     disposition: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's strings, structure and out parameters.
-    let (path, class_text, inherit, mut result, mut disposition) = unsafe {
-        (
-            ansi_text(sub_key),
-            ansi_text(class),
-            inherits(security),
-            Out::optional(result),
-            Out::optional(disposition),
-        )
-    };
+    // SAFETY: the caller's strings (each), structure and out parameters.
+    let (path, class_text) = (unsafe { ansi_text(sub_key) }, unsafe { ansi_text(class) });
+    // SAFETY: as above.
+    let (inherit, mut result, mut disposition) = unsafe { places(security, result, disposition) };
     let (path, class_name) = match (wide(path), wide(class_text)) {
         (Ok(path), Ok(class)) => (path, class),
         (Err(code), _) | (_, Err(code)) => return code,
@@ -681,15 +665,23 @@ pub unsafe extern "system" fn reg_create_key_ex_a(
     )
 }
 
-/// Whether the caller's SECURITY_ATTRIBUTES at `security` (none for null) has the handle
-/// inherited.
+/// RegCreateKeyEx's places besides its strings: whether the caller's SECURITY_ATTRIBUTES (none
+/// for null) has the handle inherited, read now; the result and the disposition.
 ///
 /// # Safety
 ///
-/// `security` is null or readable (at any alignment).
-unsafe fn inherits(security: *const SecurityAttributes) -> bool {
-    // SAFETY: the caller's contract; the structure read unaligned.
-    !security.is_null() && unsafe { security.read_unaligned() }.inherit_handle != 0
+/// `security` is null or readable (at any alignment); the out parameters writable or null.
+unsafe fn places<'a>(
+    security: *const SecurityAttributes,
+    result: *mut u32,
+    disposition: *mut u32,
+) -> (bool, Option<Out<'a, u32>>, Option<Out<'a, u32>>) {
+    // SAFETY: the caller's contract, the structure read unaligned.
+    let security = unsafe { In::optional(security) };
+    // SAFETY: the caller's contract, each place.
+    let place = |at| unsafe { Out::optional(at) };
+    let inherit = security.is_some_and(|security| security.read().inherit_handle != 0);
+    (inherit, place(result), place(disposition))
 }
 
 /// RegOpenKeyExW: the key `sub_key` names below `key` (a new handle to `key`'s own key for none);
@@ -706,8 +698,10 @@ pub unsafe extern "system" fn reg_open_key_ex_w(
     access: u32,
     result: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string and out parameter.
-    let (path, mut result) = unsafe { (wide_text(sub_key), Out::optional(result)) };
+    // SAFETY: the caller's string and out parameter, each.
+    let path = unsafe { wide_text(sub_key) };
+    // SAFETY: as above.
+    let mut result = unsafe { Out::optional(result) };
     open_key(key, &Counted::new(path), access, result.as_mut())
 }
 
@@ -724,8 +718,10 @@ pub unsafe extern "system" fn reg_open_key_ex_a(
     access: u32,
     result: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string and out parameter.
-    let (path, mut result) = unsafe { (ansi_text(sub_key), Out::optional(result)) };
+    // SAFETY: the caller's string and out parameter, each.
+    let path = unsafe { ansi_text(sub_key) };
+    // SAFETY: as above.
+    let mut result = unsafe { Out::optional(result) };
     match wide(path) {
         Ok(path) => open_key(key, &path.counted(), access, result.as_mut()),
         Err(code) => code,
@@ -752,8 +748,10 @@ pub unsafe extern "system" fn reg_open_key_w(
     sub_key: *const u16,
     result: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string and out parameter.
-    let (path, mut result) = unsafe { (wide_text(sub_key), Out::optional(result)) };
+    // SAFETY: the caller's string and out parameter, each.
+    let path = unsafe { wide_text(sub_key) };
+    // SAFETY: as above.
+    let mut result = unsafe { Out::optional(result) };
     if path.is_empty() {
         return open_key_itself(key, result.as_mut());
     }
@@ -771,8 +769,10 @@ pub unsafe extern "system" fn reg_open_key_a(
     sub_key: *const u8,
     result: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string and out parameter.
-    let (path, mut result) = unsafe { (ansi_text(sub_key), Out::optional(result)) };
+    // SAFETY: the caller's string and out parameter, each.
+    let path = unsafe { ansi_text(sub_key) };
+    // SAFETY: as above.
+    let mut result = unsafe { Out::optional(result) };
     let path = match wide(path) {
         Ok(path) => path,
         Err(code) => return code,
@@ -923,14 +923,10 @@ pub unsafe extern "system" fn reg_query_value_ex_w(
         Ok(key) => key,
         Err(code) => return code,
     };
-    // SAFETY: the caller's string, buffer and out parameters.
-    let (name, mut kind, (data, mut size)) = unsafe {
-        (
-            wide_text(name),
-            Out::optional(kind),
-            query_buffer(data, size),
-        )
-    };
+    // SAFETY: the caller's string, out parameters and buffer, each.
+    let (name, mut kind) = (unsafe { wide_text(name) }, unsafe { Out::optional(kind) });
+    // SAFETY: as above.
+    let (data, mut size) = unsafe { query_buffer(data, size) };
     query_value_w(key, &Counted::new(name), kind.as_mut(), data, size.as_mut())
 } // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
@@ -959,14 +955,10 @@ pub unsafe extern "system" fn reg_query_value_ex_a(
         Ok(key) => key,
         Err(code) => return code,
     };
-    // SAFETY: the caller's string, buffer and out parameters.
-    let (name, mut kind, (data, mut size)) = unsafe {
-        (
-            ansi_text(name),
-            Out::optional(kind),
-            query_buffer(data, size),
-        )
-    };
+    // SAFETY: the caller's string, out parameters and buffer, each.
+    let (name, mut kind) = (unsafe { ansi_text(name) }, unsafe { Out::optional(kind) });
+    // SAFETY: as above.
+    let (data, mut size) = unsafe { query_buffer(data, size) };
     match wide(name) {
         Ok(name) => query_value_a(key, &name.counted(), kind.as_mut(), data, size.as_mut()),
         Err(code) => code,
@@ -995,9 +987,10 @@ pub unsafe extern "system" fn reg_set_value_ex_w(
         Ok(key) => key,
         Err(code) => return code,
     };
-    // SAFETY: the caller's string and data.
-    let (name, data) = unsafe { (wide_text(name), caller_bytes(data, size as usize)) };
-    let Some(data) = data else {
+    // SAFETY: the caller's string and data, each.
+    let name = unsafe { wide_text(name) };
+    // SAFETY: as above.
+    let Some(data) = (unsafe { caller_bytes(data, size as usize) }) else {
         return ERROR_NOACCESS;
     };
     set_value_w(key, &Counted::new(name), kind, data)
@@ -1024,9 +1017,10 @@ pub unsafe extern "system" fn reg_set_value_ex_a(
         Ok(key) => key,
         Err(code) => return code,
     };
-    // SAFETY: the caller's string and data.
-    let (name, data) = unsafe { (ansi_text(name), caller_bytes(data, size as usize)) };
-    let Some(data) = data else {
+    // SAFETY: the caller's string and data, each.
+    let name = unsafe { ansi_text(name) };
+    // SAFETY: as above.
+    let Some(data) = (unsafe { caller_bytes(data, size as usize) }) else {
         return ERROR_NOACCESS;
     };
     match wide(name) {
@@ -1084,9 +1078,10 @@ pub unsafe extern "system" fn reg_set_value_w(
     if kind != REG_SZ {
         return ERROR_INVALID_PARAMETER;
     }
-    // SAFETY: the caller's strings.
-    let (path, value) = unsafe { (wide_text(sub_key), wide_text_bytes(text)) };
-    let Some(value) = value else {
+    // SAFETY: the caller's strings, each.
+    let path = unsafe { wide_text(sub_key) };
+    // SAFETY: as above.
+    let Some(value) = (unsafe { wide_text_bytes(text) }) else {
         return ERROR_NOACCESS;
     };
     set_default(key, &Counted::new(path), value)
@@ -1108,8 +1103,8 @@ pub unsafe extern "system" fn reg_set_value_a(
     if kind != REG_SZ {
         return ERROR_INVALID_PARAMETER;
     }
-    // SAFETY: the caller's strings.
-    let (path, value) = unsafe { (ansi_text(sub_key), ansi_text(text)) };
+    // SAFETY: the caller's strings, each.
+    let (path, value) = (unsafe { ansi_text(sub_key) }, unsafe { ansi_text(text) });
     let (path, value) = match (wide(path), wide(value)) {
         (Ok(path), Ok(value)) => (path, value),
         (Err(code), _) | (_, Err(code)) => return code,
@@ -1182,8 +1177,10 @@ pub unsafe extern "system" fn reg_query_value_w(
     if !data.is_null() && size.is_null() {
         return ERROR_INVALID_PARAMETER;
     }
-    // SAFETY: the caller's string, buffer and size.
-    let (path, (data, mut size)) = unsafe { (wide_text(sub_key), query_buffer(data.cast(), size)) };
+    // SAFETY: the caller's string, buffer and size, each.
+    let path = unsafe { wide_text(sub_key) };
+    // SAFETY: as above.
+    let (data, mut size) = unsafe { query_buffer(data.cast(), size) };
     query_default(
         key,
         &Counted::new(path),
@@ -1209,8 +1206,10 @@ pub unsafe extern "system" fn reg_query_value_a(
     if !data.is_null() && size.is_null() {
         return ERROR_INVALID_PARAMETER;
     }
-    // SAFETY: the caller's string, buffer and size.
-    let (path, (data, mut size)) = unsafe { (ansi_text(sub_key), query_buffer(data, size)) };
+    // SAFETY: the caller's string, buffer and size, each.
+    let path = unsafe { ansi_text(sub_key) };
+    // SAFETY: as above.
+    let (data, mut size) = unsafe { query_buffer(data, size) };
     match wide(path) {
         Ok(path) => query_default(key, &path.counted(), data, size.as_mut(), 1, query_value_a),
         Err(code) => code,

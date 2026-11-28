@@ -312,14 +312,11 @@ pub unsafe extern "system" fn reg_enum_key_ex_w(
     class_count: *mut u32,
     last_write: *mut u64,
 ) -> u32 {
-    // SAFETY: the caller's out parameters.
-    let (mut count, mut class_count, mut last_write) = unsafe {
-        (
-            Out::optional(count),
-            Out::optional(class_count),
-            Out::optional(last_write),
-        )
-    };
+    // SAFETY: the caller's out parameters, each.
+    let place = |at| unsafe { Out::optional(at) };
+    let (mut count, mut class_count) = (place(count), place(class_count));
+    // SAFETY: as above.
+    let mut last_write = unsafe { Out::optional(last_write) };
     code((|| {
         enum_key_ex_arguments(
             reserved,
@@ -371,14 +368,11 @@ pub unsafe extern "system" fn reg_enum_key_ex_a(
     class_count: *mut u32,
     last_write: *mut u64,
 ) -> u32 {
-    // SAFETY: the caller's out parameters.
-    let (mut count, mut class_count, mut last_write) = unsafe {
-        (
-            Out::optional(count),
-            Out::optional(class_count),
-            Out::optional(last_write),
-        )
-    };
+    // SAFETY: the caller's out parameters, each.
+    let place = |at| unsafe { Out::optional(at) };
+    let (mut count, mut class_count) = (place(count), place(class_count));
+    // SAFETY: as above.
+    let mut last_write = unsafe { Out::optional(last_write) };
     code((|| {
         enum_key_ex_arguments(
             reserved,
@@ -447,23 +441,14 @@ pub unsafe extern "system" fn reg_enum_value_w(
     data: *mut u8,
     size: *mut u32,
 ) -> u32 {
-    if let Err(code) = enum_value_arguments(
-        reserved,
-        // SAFETY: the caller's count, only looked at for null.
-        unsafe { Out::optional(count) }.as_ref(),
-        data,
-        size,
-    ) {
+    // SAFETY: the caller's out parameters and data buffer, each.
+    let place = |at| unsafe { Out::optional(at) };
+    let (mut count, mut kind) = (place(count), place(kind));
+    if let Err(code) = enum_value_arguments(reserved, count.as_ref(), data, size) {
         return code;
     }
-    // SAFETY: the caller's out parameters and data buffer.
-    let (mut count, mut kind, (data, mut size)) = unsafe {
-        (
-            Out::optional(count),
-            Out::optional(kind),
-            query_buffer(data, size),
-        )
-    };
+    // SAFETY: as above.
+    let (data, mut size) = unsafe { query_buffer(data, size) };
     code((|| {
         let count = count.as_mut().ok_or(ERROR_INVALID_PARAMETER)?;
         let value = Value::of(key, index)?;
@@ -507,23 +492,14 @@ pub unsafe extern "system" fn reg_enum_value_a(
     data: *mut u8,
     size: *mut u32,
 ) -> u32 {
-    if let Err(code) = enum_value_arguments(
-        reserved,
-        // SAFETY: the caller's count, only looked at for null.
-        unsafe { Out::optional(count) }.as_ref(),
-        data,
-        size,
-    ) {
+    // SAFETY: the caller's out parameters and data buffer, each.
+    let place = |at| unsafe { Out::optional(at) };
+    let (mut count, mut kind) = (place(count), place(kind));
+    if let Err(code) = enum_value_arguments(reserved, count.as_ref(), data, size) {
         return code;
     }
-    // SAFETY: the caller's out parameters and data buffer.
-    let (mut count, mut kind, (data, mut size)) = unsafe {
-        (
-            Out::optional(count),
-            Out::optional(kind),
-            query_buffer(data, size),
-        )
-    };
+    // SAFETY: as above.
+    let (data, mut size) = unsafe { query_buffer(data, size) };
     code((|| {
         let count = count.as_mut().ok_or(ERROR_INVALID_PARAMETER)?;
         let value = Value::of(key, index)?;
@@ -556,7 +532,29 @@ struct Counts<'a> {
     last_write: Option<Out<'a, u64>>,
 }
 
-impl Counts<'_> {
+impl<'a> Counts<'a> {
+    /// The caller's places: the counts' and the sizes' in [`Counts`]' order, and the last write.
+    ///
+    /// # Safety
+    ///
+    /// Each is null or a place the call may write (at any alignment).
+    unsafe fn new(at: [*mut u32; 7], last_write: *mut u64) -> Self {
+        // SAFETY: the caller's contract, each place.
+        let [subkeys, max_subkey, max_class, values, max_value_name, max_value_data, security] =
+            at.map(|at| unsafe { Out::optional(at) });
+        Counts {
+            subkeys,
+            max_subkey,
+            max_class,
+            values,
+            max_value_name,
+            max_value_data,
+            security,
+            // SAFETY: as above.
+            last_write: unsafe { Out::optional(last_write) },
+        }
+    }
+
     /// Fill them from the key's KEY_FULL_INFORMATION. F2K's keys have no security descriptor: its
     /// size is zero.
     fn give(&mut self, reply: &Reply) {
@@ -625,22 +623,19 @@ pub unsafe extern "system" fn reg_query_info_key_w(
     security: *mut u32,
     last_write: *mut u64,
 ) -> u32 {
-    // SAFETY: the caller's out parameters.
-    let (mut class_count, mut counts) = unsafe {
-        (
-            Out::optional(class_count),
-            Counts {
-                subkeys: Out::optional(subkeys),
-                max_subkey: Out::optional(max_subkey),
-                max_class: Out::optional(max_class),
-                values: Out::optional(values),
-                max_value_name: Out::optional(max_value_name),
-                max_value_data: Out::optional(max_value_data),
-                security: Out::optional(security),
-                last_write: Out::optional(last_write),
-            },
-        )
-    };
+    // SAFETY: the caller's out parameters, each.
+    let mut class_count = unsafe { Out::optional(class_count) };
+    let at = [
+        subkeys,
+        max_subkey,
+        max_class,
+        values,
+        max_value_name,
+        max_value_data,
+        security,
+    ];
+    // SAFETY: as above.
+    let mut counts = unsafe { Counts::new(at, last_write) };
     code((|| {
         let reply = key_full(key, reserved, !class.is_null(), class_count.as_ref())?;
         let text = full_class(&reply);
@@ -686,22 +681,19 @@ pub unsafe extern "system" fn reg_query_info_key_a(
     security: *mut u32,
     last_write: *mut u64,
 ) -> u32 {
-    // SAFETY: the caller's out parameters.
-    let (mut class_count, mut counts) = unsafe {
-        (
-            Out::optional(class_count),
-            Counts {
-                subkeys: Out::optional(subkeys),
-                max_subkey: Out::optional(max_subkey),
-                max_class: Out::optional(max_class),
-                values: Out::optional(values),
-                max_value_name: Out::optional(max_value_name),
-                max_value_data: Out::optional(max_value_data),
-                security: Out::optional(security),
-                last_write: Out::optional(last_write),
-            },
-        )
-    };
+    // SAFETY: the caller's out parameters, each.
+    let mut class_count = unsafe { Out::optional(class_count) };
+    let at = [
+        subkeys,
+        max_subkey,
+        max_class,
+        values,
+        max_value_name,
+        max_value_data,
+        security,
+    ];
+    // SAFETY: as above.
+    let mut counts = unsafe { Counts::new(at, last_write) };
     code((|| {
         let reply = key_full(key, reserved, !class.is_null(), class_count.as_ref())?;
         let text = full_class(&reply);
@@ -1224,7 +1216,7 @@ mod tests {
         let (ret, count, buffer) = info_w(66, true);
         assert_eq!((ret, count), (0, 65));
         assert_eq!(&buffer[..66], &rtl::testing::wide_z(&"c".repeat(65))[..]);
-        let mut count = 8u32;
+        let count = 8u32;
         let mut buffer = [CC; 8];
         // SAFETY: the tests' own buffers.
         let ret = unsafe {
