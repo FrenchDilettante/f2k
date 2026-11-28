@@ -1,0 +1,25 @@
+rsdp revision 0 oem "BOCHS " from the bios search at 0xf52e0
+root table rsdt at 0x3fe2323
+table RSDT at 0x3fe2323, 52 bytes, revision 1, oem "BOCHS " "BXPC    ": ok
+table FACP at 0x3fe21d7, 116 bytes, revision 1, oem "BOCHS " "BXPC    ": ok
+table APIC at 0x3fe224b, 120 bytes, revision 3, oem "BOCHS " "BXPC    ": ok
+table HPET at 0x3fe22c3, 56 bytes, revision 1, oem "BOCHS " "BXPC    ": ok
+table WAET at 0x3fe22fb, 40 bytes, revision 1, oem "BOCHS " "BXPC    ": ok
+table DSDT at 0x3fe0040, 8599 bytes, revision 1, oem "BOCHS " "BXPC    ": ok
+madt: local apic at 0xfee00000, 8259 pair present
+madt: processor uid 0 apic id 0 enabled
+madt: io apic id 0 at 0xfec00000, gsi base 0
+madt: override bus 0 irq 0 -> gsi 2, polarity bus, trigger bus
+madt: override bus 0 irq 5 -> gsi 5, polarity high, trigger level
+madt: override bus 0 irq 9 -> gsi 9, polarity high, trigger level
+madt: override bus 0 irq 10 -> gsi 10, polarity high, trigger level
+madt: override bus 0 irq 11 -> gsi 11, polarity high, trigger level
+madt: local apic nmi processors all lint 1, polarity bus, trigger bus
+madt: 1 processors (1 enabled), 1 io apics, 5 overrides, 0 nmi sources, 1 local apic nmis, 0 other entries, 0 dropped
+fadt: revision 1, 116 bytes, sci irq 9, smi command 0xb2, acpi enable 0xf1 (not written)
+fadt: pm timer io 0x608, 24-bit
+fadt: reset register none
+fadt: boot arch none (acpi 1.0 table), 8042 yes
+fadt: flags 0x80a5, dsdt 0x3fe0040, facs 0x3fe0000
+hpet: number 0 at memory 0xfed00000, 3 comparators, 64-bit counter, legacy replacement yes, vendor 0x8086, minimum tick 0
+mcfg none

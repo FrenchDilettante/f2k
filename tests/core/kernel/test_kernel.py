@@ -65,6 +65,27 @@ PCI_ENUMERATION = (
     "F2K: pci: 00:02.0 1234:1111 class 030000 rev 02 pin 0 irq -",
 )
 
+# The ACPI tables of QEMU's `pc` under SeaBIOS, as the HAL's boot walk reports them
+# (kernel/src/hal/acpi/): one processor, one I/O APIC, the ISA overrides (IRQ 0 on GSI 2), ACPI
+# 1.0's FADT with its PM timer and no reset register, the HPET, no MCFG (that is q35's). The 8259
+# pair still delivers the interrupts: the boot runs on to its program's exit.
+ACPI_PC = (
+    "F2K: acpi: madt: local apic at 0xfee00000, 8259 pair present",
+    "F2K: acpi: madt: processor uid 0 apic id 0 enabled",
+    "F2K: acpi: madt: io apic id 0 at 0xfec00000, gsi base 0",
+    "F2K: acpi: madt: override bus 0 irq 0 -> gsi 2, polarity bus, trigger bus",
+    "F2K: acpi: madt: 1 processors (1 enabled), 1 io apics, 5 overrides, 0 nmi sources, "
+    "1 local apic nmis, 0 other entries, 0 dropped",
+    "F2K: acpi: fadt: revision 1, 116 bytes, sci irq 9, smi command 0xb2, acpi enable 0xf1 (not written)",
+    "F2K: acpi: fadt: pm timer io 0x608, 24-bit",
+    "F2K: acpi: fadt: boot arch none (acpi 1.0 table), 8042 yes",
+    "F2K: acpi: hpet: number 0 at memory 0xfed00000, 3 comparators, 64-bit counter, "
+    "legacy replacement yes, vendor 0x8086, minimum tick 0",
+    "F2K: acpi: mcfg none",
+)
+# A table the walk refused, a missing pointer: never on QEMU.
+ACPI_FORBIDS = (", skipped", "F2K: acpi: rsdp none", "F2K: acpi: rsdp refused", "F2K: acpi: madt none")
+
 # The irq-smoke boot's lines, in order (both boot paths). The PIT runs in mode 2, the rate generator.
 IRQ_SMOKE = (
     *BOOTED,
@@ -519,6 +540,34 @@ CASES = (
             "F2K: teardown audit: frame database ok",
         ),
         forbids=("F2K: callback-smoke: FAILED",),
+    ),
+    # The ACPI tables on both BIOS boot paths: QEMU's Multiboot 1 loader passes no RSDP, so the
+    # kernel searches the BIOS area for it; Limine's Multiboot 2 hand-off carries it.
+    Case(
+        name="acpi-tables",
+        description="the ACPI tables found by the BIOS search, walked and reported (kernel path)",
+        image="kernel",
+        ordered=True,
+        expects=(
+            r're:^F2K: acpi: rsdp revision 0 oem "BOCHS " from the bios search at 0xf[0-9a-f]{4}$',
+            "re:^F2K: acpi: root table rsdt at 0x",
+            *ACPI_PC,
+            *EXITED_CLEAN,
+        ),
+        forbids=ACPI_FORBIDS,
+    ),
+    Case(
+        name="acpi-tables-disk",
+        description="the ACPI tables from the loader's hand-off, walked and reported (Limine disk path)",
+        image="disk",
+        ordered=True,
+        expects=(
+            'F2K: acpi: rsdp revision 0 oem "BOCHS " from the hand-off',
+            "re:^F2K: acpi: root table rsdt at 0x",
+            *ACPI_PC,
+            *EXITED_CLEAN,
+        ),
+        forbids=ACPI_FORBIDS,
     ),
     # No command line on either path: the kernel runs exit0.
     *both_paths(

@@ -28,8 +28,7 @@
 //! entry points (`allocate`, `free`, `map_io_space`) the HAL's export bodies call, the first two
 //! through the same cores.
 
-// The scatter/gather split and the unmap paths serve the slices that consume them (the
-// scatter/gather HAL entries, MmUnmapIoSpace); the target build sees only the HAL bodies' calls.
+// The scatter/gather split serves the slice that consumes it (the scatter/gather HAL entries).
 #![cfg_attr(not(test), allow(dead_code))]
 
 use super::layout::Region;
@@ -65,9 +64,6 @@ pub fn scatter_gather(
     length: usize,
     out: &mut [ScatterGatherElement],
 ) -> Option<usize> {
-    if length == 0 {
-        return Some(0);
-    }
     let mut count = 0usize;
     let mut cursor = va;
     let mut remaining = length;
@@ -130,27 +126,21 @@ impl CommonBufferRegistry {
 
     /// Record a live buffer; the record back when the table is full.
     pub fn insert(&mut self, buffer: CommonBuffer) -> Result<(), CommonBuffer> {
-        for slot in &mut self.slots {
-            if slot.is_none() {
-                *slot = Some(buffer);
-                return Ok(());
-            }
-        }
-        Err(buffer)
+        let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_none()) else {
+            return Err(buffer);
+        };
+        *slot = Some(buffer);
+        Ok(())
     }
 
     /// Remove and return the buffer named by `length`, `bus_address` and `va`; none when no such
     /// buffer is live.
     pub fn remove(&mut self, length: u32, bus_address: u64, va: u32) -> Option<CommonBuffer> {
-        for slot in &mut self.slots {
-            if matches!(slot, Some(buffer) if buffer.length == length
-                && buffer.bus == bus_address
-                && buffer.va == va)
-            {
-                return slot.take();
-            }
-        }
-        None
+        let named = |b: CommonBuffer| b.length == length && b.bus == bus_address && b.va == va;
+        self.slots
+            .iter_mut()
+            .find(|slot| slot.is_some_and(named))?
+            .take()
     }
 
     /// How many buffers are live.
@@ -235,12 +225,9 @@ pub fn allocate_common_buffer(
         return None;
     }
     let va = store.allocate(length as usize)?;
-    let record = match common_buffer_record(bus, va, length) {
-        Some(record) => record,
-        None => {
-            store.release(&CommonBuffer { va, bus: 0, length });
-            return None;
-        }
+    let Some(record) = common_buffer_record(bus, va, length) else {
+        store.release(&CommonBuffer { va, bus: 0, length });
+        return None;
     };
     match registry.insert(record) {
         Ok(()) => Some(record),
@@ -558,6 +545,27 @@ mod target {
             );
         }
         Some(reservation.va)
+    }
+
+    /// MmUnmapIoSpace: release the mapping [`map_io_space`] returned at `va`: its pages unmapped
+    /// from the shared tables (every address space, every processor's TLB), then given back to the
+    /// region, so no other mapping can take a page still mapped. False when none sits at `va`.
+    pub fn unmap_io_space(va: u32) -> bool {
+        let Some(found) = level::raised::<High, _>(|high| {
+            DMA.get(high)
+                .mmio
+                .slots
+                .iter()
+                .flatten()
+                .find(|r| r.va == va)
+                .copied()
+        }) else {
+            return false;
+        };
+        for page in found.first_page..found.first_page + found.pages {
+            paging::unmap_mmio_page(layout::MMIO.start + page as u32 * PAGE_SIZE);
+        }
+        level::raised::<High, _>(|high| DMA.get(high).mmio.unmap(va, |_| ())).is_some()
     }
 }
 

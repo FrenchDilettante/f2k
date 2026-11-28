@@ -1464,14 +1464,13 @@ pub fn map_mmio_page_in(
 }
 
 /// Unmap the MMIO region's page `vaddr` from the shared tables, so from every address space; the
-/// physical page it named (device memory, the caller's to keep). The MmUnmapIoSpace entry will
-/// call it; nothing does yet.
+/// physical page it named (device memory, the caller's to keep). MmUnmapIoSpace's step
+/// (`dma::unmap_io_space`).
 ///
 /// # Panics
 ///
 /// `vaddr` lies outside the MMIO region, or is not mapped.
 #[cfg(target_arch = "x86")]
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn unmap_mmio_page(vaddr: u32) -> PhysAddr {
     assert!(
         layout::MMIO.holds(vaddr),

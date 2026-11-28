@@ -33,6 +33,18 @@ EXPECTS = [
     "F2K: hand-off: ntoskrnl.exe at ",
     "F2K: command line: hello.exe",
     "F2K: frame database audit: ok",
+    # The ACPI tables from the hand-off's 2.0 RSDP, through the XSDT OVMF builds: QEMU's MADT (one
+    # processor, one I/O APIC, IRQ 0 on GSI 2), its FADT's PM timer at OVMF's PM base, the HPET.
+    'F2K: acpi: rsdp revision 2 oem "BOCHS " from the hand-off',
+    "re:^F2K: acpi: root table xsdt at 0x",
+    "F2K: acpi: madt: processor uid 0 apic id 0 enabled",
+    "F2K: acpi: madt: io apic id 0 at 0xfec00000, gsi base 0",
+    "F2K: acpi: madt: override bus 0 irq 0 -> gsi 2, polarity bus, trigger bus",
+    "F2K: acpi: madt: 1 processors (1 enabled), 1 io apics, 5 overrides, 0 nmi sources, "
+    "1 local apic nmis, 0 other entries, 0 dropped",
+    "F2K: acpi: fadt: pm timer io 0xb008, 24-bit",
+    "re:^F2K: acpi: hpet: number 0 at memory 0xfed00000, 3 comparators",
+    "F2K: acpi: mcfg none",
     "F2K: image loaded",
     "F2K: entering ring 3",
     "Hello, world!",
@@ -45,14 +57,15 @@ EXPECTS = [
 def test_uefi_hello(builder, log_path, boot_timeout, write_profile):
     """hello.exe prints "Hello, world!" on COM1 and exits 0, booted under OVMF (S3 on) through
     Limine's UEFI loader, the hand-off naming the firmware, its framebuffer, its RSDP and its
-    reservation, and the kernel image placed clear of it."""
+    reservation, the kernel image placed clear of it, and the ACPI tables walked from that RSDP."""
     if not (f2kboot.OVMF_DIR / "edk2-x86_64-code.fd").is_file():
         pytest.skip(f"no OVMF firmware in {f2kboot.OVMF_DIR} (F2K_OVMF_DIR)")
     build = builder([])
     expectation = f2kboot.Expectation(expects=EXPECTS, ordered=True,
                                       forbids=["KERNEL PANIC", "F2K: object audit FAILED",
                                                "F2K: hand-off: framebuffer none",
-                                               "F2K: hand-off: acpi rsdp none"])
+                                               "F2K: hand-off: acpi rsdp none",
+                                               ", skipped", "F2K: acpi: madt none"])
     log, stopped = f2kboot.boot(
         build,
         image="disk",

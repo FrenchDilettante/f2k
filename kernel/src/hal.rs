@@ -27,6 +27,9 @@
 //! part of this layer. The kernel calls them directly; they reach the hardware through this
 //! layer's port space and vector mapping, as a Windows 2000 driver does through hal.dll.
 
+/// The ACPI tables, read without AML: the MADT, the FADT, the HPET and MCFG tables, copied at
+/// boot for the APIC personality, the timers and the reset path.
+pub mod acpi;
 /// The hal.dll-named entry points over this interface ([`Hal`] and the seams around it): the
 /// export surface a driver imports from hal.dll, catalogued in `kernel/hal_exports.toml`, each
 /// record implemented here or a stub whose reason names the slice that lands it.

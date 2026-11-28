@@ -471,6 +471,8 @@ RAW_ACCESS_ALLOWED = {
     " image window",
     "kernel/src/dev/ntoskrnl.rs": "the ntoskrnl.exe entry points' arguments, a kernel-mode driver's"
     " own memory (its strings, its va_list, its buffers): no system service reaches them",
+    "kernel/src/hal/acpi/target.rs": "the firmware's ACPI tables and BIOS area, mapped through the"
+    " MMIO region for one read each: no program's memory",
     "kernel/src/hal/exports.rs": "the hal.dll entry points' device registers and buffers, named by"
     " kernel-mode drivers through their resolved imports: no system service reaches them, so no"
     " program's pointer does",
