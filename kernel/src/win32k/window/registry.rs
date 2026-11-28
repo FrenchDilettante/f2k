@@ -7,6 +7,7 @@ use super::*;
 use crate::sched::thread::ThreadId;
 use crate::win32k::class;
 use crate::win32k::handle::UserHandles;
+use crate::win32k::place::{field, Place};
 use crate::win32k::text::Texts;
 
 /// The thread records to a chunk of their table: a page's worth.
@@ -197,37 +198,23 @@ fn view_of(class: class::ClassId) -> class::WindowView {
 }
 
 impl Windows {
-    /// Write an empty registry at `windows`, field by field (by value it would pass through the
-    /// stack, which is smaller than it).
-    ///
-    /// # Safety
-    ///
-    /// `windows` is valid for writes, aligned, and the records' final address; its previous
-    /// contents are overwritten, not dropped.
-    pub unsafe fn write_empty(windows: *mut Windows) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written, the arrays element by element.
-        unsafe {
-            addr_of_mut!((*windows).pool).write(WindowPool::new());
-            UserHandles::write_empty(addr_of_mut!((*windows).handles));
-            addr_of_mut!((*windows).threads).write(crate::slots::Records::new());
-            let desktops = addr_of_mut!((*windows).desktops) as *mut Desktop;
-            for index in 0..DESKTOPS {
-                desktops.add(index).write(Desktop::EMPTY);
-            }
-            let monitors = addr_of_mut!((*windows).monitors) as *mut Monitor;
-            for index in 0..MONITORS {
-                monitors.add(index).write(Monitor::EMPTY);
-            }
-            addr_of_mut!((*windows).clipboard_owner).write(None);
-            addr_of_mut!((*windows).foreground_thread).write(None);
-            addr_of_mut!((*windows).input).write(crate::win32k::input::RawInput::EMPTY);
-            crate::win32k::queue::Queues::write_empty(addr_of_mut!((*windows).queues));
-            // Zero bytes are an empty arena: no granule taken, every byte zero.
-            addr_of_mut!((*windows).extra).write_bytes(0, 1);
-            addr_of_mut!((*windows).texts).write(Texts::EMPTY);
-            crate::win32k::menu::Menus::write_empty(addr_of_mut!((*windows).menus));
-        }
+    /// Write an empty registry at `at`, field by field (by value it would pass through the stack,
+    /// which is smaller than it): every field, the arrays element by element.
+    pub fn write_empty(mut at: Place<'_, Windows>) {
+        field!(at.pool).write(WindowPool::new());
+        UserHandles::write_empty(field!(at.handles));
+        field!(at.threads).write(crate::slots::Records::new());
+        field!(at.desktops).fill(|| Desktop::EMPTY);
+        field!(at.monitors).fill(|| Monitor::EMPTY);
+        field!(at.clipboard_owner).write(None);
+        field!(at.foreground_thread).write(None);
+        field!(at.input).write(crate::win32k::input::RawInput::EMPTY);
+        crate::win32k::queue::Queues::write_empty(field!(at.queues));
+        let extra = field!(at.extra);
+        // SAFETY: zero bytes are an empty arena: no granule taken, every byte zero.
+        unsafe { extra.zero() };
+        field!(at.texts).write(Texts::EMPTY);
+        crate::win32k::menu::Menus::write_empty(field!(at.menus));
     }
 
     /// Add a thread's context record: its process, desktop, desktop access and whether it has a

@@ -1,6 +1,7 @@
 //! The global string-atom table class names (and registered names) live in.
 
 use super::*;
+use crate::win32k::place::{field, Place};
 
 /// How many string atoms the table holds.
 const ATOM_TABLE: usize = 256;
@@ -40,25 +41,13 @@ pub(super) struct Atoms {
 }
 
 impl Atoms {
-    /// Write an empty table at `atoms`, entry by entry (by value it would pass through the stack,
+    /// Write an empty table at `at`, entry by entry (by value it would pass through the stack,
     /// which is smaller than it).
-    ///
-    /// # Safety
-    ///
-    /// `atoms` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub(super) unsafe fn write_empty(atoms: *mut Atoms) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written, the entries one by one.
-        unsafe {
-            let entries = addr_of_mut!((*atoms).entries) as *mut AtomEntry;
-            for index in 0..ATOM_TABLE {
-                entries.add(index).write(AtomEntry::EMPTY);
-            }
-            addr_of_mut!((*atoms).next).write(FIRST_STRING_ATOM);
-            addr_of_mut!((*atoms).pinned_first).write(1);
-            addr_of_mut!((*atoms).pinned_last).write(0);
-        }
+    pub(super) fn write_empty(mut at: Place<'_, Atoms>) {
+        field!(at.entries).fill(|| AtomEntry::EMPTY);
+        field!(at.next).write(FIRST_STRING_ATOM);
+        field!(at.pinned_first).write(1);
+        field!(at.pinned_last).write(0);
     }
 
     /// The pinned range, whose atoms are never deleted: none at boot, set when the atoms that must

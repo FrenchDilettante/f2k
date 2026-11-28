@@ -135,20 +135,12 @@ pub struct UserHandles {
 }
 
 impl UserHandles {
-    /// Write an empty table at `handles`: no chunk made, no page held.
-    ///
-    /// # Safety
-    ///
-    /// `handles` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub unsafe fn write_empty(handles: *mut UserHandles) {
-        // SAFETY: the caller's contract.
-        unsafe {
-            handles.write(UserHandles {
-                slots: Slots::new(),
-                processes: process::processes(),
-            })
-        };
+    /// Write an empty table at `at`: no chunk made, no page held.
+    pub fn write_empty(at: super::place::Place<'_, UserHandles>) {
+        at.write(UserHandles {
+            slots: Slots::new(),
+            processes: process::processes(),
+        });
     }
 
     /// Take a slot of `lane` for `object` of `owner`, making its chunk if it needs one: its
@@ -307,8 +299,7 @@ mod tests {
 
     fn handles() -> Box<UserHandles> {
         let mut handles = Box::<UserHandles>::new_uninit();
-        // SAFETY: the box is valid and aligned.
-        unsafe { UserHandles::write_empty(handles.as_mut_ptr()) };
+        UserHandles::write_empty(handles.as_mut().into());
         // SAFETY: written whole just above.
         unsafe { handles.assume_init() }
     }

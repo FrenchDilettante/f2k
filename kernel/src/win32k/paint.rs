@@ -142,19 +142,11 @@ pub struct Updates {
 }
 
 impl Updates {
-    /// Write an empty table at `updates`.
-    ///
-    /// # Safety
-    ///
-    /// `updates` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub unsafe fn write_empty(updates: *mut Updates) {
-        // SAFETY: the caller's contract.
-        unsafe {
-            updates.write(Updates {
-                records: Slots::new(),
-            })
-        };
+    /// Write an empty table at `at`.
+    pub fn write_empty(at: super::place::Place<'_, Updates>) {
+        at.write(Updates {
+            records: Slots::new(),
+        });
     }
 
     /// The record of `window`'s update region, when it has one.

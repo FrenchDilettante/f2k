@@ -21,6 +21,7 @@
 
 use rtl::user::WM_TIMER;
 
+use super::place::{field, Place};
 use super::queue::Filter;
 use super::window::{Hwnd, WindowId, Windows};
 use crate::sched::thread::ThreadId;
@@ -93,23 +94,11 @@ pub struct Timers {
 }
 
 impl Timers {
-    /// Write an empty table at `timers`, field by field.
-    ///
-    /// # Safety
-    ///
-    /// `timers` is valid for writes, aligned, and the records' final address; its previous
-    /// contents are overwritten, not dropped.
-    pub unsafe fn write_empty(timers: *mut Timers) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written, the array element by element.
-        unsafe {
-            let records = addr_of_mut!((*timers).timers) as *mut Timer;
-            for index in 0..TIMERS {
-                records.add(index).write(Timer::EMPTY);
-            }
-            addr_of_mut!((*timers).next_id).write(*THREAD_IDS.end());
-            addr_of_mut!((*timers).next_order).write(0);
-        }
+    /// Write an empty table at `at`, field by field, the array element by element.
+    pub fn write_empty(mut at: Place<'_, Timers>) {
+        field!(at.timers).fill(|| Timer::EMPTY);
+        field!(at.next_id).write(*THREAD_IDS.end());
+        field!(at.next_order).write(0);
     }
 
     /// The live timer of the window `window` with the id `id`, or the thread `thread`'s thread

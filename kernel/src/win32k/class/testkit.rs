@@ -106,11 +106,8 @@ impl Fixture {
 pub(super) fn registry() -> &'static mut Fixture {
     let mut registry = Box::<Registry>::new_uninit();
     let mut handles = Box::<UserHandles>::new_uninit();
-    // SAFETY: the boxes are valid, aligned and the records' final address once leaked.
-    unsafe {
-        Registry::write_empty(registry.as_mut_ptr());
-        UserHandles::write_empty(handles.as_mut_ptr());
-    }
+    Registry::write_empty(registry.as_mut().into());
+    UserHandles::write_empty(handles.as_mut().into());
     // SAFETY: written whole just above.
     Box::leak(Box::new(Fixture {
         registry: Box::leak(unsafe { registry.assume_init() }),

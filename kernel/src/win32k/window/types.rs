@@ -256,7 +256,7 @@ impl Menu {
     pub(super) fn raw(self) -> u32 {
         match self {
             Menu::None => 0,
-            Menu::Id(id) => u32::from(id),
+            Menu::Id(id) => id,
             Menu::Handle(h) => h,
         }
     }

@@ -8,6 +8,7 @@ use rtl::window::DESKTOP_CLASS_ATOM;
 use super::*;
 use crate::sched::thread::ThreadId;
 use crate::win32k::class;
+use crate::win32k::place::{field, Place};
 
 /// The message window's class name, "Message".
 const MESSAGE_CLASS: [u16; 7] = [
@@ -45,15 +46,13 @@ impl WindowManager {
     /// `manager` is valid for writes, aligned, and the records' final address; its previous
     /// contents are overwritten, not dropped.
     pub unsafe fn write_empty(manager: *mut WindowManager) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract, handed on to each registry's own.
-        unsafe {
-            Windows::write_empty(addr_of_mut!((*manager).windows));
-            class::Registry::write_empty(addr_of_mut!((*manager).classes));
-            crate::win32k::clipboard::Clipboard::write_empty(addr_of_mut!((*manager).clipboard));
-            crate::win32k::accel::Accelerators::write_empty(addr_of_mut!((*manager).accels));
-            crate::win32k::prop::Props::write_empty(addr_of_mut!((*manager).props));
-        }
+        // SAFETY: the caller's contract.
+        let mut at = unsafe { Place::new(manager) };
+        Windows::write_empty(field!(at.windows));
+        class::Registry::write_empty(field!(at.classes));
+        crate::win32k::clipboard::Clipboard::write_empty(field!(at.clipboard));
+        crate::win32k::accel::Accelerators::write_empty(field!(at.accels));
+        crate::win32k::prop::Props::write_empty(field!(at.props));
     }
 
     /// The boot's step for the desktop `desktop` (its packed object id): the primary monitor's

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::slots::Slots;
+use crate::win32k::place::{field, Place};
 use crate::win32k::process::{ClassList, W32Processes};
 
 /// Which list a class sits in.
@@ -27,25 +28,16 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Write an empty registry at `registry`, field by field (by value it would pass through the
-    /// stack, which is smaller than it).
-    ///
-    /// # Safety
-    ///
-    /// `registry` is valid for writes, aligned, and the records' final address; its previous
-    /// contents are overwritten, not dropped.
-    pub unsafe fn write_empty(registry: *mut Registry) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written.
-        unsafe {
-            Atoms::write_empty(addr_of_mut!((*registry).atoms));
-            CursorTable::write_empty(addr_of_mut!((*registry).cursors));
-            addr_of_mut!((*registry).system).write(None);
-            addr_of_mut!((*registry).classes).write(ClassPool {
-                slots: Slots::new(),
-            });
-            addr_of_mut!((*registry).processes).write(crate::win32k::process::processes());
-        }
+    /// Write an empty registry at `at`, field by field (by value it would pass through the stack,
+    /// which is smaller than it).
+    pub fn write_empty(mut at: Place<'_, Registry>) {
+        Atoms::write_empty(field!(at.atoms));
+        CursorTable::write_empty(field!(at.cursors));
+        field!(at.system).write(None);
+        field!(at.classes).write(ClassPool {
+            slots: Slots::new(),
+        });
+        field!(at.processes).write(crate::win32k::process::processes());
     }
 
     // --- The lists

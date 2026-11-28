@@ -30,6 +30,7 @@
 //! process may set and remove them (the props capture's thread block).
 
 use super::class::Owner;
+use super::place::{field, Place};
 use super::window::{Failure, WindowId};
 use crate::status::*;
 
@@ -59,20 +60,9 @@ pub struct Props {
 }
 
 impl Props {
-    /// Write an empty table at `props`, entry by entry (by value it would pass through the stack).
-    ///
-    /// # Safety
-    ///
-    /// `props` is valid for writes, aligned, and the table's final address; its previous contents
-    /// are overwritten, not dropped.
-    pub unsafe fn write_empty(props: *mut Props) {
-        // SAFETY: the caller's contract; every entry is written.
-        unsafe {
-            let entries = core::ptr::addr_of_mut!((*props).entries) as *mut Prop;
-            for index in 0..PROPS {
-                entries.add(index).write(Prop::FREE);
-            }
-        }
+    /// Write an empty table at `at`, entry by entry (by value it would pass through the stack).
+    pub fn write_empty(mut at: Place<'_, Props>) {
+        field!(at.entries).fill(|| Prop::FREE);
     }
 
     /// The entry of `window`'s property `atom`, if it has one.
@@ -330,7 +320,7 @@ mod tests {
         let mut props = Box::<Props>::new_uninit();
         // SAFETY: the box's memory is the table's final address, written whole.
         unsafe {
-            Props::write_empty(props.as_mut_ptr());
+            Props::write_empty(props.as_mut().into());
             props.assume_init()
         }
     }

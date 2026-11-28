@@ -316,15 +316,9 @@ impl Menus {
         }
     }
 
-    /// Write an empty registry at `menus`.
-    ///
-    /// # Safety
-    ///
-    /// `menus` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub unsafe fn write_empty(menus: *mut Menus) {
-        // SAFETY: the caller's contract.
-        unsafe { menus.write(Self::new()) };
+    /// Write an empty registry at `at`.
+    pub fn write_empty(at: super::place::Place<'_, Menus>) {
+        at.write(Self::new());
     }
 
     /// The live menu `id` names; none for a destroyed or forged id.
@@ -1306,8 +1300,8 @@ mod tests {
         let mut handles = Box::<UserHandles>::new_uninit();
         // SAFETY: the boxes' memory, valid and aligned, written whole before it is assumed.
         unsafe {
-            Menus::write_empty(boxed.as_mut_ptr());
-            UserHandles::write_empty(handles.as_mut_ptr());
+            Menus::write_empty(boxed.as_mut().into());
+            UserHandles::write_empty(handles.as_mut().into());
             Fixture {
                 menus: boxed.assume_init(),
                 handles: handles.assume_init(),

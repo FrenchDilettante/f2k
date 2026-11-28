@@ -74,6 +74,7 @@ use rtl::winerror::{
 };
 
 use super::class;
+use super::place::{field, Place};
 use super::window::{Message, Payload, Session, WindowId, Windows};
 use crate::sched::thread::ThreadId;
 use crate::status::*;
@@ -227,32 +228,17 @@ pub struct Clipboard {
 }
 
 impl Clipboard {
-    /// Write an empty, closed clipboard at `clipboard`, field by field (by value it would pass
-    /// through the stack).
-    ///
-    /// # Safety
-    ///
-    /// `clipboard` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub unsafe fn write_empty(clipboard: *mut Clipboard) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written, the arrays element by element.
-        unsafe {
-            addr_of_mut!((*clipboard).opener).write(None);
-            addr_of_mut!((*clipboard).open_window).write(None);
-            addr_of_mut!((*clipboard).changed).write(false);
-            let entries = addr_of_mut!((*clipboard).entries) as *mut Entry;
-            for index in 0..FORMATS {
-                entries.add(index).write(Entry::EMPTY);
-            }
-            addr_of_mut!((*clipboard).count).write(0);
-            let converted = addr_of_mut!((*clipboard).converted) as *mut Converted;
-            for index in 0..CONVERTED {
-                converted.add(index).write(Converted::EMPTY);
-            }
-            addr_of_mut!((*clipboard).next_id).write(1);
-            addr_of_mut!((*clipboard).rendering).write(None);
-        }
+    /// Write an empty, closed clipboard at `at`, field by field (by value it would pass through
+    /// the stack): every field, the arrays element by element.
+    pub fn write_empty(mut at: Place<'_, Clipboard>) {
+        field!(at.opener).write(None);
+        field!(at.open_window).write(None);
+        field!(at.changed).write(false);
+        field!(at.entries).fill(|| Entry::EMPTY);
+        field!(at.count).write(0);
+        field!(at.converted).fill(|| Converted::EMPTY);
+        field!(at.next_id).write(1);
+        field!(at.rendering).write(None);
     }
 
     // --- Opening and closing
@@ -649,8 +635,10 @@ impl Entry {
 fn text_units(format: u32, bytes: &[u8]) -> usize {
     if format == CF_UNICODETEXT {
         bytes
-            .chunks_exact(2)
-            .position(|pair| pair == [0, 0])
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .position(|pair| pair == &[0, 0])
             .unwrap_or(bytes.len() / 2)
     } else {
         bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())
@@ -1007,8 +995,8 @@ mod services {
         let count = len.min((max as usize).saturating_sub(1));
         if max > 0 {
             let mut bytes = [0u8; 2 * (class::MAX_ATOM_NAME + 1)];
-            for (pair, unit) in bytes.chunks_exact_mut(2).zip(&units[..count]) {
-                pair.copy_from_slice(&unit.to_le_bytes());
+            for (pair, unit) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(&units[..count]) {
+                *pair = unit.to_le_bytes();
             }
             name.write(&bytes[..2 * (count + 1)])?;
         }

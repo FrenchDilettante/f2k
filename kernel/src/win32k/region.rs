@@ -207,15 +207,10 @@ impl<T: Copy, const N: usize> SmallBuf<T, N> {
         let Some(spill) = allocate(wanted * size) else {
             return false;
         };
+        let (from, to) = (self.as_slice().as_ptr(), spill.address as *mut T);
         // SAFETY: the new block holds `wanted` values (page-aligned, and so aligned for any `T`
         // the algebra keeps), more than `len`; the old values are `len` of them.
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                self.as_slice().as_ptr(),
-                spill.address as *mut T,
-                self.len,
-            );
-        }
+        unsafe { core::ptr::copy_nonoverlapping(from, to, self.len) };
         if let Some(old) = self.spill.replace(spill) {
             release(old);
         }
@@ -236,8 +231,11 @@ impl<T: Copy, const N: usize> Buf<T> for SmallBuf<T, N> {
             return false;
         }
         match self.spill {
-            // SAFETY: the block holds `capacity` values, `len` below it.
-            Some(spill) => unsafe { (spill.address as *mut T).add(self.len).write(value) },
+            Some(spill) => {
+                let at = (spill.address as *mut T).wrapping_add(self.len);
+                // SAFETY: the block holds `capacity` values, `len` below it.
+                unsafe { at.write(value) }
+            }
             None => self.inline[self.len] = value,
         }
         self.len += 1;
@@ -1245,7 +1243,7 @@ mod objects {
             let a = *directory.region(a.id())?;
             let b = *directory.region(b.id())?;
             // SAFETY: both bodies read in this hold of the directory.
-            Some(unsafe { a.rects() == b.rects() })
+            Some(unsafe { a.rects() } == unsafe { b.rects() })
         })
         .ok_or(STATUS_INVALID_HANDLE)
     }
@@ -1270,16 +1268,15 @@ mod objects {
                 None => None,
             };
             directory.region(dest.id()).ok_or(STATUS_INVALID_HANDLE)?;
-            // SAFETY: the bodies read in this hold of the directory, nothing replaced before the
-            // answer is made.
-            let new = unsafe {
-                match b {
-                    None => a.duplicate(),
-                    Some(b) => {
-                        let mut buf = rect_buf();
-                        super::combine(a.rects(), b.rects(), keep, &mut buf)
-                            .then(|| Region::of_buf(buf, None))
-                    }
+            let new = match b {
+                // SAFETY: the bodies read in this hold of the directory, nothing replaced before
+                // the answer is made.
+                None => unsafe { a.duplicate() },
+                Some(b) => {
+                    let mut buf = rect_buf();
+                    // SAFETY: as above.
+                    let (a, b) = (unsafe { a.rects() }, unsafe { b.rects() });
+                    super::combine(a, b, keep, &mut buf).then(|| Region::of_buf(buf, None))
                 }
             }
             .ok_or(STATUS_NO_MEMORY)?;

@@ -213,19 +213,11 @@ impl Texts {
             text.offset as usize + 2 * text.len() <= segment.bytes,
             "a text inside its segment"
         );
-        // SAFETY: a live block of the segment's heap (the caller's contract), `length` units long
-        // at an 8-aligned offset, inside the segment (checked above); the store's borrow keeps it
-        // from being freed or written meanwhile.
-        unsafe {
-            core::slice::from_raw_parts(
-                segment
-                    .base
-                    .as_ptr()
-                    .add(text.offset as usize)
-                    .cast::<u16>(),
-                text.len(),
-            )
-        }
+        let at = segment.base.as_ptr().wrapping_add(text.offset as usize);
+        // SAFETY: `length` units at an 8-aligned offset (only `store` makes a text), inside the
+        // segment's initialized memory (checked above; a stale text reads its bytes, never past
+        // them); the store's borrow keeps it from being freed or written meanwhile.
+        unsafe { core::slice::from_raw_parts(at.cast::<u16>(), text.len()) }
     }
 
     /// Give `text` back, once: an emptied segment goes back to the pool.
@@ -237,8 +229,9 @@ impl Texts {
         let segment = self.segments[index]
             .as_mut()
             .expect("a live text's segment is there");
-        // SAFETY: inside the segment's memory, at a block the heap handed out.
-        let at = unsafe { NonNull::new_unchecked(segment.base.as_ptr().add(text.offset as usize)) };
+        let at = segment.base.as_ptr().wrapping_add(text.offset as usize);
+        // SAFETY: inside the segment's memory, at a block the heap handed out: not null.
+        let at = unsafe { NonNull::new_unchecked(at) };
         segment.heap.dealloc(at);
         segment.live -= 1;
         if segment.live == 0 {

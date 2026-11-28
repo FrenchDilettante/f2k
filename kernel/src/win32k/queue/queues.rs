@@ -9,6 +9,7 @@ use super::*;
 use crate::sched::thread::ThreadId;
 use crate::slots;
 use crate::status::*;
+use crate::win32k::place::{field, Place};
 use crate::win32k::text::Texts;
 use crate::win32k::window::LResult;
 
@@ -34,26 +35,17 @@ pub struct Queues {
 }
 
 impl Queues {
-    /// Write empty queues at `queues`, field by field (by value they would pass through the
-    /// stack, which is smaller than them).
-    ///
-    /// # Safety
-    ///
-    /// `queues` is valid for writes, aligned, and the records' final address; its previous
-    /// contents are overwritten, not dropped.
-    pub unsafe fn write_empty(queues: *mut Queues) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written, the arrays element by element.
-        unsafe {
-            addr_of_mut!((*queues).queues).write(slots::Records::new());
-            addr_of_mut!((*queues).posted).write(crate::win32k::posted::Pool::EMPTY);
-            addr_of_mut!((*queues).sent).write(SentPool::EMPTY);
-            addr_of_mut!((*queues).store).write(Texts::EMPTY);
-            crate::win32k::timer::Timers::write_empty(addr_of_mut!((*queues).timers));
-            crate::win32k::paint::Updates::write_empty(addr_of_mut!((*queues).updates));
-            addr_of_mut!((*queues).wakes).write(Wakes::NONE);
-            addr_of_mut!((*queues).server_wake).write(false);
-        }
+    /// Write empty queues at `at`, field by field (by value they would pass through the stack,
+    /// which is smaller than them).
+    pub fn write_empty(mut at: Place<'_, Queues>) {
+        field!(at.queues).write(slots::Records::new());
+        field!(at.posted).write(crate::win32k::posted::Pool::EMPTY);
+        field!(at.sent).write(SentPool::new());
+        field!(at.store).write(Texts::EMPTY);
+        crate::win32k::timer::Timers::write_empty(field!(at.timers));
+        crate::win32k::paint::Updates::write_empty(field!(at.updates));
+        field!(at.wakes).write(Wakes::NONE);
+        field!(at.server_wake).write(false);
     }
 
     /// Make the queue of the thread record `index` (and its event), with the record: false when

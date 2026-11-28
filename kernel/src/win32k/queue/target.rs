@@ -15,25 +15,25 @@ use crate::win32k::window::{Locked, WindowManager};
 /// A queue's event: a synchronization event, set whenever its queue is given something (see
 /// [`Queues::take_wakes`]), waited on by the queue's thread alone. Named by its address in the
 /// dispatcher database ([`WaitableId::Embedded`]) when its chunk is made, and reached only
-/// through the dispatcher from then on.
+/// through the dispatcher from then on. Transparent, so its address is its event's.
+#[repr(transparent)]
 struct QueueEvent(UnsafeCell<Event>);
 
-// SAFETY: one processor. An event is touched directly once, by `write_fresh` as its chunk is
-// made, before its chunk is published: no thread can wait on it or set it yet. From then on
-// only the dispatcher reaches its header, by its address, serialized at the dispatch level.
+// SAFETY: an event is touched directly once, by `write_fresh` as its chunk is made, before the
+// side table publishes the chunk (a Release swap its readers' Acquire loads pair with), so no
+// thread on any processor can wait on it or set it yet. From then on only the dispatcher reaches
+// its header, by its address, under the dispatcher lock (KiDispatcherLock).
 unsafe impl Sync for QueueEvent {}
 
 // SAFETY: writes a whole record, named at its final address.
 unsafe impl Record for QueueEvent {
     unsafe fn write_fresh(at: *mut Self, _: u32) {
+        let event = Event::new(EventKind::Synchronization, false);
         // SAFETY: the caller's contract: `at` is the record's final address, unpublished.
-        unsafe {
-            at.write(QueueEvent(UnsafeCell::new(Event::new(
-                EventKind::Synchronization,
-                false,
-            ))));
-            (*(*at).0.get()).init();
-        }
+        unsafe { at.write(QueueEvent(UnsafeCell::new(event))) };
+        // SAFETY: written just above, and unpublished: no one else reaches it (a transparent
+        // record's address is its event's).
+        unsafe { (*at.cast::<Event>()).init() };
     }
 }
 
@@ -57,10 +57,11 @@ pub fn make_event(index: u16) -> bool {
 fn event_id(index: usize) -> WaitableId {
     let event = EVENTS
         .address(index as u32)
-        .expect("a queue's event made with the queue");
-    // SAFETY: a projection inside the record's own cell: it computes the header's address and
-    // reads nothing.
-    let header = unsafe { core::ptr::addr_of_mut!((*(*event.as_ptr()).0.get()).waitable) };
+        .expect("a queue's event made with the queue")
+        .cast::<Event>();
+    // SAFETY: a projection inside the record's event (a transparent record's address is its
+    // event's): it computes the header's address and reads nothing.
+    let header = unsafe { &raw mut (*event.as_ptr()).waitable };
     WaitableId::Embedded(NonNull::new(header).expect("a made record is not null"))
 }
 
@@ -69,8 +70,8 @@ fn event_id(index: usize) -> WaitableId {
 /// thread alone, which carries the session's end. Named and reached as the queues' events are.
 struct ServerEvent(UnsafeCell<Event>);
 
-// SAFETY: as for `QueueEvents`: touched directly once, by `init` at boot, then only through
-// the dispatcher, by its address, at the dispatch level.
+// SAFETY: as for `QueueEvent`: touched directly once, by `init` at boot, then only through
+// the dispatcher, by its address, under the dispatcher lock.
 unsafe impl Sync for ServerEvent {}
 
 static SERVER: ServerEvent = ServerEvent(UnsafeCell::new(Event::new(
@@ -92,8 +93,9 @@ impl ServerEvent {
 /// as they are made).
 pub fn init() {
     let _masked = crate::pcr::pcr().mask_guard();
-    // SAFETY: the one direct reach into the event (see the `Sync` impl): nothing waits on it
-    // or sets it yet, and interrupts are masked for the reference's life.
+    // SAFETY: the one direct reach into the event (see the `Sync` impl): no process runs yet, so
+    // nothing on any processor waits on it or sets it, and interrupts are masked here for the
+    // reference's life.
     unsafe { (*SERVER.0.get()).init() };
 }
 

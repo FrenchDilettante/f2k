@@ -30,8 +30,7 @@ use crate::win32k::handle::{UserHandles, UserObject};
 /// target).
 pub(super) fn windows() -> &'static mut Windows {
     let mut registry = Box::<Windows>::new_uninit();
-    // SAFETY: the box is valid, aligned and the records' final address once leaked.
-    unsafe { Windows::write_empty(registry.as_mut_ptr()) };
+    Windows::write_empty(registry.as_mut().into());
     // SAFETY: written whole just above.
     Box::leak(unsafe { registry.assume_init() })
 }
@@ -39,8 +38,7 @@ pub(super) fn windows() -> &'static mut Windows {
 /// A fresh class registry, leaked the same way.
 fn classes() -> &'static mut class::Registry {
     let mut registry = Box::<class::Registry>::new_uninit();
-    // SAFETY: the box is valid, aligned and the records' final address once leaked.
-    unsafe { class::Registry::write_empty(registry.as_mut_ptr()) };
+    class::Registry::write_empty(registry.as_mut().into());
     // SAFETY: written whole just above.
     Box::leak(unsafe { registry.assume_init() })
 }

@@ -118,19 +118,11 @@ pub struct CursorTable {
 }
 
 impl CursorTable {
-    /// Write an empty table at `table`.
-    ///
-    /// # Safety
-    ///
-    /// `table` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub unsafe fn write_empty(table: *mut CursorTable) {
-        // SAFETY: the caller's contract.
-        unsafe {
-            table.write(CursorTable {
-                slots: Slots::new(),
-            })
-        };
+    /// Write an empty table at `at`.
+    pub fn write_empty(at: super::place::Place<'_, CursorTable>) {
+        at.write(CursorTable {
+            slots: Slots::new(),
+        });
     }
 
     /// The record `id` names: a destroyed cursor's reads as the empty record its destroy left,
@@ -562,8 +554,8 @@ mod tests {
         let mut handles = Box::<UserHandles>::new_uninit();
         // SAFETY: the boxes' memory, valid and aligned, written whole before it is assumed.
         unsafe {
-            CursorTable::write_empty(boxed.as_mut_ptr());
-            UserHandles::write_empty(handles.as_mut_ptr());
+            CursorTable::write_empty(boxed.as_mut().into());
+            UserHandles::write_empty(handles.as_mut().into());
             (boxed.assume_init(), handles.assume_init())
         }
     }

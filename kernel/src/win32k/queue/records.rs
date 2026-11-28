@@ -179,7 +179,9 @@ const _: () = assert!(SENT_PER == 29 && Slots::<Sent, SentToken, SENT_PER>::CHUN
 pub(super) struct SentPool(pub(super) Slots<Sent, SentToken, SENT_PER>);
 
 impl SentPool {
-    pub(super) const EMPTY: Self = SentPool(Slots::new());
+    pub(super) const fn new() -> Self {
+        SentPool(Slots::new())
+    }
 
     /// The live sent message `id` names; none for a stale or forged id.
     pub(super) fn get(&self, id: SentId) -> Option<&Sent> {

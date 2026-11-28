@@ -56,6 +56,7 @@ pub mod menu;
 pub mod mouse;
 pub mod paint;
 pub mod pen;
+pub mod place;
 pub mod posted;
 pub mod process;
 pub mod prop;

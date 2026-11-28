@@ -495,6 +495,8 @@ RAW_ACCESS_ALLOWED = {
     "kernel/src/user/syscall.rs": "the copy primitives themselves and the attribution flag",
     "kernel/src/win32k/accel.rs": "a long accelerator table's entries, in its block of the"
     " nonpaged pool: a program's entries reach them only through the copy",
+    "kernel/src/win32k/posted.rs": "the posted messages' pool: its directory and chunks, pages of the"
+    " nonpaged pool, viewed as slices; a program's messages reach them only through the copy",
     "kernel/src/win32k/region.rs": "a large region's rectangles and the algebra's growing lists, in"
     " blocks of the nonpaged pool (the host tests' heap): a program's points and RGNDATA reach"
     " them only through the copy",

@@ -280,15 +280,9 @@ impl Accelerators {
         }
     }
 
-    /// Write an empty registry at `accels`.
-    ///
-    /// # Safety
-    ///
-    /// `accels` is valid for writes and aligned; its previous contents are overwritten, not
-    /// dropped.
-    pub unsafe fn write_empty(accels: *mut Accelerators) {
-        // SAFETY: the caller's contract.
-        unsafe { accels.write(Self::new()) };
+    /// Write an empty registry at `at`.
+    pub fn write_empty(at: super::place::Place<'_, Accelerators>) {
+        at.write(Self::new());
     }
 
     /// The table `handle` names in `handles`, when it is live; ERROR_INVALID_ACCEL_HANDLE
@@ -819,8 +813,8 @@ mod tests {
         let mut handles = Box::<UserHandles>::new_uninit();
         // SAFETY: the boxes' memory, valid and aligned, written whole before it is assumed.
         unsafe {
-            Accelerators::write_empty(boxed.as_mut_ptr());
-            UserHandles::write_empty(handles.as_mut_ptr());
+            Accelerators::write_empty(boxed.as_mut().into());
+            UserHandles::write_empty(handles.as_mut().into());
             Fixture {
                 accels: boxed.assume_init(),
                 handles: handles.assume_init(),

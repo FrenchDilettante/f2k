@@ -123,103 +123,112 @@ impl<T: Copy> Pool<T> {
         self.made * Self::PER
     }
 
-    /// Chunk `chunk`'s head.
-    fn head(&self, chunk: usize) -> *mut Head {
-        assert!(chunk < self.made, "an index no chunk holds");
-        // SAFETY: the directory holds `made` chunk addresses.
-        unsafe { (*self.directory.add(chunk)).as_ptr() }
-    }
-
-    /// Entry `at` of chunk `chunk`.
-    fn slot_in(&self, chunk: usize, at: usize) -> *mut Slot<T> {
-        // SAFETY: a chunk is a page: its head, then `PER` entries from `SLOTS_AT`.
-        unsafe {
-            self.head(chunk)
-                .cast::<u8>()
-                .add(Self::SLOTS_AT)
-                .cast::<Slot<T>>()
-                .add(at)
+    /// The made chunks' addresses.
+    fn directory(&self) -> &[NonNull<Head>] {
+        if self.directory.is_null() {
+            return &[];
         }
+        // SAFETY: the directory holds `made` chunk addresses (written by `grow`), the pool's
+        // alone, borrowed with it.
+        unsafe { core::slice::from_raw_parts(self.directory, self.made) }
     }
 
-    /// The entry `index` names.
-    fn slot(&self, index: u32) -> *mut Slot<T> {
-        self.slot_in(index as usize / Self::PER, index as usize % Self::PER)
+    /// Where chunk `head`'s entries start.
+    fn slots_of(head: NonNull<Head>) -> *mut Slot<T> {
+        head.as_ptr()
+            .cast::<u8>()
+            .wrapping_add(Self::SLOTS_AT)
+            .cast()
+    }
+
+    /// Chunk `chunk`: its head and its entries.
+    fn chunk(&self, chunk: usize) -> (&Head, &[Slot<T>]) {
+        let head = self.directory()[chunk];
+        // SAFETY: a made chunk is a page of the pool's (see `grow`): its head, written whole, then
+        // `PER` entries from `SLOTS_AT`; borrowed with the pool.
+        let entries = unsafe { core::slice::from_raw_parts(Self::slots_of(head), Self::PER) };
+        // SAFETY: as above; the head lies before the entries, apart from them.
+        (unsafe { head.as_ref() }, entries)
+    }
+
+    /// [`Pool::chunk`], to change.
+    fn chunk_mut(&mut self, chunk: usize) -> (&mut Head, &mut [Slot<T>]) {
+        let mut head = self.directory()[chunk];
+        // SAFETY: as in `chunk`; the exclusive borrow of the pool makes these the only references.
+        let entries = unsafe { core::slice::from_raw_parts_mut(Self::slots_of(head), Self::PER) };
+        // SAFETY: as above.
+        (unsafe { head.as_mut() }, entries)
+    }
+
+    /// The chunk and the place in it of the entry `index` names.
+    fn split(index: u32) -> (usize, usize) {
+        (index as usize / Self::PER, index as usize % Self::PER)
     }
 
     /// `value` in a free entry, the lowest chunk with one first, the pool grown by a chunk when
     /// none has: its index; none when the memory for a chunk (or a larger directory) cannot be had.
     pub fn allocate(&mut self, value: T) -> Option<u32> {
-        // SAFETY: the heads and entries are the pool's (see `head` and `slot_in`).
-        unsafe {
-            while self.first_free < self.made && (*self.head(self.first_free)).free == NONE {
-                self.first_free += 1;
-            }
-            if self.first_free == self.made {
-                self.grow()?;
-            }
-            let chunk = self.first_free;
-            let head = self.head(chunk);
-            let at = (*head).free as usize;
-            let slot = self.slot_in(chunk, at);
-            (*head).free = (*slot).next_free;
-            (*head).live += 1;
-            (*slot).value.write(value);
-            (*slot).live = true;
-            self.live += 1;
-            Some((chunk * Self::PER + at) as u32)
+        while self.first_free < self.made && self.chunk(self.first_free).0.free == NONE {
+            self.first_free += 1;
         }
+        if self.first_free == self.made {
+            self.grow()?;
+        }
+        let chunk = self.first_free;
+        let (head, slots) = self.chunk_mut(chunk);
+        let at = head.free as usize;
+        let slot = &mut slots[at];
+        head.free = slot.next_free;
+        head.live += 1;
+        slot.value.write(value);
+        slot.live = true;
+        self.live += 1;
+        Some((chunk * Self::PER + at) as u32)
     }
 
     /// The record `index` names, allocated.
     pub fn get(&self, index: u32) -> &T {
-        let slot = self.slot(index);
-        // SAFETY: the entry is the pool's, and its chunk stays while it is allocated; its record
-        // is written while it is, which the assertion checks.
-        unsafe {
-            assert!((*slot).live, "a free entry's record");
-            (*slot).value.assume_init_ref()
-        }
+        let (chunk, at) = Self::split(index);
+        let slot = &self.chunk(chunk).1[at];
+        assert!(slot.live, "a free entry's record");
+        // SAFETY: an allocated entry's record is written (checked above).
+        unsafe { slot.value.assume_init_ref() }
     }
 
     /// The record `index` names, allocated, to change.
     pub fn get_mut(&mut self, index: u32) -> &mut T {
-        let slot = self.slot(index);
-        // SAFETY: as in `get`; the exclusive borrow of the pool makes this the only reference.
-        unsafe {
-            assert!((*slot).live, "a free entry's record");
-            (*slot).value.assume_init_mut()
-        }
+        let (chunk, at) = Self::split(index);
+        let slot = &mut self.chunk_mut(chunk).1[at];
+        assert!(slot.live, "a free entry's record");
+        // SAFETY: as in `get`.
+        unsafe { slot.value.assume_init_mut() }
     }
 
     /// The entry `index` names given back; the last chunks, once they hold nothing, given back to
     /// the nonpaged pool with it, and the directory once no chunk is left, so that the pool holds
     /// no page once its records are gone (a process's posts leave nothing behind it).
     pub fn free(&mut self, index: u32) {
-        let (chunk, at) = (index as usize / Self::PER, index as usize % Self::PER);
-        let head = self.head(chunk);
-        let slot = self.slot_in(chunk, at);
-        // SAFETY: the head and the entry are the pool's; the record (a `T: Copy`) needs no drop.
-        unsafe {
-            assert!((*slot).live, "an entry freed twice");
-            (*slot).live = false;
-            (*slot).next_free = (*head).free;
-            (*head).free = at as u32;
-            (*head).live -= 1;
-        }
+        let (chunk, at) = Self::split(index);
+        let (head, slots) = self.chunk_mut(chunk);
+        let slot = &mut slots[at];
+        // The record (a `T: Copy`) needs no drop.
+        assert!(slot.live, "an entry freed twice");
+        slot.live = false;
+        slot.next_free = head.free;
+        head.free = at as u32;
+        head.live -= 1;
         self.live -= 1;
         self.first_free = self.first_free.min(chunk);
-        // SAFETY: as above; a chunk given back is past `made`, and no index names it any more.
-        unsafe {
-            while self.made > 0 && (*self.head(self.made - 1)).live == 0 {
-                self.made -= 1;
-                give((*self.directory.add(self.made)).cast(), CHUNK_BYTES);
-            }
-            if self.made == 0 && !self.directory.is_null() {
-                give(
-                    NonNull::new_unchecked(self.directory.cast()),
-                    self.capacity * size_of::<NonNull<Head>>(),
-                );
+        while self.made > 0 && self.chunk(self.made - 1).0.live == 0 {
+            let page = self.directory()[self.made - 1];
+            self.made -= 1;
+            // SAFETY: `take`'s page, given back once: past `made`, no index names it any more.
+            unsafe { give(page.cast(), CHUNK_BYTES) };
+        }
+        if self.made == 0 {
+            if let Some(directory) = NonNull::new(self.directory) {
+                // SAFETY: `take`'s directory, of `capacity` addresses, given back once.
+                unsafe { give(directory.cast(), self.capacity * size_of::<NonNull<Head>>()) };
                 self.directory = core::ptr::null_mut();
                 self.capacity = 0;
             }
@@ -238,42 +247,38 @@ impl<T: Copy> Pool<T> {
             let directory = take(capacity * size_of::<NonNull<Head>>())?
                 .cast::<NonNull<Head>>()
                 .as_ptr();
-            if !self.directory.is_null() {
-                // SAFETY: both directories are the pool's, the new one larger, and apart.
-                unsafe {
-                    core::ptr::copy_nonoverlapping(self.directory, directory, self.made);
-                    give(
-                        NonNull::new_unchecked(self.directory.cast()),
-                        self.capacity * size_of::<NonNull<Head>>(),
-                    );
-                }
+            if let Some(old) = NonNull::new(self.directory) {
+                let made = self.directory();
+                // SAFETY: the new directory is the pool's, larger than `made`, and apart.
+                unsafe { core::ptr::copy_nonoverlapping(made.as_ptr(), directory, made.len()) };
+                // SAFETY: `take`'s directory, of `capacity` addresses, given back once.
+                unsafe { give(old.cast(), self.capacity * size_of::<NonNull<Head>>()) };
             }
             self.directory = directory;
             self.capacity = capacity;
         }
         let chunk = take(CHUNK_BYTES)?.cast::<Head>();
-        // SAFETY: the page is the pool's alone: its head, then `PER` entries; the directory has
-        // room for `made + 1` addresses.
-        unsafe {
-            chunk.as_ptr().write(Head { free: 0, live: 0 });
-            let slots = chunk
-                .as_ptr()
-                .cast::<u8>()
-                .add(Self::SLOTS_AT)
-                .cast::<Slot<T>>();
-            for at in 0..Self::PER {
-                slots.add(at).write(Slot {
-                    value: MaybeUninit::uninit(),
-                    next_free: if at + 1 < Self::PER {
-                        at as u32 + 1
-                    } else {
-                        NONE
-                    },
-                    live: false,
-                });
-            }
-            self.directory.add(self.made).write(chunk);
+        // SAFETY: the page is the pool's alone: its head, then `PER` entries.
+        unsafe { chunk.as_ptr().write(Head { free: 0, live: 0 }) };
+        let slots = Self::slots_of(chunk);
+        for at in 0..Self::PER {
+            let next_free = if at + 1 < Self::PER {
+                at as u32 + 1
+            } else {
+                NONE
+            };
+            let slot = Slot {
+                value: MaybeUninit::uninit(),
+                next_free,
+                live: false,
+            };
+            let place = slots.wrapping_add(at);
+            // SAFETY: entry `at` of the page, inside it.
+            unsafe { place.write(slot) };
         }
+        let place = self.directory.wrapping_add(self.made);
+        // SAFETY: the directory has room for `made + 1` addresses.
+        unsafe { place.write(chunk) };
         self.made += 1;
         Some(())
     }
