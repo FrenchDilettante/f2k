@@ -58,8 +58,7 @@ impl Codec for ByIndex {
 }
 
 /// One key's record. Its pool's slot says whether it lives; the generation stays across the
-/// record's reuses.
-#[derive(Clone, Copy)]
+/// record's reuses. It owns its blobs: they are taken out before the record is freed.
 pub(super) struct Node {
     pub(super) generation: u32,
     /// The parent key's record (the root's is its own).
@@ -94,8 +93,7 @@ unsafe impl Record for Node {
     }
 }
 
-/// One value's record.
-#[derive(Clone, Copy)]
+/// One value's record, owning its blobs as a key's does.
 pub(super) struct Value {
     /// Its key's record.
     pub(super) key: u16,

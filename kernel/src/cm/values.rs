@@ -4,16 +4,7 @@ use rtl::text::eq_ignore_case;
 
 use super::records::{Key, Value};
 use super::registry::{Need, Registry};
-use super::storage::{
-    Blob,
-    Home,
-    Large,
-    Pages,
-    MAX_VALUE_DATA,
-    QUOTA_PAGES,
-    RESERVE_PAGES,
-    SMALL_DATA,
-};
+use super::storage::{Blob, Large, Pages, MAX_VALUE_DATA, QUOTA_PAGES, RESERVE_PAGES, SMALL_DATA};
 use crate::mem::pool::pages_for;
 use crate::status::*;
 
@@ -38,7 +29,7 @@ impl Registry {
     pub(super) fn find_value(&self, key: u16, name: &[u16]) -> Option<u32> {
         self.values
             .iter()
-            .find(|(_, value)| value.key == key && eq_ignore_case(self.units(value.name), name))
+            .find(|(_, value)| value.key == key && eq_ignore_case(value.name.units(), name))
             .map(|(slot, _)| slot)
     }
 
@@ -56,8 +47,8 @@ impl Registry {
         let value = self.value(slot);
         ValueInfo {
             kind: value.kind,
-            name: self.bytes(value.name),
-            data: self.bytes(value.data),
+            name: self.bytes(&value.name),
+            data: self.bytes(&value.data),
         }
     }
 
@@ -129,11 +120,7 @@ impl Registry {
                 held: true,
             };
             registry.pages += pages;
-            Ok(Blob {
-                at: None,
-                bytes: length as u32,
-                home: Home::Large(slot as u16),
-            })
+            Ok(Blob::large(slot as u16, length as u32))
         })
     }
 
@@ -167,7 +154,7 @@ impl Registry {
         // The value's record, and its name if it is new: a new record is live from here on, its
         // data still empty.
         let (slot, fresh) = match self.find_value(index, name) {
-            Some(slot) => (slot, None),
+            Some(slot) => (slot, false),
             None => {
                 Self::room(&self.values, &mut self.need, Need::Values)?;
                 let name = self.store_units(name)?;
@@ -183,27 +170,27 @@ impl Registry {
                     name,
                     data: Blob::EMPTY,
                 };
-                (slot, Some(name))
+                (slot, true)
             }
         };
         let data = match data(self) {
             Ok(data) => data,
             Err(status) => {
-                if let Some(name) = fresh {
+                if fresh {
+                    let name = self.value_mut(slot).name.take();
                     self.free(name);
                     self.values.free(slot);
                 }
                 return Err(status);
             }
         };
-        if fresh.is_some() {
+        if fresh {
             self.next_order = self.next_order.wrapping_add(1);
         }
-        let old = self.value(slot).data;
-        self.free(old);
         let value = self.value_mut(slot);
         value.kind = kind;
-        value.data = data;
+        let old = core::mem::replace(&mut value.data, data);
+        self.free(old);
         self.node_mut(index).last_write = now;
         Ok(())
     }
@@ -220,9 +207,10 @@ impl Registry {
     }
 
     pub(super) fn drop_value(&mut self, slot: u32) {
-        let value = *self.value(slot);
-        self.free(value.name);
-        self.free(value.data);
+        let value = self.value_mut(slot);
+        let (name, data) = (value.name.take(), value.data.take());
+        self.free(name);
+        self.free(data);
         self.values.free(slot);
     }
 }

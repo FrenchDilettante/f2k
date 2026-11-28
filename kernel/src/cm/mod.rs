@@ -18,9 +18,9 @@
 //! ([`crate::mem::pool`]) as it grows, as Windows 2000 keeps its hives in pool memory:
 //! [`CHUNK`](storage::CHUNK)-byte chunks, each a [`KernelHeap`](crate::mem::heap::KernelHeap), for
 //! names, classes and data up to [`SMALL_DATA`](storage::SMALL_DATA) bytes, and pages of its own
-//! for larger data (a hive cell of its own on Windows 2000 too). They are read through the
-//! registry, so no slice outlives its borrow. Three bounds keep one caller from taking the registry
-//! from every other:
+//! for larger data (a hive cell of its own on Windows 2000 too). Each block is owned by the record
+//! naming it and read through it, so no slice outlives its borrow and no stale name reads a freed
+//! block. Three bounds keep one caller from taking the registry from every other:
 //!
 //! - a value's data is at most [`MAX_VALUE_DATA`] bytes, 1 MiB, the documented limit of Windows
 //!   2000's hive format ("1 MB (standard format)"); more is STATUS_INSUFFICIENT_RESOURCES, Windows

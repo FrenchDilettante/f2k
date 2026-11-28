@@ -79,7 +79,7 @@ impl Registry {
 
     /// The name of record `index`.
     pub(super) fn name(&self, index: u16) -> &[u16] {
-        self.units(self.node(index).name)
+        self.node(index).name.units()
     }
 
     /// The live subkey of record `parent` named `name`.
@@ -172,8 +172,7 @@ impl Registry {
     /// hive's root. Its record moves on to a new generation, so its key objects find it gone.
     pub fn delete(&mut self, key: Key, now: u64) -> Result<(), NtStatus> {
         let index = self.check(key)?;
-        let node = *self.node(index);
-        if node.permanent || self.children(index).next().is_some() {
+        if self.node(index).permanent || self.children(index).next().is_some() {
             return Err(STATUS_CANNOT_DELETE);
         }
         for slot in 0..self.values.high_water() {
@@ -185,14 +184,16 @@ impl Registry {
                 self.drop_value(slot);
             }
         }
-        self.free(node.name);
-        self.free(node.class);
-        *self.node_mut(index) = Node {
+        let node = self.node_mut(index);
+        let (name, class, parent) = (node.name.take(), node.class.take(), node.parent);
+        *node = Node {
             generation: node.generation.wrapping_add(1),
             ..Node::FRESH
         };
+        self.free(name);
+        self.free(class);
         self.nodes.free(index.into());
-        self.node_mut(node.parent).last_write = now;
+        self.node_mut(parent).last_write = now;
         Ok(())
     }
 
@@ -220,8 +221,8 @@ impl Registry {
         let node = self.node(index);
         let mut info = KeyInfo {
             last_write: node.last_write,
-            name: self.bytes(node.name),
-            class: self.bytes(node.class),
+            name: self.bytes(&node.name),
+            class: self.bytes(&node.class),
             subkeys: 0,
             max_subkey_name: 0,
             max_subkey_class: 0,
@@ -232,13 +233,13 @@ impl Registry {
         for child in self.children(index) {
             let child = self.node(child);
             info.subkeys += 1;
-            info.max_subkey_name = info.max_subkey_name.max(child.name.bytes);
-            info.max_subkey_class = info.max_subkey_class.max(child.class.bytes);
+            info.max_subkey_name = info.max_subkey_name.max(child.name.len());
+            info.max_subkey_class = info.max_subkey_class.max(child.class.len());
         }
         for (_, value) in self.values.iter().filter(|(_, value)| value.key == index) {
             info.values += 1;
-            info.max_value_name = info.max_value_name.max(value.name.bytes);
-            info.max_value_data = info.max_value_data.max(value.data.bytes);
+            info.max_value_name = info.max_value_name.max(value.name.len());
+            info.max_value_data = info.max_value_data.max(value.data.len());
         }
         Ok(info)
     }

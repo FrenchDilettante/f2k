@@ -86,10 +86,10 @@ pub struct Registry {
     pub(super) next_order: u32,
 }
 
-// SAFETY: the registry owns what its blobs point at: the blocks of its own chunks, whose heaps were
-// handed the only reference to their pages, and its records' chunks. Moving the registry to
-// another thread moves that ownership with it; the pointers are just how the blobs and the pools
-// name them.
+// SAFETY: the registry owns what its pointers name: its records' chunks, and through its records
+// their blobs, each the only owner of its block of the registry's chunks (whose heaps were handed
+// the only reference to their pages). Moving the registry to another thread moves that ownership
+// with it; the pointers are just how the blobs and the pools name them.
 unsafe impl Send for Registry {}
 
 impl Registry {

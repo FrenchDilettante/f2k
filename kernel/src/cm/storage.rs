@@ -110,20 +110,23 @@ fn keep(pages: Pages) -> &'static mut [u8] {
 
 /// Where a blob lives: a chunk, or a large value's pages (by their slot).
 #[derive(Clone, Copy)]
-pub(super) enum Home {
+enum Home {
     Chunk(u8),
     Large(u16),
 }
 
-/// A block of the storage (none for an empty one): a name, a class or a value's data. The registry
-/// reads a live one's bytes through itself ([`Registry::bytes`]), borrowed no longer than it is. A
-/// large value's data is named by its slot alone, its bytes in the pages the slot holds.
-#[derive(Clone, Copy)]
+/// A block of the storage (none for an empty one): a name, a class or a value's data, owned by the
+/// record that names it. Neither `Copy` nor `Clone`, and made only here: a chunk's block is taken
+/// from its heap when its blob is made ([`Registry::reserve`]) and given back only when the blob is
+/// handed in ([`Registry::free`]), so no blob outlives its block, and no two name one. A large
+/// value's data is named by its slot alone, its bytes in the pages the slot holds
+/// ([`Registry::bytes`]).
 pub(super) struct Blob {
-    /// A chunk's block's first byte; none for an empty blob or a large value's data.
-    pub(super) at: Option<NonNull<u8>>,
-    pub(super) bytes: u32,
-    pub(super) home: Home,
+    /// A chunk's block's first byte, 8-aligned, `bytes` bytes this blob's alone; none for an empty
+    /// blob (`bytes` 0) or a large value's data.
+    at: Option<NonNull<u8>>,
+    bytes: u32,
+    home: Home,
 }
 
 impl Blob {
@@ -133,12 +136,80 @@ impl Blob {
         home: Home::Chunk(0),
     };
 
-    /// A chunk's block's first byte; for an empty blob a dangling one, never read (the slices
-    /// made of it are empty), aligned as a storage block is.
-    pub(super) fn start(self) -> *mut u8 {
-        self.at
-            .unwrap_or(NonNull::<u64>::dangling().cast())
-            .as_ptr()
+    /// A large value's data, `bytes` bytes on the pages slot `slot` holds.
+    pub(super) fn large(slot: u16, bytes: u32) -> Blob {
+        Blob {
+            at: None,
+            bytes,
+            home: Home::Large(slot),
+        }
+    }
+
+    /// Its length in bytes.
+    pub(super) fn len(&self) -> u32 {
+        self.bytes
+    }
+
+    /// The blob, leaving an empty one in its place: to hand it in ([`Registry::free`]).
+    pub(super) fn take(&mut self) -> Blob {
+        core::mem::replace(self, Blob::EMPTY)
+    }
+
+    /// A chunk's block: its first byte and its length; none for an empty blob.
+    ///
+    /// # Panics
+    ///
+    /// The blob is a large value's data, read through the registry ([`Registry::bytes`]).
+    fn block(&self) -> Option<(*mut u8, usize)> {
+        let Some(at) = self.at else {
+            assert!(self.bytes == 0, "a large value's data, read as a chunk's");
+            return None;
+        };
+        Some((at.as_ptr(), self.bytes as usize))
+    }
+
+    /// A chunk's block's bytes (none for an empty blob).
+    ///
+    /// # Panics
+    ///
+    /// As [`Blob::block`].
+    fn chunk_bytes(&self) -> &[u8] {
+        let Some((at, len)) = self.block() else {
+            return &[];
+        };
+        // SAFETY: `at` is this blob's block, `len` bytes of a chunk's kept pages, which stay
+        // mapped for the kernel's life; the block goes back to its heap only once the blob is
+        // handed in, which the borrow of the blob rules out, and is written only through `fill`,
+        // which takes the blob exclusively.
+        unsafe { core::slice::from_raw_parts(at, len) }
+    }
+
+    /// The units of a chunk's block holding a name or a class (none for an empty blob).
+    ///
+    /// # Panics
+    ///
+    /// As [`Blob::block`].
+    pub(super) fn units(&self) -> &[u16] {
+        let Some((at, len)) = self.block() else {
+            return &[];
+        };
+        // SAFETY: as in `chunk_bytes`; a chunk's block is 8-aligned, so aligned for units, and
+        // holds `len / 2` of them.
+        unsafe { core::slice::from_raw_parts(at.cast(), len / 2) }
+    }
+
+    /// The bytes of a fresh block of a chunk's (none for an empty blob), to fill.
+    ///
+    /// # Panics
+    ///
+    /// As [`Blob::block`].
+    fn fill(&mut self) -> &mut [u8] {
+        let Some((at, len)) = self.block() else {
+            return &mut [];
+        };
+        // SAFETY: as in `chunk_bytes`; the exclusive borrow of the blob, its block's only owner,
+        // makes this the only reference to its bytes.
+        unsafe { core::slice::from_raw_parts_mut(at, len) }
     }
 }
 
@@ -192,29 +263,22 @@ impl Registry {
         self.pages
     }
 
-    /// The bytes of `blob`, one of this registry's live blocks.
-    pub(super) fn bytes(&self, blob: Blob) -> &[u8] {
-        if let Home::Large(slot) = blob.home {
-            let pages = self.large[slot as usize].pages.as_ref();
-            return &pages.expect("a large value's pages").as_ref()[..blob.bytes as usize];
-        }
-        // SAFETY: a live block of this registry's chunks, `bytes` bytes long (or an empty slice):
-        // the registry owns the storage, and its blocks change only through `&mut self`, so
-        // they hold still for the borrow of `self` the slice keeps.
-        unsafe { core::slice::from_raw_parts(blob.start(), blob.bytes as usize) }
-    }
-
-    /// The units of `blob`, one of this registry's live blocks of a chunk holding a name or a
-    /// class.
-    pub(super) fn units(&self, blob: Blob) -> &[u16] {
-        // SAFETY: as in `bytes`; a chunk's block is 8-aligned, so aligned for units, and holds
-        // `bytes / 2` of them.
-        unsafe { core::slice::from_raw_parts(blob.start().cast(), blob.bytes as usize / 2) }
+    /// The bytes of `blob`, one of this registry's blocks: a chunk's, or a large value's pages.
+    ///
+    /// # Panics
+    ///
+    /// `blob` is a large value's data whose slot holds no pages this long (another registry's).
+    pub(super) fn bytes<'a>(&'a self, blob: &'a Blob) -> &'a [u8] {
+        let Home::Large(slot) = blob.home else {
+            return blob.chunk_bytes();
+        };
+        let pages = self.large[slot as usize].pages.as_ref();
+        &pages.expect("a large value's pages").as_ref()[..blob.bytes as usize]
     }
 
     /// A fresh block of `bytes` bytes in a chunk (none for none): STATUS_INSUFFICIENT_RESOURCES
     /// when no chunk has room, noting whether the quota has room for another
-    /// ([`Registry::needs_chunk`]).
+    /// ([`Registry::need`]).
     pub(super) fn reserve(&mut self, bytes: usize) -> Result<Blob, NtStatus> {
         self.need = None;
         if bytes == 0 {
@@ -237,24 +301,17 @@ impl Registry {
         Err(STATUS_INSUFFICIENT_RESOURCES)
     }
 
-    /// The bytes of `blob`, a fresh block of a chunk's, to fill.
-    pub(super) fn fill(&mut self, blob: Blob) -> &mut [u8] {
-        // SAFETY: a live block of this registry's, `bytes` bytes long (or an empty slice), that no
-        // record names yet: the exclusive borrow of `self` makes this the only reference to it.
-        unsafe { core::slice::from_raw_parts_mut(blob.start(), blob.bytes as usize) }
-    }
-
     /// `bytes` copied into a fresh block of a chunk's (see [`Registry::reserve`]).
     pub(super) fn store(&mut self, bytes: &[u8]) -> Result<Blob, NtStatus> {
-        let blob = self.reserve(bytes.len())?;
-        self.fill(blob).copy_from_slice(bytes);
+        let mut blob = self.reserve(bytes.len())?;
+        blob.fill().copy_from_slice(bytes);
         Ok(blob)
     }
 
     /// `units` copied into a fresh block of a chunk's (see [`Registry::reserve`]).
     pub(super) fn store_units(&mut self, units: &[u16]) -> Result<Blob, NtStatus> {
-        let blob = self.reserve(2 * units.len())?;
-        put_units(self.fill(blob), units);
+        let mut blob = self.reserve(2 * units.len())?;
+        put_units(blob.fill(), units);
         Ok(blob)
     }
 
@@ -263,7 +320,9 @@ impl Registry {
         match (blob.home, blob.at) {
             (Home::Chunk(index), Some(at)) => {
                 let chunk = self.chunks[index as usize].as_mut();
-                // SAFETY: a block of the chunk's (`reserve` made the blob), given back once.
+                // SAFETY: the blob's block, taken from this chunk's heap by `reserve` and owned by
+                // the blob alone, which is handed in by value: given back once, used no more (a
+                // blob of another registry's names no block of this pool, which `dealloc` refuses).
                 unsafe { chunk.expect("a chunk the registry holds").dealloc(at) }
             }
             (Home::Chunk(_), None) => {}
