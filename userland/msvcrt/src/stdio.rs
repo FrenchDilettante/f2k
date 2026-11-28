@@ -42,14 +42,12 @@
 //! fputws writes the same way (-1 for a character the code page lacks), and fgetws reads the
 //! same way back: a byte per character in text mode, as mbtowc reads it, two in binary mode.
 //!
-//! Each stream has its own lock, as on Windows 2000 ([`with_stream`]): a call holds its stream's
-//! across the descriptor's reads and writes, so a thread waiting on stdin (reading the console)
-//! keeps no other stream from the rest.
-//!
-//! An export converts its `FILE *` once ([`with_stream`]), under the stream's lock; the work below
-//! is over the `&mut File` it lends. An exception that unwinds out of a call (a fault in a
-//! caller's string or buffer, taken by the program's `__except`) lets the stream's lock go, and a
-//! buffer lent for the call is given back first, its bytes written, as the call's end would have.
+//! Each stream has its own lock, as on Windows 2000 ([`with_stream`]): an export converts its
+//! `FILE *` once and holds the lock across the descriptor's reads and writes, so a thread waiting
+//! on stdin (reading the console) keeps no other stream from the rest. An exception unwinding out
+//! of a call (a fault in a caller's string or buffer, taken by the program's `__except`) lets the
+//! lock go, a buffer lent for the call given back first, its bytes written, as the call's end
+//! would have.
 
 use core::sync::atomic::{AtomicPtr, Ordering};
 
@@ -94,10 +92,10 @@ const EOF: i32 = -1;
 /// that a seek's next read costs less; the fill after it takes the whole buffer again.
 const SMALL_BUFFER: i32 = 512;
 
-/// Each stream's lock (Windows 2000's per-stream lock, a critical section), by its index: the C
-/// runtime changes the stream's `FILE` only under it ([`with_stream`]). A bare [`Lock`], taken
-/// through [`Lock::holding`] (let go when an exception unwinds out of the call), not a `Locked`
-/// value: its holder may take it again, as Windows 2000's critical section lets it.
+/// Each stream's lock (Windows 2000's per-stream critical section), by index: the C runtime
+/// changes a stream's `FILE` only under it ([`with_stream`]). A bare [`Lock`] taken through
+/// [`Lock::holding`] (let go when an exception unwinds out of the call), not a `Locked` value: its
+/// holder may take it again, as a critical section allows.
 static LOCKS: [Lock; STREAMS] = [const { Lock::new() }; STREAMS];
 
 /// The lock of a stream that is not one of the C runtime's (a program's own `FILE`).
@@ -976,8 +974,8 @@ pub unsafe extern "C" fn wscanf_va(text: *const u16, args: *const u8) -> i32 {
     unsafe { fwscanf_va(stream_at(0), text, args) }
 }
 
-/// The exports taking variable arguments: each hands its fixed arguments and the address of its
-/// variable ones (where its caller pushed them, cdecl) to its body.
+/// The variadic exports: each hands its fixed arguments and the address of its variable ones
+/// (where its cdecl caller pushed them) to its body.
 #[cfg(target_arch = "x86")]
 mod variadic {
     use super::*;
@@ -1564,9 +1562,8 @@ pub unsafe extern "C" fn fputs(text: *const u8, stream: *mut File) -> i32 {
     }
 }
 
-/// The bytes of `bytes` read from the stream's buffer (refilled from its descriptor as it empties):
-/// the count, short at the end of the file or an error. A stream writing reads nothing (`_IOERR`,
-/// as fill sets it).
+/// `bytes` read through the stream's buffer, refilled as it empties: the count, short at the end
+/// of the file or an error. A stream writing reads nothing (`_IOERR`, as fill sets it).
 fn read_bytes(s: &mut File, bytes: &mut [u8]) -> usize {
     let mut done = 0;
     while done < bytes.len() {
