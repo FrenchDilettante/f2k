@@ -235,7 +235,7 @@ impl<'a> SliceMemory<'a> {
 
 impl Memory for SliceMemory<'_> {
     fn probe(&self, addr: u32, align: u32, len: u32) -> Result<(), NtStatus> {
-        if addr % align != 0 {
+        if !addr.is_multiple_of(align) {
             return Err(STATUS_DATATYPE_MISALIGNMENT);
         }
         let end = (addr as usize)
