@@ -19,7 +19,7 @@
 #![no_std]
 #![no_main]
 
-use common::{TopLevel, Wide, Window};
+use common::{send_text, TopLevel, Window, WM_SETTEXT};
 use exe::winuser::{
     CBS_DROPDOWN,
     CBS_DROPDOWNLIST,
@@ -42,9 +42,6 @@ use common::ffi;
 /// The window's styles: a caption with its system menu, a fixed frame.
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_VISIBLE;
 
-/// WM_SETTEXT.
-const WM_SETTEXT: u32 = 0x000C;
-
 /// The line printed once the window shows and the queue is idle.
 const READY: &str = "comboboxshow: ready";
 /// The exit code when a window cannot be made.
@@ -65,15 +62,12 @@ fn combo_box(
 ) -> usize {
     let combo = window.child("ComboBox", 0, style, "", place, id);
     if combo != 0 {
-        // SAFETY: the program's own window and strings, which live for each call.
-        unsafe {
-            for item in items {
-                let text = Wide::of(item);
-                ffi::SendMessageW(combo, CB_ADDSTRING, 0, text.as_ptr() as isize);
-            }
-            if selected >= 0 {
-                ffi::SendMessageW(combo, CB_SETCURSEL, selected as usize, 0);
-            }
+        for item in items {
+            send_text(combo, CB_ADDSTRING, item);
+        }
+        if selected >= 0 {
+            // SAFETY: a message of numbers only.
+            unsafe { ffi::SendMessageW(combo, CB_SETCURSEL, selected as usize, 0) };
         }
     }
     combo
@@ -124,15 +118,12 @@ fn main() -> u32 {
         let _ = exe::stderr().print(format_args!("comboboxshow: the windows cannot be made\r\n"));
         return NO_WINDOW;
     };
-    let typed = Wide::of("Typed");
-    // SAFETY: the program's own windows and string.
-    unsafe {
-        ffi::SendMessageW(drop, WM_SETTEXT, 0, typed.as_ptr() as isize);
-        ffi::SetForegroundWindow(window.handle);
-        ffi::SetFocus(list);
-        ffi::UpdateWindow(window.handle);
-        ffi::SendMessageW(list, CB_SHOWDROPDOWN, 1, 0);
-    }
+    send_text(drop, WM_SETTEXT, "Typed");
+    ffi::SetForegroundWindow(window.handle);
+    ffi::SetFocus(list);
+    ffi::UpdateWindow(window.handle);
+    // SAFETY: a message of numbers only.
+    unsafe { ffi::SendMessageW(list, CB_SHOWDROPDOWN, 1, 0) };
     common::pump_ready(READY);
     0
 }

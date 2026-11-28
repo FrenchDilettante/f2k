@@ -23,6 +23,11 @@ impl Wide {
     }
 
     /// The units before the NUL.
+    pub fn units(&self) -> &[u16] {
+        &self.0[..self.1]
+    }
+
+    /// How many units precede the NUL.
     pub fn len(&self) -> i32 {
         self.1 as i32
     }

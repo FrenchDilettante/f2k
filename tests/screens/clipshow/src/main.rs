@@ -21,7 +21,7 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{TopLevel, Wide};
+use common::{send_text, TopLevel};
 use exe::winuser::{
     LBS_NOINTEGRALHEIGHT,
     LB_ADDSTRING,
@@ -40,11 +40,12 @@ exe::entry!(main);
 mod ffi {
     pub use common::ffi::*;
 
+    // Handles, numbers and RECTs only (see common::ffi).
     #[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
-        pub fn GetClientRect(window: usize, rect: *mut Rect) -> i32;
-        pub fn FillRect(dc: usize, rect: *const Rect, brush: usize) -> i32;
-        pub fn InvalidateRect(window: usize, rect: *const Rect, erase: i32) -> i32;
+        pub safe fn GetClientRect(window: usize, rect: &mut Rect) -> i32;
+        pub safe fn FillRect(dc: usize, rect: &Rect, brush: usize) -> i32;
+        pub safe fn InvalidateRect(window: usize, rect: Option<&Rect>, erase: i32) -> i32;
     }
 }
 
@@ -77,18 +78,14 @@ extern "system" fn procedure(window: usize, message: u32, wparam: usize, lparam:
     }
     common::paint(window, |dc| {
         let mut client = ffi::Rect::default();
-        // SAFETY: the program's own window and RECT, BeginPaint's DC.
-        unsafe {
-            ffi::GetClientRect(window, &mut client);
-            ffi::FillRect(dc, &client, BRUSH.load(Ordering::Relaxed));
-        }
+        ffi::GetClientRect(window, &mut client);
+        ffi::FillRect(dc, &client, BRUSH.load(Ordering::Relaxed));
     });
     0
 }
 
 fn main() -> u32 {
-    // SAFETY: no pointers.
-    BRUSH.store(unsafe { ffi::CreateSolidBrush(TEAL) }, Ordering::Relaxed);
+    BRUSH.store(ffi::CreateSolidBrush(TEAL), Ordering::Relaxed);
     let made = TopLevel {
         class: "ClipShow",
         title: "Child frames",
@@ -133,12 +130,8 @@ fn main() -> u32 {
         let _ = exe::stderr().print(format_args!("clipshow: the controls cannot be made\r\n"));
         return NO_WINDOW;
     }
-    // SAFETY: the program's own windows and strings.
-    unsafe {
-        for item in ITEMS {
-            let text = Wide::of(item);
-            ffi::SendMessageW(made[2], LB_ADDSTRING, 0, text.as_ptr() as isize);
-        }
+    for item in ITEMS {
+        send_text(made[2], LB_ADDSTRING, item);
     }
     window.to_foreground();
     // 0: the first painting; 1: the window invalidated again; 2: ready printed.
@@ -146,8 +139,7 @@ fn main() -> u32 {
     common::pump(|| match stage {
         0 => {
             stage = 1;
-            // SAFETY: the program's own window.
-            unsafe { ffi::InvalidateRect(window.handle, core::ptr::null(), 1) };
+            ffi::InvalidateRect(window.handle, None, 1);
             true
         }
         1 => {

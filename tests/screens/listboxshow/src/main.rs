@@ -15,7 +15,7 @@
 #![no_std]
 #![no_main]
 
-use common::{TopLevel, Wide, Window};
+use common::{send_text, TopLevel, Window};
 use exe::winuser::{
     COLOR_3DFACE,
     LBS_MULTIPLESEL,
@@ -70,9 +70,7 @@ fn list_box(
     );
     if list != 0 {
         for item in items {
-            let text = Wide::of(item);
-            // SAFETY: the program's own window and string, which lives for the call.
-            unsafe { ffi::SendMessageW(list, LB_ADDSTRING, 0, text.as_ptr() as isize) };
+            send_text(list, LB_ADDSTRING, item);
         }
     }
     list
@@ -120,14 +118,16 @@ fn main() -> u32 {
         let _ = exe::stderr().print(format_args!("listboxshow: the windows cannot be made\r\n"));
         return NO_WINDOW;
     };
-    // SAFETY: the program's own windows.
-    unsafe {
-        ffi::SendMessageW(single, LB_SETCURSEL, 2, 0);
-        ffi::SendMessageW(multiple, LB_SETSEL, 1, 0);
-        ffi::SendMessageW(multiple, LB_SETSEL, 1, 3);
-        ffi::SetForegroundWindow(window.handle);
-        ffi::SetFocus(single);
+    for (list, message, wparam, lparam) in [
+        (single, LB_SETCURSEL, 2, 0),
+        (multiple, LB_SETSEL, 1, 0),
+        (multiple, LB_SETSEL, 1, 3),
+    ] {
+        // SAFETY: messages of numbers only.
+        unsafe { ffi::SendMessageW(list, message, wparam, lparam) };
     }
+    ffi::SetForegroundWindow(window.handle);
+    ffi::SetFocus(single);
     common::pump_ready(READY);
     0
 }

@@ -1,10 +1,20 @@
 //! A test program's top-level window: its class and its making ([`TopLevel`]), its children
 //! ([`Window::child`]), its painting ([`paint`]) and the procedure that ends the program with it
-//! ([`procedure`]), the message loop ([`pump`], [`pump_ready`]), and an object selected while a
-//! DC draws with it ([`with`]); the ANSI class of the programs that make theirs with
+//! ([`procedure`]), the message loop ([`pump`], [`pump_ready`]), an object selected while a DC
+//! draws with it ([`with`]), text drawn ([`text_out`]) or sent ([`send_text`]), the program's
+//! module ([`module`]); the ANSI class of the programs that make theirs with
 //! RegisterClassExA ([`register_class_a`]).
 
-use exe::winuser::{PM_NOREMOVE, SM_CXSCREEN, SM_CYSCREEN, WM_DESTROY, WS_CHILD, WS_VISIBLE};
+use exe::winuser::{
+    CB_ADDSTRING,
+    LB_ADDSTRING,
+    PM_NOREMOVE,
+    SM_CXSCREEN,
+    SM_CYSCREEN,
+    WM_DESTROY,
+    WS_CHILD,
+    WS_VISIBLE,
+};
 
 use crate::ffi::{self, WindowProc};
 use crate::Wide;
@@ -42,35 +52,36 @@ impl TopLevel<'_> {
     pub fn create(&self) -> Option<Window> {
         let class_name = Wide::of(self.class);
         let title = Wide::of(self.title);
-        // SAFETY: the program's own module, class, strings and RECT, which live for each call.
-        let (handle, instance) = unsafe {
-            let instance = ffi::GetModuleHandleA(core::ptr::null());
-            let class = ffi::WndClassW {
-                style: 0,
-                proc: self.procedure,
-                class_extra: 0,
-                window_extra: 0,
-                instance,
-                icon: 0,
-                cursor: 0,
-                background: self.background,
-                menu_name: core::ptr::null(),
-                class_name: class_name.as_ptr(),
-            };
-            if ffi::RegisterClassW(&class) == 0 {
-                return None;
-            }
-            let mut rect = ffi::Rect {
-                left: 0,
-                top: 0,
-                right: self.client.0,
-                bottom: self.client.1,
-            };
-            ffi::AdjustWindowRectEx(&mut rect, self.style, (self.menu != 0).into(), 0);
-            let (cx, cy) = (rect.right - rect.left, rect.bottom - rect.top);
-            let x = (ffi::GetSystemMetrics(SM_CXSCREEN) - cx) / 2;
-            let y = (ffi::GetSystemMetrics(SM_CYSCREEN) - cy) / 2;
-            let handle = ffi::CreateWindowExW(
+        let instance = module();
+        let class = ffi::WndClassW {
+            style: 0,
+            proc: self.procedure,
+            class_extra: 0,
+            window_extra: 0,
+            instance,
+            icon: 0,
+            cursor: 0,
+            background: self.background,
+            menu_name: core::ptr::null(),
+            class_name: class_name.as_ptr(),
+        };
+        // SAFETY: the class's structure and its name, which live for the call.
+        if unsafe { ffi::RegisterClassW(&raw const class) } == 0 {
+            return None;
+        }
+        let mut rect = ffi::Rect {
+            left: 0,
+            top: 0,
+            right: self.client.0,
+            bottom: self.client.1,
+        };
+        ffi::AdjustWindowRectEx(&mut rect, self.style, (self.menu != 0).into(), 0);
+        let (cx, cy) = (rect.right - rect.left, rect.bottom - rect.top);
+        let x = (ffi::GetSystemMetrics(SM_CXSCREEN) - cx) / 2;
+        let y = (ffi::GetSystemMetrics(SM_CYSCREEN) - cy) / 2;
+        // SAFETY: the class's name and the title, which live for the call; no creation data.
+        let handle = unsafe {
+            ffi::CreateWindowExW(
                 0,
                 class_name.as_ptr(),
                 title.as_ptr(),
@@ -83,8 +94,7 @@ impl TopLevel<'_> {
                 self.menu,
                 instance,
                 0,
-            );
-            (handle, instance)
+            )
         };
         (handle != 0).then_some(Window { handle, instance })
     }
@@ -126,8 +136,7 @@ impl Window {
 
     /// The window made the foreground window.
     pub fn to_foreground(&self) {
-        // SAFETY: no pointers.
-        unsafe { ffi::SetForegroundWindow(self.handle) };
+        ffi::SetForegroundWindow(self.handle);
     }
 }
 
@@ -141,8 +150,7 @@ pub extern "system" fn procedure(
 ) -> isize {
     match message {
         WM_DESTROY => {
-            // SAFETY: no pointers.
-            unsafe { ffi::PostQuitMessage(0) };
+            ffi::PostQuitMessage(0);
             0
         }
         // SAFETY: the message as the window manager handed it over.
@@ -153,13 +161,11 @@ pub extern "system" fn procedure(
 /// A WM_PAINT of `window`: `draw` handed BeginPaint's DC (when it has one), then EndPaint.
 pub fn paint(window: usize, draw: impl FnOnce(usize)) {
     let mut paint = ffi::PaintStruct::default();
-    // SAFETY: the window's own PAINTSTRUCT.
-    let dc = unsafe { ffi::BeginPaint(window, &mut paint) };
+    let dc = ffi::BeginPaint(window, &mut paint);
     if dc != 0 {
         draw(dc);
     }
-    // SAFETY: as above.
-    unsafe { ffi::EndPaint(window, &paint) };
+    ffi::EndPaint(window, &paint);
 }
 
 /// The thread's message loop, until WM_QUIT: each message translated and dispatched. Whenever the
@@ -168,20 +174,16 @@ pub fn paint(window: usize, draw: impl FnOnce(usize)) {
 pub fn pump(mut idle: impl FnMut() -> bool) {
     let mut msg = ffi::Msg::default();
     loop {
-        // SAFETY: the loop's own MSG.
-        let empty = unsafe { ffi::PeekMessageW(&mut msg, 0, 0, 0, PM_NOREMOVE) } == 0;
+        let empty = ffi::PeekMessageW(&mut msg, 0, 0, 0, PM_NOREMOVE) == 0;
         if empty && idle() {
             continue;
         }
-        // SAFETY: as above.
-        if unsafe { ffi::GetMessageW(&mut msg, 0, 0, 0) } <= 0 {
+        if ffi::GetMessageW(&mut msg, 0, 0, 0) <= 0 {
             break;
         }
-        // SAFETY: as above.
-        unsafe {
-            ffi::TranslateMessage(&msg);
-            ffi::DispatchMessageW(&msg);
-        }
+        ffi::TranslateMessage(&msg);
+        // SAFETY: the message GetMessageW handed over.
+        unsafe { ffi::DispatchMessageW(&raw const msg) };
     }
 }
 
@@ -198,18 +200,39 @@ pub fn pump_ready(ready: &str) {
 }
 
 /// `object` selected into `dc` while `f` draws, then the previous one back and `object` deleted.
-///
-/// # Safety
-///
-/// `dc` a DC of the program's; `object` a pen or brush it made (or a stock object).
-pub unsafe fn with(dc: usize, object: usize, f: impl FnOnce()) {
-    // SAFETY: the caller's DC and object.
-    unsafe {
-        let old = ffi::SelectObject(dc, object);
-        f();
-        ffi::SelectObject(dc, old);
-        ffi::DeleteObject(object);
-    }
+pub fn with(dc: usize, object: usize, f: impl FnOnce()) {
+    let old = ffi::SelectObject(dc, object);
+    f();
+    ffi::SelectObject(dc, old);
+    ffi::DeleteObject(object);
+}
+
+/// `units` drawn into `dc` by TextOutW at (`x`, `y`); TextOutW's answer.
+pub fn text_out(dc: usize, x: i32, y: i32, units: &[u16]) -> i32 {
+    // SAFETY: the caller's units, of the length given, which live for the call.
+    unsafe { ffi::TextOutW(dc, x, y, units.as_ptr(), units.len() as i32) }
+}
+
+/// WM_SETTEXT.
+pub const WM_SETTEXT: u32 = 0x000C;
+
+/// `text` sent to `window` as `message`'s lParam, its wParam 0; the window's answer. `message` is
+/// one whose lParam is a string the window only reads: LB_ADDSTRING, CB_ADDSTRING or WM_SETTEXT
+/// (any other panics).
+pub fn send_text(window: usize, message: u32, text: &str) -> isize {
+    assert!(
+        [LB_ADDSTRING, CB_ADDSTRING, WM_SETTEXT].contains(&message),
+        "a message that reads a string"
+    );
+    let text = Wide::of(text);
+    // SAFETY: a message whose lParam is a NUL-terminated string, which lives for the call.
+    unsafe { ffi::SendMessageW(window, message, 0, text.as_ptr() as isize) }
+}
+
+/// The program's module (GetModuleHandleA's for no name).
+pub fn module() -> usize {
+    // SAFETY: no name: the program's own module.
+    unsafe { ffi::GetModuleHandleA(core::ptr::null()) }
 }
 
 /// The ANSI class `name` (NUL-terminated) registered with RegisterClassExA: `procedure`, the
@@ -220,9 +243,8 @@ pub fn register_class_a(
     procedure: WindowProc,
     background: usize,
 ) -> Option<usize> {
-    debug_assert_eq!(name.last(), Some(&0), "the class name is NUL-terminated");
-    // SAFETY: the program's own module.
-    let instance = unsafe { ffi::GetModuleHandleA(core::ptr::null()) };
+    assert_eq!(name.last(), Some(&0), "the class name is NUL-terminated");
+    let instance = module();
     let class = ffi::WndClassExA {
         size: core::mem::size_of::<ffi::WndClassExA>() as u32,
         style: 0,
@@ -238,5 +260,5 @@ pub fn register_class_a(
         small_icon: 0,
     };
     // SAFETY: the class's structure and name, which live for the call.
-    (unsafe { ffi::RegisterClassExA(&class) } != 0).then_some(instance)
+    (unsafe { ffi::RegisterClassExA(&raw const class) } != 0).then_some(instance)
 }

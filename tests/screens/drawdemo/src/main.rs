@@ -41,17 +41,18 @@ mod ffi {
     pub use common::ffi::*;
     use drawdemo::Rect;
 
+    // Handles, numbers and RECTs only (see common::ffi), but for DrawTextA's string.
     #[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
-        pub fn ShowWindow(window: usize, command: i32) -> i32;
-        pub fn GetDC(window: usize) -> usize;
-        pub fn ReleaseDC(window: usize, dc: usize) -> i32;
-        pub fn GetSysColorBrush(index: i32) -> usize;
-        pub fn FillRect(dc: usize, rect: *const Rect, brush: usize) -> i32;
-        pub fn FrameRect(dc: usize, rect: *const Rect, brush: usize) -> i32;
-        pub fn InvertRect(dc: usize, rect: *const Rect) -> i32;
-        pub fn DrawFocusRect(dc: usize, rect: *const Rect) -> i32;
-        pub fn DrawEdge(dc: usize, rect: *mut Rect, edge: u32, flags: u32) -> i32;
+        pub safe fn ShowWindow(window: usize, command: i32) -> i32;
+        pub safe fn GetDC(window: usize) -> usize;
+        pub safe fn ReleaseDC(window: usize, dc: usize) -> i32;
+        pub safe fn GetSysColorBrush(index: i32) -> usize;
+        pub safe fn FillRect(dc: usize, rect: &Rect, brush: usize) -> i32;
+        pub safe fn FrameRect(dc: usize, rect: &Rect, brush: usize) -> i32;
+        pub safe fn InvertRect(dc: usize, rect: &Rect) -> i32;
+        pub safe fn DrawFocusRect(dc: usize, rect: &Rect) -> i32;
+        pub safe fn DrawEdge(dc: usize, rect: &mut Rect, edge: u32, flags: u32) -> i32;
         pub fn DrawTextA(
             dc: usize,
             text: *const u8,
@@ -68,44 +69,39 @@ struct Dc(usize);
 
 impl Dc {
     fn fill(&self, area: Rect, brush: usize) {
-        // SAFETY: the sheet's own RECT.
-        unsafe { ffi::FillRect(self.0, &area, brush) };
+        ffi::FillRect(self.0, &area, brush);
     }
 
     fn frame(&self, area: Rect, brush: usize) {
-        // SAFETY: the sheet's own RECT.
-        unsafe { ffi::FrameRect(self.0, &area, brush) };
+        ffi::FrameRect(self.0, &area, brush);
     }
 
     fn invert(&self, area: Rect) {
-        // SAFETY: the sheet's own RECT.
-        unsafe { ffi::InvertRect(self.0, &area) };
+        ffi::InvertRect(self.0, &area);
     }
 
     fn focus(&self, area: Rect) {
-        // SAFETY: the sheet's own RECT.
-        unsafe { ffi::DrawFocusRect(self.0, &area) };
+        ffi::DrawFocusRect(self.0, &area);
     }
 
     /// The edge drawn; the rectangle it leaves.
     fn edge(&self, area: Rect, edge: u32, flags: u32) -> Rect {
         let mut area = area;
-        // SAFETY: the sheet's own RECT, which BF_ADJUST writes.
-        unsafe { ffi::DrawEdge(self.0, &mut area, edge, flags | BF_ADJUST) };
+        ffi::DrawEdge(self.0, &mut area, edge, flags | BF_ADJUST);
         area
     }
 
     /// The text drawn; the rectangle as DT_CALCRECT leaves it.
     fn text(&self, text: &[u8], area: Rect, format: u32) -> Rect {
         let mut area = area;
+        let (count, at) = (text.len() as i32, &raw mut area);
         // SAFETY: the sheet's own string, of its length, and RECT.
-        unsafe { ffi::DrawTextA(self.0, text.as_ptr(), text.len() as i32, &mut area, format) };
+        unsafe { ffi::DrawTextA(self.0, text.as_ptr(), count, at, format) };
         area
     }
 
     fn transparent(&self) {
-        // SAFETY: no pointers.
-        unsafe { ffi::SetBkMode(self.0, TRANSPARENT) };
+        ffi::SetBkMode(self.0, TRANSPARENT);
     }
 }
 
@@ -124,15 +120,13 @@ struct Brush(usize);
 
 impl Brush {
     fn solid(color: u32) -> Self {
-        // SAFETY: no pointers.
-        Brush(unsafe { ffi::CreateSolidBrush(color) })
+        Brush(ffi::CreateSolidBrush(color))
     }
 }
 
 impl Drop for Brush {
     fn drop(&mut self) {
-        // SAFETY: no pointers; the brush is ours.
-        unsafe { ffi::DeleteObject(self.0) };
+        ffi::DeleteObject(self.0);
     }
 }
 
@@ -151,13 +145,8 @@ fn paint(dc: &Dc) {
         dc.fill(area, brush.0);
     }
     dc.invert(INVERTED);
-    // SAFETY: no pointers.
-    let (black, shadow) = unsafe {
-        (
-            ffi::GetStockObject(BLACK_BRUSH),
-            ffi::GetSysColorBrush(COLOR_3DSHADOW as i32),
-        )
-    };
+    let black = ffi::GetStockObject(BLACK_BRUSH);
+    let shadow = ffi::GetSysColorBrush(COLOR_3DSHADOW as i32);
     dc.frame(FRAME, black);
     dc.frame(INNER_FRAME, shadow);
 
@@ -195,8 +184,7 @@ fn paint(dc: &Dc) {
 
 /// The sample GetDC's DC draws: the window's client area outside the paint.
 fn paint_through_get_dc(window: usize) {
-    // SAFETY: no pointers.
-    let dc = Dc(unsafe { ffi::GetDC(window) });
+    let dc = Dc(ffi::GetDC(window));
     dc.transparent();
     dc.text(
         b"GetDC",
@@ -204,8 +192,7 @@ fn paint_through_get_dc(window: usize) {
         DT_SINGLELINE | DT_CENTER | DT_VCENTER,
     );
     dc.focus(inset(GETDC_FOCUS, 4));
-    // SAFETY: no pointers; the DC GetDC handed out.
-    unsafe { ffi::ReleaseDC(window, dc.0) };
+    ffi::ReleaseDC(window, dc.0);
 }
 
 /// The window's procedure: WM_PAINT paints the sheet and quits; the rest is DefWindowProc's.
@@ -215,14 +202,11 @@ extern "system" fn window_proc(window: usize, message: u32, wparam: usize, lpara
         return unsafe { ffi::DefWindowProcA(window, message, wparam, lparam) };
     }
     let mut ps = ffi::PaintStruct::default();
-    // SAFETY: our own PAINTSTRUCT.
-    let dc = Dc(unsafe { ffi::BeginPaint(window, &mut ps) });
+    let dc = Dc(ffi::BeginPaint(window, &mut ps));
     paint(&dc);
-    // SAFETY: the PAINTSTRUCT BeginPaint filled.
-    unsafe { ffi::EndPaint(window, &ps) };
+    ffi::EndPaint(window, &ps);
     paint_through_get_dc(window);
-    // SAFETY: no pointers.
-    unsafe { ffi::PostQuitMessage(0) };
+    ffi::PostQuitMessage(0);
     0
 }
 
@@ -253,16 +237,12 @@ fn main() -> u32 {
         let _ = exe::stderr().print(format_args!("drawdemo: the window cannot be made\r\n"));
         return 1;
     }
-    // SAFETY: no pointers.
-    unsafe {
-        ffi::ShowWindow(window, SW_SHOW);
-        ffi::UpdateWindow(window);
-    }
+    ffi::ShowWindow(window, SW_SHOW);
+    ffi::UpdateWindow(window);
     let mut msg = ffi::Msg::default();
-    // SAFETY: our own MSG.
-    while unsafe { ffi::GetMessageA(&mut msg, 0, 0, 0) } > 0 {
+    while ffi::GetMessageA(&mut msg, 0, 0, 0) > 0 {
         // SAFETY: the MSG GetMessageA filled.
-        unsafe { ffi::DispatchMessageA(&msg) };
+        unsafe { ffi::DispatchMessageA(&raw const msg) };
     }
     msg.wparam as u32
 }

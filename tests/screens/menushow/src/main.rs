@@ -18,21 +18,22 @@ exe::entry!(main);
 
 /// The calls menushow makes, as user32 exports them: its own.
 mod ffi {
+    // Handles and numbers only (see common::ffi), but for AppendMenuW's text.
     #[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
-        pub fn CreateMenu() -> usize;
-        pub fn CreatePopupMenu() -> usize;
+        pub safe fn CreateMenu() -> usize;
+        pub safe fn CreatePopupMenu() -> usize;
         pub fn AppendMenuW(menu: usize, flags: u32, item: usize, text: *const u16) -> i32;
-        pub fn GetSubMenu(menu: usize, position: i32) -> usize;
-        pub fn GetMenu(window: usize) -> usize;
-        pub fn CheckMenuRadioItem(
+        pub safe fn GetSubMenu(menu: usize, position: i32) -> usize;
+        pub safe fn GetMenu(window: usize) -> usize;
+        pub safe fn CheckMenuRadioItem(
             menu: usize,
             first: u32,
             last: u32,
             check: u32,
             flags: u32,
         ) -> i32;
-        pub fn DrawMenuBar(window: usize) -> i32;
+        pub safe fn DrawMenuBar(window: usize) -> i32;
     }
 }
 
@@ -51,8 +52,7 @@ fn name_of(handle: usize) -> MenuName {
         return MenuName::Bar;
     }
     (0..MENU.len())
-        // SAFETY: no pointers.
-        .find(|&index| unsafe { ffi::GetSubMenu(bar, index as i32) } == handle)
+        .find(|&index| ffi::GetSubMenu(bar, index as i32) == handle)
         .map_or(MenuName::Other, MenuName::Popup)
 }
 
@@ -74,18 +74,15 @@ extern "system" fn procedure(window: usize, message: u32, wparam: usize, lparam:
         WM_COMMAND => {
             let id = wparam as u32 & 0xFFFF;
             if id == u32::from(ID_STANDARD) || id == u32::from(ID_SCIENTIFIC) {
-                // SAFETY: the window's own menu.
-                unsafe {
-                    let view = ffi::GetSubMenu(ffi::GetMenu(window), 1);
-                    ffi::CheckMenuRadioItem(
-                        view,
-                        ID_STANDARD.into(),
-                        ID_SCIENTIFIC.into(),
-                        id,
-                        MF_BYCOMMAND,
-                    );
-                    ffi::DrawMenuBar(window);
-                }
+                let view = ffi::GetSubMenu(ffi::GetMenu(window), 1);
+                ffi::CheckMenuRadioItem(
+                    view,
+                    ID_STANDARD.into(),
+                    ID_SCIENTIFIC.into(),
+                    id,
+                    MF_BYCOMMAND,
+                );
+                ffi::DrawMenuBar(window);
             }
             SETTLE.store(true, Ordering::Relaxed);
             0
@@ -97,32 +94,32 @@ extern "system" fn procedure(window: usize, message: u32, wparam: usize, lparam:
 /// The menu bar of [`MENU`], built with CreateMenu, CreatePopupMenu and AppendMenuW; View's first
 /// two items made radio items, Standard checked.
 fn build_menu() -> usize {
-    // SAFETY: the program's own menus and strings, which live for each call.
-    unsafe {
-        let bar = ffi::CreateMenu();
-        for (name, items) in MENU {
-            let popup = ffi::CreatePopupMenu();
-            for &(flags, id, text) in items {
-                let text = Wide::of(text);
-                let at = if flags & MF_SEPARATOR != 0 {
-                    core::ptr::null()
-                } else {
-                    text.as_ptr()
-                };
-                ffi::AppendMenuW(popup, flags, id.into(), at);
-            }
-            ffi::AppendMenuW(bar, MF_STRING | MF_POPUP, popup, Wide::of(name).as_ptr());
+    let bar = ffi::CreateMenu();
+    for (name, items) in MENU {
+        let popup = ffi::CreatePopupMenu();
+        for &(flags, id, text) in items {
+            let text = Wide::of(text);
+            let at = if flags & MF_SEPARATOR != 0 {
+                core::ptr::null()
+            } else {
+                text.as_ptr()
+            };
+            // SAFETY: the program's own menu, and its text (or none), which lives for the call.
+            unsafe { ffi::AppendMenuW(popup, flags, id.into(), at) };
         }
-        let view = ffi::GetSubMenu(bar, 1);
-        ffi::CheckMenuRadioItem(
-            view,
-            ID_STANDARD.into(),
-            ID_SCIENTIFIC.into(),
-            ID_STANDARD.into(),
-            MF_BYCOMMAND,
-        );
-        bar
+        let name = Wide::of(name);
+        // SAFETY: as above.
+        unsafe { ffi::AppendMenuW(bar, MF_STRING | MF_POPUP, popup, name.as_ptr()) };
     }
+    let view = ffi::GetSubMenu(bar, 1);
+    ffi::CheckMenuRadioItem(
+        view,
+        ID_STANDARD.into(),
+        ID_SCIENTIFIC.into(),
+        ID_STANDARD.into(),
+        MF_BYCOMMAND,
+    );
+    bar
 }
 
 fn main() -> u32 {

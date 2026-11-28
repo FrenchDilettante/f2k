@@ -135,33 +135,40 @@ const LINES: [(Font, i32, i32, &str); 16] = [
 /// The longest line, in UTF-16 units with a terminator.
 const ROOM: usize = 128;
 
-#[link(name = "gdi32", kind = "raw-dylib", import_name_type = "undecorated")]
-unsafe extern "system" {
-    fn CreateDCW(driver: *const u16, device: *const u16, output: *const u16, init: usize) -> usize;
-    fn DeleteDC(dc: usize) -> i32;
-    #[allow(clippy::too_many_arguments)]
-    fn CreateFontW(
-        height: i32,
-        width: i32,
-        escapement: i32,
-        orientation: i32,
-        weight: i32,
-        italic: u32,
-        underline: u32,
-        strike_out: u32,
-        char_set: u32,
-        out_precision: u32,
-        clip_precision: u32,
-        quality: u32,
-        pitch_and_family: u32,
-        face: *const u16,
-    ) -> usize;
-    fn GetStockObject(index: i32) -> usize;
-    fn SelectObject(dc: usize, object: usize) -> usize;
-    fn DeleteObject(object: usize) -> i32;
-    fn TextOutW(dc: usize, x: i32, y: i32, text: *const u16, count: i32) -> i32;
-    fn GetTextFaceW(dc: usize, count: i32, face: *mut u16) -> i32;
-    fn GetTextMetricsW(dc: usize, metric: *mut [i32; 15]) -> i32;
+/// The calls fontshow makes, as gdi32 exports them: the shared ones, and its own.
+mod ffi {
+    pub use common::ffi::*;
+
+    // GetTextMetricsW takes a DC and its own TEXTMETRICW (60 bytes; see common::ffi); the others
+    // take strings or buffers.
+    #[link(name = "gdi32", kind = "raw-dylib", import_name_type = "undecorated")]
+    unsafe extern "system" {
+        pub fn CreateDCW(
+            driver: *const u16,
+            device: *const u16,
+            output: *const u16,
+            init: usize,
+        ) -> usize;
+        #[allow(clippy::too_many_arguments)]
+        pub fn CreateFontW(
+            height: i32,
+            width: i32,
+            escapement: i32,
+            orientation: i32,
+            weight: i32,
+            italic: u32,
+            underline: u32,
+            strike_out: u32,
+            char_set: u32,
+            out_precision: u32,
+            clip_precision: u32,
+            quality: u32,
+            pitch_and_family: u32,
+            face: *const u16,
+        ) -> usize;
+        pub fn GetTextFaceW(dc: usize, count: i32, face: *mut u16) -> i32;
+        pub safe fn GetTextMetricsW(dc: usize, metric: &mut [i32; 15]) -> i32;
+    }
 }
 
 /// `text`'s UTF-16 units and a terminator, in `units`: the units, the terminator left out.
@@ -179,14 +186,13 @@ fn wide<'a>(text: &str, units: &'a mut [u16; ROOM]) -> &'a [u16] {
 /// it; 0 when it could not be had.
 fn font_of(font: Font) -> (usize, bool) {
     match font {
-        // SAFETY: an index, no pointer.
-        Font::Stock(index) => (unsafe { GetStockObject(index) }, false),
+        Font::Stock(index) => (ffi::GetStockObject(index), false),
         Font::Made(height, weight, face) => {
             let mut face_units = [0u16; ROOM];
             wide(face, &mut face_units);
             // SAFETY: the face name is NUL-terminated; the rest are numbers.
             let made = unsafe {
-                CreateFontW(
+                ffi::CreateFontW(
                     height,
                     0,
                     0,
@@ -212,7 +218,7 @@ fn main() -> u32 {
     let mut display = [0u16; ROOM];
     wide("DISPLAY", &mut display);
     // SAFETY: a NUL-terminated driver name; no device, output or initialization data.
-    let dc = unsafe { CreateDCW(display.as_ptr(), core::ptr::null(), core::ptr::null(), 0) };
+    let dc = unsafe { ffi::CreateDCW(display.as_ptr(), core::ptr::null(), core::ptr::null(), 0) };
     if dc == 0 {
         let _ = exe::stderr().print(format_args!("fontshow: no screen DC\r\n"));
         return 1;
@@ -224,21 +230,16 @@ fn main() -> u32 {
             ok = false;
             continue;
         }
-        // SAFETY: the DC and the font are handles this program holds.
-        let previous = unsafe { SelectObject(dc, handle) };
+        let previous = ffi::SelectObject(dc, handle);
         let mut units = [0u16; ROOM];
         let line = wide(text, &mut units);
-        // SAFETY: the DC is ours; the text holds `line.len()` units.
-        ok &= unsafe { TextOutW(dc, x, row, line.as_ptr(), line.len() as i32) } != 0;
+        ok &= common::text_out(dc, x, row, line) != 0;
         let mut name = [0u16; 32];
         let mut metric = [0i32; 15];
-        // SAFETY: the DC is ours; the buffers are ours, of the sizes given.
-        let (length, _) = unsafe {
-            (
-                GetTextFaceW(dc, name.len() as i32, name.as_mut_ptr()),
-                GetTextMetricsW(dc, &mut metric),
-            )
-        };
+        let (count, at) = (name.len() as i32, name.as_mut_ptr());
+        // SAFETY: the DC is ours; the buffer is ours, of the size given.
+        let length = unsafe { ffi::GetTextFaceW(dc, count, at) };
+        ffi::GetTextMetricsW(dc, &mut metric);
         let name = &name[..(length.max(1) as usize - 1).min(31)];
         let _ = exe::stdout().print(format_args!("fontshow: row {row}: face "));
         for &unit in name {
@@ -264,16 +265,12 @@ fn main() -> u32 {
                 }
             }
         }
-        // SAFETY: the DC and the fonts are ours.
-        unsafe {
-            SelectObject(dc, previous);
-            if made {
-                DeleteObject(handle);
-            }
+        ffi::SelectObject(dc, previous);
+        if made {
+            ffi::DeleteObject(handle);
         }
     }
-    // SAFETY: the DC is ours.
-    unsafe { DeleteDC(dc) };
+    ffi::DeleteDC(dc);
     if ok {
         0
     } else {

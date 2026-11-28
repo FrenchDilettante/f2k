@@ -51,10 +51,11 @@ mod ffi {
         pub track_pos: i32,
     }
 
+    // Handles, numbers and a SCROLLINFO only (see common::ffi).
     #[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
-        pub fn SetScrollInfo(window: usize, bar: i32, info: *const ScrollInfo, redraw: i32) -> i32;
-        pub fn EnableScrollBar(window: usize, bar: u32, arrows: u32) -> i32;
+        pub safe fn SetScrollInfo(window: usize, bar: i32, info: &ScrollInfo, redraw: i32) -> i32;
+        pub safe fn EnableScrollBar(window: usize, bar: u32, arrows: u32) -> i32;
     }
 }
 
@@ -78,8 +79,7 @@ fn set(window: usize, bar: i32, min: i32, max: i32, page: u32, pos: i32) {
         pos,
         track_pos: 0,
     };
-    // SAFETY: the program's window and its own SCROLLINFO.
-    unsafe { ffi::SetScrollInfo(window, bar, &info, 1) };
+    ffi::SetScrollInfo(window, bar, &info, 1);
 }
 
 fn main() -> u32 {
@@ -109,11 +109,8 @@ fn main() -> u32 {
     set(window.handle, SB_HORZ, 0, 49, 10, 0);
     set(across, SB_CTL, 0, 10, 0, 5);
     set(down, SB_CTL, 0, 4, 0, 0);
-    // SAFETY: the program's own windows.
-    unsafe {
-        ffi::EnableScrollBar(window.handle, SB_HORZ as u32, ESB_DISABLE_LTUP);
-        ffi::EnableScrollBar(down, SB_CTL as u32, ESB_DISABLE_BOTH);
-    }
+    ffi::EnableScrollBar(window.handle, SB_HORZ as u32, ESB_DISABLE_LTUP);
+    ffi::EnableScrollBar(down, SB_CTL as u32, ESB_DISABLE_BOTH);
     window.to_foreground();
     common::pump_ready(READY);
     0

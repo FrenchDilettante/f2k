@@ -47,16 +47,15 @@ mod ffi {
             flags: u32,
             id: *mut u32,
         ) -> usize;
-        pub fn WaitForSingleObject(handle: usize, milliseconds: u32) -> u32;
-        pub fn CloseHandle(handle: usize) -> i32;
     }
 
+    // The `safe` calls take handles and numbers only (see common::ffi).
     #[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
-        pub fn IsWindow(window: usize) -> i32;
+        pub safe fn IsWindow(window: usize) -> i32;
         pub fn SendMessageA(window: usize, message: u32, wparam: usize, lparam: isize) -> isize;
         pub fn PostMessageA(window: usize, message: u32, wparam: usize, lparam: isize) -> i32;
-        pub fn InSendMessage() -> i32;
+        pub safe fn InSendMessage() -> i32;
     }
 }
 
@@ -98,16 +97,14 @@ extern "system" fn procedure(window: usize, message: u32, wparam: usize, lparam:
             0
         }
         m if m == WM_USER + 1 => {
-            // SAFETY: no pointers.
-            let sent = unsafe { ffi::InSendMessage() };
+            let sent = ffi::InSendMessage();
             say(format_args!(
                 "WM_USER+1 wParam={wparam} InSendMessage={sent}"
             ));
             42
         }
         m if m == WM_USER + 2 => {
-            // SAFETY: no pointers.
-            unsafe { ffi::PostQuitMessage(0) };
+            ffi::PostQuitMessage(0);
             0
         }
         // SAFETY: the message as the procedure received it.
@@ -117,10 +114,10 @@ extern "system" fn procedure(window: usize, message: u32, wparam: usize, lparam:
 
 /// The other thread: a message sent to the window, its answer printed, then the loop's end posted.
 extern "system" fn sender(window: usize) -> u32 {
-    // SAFETY: no pointers.
+    // SAFETY: a message of numbers only, which the window's procedure reads as such.
     let answer = unsafe { ffi::SendMessageA(window, WM_USER + 1, 7, 0) };
     say(format_args!("thread: SendMessage answered {answer}"));
-    // SAFETY: no pointers.
+    // SAFETY: as above.
     unsafe { ffi::PostMessageA(window, WM_USER + 2, 0, 0) };
     0
 }
@@ -128,23 +125,25 @@ extern "system" fn sender(window: usize) -> u32 {
 fn main() -> u32 {
     // No class, no window.
     let instance = common::register_class_a(CLASS, procedure, 0);
-    // SAFETY: the class's name and the window's, NUL-terminated.
-    let window = instance.map_or(0, |instance| unsafe {
+    let window = instance.map_or(0, |instance| {
         INSTANCE.store(instance as u32, Ordering::Relaxed);
-        ffi::CreateWindowExA(
-            0,
-            CLASS.as_ptr(),
-            c"nestshow".as_ptr().cast(),
-            WS_POPUP,
-            40,
-            40,
-            160,
-            80,
-            0,
-            0,
-            instance,
-            0,
-        )
+        // SAFETY: the class's name and the window's, NUL-terminated.
+        unsafe {
+            ffi::CreateWindowExA(
+                0,
+                CLASS.as_ptr(),
+                c"nestshow".as_ptr().cast(),
+                WS_POPUP,
+                40,
+                40,
+                160,
+                80,
+                0,
+                0,
+                instance,
+                0,
+            )
+        }
     });
     say(format_args!(
         "top window made {}, {} levels",
@@ -155,21 +154,18 @@ fn main() -> u32 {
         return 1;
     }
     let mut id = 0;
-    // SAFETY: the thread's routine and parameter; the id is this frame's.
-    let thread = unsafe { ffi::CreateThread(0, 0, sender, window, 0, &mut id) };
+    // SAFETY: no attributes; the thread's routine and parameter; the id is this frame's.
+    let thread = unsafe { ffi::CreateThread(0, 0, sender, window, 0, &raw mut id) };
     let mut msg = ffi::Msg::default();
-    // SAFETY: the loop's own MSG.
-    while unsafe { ffi::GetMessageA(&mut msg, 0, 0, 0) } > 0 {
-        // SAFETY: as above.
-        unsafe { ffi::DispatchMessageA(&msg) };
+    while ffi::GetMessageA(&mut msg, 0, 0, 0) > 0 {
+        // SAFETY: the message GetMessageA handed over.
+        unsafe { ffi::DispatchMessageA(&raw const msg) };
     }
-    // SAFETY: the thread's handle and the program's own window.
-    let gone = unsafe {
-        ffi::WaitForSingleObject(thread, 0xFFFF_FFFF);
-        ffi::CloseHandle(thread);
-        ffi::DestroyWindow(window);
-        ffi::IsWindow(window) == 0
-    };
+    ffi::WaitForSingleObject(thread, 0xFFFF_FFFF);
+    // SAFETY: the thread's handle, the program's own, used no more.
+    unsafe { ffi::CloseHandle(thread) };
+    ffi::DestroyWindow(window);
+    let gone = ffi::IsWindow(window) == 0;
     say(format_args!(
         "destroyed {}",
         if gone { "yes" } else { "no" }

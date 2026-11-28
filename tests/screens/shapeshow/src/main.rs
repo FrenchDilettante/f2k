@@ -32,6 +32,7 @@ mod ffi {
         pub hatch: usize,
     }
 
+    // Handles and numbers only (see common::ffi), but for ExtCreatePen's and the point arrays.
     #[link(name = "gdi32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
         pub fn ExtCreatePen(
@@ -41,10 +42,28 @@ mod ffi {
             count: u32,
             entries: *const u32,
         ) -> usize;
-        pub fn SetROP2(dc: usize, mode: i32) -> i32;
-        pub fn SetPolyFillMode(dc: usize, mode: i32) -> i32;
+        pub safe fn SetROP2(dc: usize, mode: i32) -> i32;
+        pub safe fn SetPolyFillMode(dc: usize, mode: i32) -> i32;
         pub fn Polyline(dc: usize, points: *const Point, count: i32) -> i32;
         pub fn Polygon(dc: usize, points: *const Point, count: i32) -> i32;
+    }
+
+    /// A pen of `style` (no user style entries), `width` wide, of `brush`.
+    pub fn ext_create_pen(style: u32, width: u32, brush: &LogBrush) -> usize {
+        // SAFETY: the caller's LOGBRUSH, which lives for the call; no style entries.
+        unsafe { ExtCreatePen(style, width, brush, 0, core::ptr::null()) }
+    }
+
+    /// `points` joined by lines.
+    pub fn polyline(dc: usize, points: &[Point]) {
+        // SAFETY: the caller's points, of the count given, which live for the call.
+        unsafe { Polyline(dc, points.as_ptr(), points.len() as i32) };
+    }
+
+    /// The polygon of `points`, filled.
+    pub fn polygon(dc: usize, points: &[Point]) {
+        // SAFETY: as `polyline`.
+        unsafe { Polygon(dc, points.as_ptr(), points.len() as i32) };
     }
 }
 
@@ -87,87 +106,80 @@ fn point(x: i32, y: i32) -> ffi::Point {
 
 /// The sheet (see the module notes), drawn into `dc`.
 fn draw(dc: usize) {
-    // SAFETY: BeginPaint's DC, the program's own objects and points.
-    unsafe {
-        let black = ffi::CreatePen(PS_SOLID, 1, BLACK);
-        let old_pen = ffi::SelectObject(dc, black);
-        // The top row.
-        with(dc, ffi::CreateSolidBrush(RED), || {
-            ffi::Rectangle(dc, 10, 10, 80, 60);
+    let black = ffi::CreatePen(PS_SOLID, 1, BLACK);
+    let old_pen = ffi::SelectObject(dc, black);
+    // The top row.
+    with(dc, ffi::CreateSolidBrush(RED), || {
+        ffi::Rectangle(dc, 10, 10, 80, 60);
+    });
+    with(dc, ffi::CreateSolidBrush(BLUE), || {
+        ffi::Ellipse(dc, 95, 10, 175, 60);
+    });
+    with(dc, ffi::CreateSolidBrush(GREEN), || {
+        ffi::RoundRect(dc, 190, 10, 250, 60, 20, 16);
+    });
+    // The middle row.
+    let star = [
+        point(40, 70),
+        point(60, 130),
+        point(10, 92),
+        point(70, 92),
+        point(20, 130),
+    ];
+    ffi::SetPolyFillMode(dc, WINDING);
+    with(dc, ffi::CreateSolidBrush(YELLOW), || {
+        ffi::polygon(dc, &star);
+    });
+    let zig = [
+        point(90, 125),
+        point(105, 75),
+        point(120, 125),
+        point(135, 75),
+    ];
+    with(dc, ffi::CreatePen(PS_SOLID, 3, RED), || {
+        ffi::polyline(dc, &zig);
+    });
+    ffi::SetBkMode(dc, TRANSPARENT);
+    for (index, style) in [PS_SOLID, PS_DASH, PS_DOT, PS_DASHDOT, PS_DASHDOTDOT]
+        .into_iter()
+        .enumerate()
+    {
+        let y = 76 + 12 * index as i32;
+        with(dc, ffi::CreatePen(style, 1, BLACK), || {
+            ffi::MoveToEx(dc, 150, y, None);
+            ffi::LineTo(dc, 250, y);
         });
-        with(dc, ffi::CreateSolidBrush(BLUE), || {
-            ffi::Ellipse(dc, 95, 10, 175, 60);
-        });
-        with(dc, ffi::CreateSolidBrush(GREEN), || {
-            ffi::RoundRect(dc, 190, 10, 250, 60, 20, 16);
-        });
-        // The middle row.
-        let star = [
-            point(40, 70),
-            point(60, 130),
-            point(10, 92),
-            point(70, 92),
-            point(20, 130),
-        ];
-        ffi::SetPolyFillMode(dc, WINDING);
-        with(dc, ffi::CreateSolidBrush(YELLOW), || {
-            ffi::Polygon(dc, star.as_ptr(), star.len() as i32);
-        });
-        let zig = [
-            point(90, 125),
-            point(105, 75),
-            point(120, 125),
-            point(135, 75),
-        ];
-        with(dc, ffi::CreatePen(PS_SOLID, 3, RED), || {
-            ffi::Polyline(dc, zig.as_ptr(), zig.len() as i32);
-        });
-        ffi::SetBkMode(dc, TRANSPARENT);
-        for (index, style) in [PS_SOLID, PS_DASH, PS_DOT, PS_DASHDOT, PS_DASHDOTDOT]
-            .into_iter()
-            .enumerate()
-        {
-            let y = 76 + 12 * index as i32;
-            with(dc, ffi::CreatePen(style, 1, BLACK), || {
-                ffi::MoveToEx(dc, 150, y, core::ptr::null_mut());
-                ffi::LineTo(dc, 250, y);
-            });
-        }
-        // The bottom row.
-        let brush = ffi::LogBrush {
-            style: 0,
-            color: BLUE,
-            hatch: 0,
-        };
-        for (index, join) in [PS_JOIN_MITER, PS_JOIN_BEVEL, PS_JOIN_ROUND]
-            .into_iter()
-            .enumerate()
-        {
-            let x = 15 + 45 * index as i32;
-            let corner = [point(x, 190), point(x + 15, 150), point(x + 30, 190)];
-            let style = PS_GEOMETRIC | PS_ENDCAP_FLAT | join;
-            with(
-                dc,
-                ffi::ExtCreatePen(style, 9, &brush, 0, core::ptr::null()),
-                || {
-                    ffi::Polyline(dc, corner.as_ptr(), corner.len() as i32);
-                },
-            );
-        }
-        let hollow = ffi::SelectObject(dc, ffi::GetStockObject(NULL_BRUSH));
-        with(dc, ffi::CreatePen(PS_INSIDEFRAME, 5, GREEN), || {
-            ffi::Ellipse(dc, 150, 145, 200, 195);
-        });
-        ffi::SelectObject(dc, ffi::GetStockObject(BLACK_BRUSH));
-        ffi::Rectangle(dc, 210, 160, 250, 170);
-        ffi::SetROP2(dc, R2_NOT);
-        ffi::SelectObject(dc, ffi::GetStockObject(NULL_BRUSH));
-        ffi::Rectangle(dc, 215, 145, 245, 190);
-        ffi::SetROP2(dc, R2_COPYPEN);
-        ffi::SelectObject(dc, hollow);
-        ffi::SelectObject(dc, old_pen);
-        ffi::DeleteObject(black);
     }
+    // The bottom row.
+    let brush = ffi::LogBrush {
+        style: 0,
+        color: BLUE,
+        hatch: 0,
+    };
+    for (index, join) in [PS_JOIN_MITER, PS_JOIN_BEVEL, PS_JOIN_ROUND]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 15 + 45 * index as i32;
+        let corner = [point(x, 190), point(x + 15, 150), point(x + 30, 190)];
+        let style = PS_GEOMETRIC | PS_ENDCAP_FLAT | join;
+        with(dc, ffi::ext_create_pen(style, 9, &brush), || {
+            ffi::polyline(dc, &corner);
+        });
+    }
+    let hollow = ffi::SelectObject(dc, ffi::GetStockObject(NULL_BRUSH));
+    with(dc, ffi::CreatePen(PS_INSIDEFRAME, 5, GREEN), || {
+        ffi::Ellipse(dc, 150, 145, 200, 195);
+    });
+    ffi::SelectObject(dc, ffi::GetStockObject(BLACK_BRUSH));
+    ffi::Rectangle(dc, 210, 160, 250, 170);
+    ffi::SetROP2(dc, R2_NOT);
+    ffi::SelectObject(dc, ffi::GetStockObject(NULL_BRUSH));
+    ffi::Rectangle(dc, 215, 145, 245, 190);
+    ffi::SetROP2(dc, R2_COPYPEN);
+    ffi::SelectObject(dc, hollow);
+    ffi::SelectObject(dc, old_pen);
+    ffi::DeleteObject(black);
 }
 
 /// The window's procedure: WM_PAINT draws the sheet; the rest is the shared one's.

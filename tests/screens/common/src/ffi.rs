@@ -88,6 +88,12 @@ pub struct WndClassExA {
     pub small_icon: usize,
 }
 
+// The calls declared `safe` take only handles and numbers, or references to structures of their
+// declared types that they read or write within, as Windows documents: a handle that names nothing
+// (or the wrong kind of object) is refused by the system, never a fault in the caller's memory.
+// The others take strings, buffers, structures holding addresses, a message whose parameters may
+// be addresses, or a handle the program owns (CloseHandle): their callers vouch for them.
+
 #[link(
     name = "kernel32",
     kind = "raw-dylib",
@@ -95,6 +101,8 @@ pub struct WndClassExA {
 )]
 unsafe extern "system" {
     pub fn GetModuleHandleA(name: *const u8) -> usize;
+    pub safe fn WaitForSingleObject(handle: usize, milliseconds: u32) -> u32;
+    pub fn CloseHandle(handle: usize) -> i32;
 }
 
 #[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
@@ -115,8 +123,14 @@ unsafe extern "system" {
         param: usize,
     ) -> usize;
     pub fn DefWindowProcW(window: usize, message: u32, wparam: usize, lparam: isize) -> isize;
-    pub fn GetMessageW(msg: *mut Msg, window: usize, first: u32, last: u32) -> i32;
-    pub fn PeekMessageW(msg: *mut Msg, window: usize, first: u32, last: u32, flags: u32) -> i32;
+    pub safe fn GetMessageW(msg: &mut Msg, window: usize, first: u32, last: u32) -> i32;
+    pub safe fn PeekMessageW(
+        msg: &mut Msg,
+        window: usize,
+        first: u32,
+        last: u32,
+        flags: u32,
+    ) -> i32;
     pub fn DispatchMessageW(msg: *const Msg) -> isize;
     pub fn SendMessageW(window: usize, message: u32, wparam: usize, lparam: isize) -> isize;
 
@@ -136,35 +150,36 @@ unsafe extern "system" {
         param: usize,
     ) -> usize;
     pub fn DefWindowProcA(window: usize, message: u32, wparam: usize, lparam: isize) -> isize;
-    pub fn GetMessageA(msg: *mut Msg, window: usize, first: u32, last: u32) -> i32;
+    pub safe fn GetMessageA(msg: &mut Msg, window: usize, first: u32, last: u32) -> i32;
     pub fn DispatchMessageA(msg: *const Msg) -> isize;
 
-    pub fn TranslateMessage(msg: *const Msg) -> i32;
-    pub fn PostQuitMessage(code: i32);
-    pub fn AdjustWindowRectEx(rect: *mut Rect, style: u32, menu: i32, ex_style: u32) -> i32;
-    pub fn GetSystemMetrics(index: i32) -> i32;
-    pub fn DestroyWindow(window: usize) -> i32;
-    pub fn UpdateWindow(window: usize) -> i32;
-    pub fn SetForegroundWindow(window: usize) -> i32;
-    pub fn SetFocus(window: usize) -> usize;
-    pub fn BeginPaint(window: usize, paint: *mut PaintStruct) -> usize;
-    pub fn EndPaint(window: usize, paint: *const PaintStruct) -> i32;
+    pub safe fn TranslateMessage(msg: &Msg) -> i32;
+    pub safe fn PostQuitMessage(code: i32);
+    pub safe fn AdjustWindowRectEx(rect: &mut Rect, style: u32, menu: i32, ex_style: u32) -> i32;
+    pub safe fn GetSystemMetrics(index: i32) -> i32;
+    pub safe fn DestroyWindow(window: usize) -> i32;
+    pub safe fn UpdateWindow(window: usize) -> i32;
+    pub safe fn SetForegroundWindow(window: usize) -> i32;
+    pub safe fn SetFocus(window: usize) -> usize;
+    pub safe fn BeginPaint(window: usize, paint: &mut PaintStruct) -> usize;
+    pub safe fn EndPaint(window: usize, paint: &PaintStruct) -> i32;
 }
 
 #[link(name = "gdi32", kind = "raw-dylib", import_name_type = "undecorated")]
 unsafe extern "system" {
-    pub fn CreatePen(style: i32, width: i32, color: u32) -> usize;
-    pub fn CreateSolidBrush(color: u32) -> usize;
-    pub fn GetStockObject(index: i32) -> usize;
-    pub fn SelectObject(dc: usize, object: usize) -> usize;
-    pub fn DeleteObject(object: usize) -> i32;
-    pub fn SetBkMode(dc: usize, mode: i32) -> i32;
-    pub fn SetPixel(dc: usize, x: i32, y: i32, color: u32) -> u32;
-    pub fn MoveToEx(dc: usize, x: i32, y: i32, previous: *mut Point) -> i32;
-    pub fn LineTo(dc: usize, x: i32, y: i32) -> i32;
-    pub fn Rectangle(dc: usize, left: i32, top: i32, right: i32, bottom: i32) -> i32;
-    pub fn Ellipse(dc: usize, left: i32, top: i32, right: i32, bottom: i32) -> i32;
-    pub fn RoundRect(
+    pub safe fn CreatePen(style: i32, width: i32, color: u32) -> usize;
+    pub safe fn CreateSolidBrush(color: u32) -> usize;
+    pub safe fn GetStockObject(index: i32) -> usize;
+    pub safe fn SelectObject(dc: usize, object: usize) -> usize;
+    pub safe fn DeleteObject(object: usize) -> i32;
+    pub safe fn DeleteDC(dc: usize) -> i32;
+    pub safe fn SetBkMode(dc: usize, mode: i32) -> i32;
+    pub safe fn SetPixel(dc: usize, x: i32, y: i32, color: u32) -> u32;
+    pub safe fn MoveToEx(dc: usize, x: i32, y: i32, previous: Option<&mut Point>) -> i32;
+    pub safe fn LineTo(dc: usize, x: i32, y: i32) -> i32;
+    pub safe fn Rectangle(dc: usize, left: i32, top: i32, right: i32, bottom: i32) -> i32;
+    pub safe fn Ellipse(dc: usize, left: i32, top: i32, right: i32, bottom: i32) -> i32;
+    pub safe fn RoundRect(
         dc: usize,
         left: i32,
         top: i32,
@@ -173,10 +188,11 @@ unsafe extern "system" {
         width: i32,
         height: i32,
     ) -> i32;
-    pub fn SaveDC(dc: usize) -> i32;
-    pub fn RestoreDC(dc: usize, level: i32) -> i32;
-    pub fn SetMapMode(dc: usize, mode: i32) -> i32;
-    pub fn SetWindowExtEx(dc: usize, x: i32, y: i32, previous: *mut Size) -> i32;
-    pub fn SetViewportExtEx(dc: usize, x: i32, y: i32, previous: *mut Size) -> i32;
-    pub fn SetViewportOrgEx(dc: usize, x: i32, y: i32, previous: *mut Point) -> i32;
+    pub safe fn SaveDC(dc: usize) -> i32;
+    pub safe fn RestoreDC(dc: usize, level: i32) -> i32;
+    pub safe fn SetMapMode(dc: usize, mode: i32) -> i32;
+    pub safe fn SetWindowExtEx(dc: usize, x: i32, y: i32, previous: Option<&mut Size>) -> i32;
+    pub safe fn SetViewportExtEx(dc: usize, x: i32, y: i32, previous: Option<&mut Size>) -> i32;
+    pub safe fn SetViewportOrgEx(dc: usize, x: i32, y: i32, previous: Option<&mut Point>) -> i32;
+    pub fn TextOutW(dc: usize, x: i32, y: i32, string: *const u16, count: i32) -> i32;
 }

@@ -38,8 +38,10 @@ const FILE_MAP_READ: u32 = 4;
 const FILE_BEGIN: u32 = 0;
 const INFINITE: u32 = u32::MAX;
 
-/// The calls mapshare makes, as kernel32 exports them.
+/// The calls mapshare makes, as kernel32 exports them: the shared ones, and its own.
 mod ffi {
+    pub use common::ffi::{CloseHandle, WaitForSingleObject};
+
     /// STARTUPINFOA (68 bytes), zeroed but for its size.
     #[repr(C)]
     pub struct StartupInfo {
@@ -57,13 +59,15 @@ mod ffi {
         pub thread_id: u32,
     }
 
+    // GetCommandLineA takes nothing; SetFilePointer and GetExitCodeProcess a handle, numbers and
+    // their own out places (see common::ffi); the others strings, buffers or views.
     #[link(
         name = "kernel32",
         kind = "raw-dylib",
         import_name_type = "undecorated"
     )]
     unsafe extern "system" {
-        pub fn GetCommandLineA() -> *const u8;
+        pub safe fn GetCommandLineA() -> *const u8;
         pub fn GetModuleFileNameA(module: usize, name: *mut u8, size: u32) -> u32;
         pub fn CreateFileA(
             name: *const u8,
@@ -88,7 +92,12 @@ mod ffi {
             read: *mut u32,
             overlapped: usize,
         ) -> i32;
-        pub fn SetFilePointer(file: usize, distance: i32, high: usize, method: u32) -> u32;
+        pub safe fn SetFilePointer(
+            file: usize,
+            distance: i32,
+            high: Option<&mut i32>,
+            method: u32,
+        ) -> u32;
         pub fn CreateFileMappingA(
             file: usize,
             security: usize,
@@ -118,9 +127,7 @@ mod ffi {
             startup: *const StartupInfo,
             information: *mut ProcessInformation,
         ) -> i32;
-        pub fn WaitForSingleObject(handle: usize, milliseconds: u32) -> u32;
-        pub fn GetExitCodeProcess(process: usize, code: *mut u32) -> i32;
-        pub fn CloseHandle(handle: usize) -> i32;
+        pub safe fn GetExitCodeProcess(process: usize, code: &mut u32) -> i32;
         pub fn DeleteFileA(name: *const u8) -> i32;
     }
 }
@@ -142,7 +149,12 @@ fn yes(holds: bool) -> &'static str {
 struct View(*mut u8);
 
 impl View {
-    fn map(mapping: usize, access: u32) -> Option<View> {
+    /// The whole file mapped from `mapping` with `access`; None when the call fails.
+    ///
+    /// # Safety
+    ///
+    /// `mapping` maps a file of at least [`PAGES`] pages, which `get` and `set` reach into.
+    unsafe fn map(mapping: usize, access: u32) -> Option<View> {
         // SAFETY: a mapping handle (or none, which the call refuses); the whole file, from its
         // start.
         let base = unsafe { ffi::MapViewOfFile(mapping, access, 0, 0, 0) };
@@ -152,15 +164,18 @@ impl View {
     /// The byte at `at` (inside the file's 16 pages).
     fn get(&self, at: usize) -> u8 {
         assert!(at < PAGES * PAGE);
-        // SAFETY: the view maps the whole file, `at` inside it, until it drops.
-        unsafe { self.0.add(at).read_volatile() }
+        let at = self.0.wrapping_add(at);
+        // SAFETY: the view maps the file's 16 pages (`map`'s contract), `at` inside them, until it
+        // drops.
+        unsafe { at.read_volatile() }
     }
 
     /// Write `byte` at `at` (inside the file's 16 pages; the view's access must allow it).
     fn set(&self, at: usize, byte: u8) {
         assert!(at < PAGES * PAGE);
+        let at = self.0.wrapping_add(at);
         // SAFETY: as `get`; a view that may not write faults, which ends the test as it should.
-        unsafe { self.0.add(at).write_volatile(byte) }
+        unsafe { at.write_volatile(byte) }
     }
 }
 
@@ -184,30 +199,29 @@ impl Drop for Handle {
 /// Write `bytes` at `offset` of `file`.
 fn write_at(file: usize, offset: usize, bytes: &[u8]) -> bool {
     let mut done = 0;
-    // SAFETY: the file's handle, and a buffer of the caller's for the call.
-    unsafe {
-        ffi::SetFilePointer(file, offset as i32, 0, FILE_BEGIN);
-        ffi::WriteFile(file, bytes.as_ptr(), bytes.len() as u32, &mut done, 0) != 0
-            && done as usize == bytes.len()
-    }
+    ffi::SetFilePointer(file, offset as i32, None, FILE_BEGIN);
+    // SAFETY: the file's handle, a buffer of the caller's of the length given and a count of this
+    // frame's, for the call.
+    let wrote =
+        unsafe { ffi::WriteFile(file, bytes.as_ptr(), bytes.len() as u32, &raw mut done, 0) };
+    wrote != 0 && done as usize == bytes.len()
 }
 
 /// The byte at `offset` of `file`, as ReadFile reads it.
 fn read_at(file: usize, offset: usize) -> Option<u8> {
     let mut byte = 0;
     let mut done = 0;
-    // SAFETY: the file's handle, and a byte of this frame's for the call.
-    let read = unsafe {
-        ffi::SetFilePointer(file, offset as i32, 0, FILE_BEGIN);
-        ffi::ReadFile(file, &mut byte, 1, &mut done, 0) != 0
-    };
+    ffi::SetFilePointer(file, offset as i32, None, FILE_BEGIN);
+    // SAFETY: the file's handle, and a byte and a count of this frame's for the call.
+    let read = unsafe { ffi::ReadFile(file, &raw mut byte, 1, &raw mut done, 0) } != 0;
     (read && done == 1).then_some(byte)
 }
 
 /// Whether the command line asks for the child's part.
 fn is_child() -> bool {
+    let line = ffi::GetCommandLineA();
     // SAFETY: the process's command line, NUL-terminated, for the process's life.
-    let line = unsafe { core::ffi::CStr::from_ptr(ffi::GetCommandLineA().cast()) };
+    let line = unsafe { core::ffi::CStr::from_ptr(line.cast()) };
     line.to_bytes().ends_with(b" child")
 }
 
@@ -227,7 +241,8 @@ fn child() -> u32 {
     if mapping == 0 {
         return 1;
     }
-    let Some(view) = View::map(mapping, FILE_MAP_WRITE) else {
+    // SAFETY: the parent's mapping of its 16-page file.
+    let Some(view) = (unsafe { View::map(mapping, FILE_MAP_WRITE) }) else {
         return 2;
     };
     if view.get(0) != b'X' || view.get(PAGE + 1) != b'Y' {
@@ -264,21 +279,20 @@ fn run_child() -> Option<u32> {
                 0,
                 0,
                 core::ptr::null(),
-                &startup,
-                &mut information,
+                &raw const startup,
+                &raw mut information,
             )
         } != 0;
     if !made {
         return None;
     }
     let mut code = 0;
-    // SAFETY: the child's handles, the program's own.
-    unsafe {
-        ffi::WaitForSingleObject(information.process, INFINITE);
-        ffi::GetExitCodeProcess(information.process, &mut code);
-        ffi::CloseHandle(information.thread);
-        ffi::CloseHandle(information.process);
-    }
+    ffi::WaitForSingleObject(information.process, INFINITE);
+    ffi::GetExitCodeProcess(information.process, &mut code);
+    // SAFETY: the child's handles, the program's own, used no more.
+    unsafe { ffi::CloseHandle(information.thread) };
+    // SAFETY: as above.
+    unsafe { ffi::CloseHandle(information.process) };
     Some(code)
 }
 
@@ -315,10 +329,10 @@ fn parent() -> u32 {
         return 1;
     }
     let mapping = Handle(mapping);
-    let (Some(one), Some(two)) = (
-        View::map(mapping.0, FILE_MAP_WRITE),
-        View::map(mapping.0, FILE_MAP_WRITE),
-    ) else {
+    // SAFETY: the mapping of the 16-page file.
+    let views =
+        unsafe { [FILE_MAP_WRITE, FILE_MAP_WRITE].map(|access| View::map(mapping.0, access)) };
+    let [Some(one), Some(two)] = views else {
         say(format_args!("two write views mapped: no"));
         return 1;
     };
@@ -343,7 +357,8 @@ fn parent() -> u32 {
     let other = Handle(unsafe {
         ffi::CreateFileMappingA(file.0, 0, PAGE_READONLY, 0, 0, core::ptr::null())
     });
-    let Some(three) = View::map(other.0, FILE_MAP_READ) else {
+    // SAFETY: as above.
+    let Some(three) = (unsafe { View::map(other.0, FILE_MAP_READ) }) else {
         say(format_args!("a second mapping's view: no"));
         return 1;
     };
@@ -351,7 +366,8 @@ fn parent() -> u32 {
         "a second mapping of the file sees both writes: {}",
         yes(three.get(0) == b'X' && three.get(PAGE + 1) == b'Y')
     ));
-    let copy = View::map(mapping.0, FILE_MAP_COPY);
+    // SAFETY: as above.
+    let copy = unsafe { View::map(mapping.0, FILE_MAP_COPY) };
     if let Some(copy) = &copy {
         copy.set(0, b'C');
     }
@@ -404,7 +420,8 @@ fn parent() -> u32 {
     let again = Handle(unsafe {
         ffi::CreateFileMappingA(file.0, 0, PAGE_READONLY, 0, 0, core::ptr::null())
     });
-    let seen = View::map(again.0, FILE_MAP_READ).is_some_and(|view| {
+    // SAFETY: as above.
+    let seen = unsafe { View::map(again.0, FILE_MAP_READ) }.is_some_and(|view| {
         view.get(0) == b'X'
             && view.get(PAGE + 1) == b'Y'
             && view.get(2 * PAGE) == b'Z'

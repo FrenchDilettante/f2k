@@ -41,14 +41,14 @@ mod ffi {
         pub dx: *const i32,
     }
 
+    // Handles and numbers only (see common::ffi), but for PolyTextOutW's structures.
     #[link(name = "gdi32", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "system" {
-        pub fn SetBkColor(dc: usize, color: u32) -> u32;
-        pub fn SetTextColor(dc: usize, color: u32) -> u32;
-        pub fn SetTextAlign(dc: usize, align: u32) -> u32;
-        pub fn SetTextCharacterExtra(dc: usize, extra: i32) -> i32;
-        pub fn SetTextJustification(dc: usize, extra: i32, breaks: i32) -> i32;
-        pub fn TextOutW(dc: usize, x: i32, y: i32, string: *const u16, count: i32) -> i32;
+        pub safe fn SetBkColor(dc: usize, color: u32) -> u32;
+        pub safe fn SetTextColor(dc: usize, color: u32) -> u32;
+        pub safe fn SetTextAlign(dc: usize, align: u32) -> u32;
+        pub safe fn SetTextCharacterExtra(dc: usize, extra: i32) -> i32;
+        pub safe fn SetTextJustification(dc: usize, extra: i32, breaks: i32) -> i32;
         pub fn PolyTextOutW(dc: usize, texts: *const PolyTextW, count: i32) -> i32;
     }
 }
@@ -79,86 +79,76 @@ const YELLOW: u32 = 0x0000_FFFF;
 const CYAN: u32 = 0x00FF_FF00;
 
 /// `text` drawn by TextOutW at (`x`, `y`) on `background` cells.
-///
-/// # Safety
-///
-/// `dc` a DC of the program's.
-unsafe fn text_out(dc: usize, x: i32, y: i32, text: &str, background: u32) {
-    let text = Wide::of(text);
-    // SAFETY: the caller's DC; the program's own string.
-    unsafe {
-        ffi::SetBkColor(dc, background);
-        ffi::TextOutW(dc, x, y, text.as_ptr(), text.len());
-    }
+fn text_out(dc: usize, x: i32, y: i32, text: &str, background: u32) {
+    ffi::SetBkColor(dc, background);
+    common::text_out(dc, x, y, Wide::of(text).units());
 }
 
 /// The sheet (see the module notes), drawn into `dc`.
 fn draw(dc: usize) {
-    // SAFETY: BeginPaint's DC, the program's own strings and structures.
-    unsafe {
-        ffi::SaveDC(dc);
-        ffi::SetTextColor(dc, BLACK);
-        ffi::SetBkMode(dc, OPAQUE);
-        for (align, x, y) in [
-            (TA_LEFT | TA_TOP, 10, 8),
-            (TA_CENTER | TA_BASELINE, 80, 21),
-            (TA_RIGHT | TA_BOTTOM, 150, 24),
-        ] {
-            ffi::SetTextAlign(dc, align);
-            text_out(dc, x, y, "Ab", YELLOW);
-            ffi::SetPixel(dc, x, y, RED);
-        }
-        ffi::SetTextAlign(dc, TA_LEFT | TA_TOP | TA_UPDATECP);
-        ffi::MoveToEx(dc, 10, 32, core::ptr::null_mut());
-        text_out(dc, 0, 0, "Ab", YELLOW);
-        text_out(dc, 0, 0, "Hello", CYAN);
-        text_out(dc, 0, 0, "Ab", YELLOW);
-        ffi::SetTextAlign(dc, TA_LEFT | TA_TOP);
-        ffi::SetTextCharacterExtra(dc, 4);
-        text_out(dc, 10, 56, "Hello", CYAN);
-        ffi::SetTextCharacterExtra(dc, 0);
-        ffi::SetTextJustification(dc, 40, 2);
-        text_out(dc, 10, 80, "a b c", YELLOW);
-        ffi::SetTextJustification(dc, 0, 0);
-        let (first, second) = (Wide::of("Ab"), Wide::of("abc"));
-        let none = ffi::Rect::default();
-        let texts = [
-            ffi::PolyTextW {
-                x: 10,
-                y: 104,
-                count: 2,
-                string: first.as_ptr(),
-                options: 0,
-                rect: none,
-                dx: core::ptr::null(),
-            },
-            ffi::PolyTextW {
-                x: 130,
-                y: 104,
-                count: 3,
-                string: second.as_ptr(),
-                options: ETO_OPAQUE,
-                rect: ffi::Rect {
-                    left: 120,
-                    top: 104,
-                    right: 250,
-                    bottom: 124,
-                },
-                dx: core::ptr::null(),
-            },
-        ];
-        ffi::SetBkColor(dc, YELLOW);
-        ffi::PolyTextOutW(dc, texts.as_ptr(), 2);
-        ffi::SaveDC(dc);
-        ffi::SetMapMode(dc, MM_ANISOTROPIC);
-        ffi::SetWindowExtEx(dc, 1, 1, core::ptr::null_mut());
-        ffi::SetViewportExtEx(dc, 2, 2, core::ptr::null_mut());
-        ffi::SetViewportOrgEx(dc, 10, 140, core::ptr::null_mut());
-        ffi::SetTextAlign(dc, TA_RIGHT | TA_TOP);
-        text_out(dc, 20, 0, "Ab", YELLOW);
-        ffi::RestoreDC(dc, -1);
-        ffi::RestoreDC(dc, -1);
+    ffi::SaveDC(dc);
+    ffi::SetTextColor(dc, BLACK);
+    ffi::SetBkMode(dc, OPAQUE);
+    for (align, x, y) in [
+        (TA_LEFT | TA_TOP, 10, 8),
+        (TA_CENTER | TA_BASELINE, 80, 21),
+        (TA_RIGHT | TA_BOTTOM, 150, 24),
+    ] {
+        ffi::SetTextAlign(dc, align);
+        text_out(dc, x, y, "Ab", YELLOW);
+        ffi::SetPixel(dc, x, y, RED);
     }
+    ffi::SetTextAlign(dc, TA_LEFT | TA_TOP | TA_UPDATECP);
+    ffi::MoveToEx(dc, 10, 32, None);
+    text_out(dc, 0, 0, "Ab", YELLOW);
+    text_out(dc, 0, 0, "Hello", CYAN);
+    text_out(dc, 0, 0, "Ab", YELLOW);
+    ffi::SetTextAlign(dc, TA_LEFT | TA_TOP);
+    ffi::SetTextCharacterExtra(dc, 4);
+    text_out(dc, 10, 56, "Hello", CYAN);
+    ffi::SetTextCharacterExtra(dc, 0);
+    ffi::SetTextJustification(dc, 40, 2);
+    text_out(dc, 10, 80, "a b c", YELLOW);
+    ffi::SetTextJustification(dc, 0, 0);
+    let (first, second) = (Wide::of("Ab"), Wide::of("abc"));
+    let none = ffi::Rect::default();
+    let texts = [
+        ffi::PolyTextW {
+            x: 10,
+            y: 104,
+            count: 2,
+            string: first.as_ptr(),
+            options: 0,
+            rect: none,
+            dx: core::ptr::null(),
+        },
+        ffi::PolyTextW {
+            x: 130,
+            y: 104,
+            count: 3,
+            string: second.as_ptr(),
+            options: ETO_OPAQUE,
+            rect: ffi::Rect {
+                left: 120,
+                top: 104,
+                right: 250,
+                bottom: 124,
+            },
+            dx: core::ptr::null(),
+        },
+    ];
+    ffi::SetBkColor(dc, YELLOW);
+    // SAFETY: the two structures, and the strings they name, which live for the call.
+    unsafe { ffi::PolyTextOutW(dc, texts.as_ptr(), 2) };
+    ffi::SaveDC(dc);
+    ffi::SetMapMode(dc, MM_ANISOTROPIC);
+    ffi::SetWindowExtEx(dc, 1, 1, None);
+    ffi::SetViewportExtEx(dc, 2, 2, None);
+    ffi::SetViewportOrgEx(dc, 10, 140, None);
+    ffi::SetTextAlign(dc, TA_RIGHT | TA_TOP);
+    text_out(dc, 20, 0, "Ab", YELLOW);
+    ffi::RestoreDC(dc, -1);
+    ffi::RestoreDC(dc, -1);
 }
 
 /// The window's procedure: WM_PAINT draws the sheet; the rest is the shared one's.
