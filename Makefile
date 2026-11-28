@@ -185,7 +185,7 @@ help:
 	@echo "                 fmt-check, file-size, dup, run-tests, test"
 	@echo "  check-all    - run-tests, then compat, then test"
 	@echo "  check        - cargo check + clippy"
-	@echo "  file-size    - Fail on a Rust file over FILE_SIZE_MAX lines (3400), a new one over 1000"
+	@echo "  file-size    - Fail on a Rust file over FILE_SIZE_MAX lines (3000), a new one over 1000"
 	@echo "  dup          - Copy-paste detection (jscpd, tools/jscpd/): fail on any duplicated block"
 	@echo "                 not marked as deliberate in the code"
 	@echo "  miri         - The kernel's host tests (those MIRI_TESTS names) under Miri, the"
@@ -526,7 +526,7 @@ check: userland
 # The Rust file-size limit (scripts/file-size.sh): every Rust file, tests included, tracked or not.
 # A file master already has may run to FILE_SIZE_MAX lines; a new one to FILE_SIZE_NEW (the goal).
 # FILE_SIZE_MAX comes down as the longest files are split, so no file grows past it.
-FILE_SIZE_MAX ?= 3400
+FILE_SIZE_MAX ?= 3000
 FILE_SIZE_NEW ?= 1000
 
 .PHONY: file-size
