@@ -30,11 +30,11 @@
 //! A process runs on its threads until its last thread ends — the process's end, which its waiters
 //! observe at once — and the idle thread tears it down later. The end and the teardown touch only
 //! what the process owns — its handles, its views, its address space, its threads' records — so
-//! another process may live on through them. The checks over the whole
-//! system (the leak sweep over every object pool and the open-file records, the free frames against
-//! the post-boot baseline) wait for quiescence: the reap after which no process remains that has
-//! not been torn down. The boot's runner starts each program once the last is reaped, so every
-//! reap is quiescent then; under the kernel option `concurrent`, only the last one is.
+//! another process may live on through them. The system-wide checks (the leak sweep over every
+//! object pool and the open-file records, the free frames against the post-boot baseline) wait for
+//! quiescence: the reap after which no process remains that has not been torn down. The boot's
+//! runner starts each program once the last is reaped, so every reap is quiescent then; under the
+//! kernel option `concurrent`, only the last one is.
 //!
 //! The end of a process, in the platform's order:
 //!
@@ -139,12 +139,11 @@ pub struct Process {
     /// object each, see `crate::fs::file`).
     handles: ShortLock<HandleTable>,
     /// The address space's regions and views, and its commit quota: every user page the process
-    /// holds lies in one, and every mapping, commit and release of its pages goes through it.
+    /// holds lies in one, and every mapping, commit and release goes through it.
     space: ShortLock<AddressSpace>,
     /// The process's working set: the resident user pages of its address space, in
-    /// least-recently-used order (see [`crate::mem::ws`]); the trim policy
-    /// ([`crate::mem::wstrim`]) relieves free-frame pressure by trimming it. Behind its own
-    /// short lock like the other parts that change.
+    /// least-recently-used order (see [`crate::mem::ws`]), which the trim policy
+    /// ([`crate::mem::wstrim`]) trims under free-frame pressure.
     working_set: ShortLock<WorkingSet>,
     /// What else changes over the process's life (see [`ProcessState`]).
     state: ShortLock<ProcessState>,
@@ -339,10 +338,9 @@ impl Process {
 
     /// Take this record, whose process object `object` the directory has just made (so nothing
     /// names it yet), for a new process: named `name`, its client id `id` (reserved for it, see
-    /// [`cid`]), created by the process
-    /// whose client id is `parent_id` (zero: none), running as leg `leg` (none for a child), over
-    /// the address space at `dir_phys`. Every part starts over in place: its previous process (if
-    /// any) was torn down before its object went, so the parts hold nothing.
+    /// [`cid`]), created by the process whose client id is `parent_id` (zero: none), running as leg
+    /// `leg` (none for a child), over the address space at `dir_phys`. Every part starts over in
+    /// place: its previous process (if any) was torn down before its object went.
     #[cfg(target_arch = "x86")]
     fn renew(
         &self,
@@ -486,14 +484,14 @@ impl Process {
 
     /// Run `f` on the process's working set, locked: its resident pages and its limits (see
     /// [`crate::mem::ws`]). Never across a wait, a hold of the directory or a copy of user
-    /// memory, like the other parts' holds.
+    /// memory.
     pub fn with_working_set<R>(&self, f: impl FnOnce(&mut WorkingSet) -> R) -> R {
         locked(&self.working_set, f)
     }
 
-    /// Drop the working set with the process's pages at its deletion (see
-    /// `release_contents`): every resident page goes with the address space's walk, so the set
-    /// holds nothing. The record is reused: the next process's creation resets the set over.
+    /// Drop the working set with the process's pages at its deletion (see `release_contents`):
+    /// every resident page goes with the address space's walk. The next process's creation resets
+    /// the set.
     pub fn clear_working_set(&self) {
         self.with_working_set(WorkingSet::clear)
     }
@@ -1280,12 +1278,11 @@ pub fn reap() {
 /// Tear the ended `process` down, step 4 of its end (see the module notes): the parked gate stack
 /// goes, then its GDI objects (`crate::win32k::gdi`), its windows and window classes (see
 /// `crate::win32k::window`) and the fonts it loaded for itself alone (`crate::win32k::fonts`),
-/// then its client id ([`cid`]), then the object audit — its threads' records start
-/// over, and at a `quiescent` reap the leak sweep runs — then, step 5,
-/// the process is deleted if nothing beside its own reference holds its object (see
-/// [`delete_if_unreferenced`]); otherwise the last handle or reference to go deletes it. Nothing
-/// here is observable to the process's waiters: its object signalled at its last thread's exit,
-/// which the teardown checks first.
+/// then its client id ([`cid`]), then the object audit — its threads' records start over, and at a
+/// `quiescent` reap the leak sweep runs — then, step 5, the process is deleted if nothing beside
+/// its own reference holds its object (see [`delete_if_unreferenced`]); otherwise the last handle
+/// or reference to go deletes it. Nothing here is observable to the process's waiters: its object
+/// signalled at its last thread's exit, which the teardown checks first.
 ///
 /// Runs on the idle thread, on the boot address space: the deletion's walk reads the dead
 /// directory through the scratch window, never through a mapping, and nothing else here reaches the
@@ -1456,15 +1453,14 @@ static BASELINE_FRAMES: crate::sync::InitOnce<u32> = crate::sync::InitOnce::new(
 
 /// The free frames as the teardown audits count them: the frame database's, with the page tables
 /// made on demand for the nonpaged pool and the kernel stacks (kept once made, see
-/// [`crate::mem::ktables`]), the frames
-/// the slot pools' chunks and directory pages hold — permanent allocations made as the pools grow,
-/// kept at their peak, which no process's end gives back: the process records among them (see
-/// [`pool`] and [`crate::slots::chunk_frames`]) — the registry's storage's, which outlive the
-/// process that made them (see [`crate::cm`]), the image cache's frame tables, which outlive
+/// [`crate::mem::ktables`]), the frames the slot pools' chunks and directory pages hold — permanent
+/// allocations kept at their peak, which no process's end gives back: the process records among
+/// them (see [`pool`] and [`crate::slots::chunk_frames`]) — the registry's storage's, which outlive
+/// the process that made them (see [`crate::cm`]), the image cache's frame tables, which outlive
 /// quiescence (the pages they name wait on Standby, counted available: see
-/// [`crate::ob::Directory::cached_frames`]), and the boot's fonts', loaded for the system's life
-/// at the first win32k service (a start on demand, which may come after the baseline, inside a
-/// process: see [`crate::win32k::fonts::boot_frames`]).
+/// [`crate::ob::Directory::cached_frames`]), and the boot's fonts', loaded for the system's life at
+/// the first win32k service, which may come after the baseline (see
+/// [`crate::win32k::fonts::boot_frames`]).
 #[cfg(target_arch = "x86")]
 fn audited_frames() -> u32 {
     crate::mem::bootmem::with_frame_db(|db| db.available())
