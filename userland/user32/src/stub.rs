@@ -18,11 +18,30 @@
 use core::ffi::CStr;
 use core::fmt::Display;
 
-use rtl::stub::{describe, Entry, Fails, Kind, Line, Logged};
-// ERROR_CALL_NOT_IMPLEMENTED: "This function is not supported on this system."
-use rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED;
+use rtl::stub::{Entry, Fails, Kind, Logged};
 
 use crate::imports::{self, Probed};
+
+/// user32's imports, as the stub routine (`rtl::stub`'s) reaches them.
+struct Imports;
+
+impl rtl::stub::Imports for Imports {
+    type Memory = Probed;
+
+    const MEMORY: Probed = Probed;
+
+    fn debug_print(line: &CStr) {
+        imports::debug_print(line);
+    }
+
+    fn set_last_error(code: u32) {
+        imports::set_last_error(code);
+    }
+
+    fn cannot_fail(entry: &Entry) -> ! {
+        panic!("{}.{}: not implemented", entry.dll, entry.name)
+    }
+}
 
 /// Log the call to `entry` with `args` (one value per argument, in order) and `reason`, then fail
 /// as `entry` fails.
@@ -32,16 +51,7 @@ use crate::imports::{self, Probed};
 /// `args` are the caller's arguments, read as `entry`'s kinds say (a string's pointer is read
 /// where its pages can be read).
 pub unsafe fn stubbed(entry: &Entry, reason: &str, args: &[u64]) -> u32 {
-    // SAFETY: the caller's contract.
-    unsafe { unhandled(entry, reason, args) };
-    match entry.fails {
-        Fails::Value(value) => {
-            imports::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
-            value
-        }
-        Fails::Void => 0,
-        Fails::Never => panic!("{}.{}: not implemented", entry.dll, entry.name),
-    }
+    rtl::stub::stubbed::<Imports>(entry, reason, args)
 }
 
 /// Log the call to `entry` with `args` (one value per argument, in order) and `reason`, the case of
@@ -52,11 +62,7 @@ pub unsafe fn stubbed(entry: &Entry, reason: &str, args: &[u64]) -> u32 {
 ///
 /// As [`stubbed`]'s: `args` are the caller's arguments, read as `entry`'s kinds say.
 pub unsafe fn unhandled(entry: &Entry, reason: impl Display, args: &[u64]) {
-    let mut line = Line::new();
-    let _ = describe(entry, reason, args, &Probed, &mut line);
-    if let Ok(text) = CStr::from_bytes_until_nul(line.terminated()) {
-        imports::debug_print(text);
-    }
+    rtl::stub::unhandled::<Imports>(entry, reason, args);
 }
 
 /// [`unhandled`] once per process for the case `key` of a site's `logged` set: a path a program
@@ -72,10 +78,7 @@ pub unsafe fn unhandled_once<const N: usize>(
     reason: impl Display,
     args: &[u64],
 ) {
-    if logged.first(key) {
-        // SAFETY: the caller's contract.
-        unsafe { unhandled(entry, reason, args) };
-    }
+    rtl::stub::unhandled_once::<Imports, N>(logged, key, entry, reason, args);
 }
 
 /// The entry of one of user32's own window procedures, which no export names (the controls', as

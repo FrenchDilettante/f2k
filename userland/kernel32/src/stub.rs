@@ -15,14 +15,14 @@
 //! failure to report: it returns, its last error untouched. An export that cannot fail (`never`)
 //! raises STATUS_NOT_IMPLEMENTED instead.
 
+use core::ffi::CStr;
+
 use rtl::pod::Pod;
 // STATUS_NOT_IMPLEMENTED: what a stub that cannot fail raises.
 use rtl::status::STATUS_NOT_IMPLEMENTED;
-use rtl::stub::{describe, Entry, Fails, Line, Memory};
-// ERROR_CALL_NOT_IMPLEMENTED: "This function is not supported on this system."
-use rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED;
+use rtl::stub::{Entry, Memory};
 
-use crate::base::{set_last_error, CURRENT_PROCESS};
+use crate::base::CURRENT_PROCESS;
 use crate::nt;
 use crate::ntcall::{self, Destination};
 
@@ -46,6 +46,28 @@ impl Memory for Mapped {
     }
 }
 
+/// kernel32's own calls, as the stub routine (`rtl::stub`'s) reaches them.
+struct Imports;
+
+impl rtl::stub::Imports for Imports {
+    type Memory = Mapped;
+
+    const MEMORY: Mapped = Mapped;
+
+    fn debug_print(line: &CStr) {
+        // SAFETY: ntdll's export; the format and the line are NUL-terminated.
+        unsafe { nt::DbgPrint(c"%s".as_ptr().cast(), line.as_ptr().cast::<u8>()) };
+    }
+
+    fn set_last_error(code: u32) {
+        crate::base::set_last_error(code);
+    }
+
+    fn cannot_fail(_: &Entry) -> ! {
+        ntcall::raise_status(STATUS_NOT_IMPLEMENTED)
+    }
+}
+
 /// Log the call to `entry` with `args` (one value per argument, in order) and `reason`, then fail
 /// as `entry` fails.
 ///
@@ -54,16 +76,5 @@ impl Memory for Mapped {
 /// `args` are the caller's arguments, read as `entry`'s kinds say (a string's pointer is read
 /// where its pages can be read).
 pub unsafe fn stubbed(entry: &Entry, reason: &str, args: &[u64]) -> u32 {
-    let mut line = Line::new();
-    let _ = describe(entry, reason, args, &Mapped, &mut line);
-    // SAFETY: ntdll's export; the format and the line are NUL-terminated.
-    unsafe { nt::DbgPrint(b"%s\0".as_ptr(), line.terminated().as_ptr()) };
-    match entry.fails {
-        Fails::Value(value) => {
-            set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
-            value
-        }
-        Fails::Void => 0,
-        Fails::Never => ntcall::raise_status(STATUS_NOT_IMPLEMENTED),
-    }
+    rtl::stub::stubbed::<Imports>(entry, reason, args)
 }

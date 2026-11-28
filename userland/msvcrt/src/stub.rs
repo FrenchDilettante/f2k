@@ -13,12 +13,31 @@ use core::ffi::CStr;
 
 // STATUS_NOT_IMPLEMENTED: what a stub that cannot fail raises (noncontinuable).
 use rtl::status::STATUS_NOT_IMPLEMENTED;
-use rtl::stub::{describe, Entry, Fails, Line};
-// ERROR_CALL_NOT_IMPLEMENTED: "This function is not supported on this system."
-use rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED;
+use rtl::stub::Entry;
 
 use crate::imports::Probed;
 use crate::kernel32;
+
+/// msvcrt's imports, as the stub routine (`rtl::stub`'s) reaches them.
+struct Imports;
+
+impl rtl::stub::Imports for Imports {
+    type Memory = Probed;
+
+    const MEMORY: Probed = Probed;
+
+    fn debug_print(line: &CStr) {
+        kernel32::debug_print(line);
+    }
+
+    fn set_last_error(code: u32) {
+        kernel32::set_last_error(code);
+    }
+
+    fn cannot_fail(_: &Entry) -> ! {
+        kernel32::raise_noncontinuable(STATUS_NOT_IMPLEMENTED)
+    }
+}
 
 /// Log the call to `entry` with `args` (one value per argument, in order) and `reason`, then fail
 /// as `entry` fails.
@@ -28,16 +47,7 @@ use crate::kernel32;
 /// `args` are the caller's arguments, read as `entry`'s kinds say (a string's pointer is read
 /// where its pages can be read).
 pub unsafe fn stubbed(entry: &Entry, reason: &str, args: &[u64]) -> u32 {
-    // SAFETY: the caller's contract.
-    unsafe { logged(entry, reason, args) };
-    match entry.fails {
-        Fails::Value(value) => {
-            kernel32::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
-            value
-        }
-        Fails::Void => 0,
-        Fails::Never => kernel32::raise_noncontinuable(STATUS_NOT_IMPLEMENTED),
-    }
+    rtl::stub::stubbed::<Imports>(entry, reason, args)
 }
 
 /// Log the call to `entry` with `args` and `reason`, as [`stubbed`] does, without failing: for an
@@ -48,9 +58,7 @@ pub unsafe fn stubbed(entry: &Entry, reason: &str, args: &[u64]) -> u32 {
 ///
 /// As [`stubbed`]'s.
 pub unsafe fn logged(entry: &Entry, reason: &str, args: &[u64]) {
-    let mut line = Line::new();
-    let _ = describe(entry, reason, args, &Probed, &mut line);
-    kernel32::debug_print(CStr::from_bytes_until_nul(line.terminated()).unwrap_or(c""));
+    rtl::stub::unhandled::<Imports>(entry, reason, args);
 }
 
 #[cfg(test)]

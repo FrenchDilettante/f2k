@@ -15,11 +15,32 @@ use core::ffi::CStr;
 // EXCEPTION_NONCONTINUABLE: what a stub that cannot fail raises STATUS_NOT_IMPLEMENTED as.
 use rtl::seh::EXCEPTION_NONCONTINUABLE;
 use rtl::status::STATUS_NOT_IMPLEMENTED;
-use rtl::stub::{describe, Entry, Fails, Line};
-// ERROR_CALL_NOT_IMPLEMENTED: "This function is not supported on this system."
-use rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED;
+use rtl::stub::Entry;
 
 use crate::imports::{self, Probed};
+
+/// advapi32's imports, as the stub routine (`rtl::stub`'s) reaches them.
+struct Imports;
+
+impl rtl::stub::Imports for Imports {
+    type Memory = Probed;
+
+    const MEMORY: Probed = Probed;
+
+    fn debug_print(line: &CStr) {
+        imports::debug_print(line);
+    }
+
+    fn set_last_error(code: u32) {
+        imports::set_last_error(code);
+    }
+
+    fn cannot_fail(_: &Entry) -> ! {
+        imports::raise_exception(STATUS_NOT_IMPLEMENTED, EXCEPTION_NONCONTINUABLE, &[]);
+        // A noncontinuable exception does not resume its raiser.
+        unreachable!()
+    }
+}
 
 /// Log the call to `entry` with `args` (one value per argument, in order) and `reason`, then fail
 /// as `entry` fails.
@@ -29,23 +50,7 @@ use crate::imports::{self, Probed};
 /// `args` are the caller's arguments, read as `entry`'s kinds say (a string's pointer is read
 /// where its pages can be read).
 pub unsafe fn stubbed(entry: &Entry, reason: &str, args: &[u64]) -> u32 {
-    let mut line = Line::new();
-    let _ = describe(entry, reason, args, &Probed, &mut line);
-    if let Ok(text) = CStr::from_bytes_until_nul(line.terminated()) {
-        imports::debug_print(text);
-    }
-    match entry.fails {
-        Fails::Value(value) => {
-            imports::set_last_error(ERROR_CALL_NOT_IMPLEMENTED);
-            value
-        }
-        Fails::Void => 0,
-        Fails::Never => {
-            imports::raise_exception(STATUS_NOT_IMPLEMENTED, EXCEPTION_NONCONTINUABLE, &[]);
-            // A noncontinuable exception does not resume its raiser.
-            unreachable!()
-        }
-    }
+    rtl::stub::stubbed::<Imports>(entry, reason, args)
 }
 
 #[cfg(test)]

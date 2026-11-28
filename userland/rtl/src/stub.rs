@@ -6,7 +6,8 @@
 //! An export's [`Entry`] is generated from its spec (tools/exportgen: its name, its arguments'
 //! kinds and names, its failure return); a stubbed export's generated body hands its arguments to
 //! its DLL's stub routine, as does an implemented export's code on a path it does not handle (with
-//! a reason of its own). This module writes the line ([`describe`]): the DLLs send it and fail.
+//! a reason of its own). This module writes the line ([`describe`]), and sends it and fails
+//! ([`stubbed`]) through the DLL's own imports ([`Imports`]).
 //!
 //! The line: `stub <dll>.<Export>(<name>=<value>, ...): <reason>`, at most [`LINE_BYTES`] bytes
 //! (DbgPrint's buffer), each value as its kind shows it:
@@ -22,6 +23,7 @@
 //! An implemented path a program may take over and over (a message, a paint) logs its case once per
 //! process: its site keeps a [`Logged`] set of the cases it has logged.
 
+use core::ffi::CStr;
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -108,6 +110,62 @@ pub fn describe(
         value_of(kind, value, memory, out)?;
     }
     write!(out, "): {reason}")
+}
+
+/// What a DLL's stub routine reaches through that DLL's own imports (each system DLL reaches ntdll
+/// and kernel32 through its own): the memory the line reads, DbgPrint, the last error, and what an
+/// export that cannot fail does instead. [`stubbed`], [`unhandled`] and [`unhandled_once`] are its
+/// routine, the same for every DLL.
+pub trait Imports {
+    /// The caller's memory, as the line reads it (probed, or as NtQueryVirtualMemory describes it).
+    type Memory: Memory;
+    const MEMORY: Self::Memory;
+    /// Hand the line to ntdll's DbgPrint.
+    fn debug_print(line: &CStr);
+    /// Set the calling thread's last error.
+    fn set_last_error(code: u32);
+    /// End a call to `entry`, an export that cannot fail (`never`): a raise of
+    /// STATUS_NOT_IMPLEMENTED, or an invalid opcode where the DLL imports no raise.
+    fn cannot_fail(entry: &Entry) -> !;
+}
+
+/// Log the call to `entry` with `args` (one value per argument, in order) and `reason`, then fail
+/// as `entry` fails: its failure value and the last error ERROR_CALL_NOT_IMPLEMENTED; nothing for
+/// an export that returns nothing; [`Imports::cannot_fail`] for one that cannot fail.
+pub fn stubbed<I: Imports>(entry: &Entry, reason: impl fmt::Display, args: &[u64]) -> u32 {
+    unhandled::<I>(entry, reason, args);
+    match entry.fails {
+        Fails::Value(value) => {
+            I::set_last_error(crate::winerror::ERROR_CALL_NOT_IMPLEMENTED);
+            value
+        }
+        Fails::Void => 0,
+        Fails::Never => I::cannot_fail(entry),
+    }
+}
+
+/// Log the call to `entry` with `args` and `reason`, the case of it F2K does not handle yet: the
+/// line alone, the call's outcome left to its code (no last error set, nothing answered).
+pub fn unhandled<I: Imports>(entry: &Entry, reason: impl fmt::Display, args: &[u64]) {
+    let mut line = Line::new();
+    let _ = describe(entry, reason, args, &I::MEMORY, &mut line);
+    if let Ok(text) = CStr::from_bytes_until_nul(line.terminated()) {
+        I::debug_print(text);
+    }
+}
+
+/// [`unhandled`] once per process for the case `key` of a site's `logged` set: a path a program
+/// may take in a loop (a message, a paint) logs each of its cases once.
+pub fn unhandled_once<I: Imports, const N: usize>(
+    logged: &Logged<N>,
+    key: u32,
+    entry: &Entry,
+    reason: impl fmt::Display,
+    args: &[u64],
+) {
+    if logged.first(key) {
+        unhandled::<I>(entry, reason, args);
+    }
 }
 
 fn value_of(kind: Kind, value: u64, memory: &impl Memory, out: &mut impl Write) -> fmt::Result {
