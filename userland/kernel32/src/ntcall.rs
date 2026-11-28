@@ -1,29 +1,21 @@
 //! A typed, safe layer over kernel32's ntdll imports: one function per import, taking references,
-//! slices and `Option`s and answering a `Result` with the failed service's status, so that the
-//! code over them holds no `unsafe`. A success the caller tells apart (a wait's object, a timer's
-//! ignored resume, a name that bound an existing object) comes back in the `Ok`. The structures
-//! the services fill are `#[repr(C)]` types of their own here (SECTION_IMAGE_INFORMATION,
-//! PROCESS_BASIC_INFORMATION, THREAD_BASIC_INFORMATION and the like), and what kernel32 holds
-//! for a while is an owned value released when dropped: the process parameters block
-//! RtlCreateProcessParameters makes ([`ParametersBlock`]), the PEB lock ([`PebLock`]) and the
-//! loader lock ([`LoaderLock`]).
+//! slices and `Option`s and answering a `Result` with the failed service's status, so the code over
+//! them holds no `unsafe`. A success the caller tells apart (a wait's object, a timer's ignored
+//! resume, a name that bound an existing object) comes back in the `Ok`. The structures the
+//! services fill are `#[repr(C)]` types of their own here, and what kernel32 holds for a while is
+//! an owned value released when dropped ([`ParametersBlock`], [`PebLock`], [`LoaderLock`]).
 //!
-//! The families: handles; events, mutants, semaphores and timers; waits, delays and APCs;
-//! threads; processes; sections and views; virtual memory; the process heap; the PEB lock, the TLS
-//! bitmaps under it, and critical sections; an open file's information; the file services and the
-//! DOS paths; exceptions; the process calls' companions (process parameters, image file execution
-//! options, path names).
-//!
-//! Memory the kernel reads or writes for kernel32's caller (ReadProcessMemory's buffer, another
-//! process's addresses, a timer's due time) is never touched here: a [`Source`] or
-//! [`Destination`] is an address and a length the service probes, made safely from kernel32's own
-//! slices or, at an export, from the caller's pointer under the export's contract.
+//! Memory the kernel reads or writes for kernel32's caller (ReadProcessMemory's buffer, a timer's
+//! due time) is never touched here: a [`Source`] or [`Destination`] is an address and a length the
+//! service probes, made from kernel32's own slices or, at an export, from the caller's pointer
+//! under the export's contract.
 
 use core::marker::PhantomData;
 use core::mem::size_of;
 use core::ptr::NonNull;
 
 use rtl::critsec::CriticalSection;
+use rtl::nt::access::{PROCESS_ALL_ACCESS, SECTION_ALL_ACCESS};
 use rtl::pod::Pod;
 use rtl::seh::ExceptionRecord;
 use rtl::status::{nt_success, STATUS_OBJECT_NAME_EXISTS};
@@ -706,8 +698,7 @@ pub fn create_section(
     })
 }
 
-use rtl::nt::access::SECTION_ALL_ACCESS;
-/// SECTION_ALL_ACCESS, the image section's protection (PAGE_EXECUTE) and SEC_IMAGE.
+/// An image section's protection and allocation attributes.
 const PAGE_EXECUTE: u32 = 0x10;
 const SEC_IMAGE: u32 = 0x0100_0000;
 
@@ -764,9 +755,8 @@ pub fn map_view_of_section(section: u32, process: u32, view: View) -> Result<usi
 }
 
 /// A view of a section kernel32 maps for itself, read-write, into the calling process: its bytes,
-/// as many as the view spans, unmapped when dropped. The section's pages may be mapped in other
-/// views as well (another thread's view of the same section): its bytes are shared memory, as a
-/// file mapping's are, which kernel32 reads and writes through one view at a time.
+/// unmapped when dropped. Other views may map the same pages (shared memory, as a file mapping's),
+/// which kernel32 reads and writes through one view at a time.
 pub struct MappedView {
     base: usize,
     size: usize,
@@ -851,11 +841,9 @@ pub fn query_image(section: u32) -> Result<SectionImageInformation, NtStatus> {
     Ok(information)
 }
 
-// PROCESS_ALL_ACCESS: what CreateProcess's process handle grants.
-use rtl::nt::access::PROCESS_ALL_ACCESS;
-
 /// NtCreateProcess: a process of the image section, its parent `parent`, the parent's inheritable
-/// handles copied when `inherit_handles`; no debug or exception port. The process's handle.
+/// handles copied when `inherit_handles`; no debug or exception port. The process's handle (with
+/// PROCESS_ALL_ACCESS, as CreateProcess's).
 pub fn create_process(
     attributes: Option<&ObjectAttributes>,
     parent: u32,
@@ -1241,10 +1229,9 @@ pub fn image_file_execution_option(
     })
 }
 
-/// What a new process parameters block holds: the image's path, the DLL search path, the current
-/// directory (none: the caller's own), the command line, the environment's address (in the
-/// process the block is for), the window title, desktop and shell information, and the C
-/// runtime's data (none: no buffer).
+/// What a new process parameters block holds. The current directory's none is the caller's own;
+/// the environment is an address in the process the block is for; the C runtime's data none is no
+/// buffer.
 pub struct ParameterStrings<'a> {
     pub image_path_name: &'a [u16],
     pub dll_path: &'a [u16],
@@ -2640,8 +2627,7 @@ pub fn image_nt_header(base: usize) -> Option<rtl::image::ImageNtHeaders32> {
 
 // --- Heaps and the handle tables -----------------------------------------------------------------
 
-// The DLL's own heap and Local/Global calls (src/main.rs) reach these; the host tests have no
-// stand-ins for them.
+// Reached from the DLL's heap and Local/Global calls (src/main.rs) alone: no host stand-ins.
 
 /// RtlCreateHeap: a heap of `maximum` bytes (growable when zero), `initial` committed, without a
 /// caller-supplied base, lock or parameters; none when there is no room.
