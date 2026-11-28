@@ -1,29 +1,28 @@
 //! The dialog manager: dialogs made from DIALOG and DIALOGEX templates (CreateDialogParam,
-//! CreateDialogIndirectParamW, DialogBoxParam and its modal loop, EndDialog), the dialog class's
-//! procedure (DefDlgProc), the calls on a dialog's controls (the GetDlgItem family), the dialog
-//! base units (GetDialogBaseUnits, MapDialogRect) and the keyboard interface (IsDialogMessage), as
-//! Windows 2000's user32 runs them, client-side, over its window calls.
+//! CreateDialogIndirectParamW, DialogBoxParam and its modal loop, EndDialog), DefDlgProc, the
+//! GetDlgItem family, the dialog base units (GetDialogBaseUnits, MapDialogRect) and
+//! IsDialogMessage, as Windows 2000's user32 runs them, client-side, over its window calls.
 //!
-//! A template is read as its public layout gives it ([`Reader`]): the DLGTEMPLATE or DLGTEMPLATEEX
-//! header (the styles, the control count, the rectangle in dialog units, the menu, the class, the
-//! title and, with DS_SETFONT, the font), then each DLGITEMTEMPLATE(EX) on a DWORD boundary (the
-//! styles, the rectangle, the id, the class, the title, the creation data). A resource's template
-//! is its RT_DIALOG data; an indirect one the caller's memory.
+//! A template is read in its public layout ([`Reader`]): the DLGTEMPLATE or DLGTEMPLATEEX header
+//! (styles, control count, rectangle in dialog units, menu, class, title and, with DS_SETFONT, the
+//! font), then each DLGITEMTEMPLATE(EX) on a DWORD boundary (styles, rectangle, id, class, title,
+//! creation data). A resource's template is its RT_DIALOG data; an indirect one the caller's
+//! memory.
 //!
-//! A dialog is a window of the class the template names, by default the dialog class (#32770,
-//! registered in every process: [`crate::class::register_system_classes`]), whose procedure is
-//! DefDlgProcW, or DefDlgProcA for a narrow caller's dialog. The window manager marks it a dialog
-//! (NtUserSetWindowFNID), and its DLGWINDOWEXTRA extra bytes hold the dialog's state: the public
-//! DWL_MSGRESULT, DWL_DLGPROC and DWL_USER, then the dialog manager's own (the control the focus
-//! goes back to, EndDialog's result, the flags, the default button's id, the dialog's font and its
-//! base units). DWL_DLGPROC reads and writes through GetWindowLong and SetWindowLong in the
-//! caller's form, as a window procedure does ([`dialog_procedure`]).
+//! A dialog is a window of the template's class, by default the dialog class (#32770, registered
+//! in every process: [`crate::class::register_system_classes`]), whose procedure is DefDlgProcW,
+//! or DefDlgProcA for a narrow caller's dialog. The window manager marks it a dialog
+//! (NtUserSetWindowFNID); its DLGWINDOWEXTRA extra bytes hold the public DWL_MSGRESULT,
+//! DWL_DLGPROC and DWL_USER, then the dialog manager's own (the focus control to restore,
+//! EndDialog's result, the flags, the default button's id, the font and its base units).
+//! DWL_DLGPROC reads and writes through GetWindowLong and SetWindowLong in the caller's form, as a
+//! window procedure does ([`dialog_procedure`]).
 //!
-//! The dialog base units are the dialog font's: the average width of the 52 letters A-Z and a-z,
-//! rounded as the documentation's formula rounds it, and the font's height; a dialog with no font
-//! has the system font's, GetDialogBaseUnits'. A dialog unit is a quarter of the width unit and an
-//! eighth of the height unit. A control's rectangle maps its four numbers each on its own (the x,
-//! the y, the width and the height), as the dialog capture's positions show Windows 2000's do.
+//! The base units are the dialog font's: the average width of the 52 letters A-Z and a-z, rounded
+//! as the documentation's formula rounds it, and the font's height; with no font the system
+//! font's, GetDialogBaseUnits'. A dialog unit is a quarter of the width unit and an eighth of the
+//! height unit. A control's x, y, width and height each map on their own, as the dialog capture's
+//! positions show Windows 2000's do.
 //!
 //! The window manager has no non-client area yet: a dialog's window rectangle is its client area,
 //! the template's size mapped.
@@ -156,12 +155,12 @@ pub fn is_dialog(window: usize) -> bool {
     window::window_data(window).is_ok_and(|data| data.flags & WINDOW_DIALOG != 0)
 }
 
-/// The dialogs of the process, as the dialog manager keeps them beside their extra bytes: each
-/// one's handle, its procedure's address and form, and the font the dialog manager made for it,
-/// in a table that grows with them ([`crate::records`]). The window manager frees another thread's
-/// window before the messages of its destruction reach its procedure (they are queued), so
-/// DefDlgProc's WM_DESTROY and WM_NCDESTROY find the dialog procedure and the font here, as
-/// Windows 2000's user32 finds them in its own dialog structure. A record goes at WM_NCDESTROY.
+/// The process's dialogs, kept beside their extra bytes: each one's handle, its procedure's
+/// address and form, and the font the dialog manager made for it, in a growing table
+/// ([`crate::records`]). The window manager frees another thread's window before its destruction's
+/// (queued) messages reach its procedure, so DefDlgProc's WM_DESTROY and WM_NCDESTROY find the
+/// procedure and the font here, as Windows 2000's user32 finds them in its dialog structure. A
+/// record goes at WM_NCDESTROY.
 mod kept {
     use crate::records::Table;
 
@@ -169,8 +168,7 @@ mod kept {
     /// the font's ownership, bit 1), its font.
     static DIALOGS: Table<4> = Table::new();
 
-    /// The dialog `window`'s record set (made when it has none); false when the heap has no room
-    /// for it.
+    /// The dialog `window`'s record set (made when it has none); false when the heap has no room.
     pub fn keep(window: usize, proc: u32, ansi: bool, font: u32) -> bool {
         let flags = ansi as usize | ((font != 0) as usize) << 1;
         DIALOGS.with(|dialogs| dialogs.set([window, proc as usize, flags, font as usize]))
@@ -243,10 +241,9 @@ pub fn set_dialog_procedure(window: usize, proc: Procedure) -> Option<Procedure>
 
 // --- Dialog units --------------------------------------------------------------------------------
 
-/// MulDiv, as kernel32's export answers it (Windows 2000's user32 imports it from there; this is
-/// the same arithmetic, without the import): `value * numerator / denominator` over a 64-bit
-/// product, the quotient of the magnitudes rounded half away from zero, then signed; -1 for a zero
-/// denominator or a magnitude past 2^31 - 1, never a result cut to 32 bits.
+/// MulDiv, kernel32's arithmetic (Windows 2000's user32 imports it): `value * numerator /
+/// denominator` over a 64-bit product, the magnitudes' quotient rounded half away from zero, then
+/// signed; -1 for a zero denominator or a magnitude past 2^31 - 1, never a result cut to 32 bits.
 pub fn mul_div(value: i32, numerator: i32, denominator: i32) -> i32 {
     if denominator == 0 {
         return -1;
@@ -622,9 +619,9 @@ fn predefined_class(ordinal: u16) -> Option<&'static [u16]> {
 
 // --- Creation ------------------------------------------------------------------------------------
 
-/// What a dialog is made for: the module its template, class and menu are the module's of, the
-/// owner, the dialog procedure, WM_INITDIALOG's lParam, and whether its creator called the narrow
-/// form (its window and controls then the narrow caller's).
+/// What a dialog is made for: the module of its template, class and menu, the owner, the dialog
+/// procedure, WM_INITDIALOG's lParam, and whether the creator called the narrow form (the window
+/// and controls then the narrow caller's).
 #[derive(Clone, Copy)]
 pub struct Request {
     pub instance: usize,
@@ -632,12 +629,12 @@ pub struct Request {
     pub proc: Procedure,
     pub param: i32,
     pub ansi: bool,
-    /// The call the dialog is made for, as a line about it names it.
+    /// The call the dialog is made for, as a log line names it.
     pub call: Call,
 }
 
-/// The export a dialog is made through and its arguments (at most five, in order): what a line
-/// about a case of the dialog F2K does not handle yet names.
+/// The export a dialog is made through and its arguments (at most five, in order), for the line
+/// that logs a case F2K does not handle yet.
 #[derive(Clone, Copy)]
 pub struct Call {
     pub entry: &'static rtl::stub::Entry,
@@ -675,8 +672,7 @@ impl Call {
     }
 }
 
-/// The dialog styles the dialog manager does not handle yet (their effect missing): each one, and
-/// what it does on Windows 2000.
+/// The dialog styles not handled yet, each with what it does on Windows 2000.
 const UNHANDLED_DIALOG_STYLES: [(u32, &str); 3] = [
     (DS_SYSMODAL, "DS_SYSMODAL (a system-modal, topmost dialog)"),
     (
@@ -689,11 +685,10 @@ const UNHANDLED_DIALOG_STYLES: [(u32, &str); 3] = [
 /// The dialog styles' cases logged in this process.
 static DIALOG_STYLES_LOGGED: rtl::stub::Logged<8> = rtl::stub::Logged::new();
 
-/// The dialog a template describes, made: the window, its controls, WM_SETFONT and WM_INITDIALOG
-/// sent, the focus to the control WM_INITDIALOG named when it answered TRUE, shown when the
-/// template asks for WS_VISIBLE and `show` lets it; its handle, or none with the last error
-/// (ERROR_INVALID_DATA for a template cut short, the creation's error for a window refused, the
-/// part made destroyed).
+/// The dialog a template describes, made: the window and its controls, WM_SETFONT and
+/// WM_INITDIALOG sent, the focus to WM_INITDIALOG's wParam control when it answered TRUE, shown
+/// for WS_VISIBLE when `show` lets it; its handle, or none with the last error (ERROR_INVALID_DATA
+/// for a template cut short, the creation's error for a window refused; the part made destroyed).
 pub fn create(reader: &mut Reader, request: Request, show: bool) -> Option<usize> {
     let mut face: Face = [0; rtl::gdi::LF_FACESIZE];
     let Some(header) = read_header(reader, &mut face) else {
@@ -738,13 +733,12 @@ pub fn create(reader: &mut Reader, request: Request, show: bool) -> Option<usize
     }
 
     // Its place: dialog units from the owner's client area (the screen's with DS_ABSALIGN or no
-    // owner), centered with DS_CENTER. The template's rectangle is the client area: the window
-    // rectangle is the frame around it (AdjustWindowRectEx's, a menu bar's room included), so a
-    // dialog's window starts its frame's width up and left of the template's place (an
-    // assumption: the documentation places the dialog, not which of its rectangles). A template
-    // coordinate of 0x8000 is CW_USEDEFAULT: the marker goes to the window creation as it is
-    // (the kernel places a tiled window at the cascade, or the startup info's place), not
-    // converted to pixels.
+    // owner), centered with DS_CENTER. The template's rectangle is the client area, the window the
+    // frame around it (AdjustWindowRectEx's, a menu bar included), so the window starts its
+    // frame's width up and left of the template's place (an assumption: the documentation does
+    // not say which rectangle it places). A template coordinate of 0x8000 is CW_USEDEFAULT and
+    // goes to the creation unconverted (the kernel places a tiled window at the cascade, or the
+    // startup info's place).
     const TEMPLATE_USEDEFAULT: i32 = -32768; // 0x8000
     let default_x = header.x == TEMPLATE_USEDEFAULT;
     let default_y = header.y == TEMPLATE_USEDEFAULT;
@@ -863,8 +857,8 @@ pub fn create(reader: &mut Reader, request: Request, show: bool) -> Option<usize
         font.map_or(0, |font| font as u32),
     );
     if !kept {
-        // No room for the dialog's record: without it its destruction could not reach its
-        // procedure nor free its font.
+        // No room for the record: without it the destruction could reach neither the procedure
+        // nor the font.
         window::destroy_window(dialog);
         if let Some(font) = font {
             imports::delete_object(font);
@@ -932,9 +926,9 @@ pub fn create(reader: &mut Reader, request: Request, show: bool) -> Option<usize
     Some(dialog)
 }
 
-/// The dialog styles of `header` the dialog manager does not handle yet, logged for `call` (each
-/// once per process): the [`UNHANDLED_DIALOG_STYLES`], and DS_FIXEDSYS without a font of the
-/// template's (the fixed system font in the system font's place).
+/// The unhandled dialog styles of `header` logged for `call`, each once per process: the
+/// [`UNHANDLED_DIALOG_STYLES`], and DS_FIXEDSYS without the template's own font (the fixed system
+/// font in the system font's place).
 fn log_unhandled_styles(header: &Header, call: &Call) {
     for &(style, what) in &UNHANDLED_DIALOG_STYLES {
         if header.style & style != 0 && DIALOG_STYLES_LOGGED.first(style) {
@@ -955,9 +949,8 @@ fn client_origin(window: usize) -> Option<(i32, i32)> {
     (unsafe { window::client_to_screen(window, &mut point) } != 0).then_some((point.x, point.y))
 }
 
-/// One of the dialog's controls made from its template's item: its handle; or, with the creation's
-/// error, the system class F2K does not register yet that the control named, when it did (see
-/// [`window::create_or_missing`]).
+/// A dialog control made from its template item: its handle; or, with the creation's error, the
+/// unregistered system class the control named, if any (see [`window::create_or_missing`]).
 fn create_control(
     dialog: usize,
     item: &Item,
@@ -1164,8 +1157,8 @@ unsafe fn create_indirect(template: *const u8, request: Request, show: bool) -> 
     create(&mut reader, request, show)
 }
 
-/// The AorW pair's flag: the dialog and its procedure are the narrow caller's (what the A forms
-/// pass; any other bit, 1 among them, leaves them the wide caller's, as the dialog2 capture shows).
+/// The AorW pair's flag: the dialog and its procedure are the narrow caller's (the A forms pass
+/// it; any other bit, 1 included, leaves them the wide caller's, as the dialog2 capture shows).
 const DLG_ISANSI: u32 = 0x0002;
 
 /// CreateDialogIndirectParamW: the modeless dialog the template in the caller's memory describes.
@@ -1252,12 +1245,11 @@ pub unsafe extern "system" fn create_dialog_indirect_param_aorw(
 
 // --- Modal dialogs -------------------------------------------------------------------------------
 
-/// The modal loop over the dialog `dialog`, its owner `owner` disabled meanwhile: the calling
-/// thread's messages read and handed to IsDialogMessage (the others translated and dispatched)
-/// until EndDialog; the dialog shown the first time the queue is found empty (so a command the
-/// dialog posted itself in WM_INITDIALOG reaches it before it shows, as the dialog capture's
-/// does). WM_QUIT ends the loop and is posted again for the caller's own loop. The dialog is
-/// destroyed after it; EndDialog's result is the answer.
+/// The modal loop over `dialog`, `owner` disabled meanwhile: the thread's messages go to
+/// IsDialogMessage (the others translated and dispatched) until EndDialog; the dialog shows the
+/// first time the queue is empty (so a command it posted itself in WM_INITDIALOG arrives before it
+/// shows, as in the dialog capture). WM_QUIT ends the loop and is posted again for the caller's
+/// loop. The dialog is then destroyed; the answer is EndDialog's result.
 pub fn run_modal(dialog: usize, owner: usize) -> i32 {
     let disabled = owner != 0 && focus::is_window_enabled(owner) != 0;
     if disabled {
@@ -1480,9 +1472,9 @@ pub unsafe extern "system" fn dialog_box_indirect_param_aorw(
     unsafe { modal_indirect(template, request) }
 }
 
-/// EndDialog: the dialog's end asked for, `result` what its DialogBox answers; the modal loop ends
-/// once the message it is handling returns (a WM_NULL posted wakes a loop waiting for one). TRUE,
-/// or FALSE with 1400 for a handle naming no window, 1420 for a window that is no dialog.
+/// EndDialog: the dialog's end asked for, `result` its DialogBox's answer; the modal loop ends
+/// once the current message returns (a posted WM_NULL wakes a waiting loop). TRUE, or FALSE with
+/// 1400 for a handle naming no window, 1420 for a window that is no dialog.
 #[unsafe(export_name = "f2k_export_EndDialog")]
 pub extern "system" fn end_dialog(dialog: usize, result: i32) -> u32 {
     let Some(data) = answered(window::window_data(dialog)) else {
@@ -1513,14 +1505,14 @@ fn answers_directly(message: u32) -> bool {
     )
 }
 
-/// DefDlgProc's core, for a message of the narrow (`ansi`) or wide form: the dialog procedure
-/// called first (translated when it takes the other form); its nonzero answer handled the message
-/// (the answer itself for the messages that answer directly, DWL_MSGRESULT for the others). A
-/// message it left (FALSE) gets the dialog's default: WM_ERASEBKGND the client area in the
-/// WM_CTLCOLORDLG brush, WM_ACTIVATE the focus saved or brought back, WM_SETFOCUS the focus to the
-/// saved control or the first one, WM_CLOSE IDCANCEL posted, DM_GETDEFID and DM_SETDEFID the
-/// default button, WM_NEXTDLGCTL the focus moved, WM_GETFONT the dialog's font; the rest the
-/// default window procedure's. WM_NCDESTROY deletes the font the dialog manager made.
+/// DefDlgProc's core, for a narrow (`ansi`) or wide message: the dialog procedure first
+/// (translated when it takes the other form); a nonzero answer handled the message (that answer
+/// for the messages that answer directly, else DWL_MSGRESULT). On FALSE, the dialog's default:
+/// WM_ERASEBKGND fills the client area with the WM_CTLCOLORDLG brush, WM_ACTIVATE saves or
+/// restores the focus, WM_SETFOCUS goes to the saved control or the first, WM_CLOSE posts
+/// IDCANCEL, DM_GETDEFID and DM_SETDEFID the default button, WM_NEXTDLGCTL moves the focus,
+/// WM_GETFONT the dialog's font; the rest the default window procedure's. WM_NCDESTROY deletes the
+/// font the dialog manager made.
 fn default_dialog(dialog: usize, message: u32, wparam: u32, lparam: i32, ansi: bool) -> i32 {
     if let Some(proc) = procedure_for_messages(dialog).filter(|proc| proc.address != 0) {
         let answer = procedure::call(proc, ansi, dialog as u32, message, wparam, lparam);
@@ -1855,10 +1847,9 @@ pub fn next_group_item_any(parent: usize, from: usize) -> usize {
     children[next]
 }
 
-/// The focus moved to `control` by the dialog manager (DlgSetFocus): a control that keeps a
-/// selection (DLGC_HASSETSEL: an edit) has all its text selected first, as Windows 2000's dialog
-/// manager selects it, then the focus set, the control kept for the dialog's next activation, and
-/// the default push button's look moved with it.
+/// The focus moved to `control` by the dialog manager (DlgSetFocus): a DLGC_HASSETSEL control (an
+/// edit) has all its text selected first, as Windows 2000's does, then the focus set, the control
+/// kept for the next activation, and the default push button's look moved with it.
 pub fn set_dialog_focus(dialog: usize, control: usize) {
     if dialog_code(control, 0) & DLGC_HASSETSEL != 0 {
         let _ = message::send(control, crate::edit::EM_SETSEL, 0, -1);
@@ -2243,13 +2234,12 @@ pub extern "system" fn check_radio_button(dialog: usize, first: i32, last: i32, 
 
 // --- IsDialogMessage -----------------------------------------------------------------------------
 
-/// IsDialogMessage's core, for a message of the narrow (`ansi`) or wide form: a message for
-/// another window than the dialog and its controls is left (FALSE). The others are the dialog's:
-/// unless the control the key goes to wants it (WM_GETDLGCODE), Tab and Shift+Tab move the focus
-/// through the tab stops, the arrow keys through the group, Enter presses the push button with the
-/// focus or the default button (WM_COMMAND to the dialog, the button's id and handle; IDOK when
-/// the dialog has none), Esc presses IDCANCEL, and a character presses the control whose text has
-/// it as its mnemonic; any other message is translated and dispatched. TRUE.
+/// IsDialogMessage's core, for a narrow (`ansi`) or wide message: one for a window outside the
+/// dialog and its controls is left (FALSE). For the others, unless the key's control wants it
+/// (WM_GETDLGCODE), Tab and Shift+Tab move the focus through the tab stops, the arrows through the
+/// group, Enter presses the focused push button or the default one (WM_COMMAND to the dialog with
+/// its id and handle; IDOK when there is none), Esc presses IDCANCEL, and a character presses the
+/// control with that mnemonic; any other message is translated and dispatched. TRUE.
 pub fn is_dialog_message(dialog: usize, msg: &Msg, ansi: bool) -> bool {
     let target = msg.hwnd as usize;
     if dialog == 0 || (target != dialog && !is_descendant(dialog, target)) {
@@ -2349,11 +2339,10 @@ fn press(dialog: usize, id: u32, control: usize) {
 }
 
 /// IsDialogMessage's WM_CHAR and WM_SYSCHAR: whether the dialog handled the character (a control
-/// that wants characters gets them; Tab, Enter and Esc are the keys' own; a mnemonic presses the
-/// first control after the focus that has it, round the end and control parents' controls
-/// included: a push button's command sent to its parent, the focus left where it is; another
-/// button clicked, a static's next control focused, another control focused). A
-/// narrow (`ansi`) message's character is matched in its wide form.
+/// that wants characters gets them; Tab, Enter and Esc are the keys'; a mnemonic presses the first
+/// control after the focus that has it, round the end, control parents' controls included: a push
+/// button's command goes to its parent, the focus staying; another button is clicked; a static's
+/// next control, or any other control, is focused). A narrow (`ansi`) character is matched wide.
 fn character(dialog: usize, msg: &Msg, ansi: bool) -> bool {
     let code = dialog_code(msg.hwnd as usize, msg as *const Msg as usize);
     if msg.message == WM_CHAR {
@@ -2523,9 +2512,9 @@ mod tests {
         assert_eq!(text(0x8000_0000, true), "-2147483648");
     }
 
-    /// A DIALOG template reads back as written, its strings in place in the template, as long as
-    /// they are: a caption of 1,000 units and a control's title of 600; its face name copied. A
-    /// template that ends inside a string is cut short.
+    /// A DIALOG template reads back as written, its strings in place whatever their length (a
+    /// 1,000-unit caption, a 600-unit control title), its face name copied. A template ending
+    /// inside a string is cut short.
     #[test]
     fn templates_read_their_layouts() {
         let caption: std::vec::Vec<u16> = (0..1000u32).map(|i| 0x41 + (i % 26) as u16).collect();
@@ -2583,8 +2572,8 @@ mod tests {
     #[test]
     fn a_missing_control_class_fails_the_dialog_with_its_line() {
         use crate::imports::host::DEBUG_PRINTS;
-        // The dialog's own class, the test's (the system classes are registered once per
-        // process, in another test's thread's host window manager).
+        // The test's own dialog class (the system classes are registered once per process, in
+        // another test thread's host window manager).
         let class_name = register_plain_class("F2KDlgTest", DLGWINDOWEXTRA);
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
         // DIALOG: WS_POPUP, no font, menu or title, the class above; one MDIClient control (a
@@ -2623,9 +2612,9 @@ mod tests {
         assert_eq!(printed, [expected]);
     }
 
-    /// A template coordinate of 0x8000 is CW_USEDEFAULT: the marker goes to the window creation as
-    /// it is, not converted from dialog units (which would place the dialog tens of thousands of
-    /// pixels out). With both coordinates default, y keeps the second marker word as it is.
+    /// A template coordinate of 0x8000 is CW_USEDEFAULT and goes to the creation unconverted
+    /// (converted, the dialog would land tens of thousands of pixels out). With both default, y
+    /// keeps the second marker word.
     #[test]
     fn a_template_default_place_goes_to_the_creation_as_cw_usedefault() {
         use crate::class::SYSTEM_CLASSES_WANTED;
@@ -2783,9 +2772,9 @@ mod tests {
         );
     }
 
-    /// More dialogs than the process's old fixed table held (64): each one's WM_DESTROY and
-    /// WM_NCDESTROY reach its dialog procedure after the window is gone (as another thread's
-    /// window's do), its record found by the handle, and none is left after.
+    /// More dialogs than the old fixed table held (64): each one's WM_DESTROY and WM_NCDESTROY
+    /// reach its procedure after the window is gone (as another thread's window's do), the record
+    /// found by handle, and none left after.
     #[test]
     fn more_dialogs_than_a_fixed_table_held() {
         use std::cell::RefCell;
@@ -3061,9 +3050,8 @@ mod tests {
         class_name
     }
 
-    /// A dialog of three tab-stop controls (ids 1 to 3) of a class of the test's own, whose
-    /// procedure is the default window procedure's: the dialog and its controls. (The focus moves
-    /// below go to these rather than to buttons: a button's WM_SETFOCUS and WM_KILLFOCUS draw,
+    /// A dialog of three tab-stop controls (ids 1 to 3) of the test's own default-procedure class:
+    /// the dialog and its controls. (Not buttons: a button's WM_SETFOCUS and WM_KILLFOCUS draw,
     /// which the host stand-ins do not carry.)
     fn plain_control_dialog() -> (usize, [usize; 3]) {
         crate::class::SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
