@@ -273,14 +273,12 @@ impl Dispatcher {
         self.thread(thread).switch_in();
     }
 
-    /// The switching path's caller-side install: the selected thread takes the current slot, and
-    /// the processor is marked idle exactly when it is the idle thread with nothing schedulable
-    /// (a process's last thread hands the processor to the idle thread for its reap even with
-    /// threads ready: those keep their places, and a thread readied meanwhile competes with them
-    /// rather than taking the standby slot of an idle processor). The running thread's
-    /// quantum and user-copy attribution go back to its record and the selected thread's come out
-    /// of its own, masked: the clock charges the slot, and no tick may land between the two
-    /// halves. The Standby-to-Running state write is the swap's own effect.
+    /// The switch's install: the selected thread takes the current slot; the processor is idle
+    /// exactly when it is the idle thread with nothing schedulable (a process's last thread hands
+    /// over to the idle thread for its reap with threads still ready: they keep their places, and
+    /// one readied meanwhile queues among them instead of taking an idle processor). The quantum
+    /// and user-copy attribution move between the records and the slots masked: the clock charges
+    /// the slot, and no tick may land between the halves. The swap writes Standby to Running.
     ///
     /// Returns the selected thread's record's address, what the swap is handed.
     pub fn enter(&mut self, selected: ThreadId) -> *mut Thread {
@@ -470,11 +468,10 @@ impl Dispatcher {
         old
     }
 
-    /// Boost `thread` for a wake: the new priority is its base plus `increment`, applied only when
-    /// that exceeds its current priority, capped below the realtime band, and only while no decay
-    /// debt is outstanding and the thread runs below the realtime band. A boost that applies also
-    /// replenishes the quantum. The thread's disable-boost policy is deliberately not consulted
-    /// here — that gate belongs to the wait-exit path.
+    /// Boost `thread` for a wake: base plus `increment`, capped below the realtime band, applied
+    /// only when above the current priority, with no decay debt outstanding and the thread below
+    /// the realtime band; an applied boost replenishes the quantum. The disable-boost policy is the
+    /// wait-exit path's gate, not consulted here.
     pub fn boost(&mut self, thread: impl Into<ThreadId>, increment: i8) {
         let thread = thread.into();
         let record = self.thread_mut(thread);
@@ -673,12 +670,11 @@ impl Dispatcher {
         Some(thread) != self.idle_thread()
     }
 
-    /// The dispatch window's decision: consume a pending request — the tick's quantum end first,
-    /// else a standby arrival — and, when another thread should run, re-ready the running thread
-    /// (its displacement flag decides head vs tail) and return the switch target; none when the
-    /// running thread keeps the processor. The request is cleared before the quantum decision, and
-    /// the decision re-verifies the quantum, so a stale or mid-window re-armed request costs
-    /// nothing and survives for the next window.
+    /// The dispatch window's decision: consume a pending request (the tick's quantum end first,
+    /// else a standby arrival) and, when another thread should run, re-ready the running thread
+    /// (its displacement flag picks head or tail) and return the switch target; none when it keeps
+    /// the processor. The request is cleared before the quantum decision, which re-verifies the
+    /// quantum, so a stale request costs nothing and one re-armed mid-window survives.
     pub fn dispatch_target(&mut self) -> Option<ThreadId> {
         if slots().take_quantum_end() {
             self.quantum_end();
@@ -823,28 +819,25 @@ impl Dispatcher {
         self.select_next()
     }
 
-    /// Retire the running thread, the first half of its termination: mark its object signaled (the
-    /// thread's waiters observe the mark), satisfy every wait parked on the thread object, remove
-    /// it from its process's thread list, mark it Terminated and return the kernel-stack loan. It
-    /// keeps the current slot until the caller selects the next thread
-    /// ([`Dispatcher::select_next`]), so whatever signals in between — its process's object, when
-    /// it was the last thread — wakes waiters that same selection weighs.
+    /// Retire the running thread, the first half of its termination: signal its object, satisfy
+    /// the waits parked on it, leave its process's thread list, mark it Terminated and return the
+    /// kernel-stack loan. It keeps the current slot until the caller selects the next thread
+    /// ([`Dispatcher::select_next`]), so whatever signals in between (its process's object, for a
+    /// last thread) wakes waiters that same selection weighs.
     pub fn retire_current(&mut self) {
         let thread = self.current().expect("terminate without a running thread");
         self.retire(thread);
     }
 
-    /// Terminate `thread`, another thread than the running one (Windows 2000's
-    /// PspTerminateThreadByPointer): it runs its own exit, at its next window for a normal kernel
-    /// APC. Its queued APCs are discarded first (a suspend's included), then its exit APC is
-    /// queued — a no-op kernel half, `exit` its normal half, `status` its context — which breaks a
-    /// wait it may break with the exit increment; from then on it takes no APC. Then it is
-    /// force-resumed: a suspended thread runs on to its exit. A thread inside a critical region
-    /// keeps its wait and runs on to the region's end; one at the APC level (a short lock's holder
-    /// or waiter) runs on until it lowers; one that never ran delivers it at its startup, before
-    /// its first user instruction. The exit status travels in the APC: GetExitCodeThread reports
-    /// STILL_ACTIVE until the thread's own exit records it. False, with nothing changed, for a
-    /// thread already terminating — its exit APC queued, or its own exit running.
+    /// Terminate `thread`, not the running one (Windows 2000's PspTerminateThreadByPointer): it
+    /// runs its own exit, at its next normal kernel APC window. Its queued APCs are discarded (a
+    /// suspend's included), its exit APC queued (no-op kernel half, `exit` the normal half,
+    /// `status` the context, breaking a breakable wait with the exit increment), and from then on
+    /// it takes no APC; then it is force-resumed. A thread in a critical region runs on to the
+    /// region's end; one at the APC level (a short lock's holder or waiter) until it lowers; one
+    /// that never ran delivers it at startup, before its first user instruction. GetExitCodeThread
+    /// reports STILL_ACTIVE until the thread's own exit records the status. False, with nothing
+    /// changed, for a thread already terminating (exit APC queued, or its own exit running).
     ///
     /// # Panics
     ///
@@ -1004,17 +997,14 @@ pub(crate) fn set_test_ticks(ticks: u64) {
 }
 
 /// Deliver a pending dispatch request at a dispatch point: the interrupt exit (after the deferred
-/// work has run) and the service boundary. The window opens only below the dispatch level — a
-/// request armed inside an open window (the clock can preempt it) waits for the window's own lower.
-/// The decision itself runs at the dispatch level: it re-readies the running thread, and a clock
-/// interrupt landing in it must not drain or deliver on top of it. A delivered switch leaves the
-/// calling frames in place on the calling thread's kernel stack: the interrupted exit unwinds when
-/// the thread is next resumed, its state untouched.
+/// work) and the service boundary. The window opens only below the dispatch level (a request armed
+/// inside an open window waits for the window's own lower); the decision runs at the dispatch
+/// level, so a clock interrupt landing in it cannot drain or deliver on top of it. A switch leaves
+/// the calling frames on the thread's kernel stack, to unwind untouched when it is resumed.
 ///
-/// The same window delivers the running thread's pending kernel APCs — after the dispatch
-/// decision, mirroring the interrupt-exit order (the dispatch request outranks the APC request on
-/// the way down): the running thread's own when nothing switched, the resumed thread's when the
-/// switch came back to it.
+/// The window then delivers the running thread's pending kernel APCs, after the dispatch decision
+/// as on the interrupt exit (the dispatch request outranks the APC request on the way down): the
+/// running thread's own when nothing switched, the resumed thread's when the switch came back.
 #[cfg(target_arch = "x86")]
 pub fn deliver_pending() {
     if crate::level::dispatch_entry(switch_if_requested).is_none() {
@@ -1032,10 +1022,9 @@ pub fn deliver_pending() {
 fn switch_if_requested(dispatch: &mut At<Dispatch>) -> bool {
     let mut dispatcher = super::DISPATCHER.get(dispatch);
     let running = dispatcher.current();
-    // The idle thread takes its own decisions, in its loop (Windows 2000's KiIdleLoop swaps to the
-    // next thread itself): the drain, then the reap of an ended process, then the switch. Taken
-    // here instead, the switch would leave an ended process waiting for the processor to fall idle
-    // again. The standby thread stays where it is for the loop's next pass.
+    // The idle thread decides in its own loop (Windows 2000's KiIdleLoop swaps to the next thread
+    // itself): the drain, the reap of an ended process, then the switch; switching here would
+    // leave the ended process waiting for the next idle. The standby thread waits for that pass.
     if running.is_some() && running == dispatcher.idle_thread() {
         return false;
     }
@@ -1054,11 +1043,11 @@ fn switch_if_requested(dispatch: &mut At<Dispatch>) -> bool {
 }
 
 /// What a lower from the dispatch level or above to below it runs (Windows 2000's DISPATCH
-/// software interrupt, which fires as KeLowerIrql drops the level): the DPCs queued meanwhile,
-/// then, when the level reached runs with interrupts enabled, a dispatch decision requested
-/// meanwhile (a quantum a tick ended, a thread readied above the running one). A caller lowering
-/// to a masked level is not preemptible there: its own dispatch point takes the decision (the
-/// service boundary, a wait, an interrupt window). Kernel APCs wait for their own delivery points.
+/// software interrupt, fired as KeLowerIrql drops the level): the DPCs queued meanwhile, then, when
+/// the level reached runs with interrupts enabled, a dispatch decision requested meanwhile (a
+/// quantum a tick ended, a thread readied above the running one). A caller lowering to a masked
+/// level is not preemptible there: its own dispatch point decides (the service boundary, a wait, an
+/// interrupt window). Kernel APCs wait for their own delivery points.
 ///
 /// The work's own raises lower without coming back here: a switch is followed by another look, so
 /// what arrived while this thread was away is not left for the next interrupt.
@@ -1069,12 +1058,22 @@ pub fn dispatch_on_lower() {
         if !pcr.interrupts_enabled() || !pcr.threads.dispatch_requested() {
             return;
         }
-        #[cfg(target_arch = "x86")]
-        if crate::level::dispatch_entry(switch_if_requested) == Some(true) {
-            continue;
+        if !switched_on_request() {
+            return;
         }
-        return;
     }
+}
+
+/// The lower's dispatch decision: whether it switched (and so another look is due).
+#[cfg(target_arch = "x86")]
+fn switched_on_request() -> bool {
+    crate::level::dispatch_entry(switch_if_requested) == Some(true)
+}
+
+/// The host has no switch: a requested decision is left alone.
+#[cfg(not(target_arch = "x86"))]
+fn switched_on_request() -> bool {
+    false
 }
 
 /// Half the priority range: the saturation threshold and the value a saturated base reports as its
@@ -1091,11 +1090,7 @@ mod tests {
     use crate::sched::thread::{Thread, ThreadState};
     use crate::sched::{QUANTUM_RESET, QUANTUM_TICK};
 
-    // --- The rig ----------------------------------------------------------
-    //
-    // Threads and processes are kernel objects: they live at fixed addresses for as long as they
-    // are linked, so the rig leaks every object it creates (one-shot tests; the addresses never
-    // die).
+    // --- The rig: threads and processes live at fixed addresses while linked, so it leaks them.
 
     /// Run `t` as the processor's current thread.
     fn run(d: crate::sched::testkit::Disp, mut t: Rec<Thread>) {
