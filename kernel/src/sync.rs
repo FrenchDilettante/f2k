@@ -56,6 +56,8 @@ use crate::sched::event::{Event, EventKind};
 #[cfg_attr(target_arch = "x86", allow(dead_code))]
 pub mod spin;
 
+pub(crate) mod field;
+
 /// A value set once, at boot, then read freely: `get` hands out `&T` for the kernel's lifetime.
 ///
 /// Setting it twice panics, and so does reading it before it is set: both are boot-order bugs.
@@ -114,8 +116,9 @@ impl<T> InitOnce<T> {
             SET,
             "a set-once value read before it was set"
         );
-        // SAFETY: the state reads SET, so the value was written and is never written again.
-        unsafe { (*self.value.get()).assume_init_ref() }
+        // SAFETY: the state reads SET, so the value was written and is never written again (a
+        // `MaybeUninit<T>` is laid out as a `T`).
+        unsafe { &*self.value.get().cast::<T>() }
     }
 
     /// Whether the value is set: [`InitOnce::get`] then answers.
@@ -353,25 +356,27 @@ impl<T> ShortLock<T> {
     /// `lock` is valid for writes and aligned; its previous contents are overwritten, not dropped.
     /// `build` is as [`ShortLock::in_place`] requires.
     pub unsafe fn write_in_place(lock: *mut Self, build: unsafe fn(*mut T)) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field but the value is written, and the value is
-        // left to `build`, which the first acquisition runs before any guard reads it. The naming
-        // at the end reads the lock through a shared reference once every field is written (the
-        // value is a `MaybeUninit`, valid uninitialized).
-        unsafe {
-            addr_of_mut!((*lock).count).write(AtomicI32::new(1));
-            addr_of_mut!((*lock).contention).write(AtomicU32::new(0));
-            addr_of_mut!((*lock).owner).write(AtomicU32::new(0));
-            addr_of_mut!((*lock).event).write(UnsafeCell::new(Event::new(
-                EventKind::Synchronization,
-                false,
-            )));
-            addr_of_mut!((*lock).named).write(AtomicU8::new(EMPTY));
-            addr_of_mut!((*lock).build).write(UnsafeCell::new(Some(build)));
-            // Named here, at the lock's final address, as ExInitializeFastMutex initializes its
-            // event: no waiter or release need do it later.
-            (*lock).name_event();
-        }
+        use field::field_ptr;
+        let event = Event::new(EventKind::Synchronization, false);
+        // SAFETY: (each write) the caller's contract; every field but the value is written, at its
+        // offset in the lock, and the value is left to `build`, which the first acquisition runs
+        // before any guard reads it.
+        unsafe { field_ptr!(lock, Self, count).write(AtomicI32::new(1)) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(lock, Self, contention).write(AtomicU32::new(0)) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(lock, Self, owner).write(AtomicU32::new(0)) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(lock, Self, event).write(UnsafeCell::new(event)) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(lock, Self, named).write(AtomicU8::new(EMPTY)) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(lock, Self, build).write(UnsafeCell::new(Some(build))) };
+        // Named here, at the lock's final address, as ExInitializeFastMutex initializes its event:
+        // no waiter or release need do it later.
+        // SAFETY: every field is written (the value is a `MaybeUninit`, valid uninitialized), so
+        // the lock may be read through a shared reference.
+        unsafe { (*lock).name_event() };
     }
 
     /// Take the lock: raise to the APC level, then take it, waiting while another thread holds it.
@@ -403,10 +408,10 @@ impl<T> ShortLock<T> {
         // SAFETY: this thread holds the lock now (see the `Sync` impl), so this is the only
         // reference to the build slot and the value; a pending build writes the value here, the
         // build `in_place`'s caller vouched for, before any guard reads it.
-        unsafe {
-            if let Some(write) = (*self.build.get()).take() {
-                write((*self.value.get()).as_mut_ptr());
-            }
+        let build = unsafe { (*self.build.get()).take() };
+        if let Some(write) = build {
+            // SAFETY: as above: the build writes the value's own storage, held by this thread.
+            unsafe { write(self.value.get().cast::<T>()) };
         }
     }
 
@@ -591,14 +596,14 @@ impl<T> Deref for ShortGuard<'_, T> {
     fn deref(&self) -> &T {
         // SAFETY: the guard's thread holds the lock (see the `Sync` impl), and the guard's borrows
         // tie the reference to it; the acquisition built the value if a build was pending.
-        unsafe { (*self.lock.value.get()).assume_init_ref() }
+        unsafe { &*self.lock.value.get().cast::<T>() }
     }
 }
 
 impl<T> DerefMut for ShortGuard<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
         // SAFETY: as in `deref`; `&mut self` makes this the only reference through the guard.
-        unsafe { (*self.lock.value.get()).assume_init_mut() }
+        unsafe { &mut *self.lock.value.get().cast::<T>() }
     }
 }
 

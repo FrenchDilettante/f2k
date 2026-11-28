@@ -17,9 +17,9 @@ pub fn write() {
 
 /// `cpuid` at `leaf`.
 fn cpuid(leaf: u32) -> CpuidResult {
-    // `cpuid` reads no memory and has no effect beyond its registers: every processor F2K
-    // boots has it (the floating-point unit's check reads it first).
     #[allow(unused_unsafe)]
+    // SAFETY: `cpuid` reads no memory and has no effect beyond its registers: every processor F2K
+    // boots has it (the floating-point unit's check reads it first).
     unsafe {
         __cpuid(leaf)
     }

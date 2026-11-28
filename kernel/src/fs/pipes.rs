@@ -254,9 +254,9 @@ mod target {
     /// lets the wait through, to call again.
     struct Signals([[UnsafeCell<Event>; ROLES]; PIPES]);
 
-    // SAFETY: an event is reached only by its address, inside the wait discipline (which runs at
-    // the dispatch level, serialized on one processor), and named once ([`name_signals`]), under
-    // the pool's lock, before anything can wait on it.
+    // SAFETY: an event is reached only by its address, inside the wait discipline (the
+    // dispatcher's, under its lock, which serializes every processor's reach), and named once
+    // ([`name_signals`]), under the pool's lock, before anything can wait on it.
     unsafe impl Sync for Signals {}
 
     static SIGNALS: Signals = Signals(
@@ -268,9 +268,7 @@ mod target {
     /// formed, as the dispatcher may be walking its waiters.
     fn signal(instance: u16, waiter: Waiter) -> WaitableId {
         let cell = &SIGNALS.0[usize::from(instance)][waiter.0];
-        // SAFETY: a projection inside the static's cell: it computes the header's address and
-        // reads nothing.
-        let header: *mut Waitable = unsafe { core::ptr::addr_of_mut!((*cell.get()).waitable) };
+        let header: *mut Waitable = crate::sync::field::field_ptr!(cell.get(), Event, waitable);
         WaitableId::Embedded(NonNull::new(header).expect("a static is not null"))
     }
 

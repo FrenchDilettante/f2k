@@ -248,7 +248,7 @@ pub fn create(
     // The startup ladder: the stub calls the system routine (the startup's deliveries), then
     // enters ring 3 in the creator's context.
     let params = crate::sched::startup::StartParams {
-        system_routine: user_thread_startup as u32,
+        system_routine: user_thread_startup as *const () as usize as u32,
         start_routine: user.eip,
         start_context: 0,
         user: Some(user),
@@ -737,7 +737,7 @@ pub fn start_main_thread(process: &Process, user: crate::sched::startup::UserSta
         .main_thread()
         .expect("a started process has its main thread");
     let params = crate::sched::startup::StartParams {
-        system_routine: user_thread_startup as u32,
+        system_routine: user_thread_startup as *const () as usize as u32,
         start_routine: user.eip,
         start_context: 0,
         user: Some(user),

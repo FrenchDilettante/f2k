@@ -129,7 +129,12 @@ pub fn floating_save(image: &FxSaveArea) -> FloatingSaveArea {
         tag_word |= tag << (2 * physical);
     }
     let mut register_area = [0u8; 80];
-    for (slot, value) in register_area.chunks_exact_mut(10).zip(&image.st) {
+    for (slot, value) in register_area
+        .as_chunks_mut::<10>()
+        .0
+        .iter_mut()
+        .zip(&image.st)
+    {
         slot.copy_from_slice(&value[..10]);
     }
     FloatingSaveArea {
@@ -166,7 +171,7 @@ pub fn float_into_image(image: &mut FxSaveArea, float: &FloatingSaveArea) {
     for (register, value) in image
         .st
         .iter_mut()
-        .zip(float.register_area.chunks_exact(10))
+        .zip(float.register_area.as_chunks::<10>().0)
     {
         register[..10].copy_from_slice(value);
         register[10..].fill(0);

@@ -77,13 +77,12 @@ impl ProcessorTables {
         // SAFETY: the swap above makes this the one hand-out, and nothing else forms a reference
         // to the tables (see the `Sync` impl): these are the only references, and the processor
         // does not read the tables until they are loaded, after the build.
-        unsafe {
-            TablesToBuild {
-                gdt: &mut *self.gdt.get(),
-                tss: &mut *self.tss.get(),
-                idt: &mut *self.idt.get(),
-            }
-        }
+        let gdt = unsafe { &mut *self.gdt.get() };
+        // SAFETY: as above.
+        let tss = unsafe { &mut *self.tss.get() };
+        // SAFETY: as above.
+        let idt = unsafe { &mut *self.idt.get() };
+        TablesToBuild { gdt, tss, idt }
     }
 
     /// Make `top` the ring-0 stack the next entry from ring 3 starts at (the TSS's `esp0`): a
@@ -95,10 +94,11 @@ impl ProcessorTables {
         top: u32,
         _dispatch: &mut crate::level::At<crate::level::Dispatch>,
     ) {
+        let esp0 = crate::sync::field::field_ptr!(self.tss.get(), gdt::TaskStateSegment, esp0);
         // SAFETY: one aligned word of the loaded TSS, which the processor reads only on a gate
         // entry from ring 3, never during this store (the dispatch level holds the switch off and
         // the running code is in ring 0); no reference to the TSS exists past the build.
-        unsafe { (&raw mut (*self.tss.get()).esp0).write_volatile(top) }
+        unsafe { esp0.write_volatile(top) }
     }
 
     /// The GDT's address, to read it once loaded.
@@ -156,10 +156,9 @@ impl DescriptorTablePointer {
 pub unsafe fn init() {
     let tables = crate::pcr::pcr().tables.build();
     // SAFETY: the caller's contract; the tables are the control region's, a static.
-    unsafe {
-        gdt::init(tables.gdt, tables.tss);
-        idt::init(tables.idt);
-    }
+    unsafe { gdt::init(tables.gdt, tables.tss) };
+    // SAFETY: as above.
+    unsafe { idt::init(tables.idt) };
 }
 
 /// Reset the processor without a device's help: an empty IDT loaded, then an exception, which
@@ -173,7 +172,7 @@ pub fn triple_fault() -> ! {
     // follows faults past every vector until the processor shuts down; no memory is touched but
     // the pointer, read from this frame.
     unsafe {
-        core::arch::asm!("cli", "lidt [{}]", "int3", in(reg) &empty, options(noreturn));
+        core::arch::asm!("cli", "lidt [{}]", "int3", in(reg) &raw const empty, options(noreturn));
     }
 }
 

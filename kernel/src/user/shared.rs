@@ -62,17 +62,21 @@ pub fn constant_fields() -> KUserSharedData {
 #[cfg(target_arch = "x86")]
 static FRAME: crate::sync::InitOnce<crate::mem::phys::PhysAddr> = crate::sync::InitOnce::new();
 
-/// The page, through the kernel's own mapping, lent to `write`: the one way the kernel reaches it.
-/// Its writers never overlap: [`init`] runs before the clock's first tick, the clock interrupt
-/// writes it ([`update`]), and NtSetSystemTime writes it with interrupts masked
-/// ([`set_system_time`]).
+/// The page through the kernel's own mapping, once [`init`] has made it: clock-level state, so
+/// its writers (the clock interrupt's [`update`], NtSetSystemTime's [`set_system_time`]) take it
+/// in turn under the cell's lock, on whichever processors they run.
 #[cfg(target_arch = "x86")]
-fn with_page<R>(write: impl FnOnce(&mut KUserSharedData) -> R) -> R {
-    // SAFETY: KERNEL_ADDRESS maps the page's frame for the kernel's whole life (`init` maps it
-    // before any writer runs), page-aligned and larger than the structure; no two writers overlap
-    // (above), so the borrow is exclusive for the call. User mode reads the frame only through its
-    // own read-only mapping, which the volatile stores publish to.
-    write(unsafe { &mut *(KERNEL_ADDRESS as *mut KUserSharedData) })
+static PAGE: crate::level::LevelCell<crate::level::Clock, Option<&'static mut KUserSharedData>> =
+    crate::level::LevelCell::new(None);
+
+/// The page, lent to `write` under [`PAGE`]'s lock: the one way the kernel reaches it.
+#[cfg(target_arch = "x86")]
+fn with_page<R>(
+    at_clock: &mut crate::level::At<crate::level::Clock>,
+    write: impl FnOnce(&mut KUserSharedData) -> R,
+) -> R {
+    let mut page = PAGE.get(at_clock);
+    write(page.as_mut().expect("the shared data page is made at boot"))
 }
 
 /// Make the page, before any process and before the clock's first tick: the kernel's frame, mapped
@@ -84,14 +88,20 @@ pub fn init(boot_filetime: u64) {
     crate::mem::paging::init_frame(frame, 0, constant_fields().as_bytes());
     crate::mem::paging::map_kernel_page(KERNEL_ADDRESS, frame);
     FRAME.set(frame);
-    with_page(|page| page.system_time.store(boot_filetime));
+    // SAFETY: KERNEL_ADDRESS maps the page's frame from here for the kernel's whole life,
+    // page-aligned and larger than the structure, and this is the one reference the kernel makes
+    // to it, kept in `PAGE`. User mode reads the frame only through its own read-only mapping,
+    // which the volatile stores publish to.
+    let page = unsafe { &mut *(KERNEL_ADDRESS as *mut KUserSharedData) };
+    page.system_time.store(boot_filetime);
+    crate::level::raised::<crate::level::Clock, _>(|at_clock| *PAGE.get(at_clock) = Some(page));
 }
 
-/// The system time written now (NtSetSystemTime's, `crate::time::set_system_filetime`), with
-/// interrupts masked: the clock interrupt is the page's other writer.
+/// The system time written now (NtSetSystemTime's, `crate::time::set_system_filetime`), at the
+/// clock level: the clock interrupt is the page's other writer.
 #[cfg(target_arch = "x86")]
-pub fn set_system_time(value: u64) {
-    with_page(|page| page.system_time.store(value));
+pub fn set_system_time(at_clock: &mut crate::level::At<crate::level::Clock>, value: u64) {
+    with_page(at_clock, |page| page.system_time.store(value));
 }
 
 /// The clock interrupt's update: the interrupt time on every interrupt; the system time (the boot's
@@ -102,11 +112,11 @@ pub fn update(
     interrupt_time: u64,
     full_tick: Option<(u64, u64)>,
 ) {
-    with_page(|page| {
+    let boot = full_tick.map(|_| crate::time::boot_filetime_at(at_clock));
+    with_page(at_clock, |page| {
         page.interrupt_time.store(interrupt_time);
-        if let Some((system_time, tick_count)) = full_tick {
-            page.system_time
-                .store(crate::time::boot_filetime_at(at_clock) + system_time);
+        if let (Some((system_time, tick_count)), Some(boot)) = (full_tick, boot) {
+            page.system_time.store(boot + system_time);
             rtl::shared_data::publish(&mut page.tick_count_low, tick_count as u32);
         }
     });

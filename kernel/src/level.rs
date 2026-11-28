@@ -419,12 +419,12 @@ impl<L: NoPreempt, T> LevelCell<L, T> {
         // the `Sync` impl), so this is the only reference to the build slot. A cell with no build
         // pending holds a value (`new`'s, or an earlier build's); one with a build pending gets
         // its value here, from the build `in_place`'s caller vouched for, before it is read.
-        unsafe {
-            let build = &mut *self.build.get();
-            if let Some(write) = *build {
-                write((*self.value.get()).as_mut_ptr());
-                *build = None;
-            }
+        let build = unsafe { &mut *self.build.get() };
+        if let Some(write) = *build {
+            // SAFETY: the build `in_place`'s caller vouched for, on the cell's own storage (a
+            // `MaybeUninit<T>` is laid out as a `T`), reached by no one else under the lock.
+            unsafe { write(self.value.get().cast::<T>()) };
+            *build = None;
         }
         Held { cell: self, at }
     }
@@ -475,11 +475,12 @@ impl<L: NoPreempt, T> LevelCell<L, T> {
         // SAFETY: the box's storage is valid for writes and aligned. The value stays uninitialized
         // (a `MaybeUninit`, valid so) with its build pending, the lock is written free, and the
         // marker takes no bytes, so the cell is whole once the two are written.
-        unsafe {
-            core::ptr::addr_of_mut!((*at).lock).write(SpinLock::new());
-            core::ptr::addr_of_mut!((*at).build).write(UnsafeCell::new(Some(build)));
-            cell.assume_init()
-        }
+        unsafe { crate::sync::field::field_ptr!(at, Self, lock).write(SpinLock::new()) };
+        let pending = UnsafeCell::new(Some(build));
+        // SAFETY: as above.
+        unsafe { crate::sync::field::field_ptr!(at, Self, build).write(pending) };
+        // SAFETY: as above: both written.
+        unsafe { cell.assume_init() }
     }
 
     /// The value's address, built if it was not yet: for a host test's rig, which reaches the
@@ -513,10 +514,9 @@ impl<'a, L: NoPreempt, T> Held<'a, L, T> {
         // SAFETY: `get` took the lock on this processor and no reference the guard handed out
         // outlives it (they borrow the guard, consumed here). The token's borrow is moved out of
         // the guard, which is not dropped, so it is the only copy.
-        unsafe {
-            this.cell.lock.release_from_dpc_level_raw();
-            core::ptr::read(&this.at)
-        }
+        unsafe { this.cell.lock.release_from_dpc_level_raw() };
+        // SAFETY: as above: the guard is never dropped, so the moved-out borrow is the only copy.
+        unsafe { (&raw const this.at).read() }
     }
 
     /// End the guard with the cell's lock still held, and hand back the token: the context
@@ -532,7 +532,7 @@ impl<'a, L: NoPreempt, T> Held<'a, L, T> {
     pub(crate) unsafe fn hand_over(self) -> &'a mut At<L> {
         let this = core::mem::ManuallyDrop::new(self);
         // SAFETY: as in `release`: the token's borrow is moved out of a guard that is not dropped.
-        unsafe { core::ptr::read(&this.at) }
+        unsafe { (&raw const this.at).read() }
     }
 }
 
@@ -543,7 +543,7 @@ impl<L: NoPreempt, T> Deref for Held<'_, L, T> {
     fn deref(&self) -> &T {
         // SAFETY: the guard holds the cell's lock with its token (see `get`), and `get` left the
         // value built; the reference lives no longer than the guard.
-        unsafe { (*self.cell.value.get()).assume_init_ref() }
+        unsafe { &*self.cell.value.get().cast::<T>() }
     }
 }
 
@@ -551,7 +551,7 @@ impl<L: NoPreempt, T> DerefMut for Held<'_, L, T> {
     #[inline]
     fn deref_mut(&mut self) -> &mut T {
         // SAFETY: as in `deref`, and the guard is borrowed mutably for the reference's life.
-        unsafe { (*self.cell.value.get()).assume_init_mut() }
+        unsafe { &mut *self.cell.value.get().cast::<T>() }
     }
 }
 

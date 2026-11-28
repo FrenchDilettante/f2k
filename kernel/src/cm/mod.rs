@@ -697,7 +697,7 @@ impl Registry {
         }
         // The digits, then the NUL, in UTF-16LE.
         let mut data = [0u8; 22];
-        for (pair, &digit) in data.chunks_exact_mut(2).zip(&digits[at..]) {
+        for (pair, &digit) in data.as_chunks_mut::<2>().0.iter_mut().zip(&digits[at..]) {
             pair[0] = digit;
         }
         let length = (digits.len() - at + 1) * 2;
@@ -722,10 +722,10 @@ impl Registry {
         if value.kind != REG_SZ {
             return None;
         }
-        let units = value
-            .data
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        let (pairs, _) = value.data.as_chunks::<2>();
+        let units = pairs
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
             .take_while(|&unit| unit != 0);
         let mut number: Option<u32> = None;
         for unit in units {
@@ -1235,7 +1235,7 @@ impl Registry {
 
 /// `units` as their little-endian bytes into `out` (twice their length).
 pub fn put_units(out: &mut [u8], units: &[u16]) {
-    for (pair, &unit) in out.chunks_exact_mut(2).zip(units) {
+    for (pair, &unit) in out.as_chunks_mut::<2>().0.iter_mut().zip(units) {
         pair.copy_from_slice(&unit.to_le_bytes());
     }
 }

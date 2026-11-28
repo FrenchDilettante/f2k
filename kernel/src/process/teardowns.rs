@@ -62,9 +62,7 @@ impl ReapSignal {
         if NAMED.load(Ordering::Acquire) != SET {
             self.name();
         }
-        // SAFETY: a projection inside the static's own cell: it computes the header's address and
-        // reads nothing.
-        let header: *mut Waitable = unsafe { core::ptr::addr_of_mut!((*self.0.get()).waitable) };
+        let header: *mut Waitable = crate::sync::field::field_ptr!(self.0.get(), Event, waitable);
         WaitableId::Embedded(NonNull::new(header).expect("a static is not null"))
     }
 

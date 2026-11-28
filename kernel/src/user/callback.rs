@@ -207,11 +207,16 @@ mod target {
 
     /// The assembly's call-out, on its way to user mode: `frame` becomes the innermost callback,
     /// and the stack top moves to `top`.
-    extern "C" fn callback_enter(frame: *mut CallbackFrame, top: u32) {
+    ///
+    /// # Safety
+    ///
+    /// `frame` is the issuer's frame (`f2k_call_user_mode`'s), on the running thread's kernel stack
+    /// above the assembly's, live until the callback returns, and nothing else reaches it
+    /// meanwhile.
+    unsafe extern "C" fn callback_enter(frame: *mut CallbackFrame, top: u32) {
         raised::<Dispatch, _>(|dispatch| {
             let mut words = stacks(dispatch);
-            // SAFETY: the issuer's frame, on this kernel stack above the assembly's, live until the
-            // callback returns; nothing else reaches it meanwhile.
+            // SAFETY: the caller's contract.
             let frame_ref = unsafe { &mut *frame };
             debug_assert_eq!(
                 top,
@@ -282,12 +287,10 @@ mod target {
         // built the frame right under the level's stack top and the four segment words under it;
         // they stay put while the thread runs above them. Read by value: the frame's own borrow is
         // its service's.
-        let mut image = unsafe {
-            EntryImage {
-                segments: core::ptr::read((at - 16) as *const [u32; 4]),
-                frame: core::ptr::read(at as *const TrapFrame),
-            }
-        };
+        let segments = unsafe { core::ptr::read((at - 16) as *const [u32; 4]) };
+        // SAFETY: as above.
+        let frame = unsafe { core::ptr::read(at as *const TrapFrame) };
+        let mut image = EntryImage { segments, frame };
         assert_eq!(
             image.frame.cs & 3,
             3,
@@ -381,7 +384,12 @@ mod target {
     /// NtCallbackReturn's pop, for the innermost callback: the output block recorded, the issuing
     /// level's stack top back, and the issuer resumed. With STATUS_CALLBACK_POP_STACK, the issuing
     /// level's return to user mode resumes the caller's context (`current`, its segments under it).
-    pub(super) fn pop(
+    ///
+    /// # Safety
+    ///
+    /// `current` is the running service's trap frame, as its gate built it, with the four segment
+    /// words the stub saved under it.
+    pub(super) unsafe fn pop(
         current: *const TrapFrame,
         output: u32,
         length: u32,
@@ -397,8 +405,9 @@ mod target {
         frame.length = length;
         if status == STATUS_CALLBACK_POP_STACK.0 {
             let issuing = trap_frame_below(frame.initial_stack) - 16;
-            // SAFETY: both images are the gates' (frame and saved segments), on this kernel stack;
-            // the issuing level's is not running, and the issuer that resumes reads it afresh.
+            // SAFETY: both images are the gates' (frame and saved segments: `current`'s by the
+            // caller's contract), on this kernel stack; the issuing level's is not running, and
+            // the issuer that resumes reads it afresh.
             unsafe {
                 core::ptr::copy_nonoverlapping(
                     (current as u32 - 16) as *const EntryImage,
@@ -489,7 +498,9 @@ pub fn callback_return(
     #[cfg(target_arch = "x86")]
     {
         let current: *const TrapFrame = call.frame();
-        Err(target::pop(current, output.raw(), length, status))
+        // SAFETY: the call's frame is the gate's, built by the system-service stub with the
+        // caller's segments under it.
+        Err(unsafe { target::pop(current, output.raw(), length, status) })
     }
     #[cfg(not(target_arch = "x86"))]
     {

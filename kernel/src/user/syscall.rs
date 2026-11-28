@@ -244,10 +244,14 @@ pub fn copy_fixup(eip: u32) -> Option<u32> {
 }
 
 /// Copy `len` bytes between kernel and user memory through the fault-tolerant routine.
+///
+/// # Safety
+///
+/// One side is a kernel buffer valid for `len` bytes (for writes, if it is `dst`); the other passed
+/// [`probe_user_range`].
 #[cfg(target_arch = "x86")]
-fn user_copy(dst: *mut u8, src: *const u8, len: usize) -> Result<(), NtStatus> {
-    // SAFETY: one side is the caller's kernel buffer; the other passed the user probe, and a fault
-    // on it resumes at the routine's fixup.
+unsafe fn user_copy(dst: *mut u8, src: *const u8, len: usize) -> Result<(), NtStatus> {
+    // SAFETY: the caller's contract; a fault on the user side resumes at the routine's fixup.
     let remaining = unsafe { f2k_user_copy(dst, src, len) };
     if remaining == 0 {
         Ok(())
@@ -262,7 +266,8 @@ pub fn read_user(pointer: u32, bytes: &mut [u8]) -> Result<(), NtStatus> {
     probe_user_range(pointer, bytes.len() as u32)?;
     #[cfg(target_arch = "x86")]
     {
-        user_copy(bytes.as_mut_ptr(), pointer as *const u8, bytes.len())
+        // SAFETY: `bytes` is the caller's buffer, and the user range passed the probe above.
+        unsafe { user_copy(bytes.as_mut_ptr(), pointer as *const u8, bytes.len()) }
     }
     #[cfg(not(target_arch = "x86"))]
     {
@@ -276,7 +281,8 @@ pub fn write_user(pointer: u32, bytes: &[u8]) -> Result<(), NtStatus> {
     probe_user_range(pointer, bytes.len() as u32)?;
     #[cfg(target_arch = "x86")]
     {
-        user_copy(pointer as *mut u8, bytes.as_ptr(), bytes.len())
+        // SAFETY: `bytes` is the caller's buffer, and the user range passed the probe above.
+        unsafe { user_copy(pointer as *mut u8, bytes.as_ptr(), bytes.len()) }
     }
     #[cfg(not(target_arch = "x86"))]
     {
@@ -410,21 +416,24 @@ pub mod host {
     }
 }
 
-/// Copy `length` bytes of arguments from user memory into `out`.
-///
-/// # Safety
-///
-/// The range must have passed [`probe_user_range`]; a fault on an unmapped page is attributed to
-/// the user process.
+/// Copy `length` bytes of arguments from user memory into `out`, once the range passes
+/// [`probe_user_range`]; a fault on an unmapped page is attributed to the user process.
 #[cfg(target_arch = "x86")]
-fn copy_user_args(pointer: u32, length: u32, out: &mut [u32; MAX_ARG_BYTES / 4]) {
-    // SAFETY: see contract above; the flag makes a fault on a bad pointer end the process rather
-    // than halt the kernel mid-copy.
-    with_user_attribution(|| unsafe {
+fn copy_user_args(
+    pointer: u32,
+    length: u32,
+    out: &mut [u32; MAX_ARG_BYTES / 4],
+) -> Result<(), NtStatus> {
+    probe_user_range(pointer, length)?;
+    with_user_attribution(|| {
         for (i, slot) in out.iter_mut().enumerate().take(length as usize / 4) {
-            *slot = core::ptr::read_volatile((pointer + 4 * i as u32) as *const u32);
+            let at = (pointer + 4 * i as u32) as *const u32;
+            // SAFETY: a word of the range the probe above found in user space; the flag makes a
+            // fault on an unmapped page end the process rather than halt the kernel mid-copy.
+            *slot = unsafe { core::ptr::read_volatile(at) };
         }
     });
+    Ok(())
 }
 
 /// Dispatcher, called by the gate stub with the frame it built: 0 once the service ran, or, for a
@@ -554,10 +563,8 @@ fn serve(frame: &mut TrapFrame, passive: &mut At<Passive>) -> Result<(), NtStatu
         crate::win32k::region::run_batch();
     }
 
-    probe_user_range(frame.edx, arg_bytes)?;
-
     let mut args = [0u32; MAX_ARG_BYTES / 4];
-    copy_user_args(frame.edx, arg_bytes, &mut args);
+    copy_user_args(frame.edx, arg_bytes, &mut args)?;
     #[cfg(feature = "callback-smoke")]
     if super::callback::smoke::claims(frame.eax, &args) {
         super::callback::smoke::service(frame, &args, passive);

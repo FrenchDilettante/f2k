@@ -124,7 +124,7 @@ fn unicode_string(length: u32, maximum: u32, buffer: u32) -> UnicodeString<u32> 
 /// Code page 1252 text into UTF-16 (little-endian) in `out`: the bytes written.
 pub fn widen(text: &[u8], out: &mut [u8]) -> usize {
     let mut written = 0;
-    for (&byte, unit) in text.iter().zip(out.chunks_exact_mut(2)) {
+    for (&byte, unit) in text.iter().zip(out.as_chunks_mut::<2>().0) {
         unit.copy_from_slice(&MB_TO_WC[byte as usize].to_le_bytes());
         written += 2;
     }

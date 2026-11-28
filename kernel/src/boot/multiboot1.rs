@@ -183,7 +183,7 @@ fn modules(window: &impl PhysicalWindow, info: InfoBytes) -> ArrayVec<BootModule
     };
     let len = (count as usize).min(MODULE_LIMIT) * MODULE_RECORD;
     window.read(addr, len, |list| {
-        for record in list.chunks_exact(MODULE_RECORD) {
+        for record in list.as_chunks::<MODULE_RECORD>().0 {
             let field = |offset| u32::read_from(record, offset).unwrap_or(0);
             let line = window.read(field(8), MODULE_LINE_LIMIT, BootRecord::text);
             modules.push(BootModule {

@@ -64,7 +64,11 @@ impl SavedSegments {
     pub(crate) unsafe fn below<T>(frame: &T) -> &SavedSegments {
         // SAFETY: per the contract, the stub stored the four words directly below the frame, on
         // the same stack, which outlives the frame's borrow.
-        unsafe { &*core::ptr::from_ref(frame).cast::<SavedSegments>().sub(1) }
+        unsafe {
+            &*core::ptr::from_ref(frame)
+                .cast::<SavedSegments>()
+                .wrapping_sub(1)
+        }
     }
 }
 
@@ -195,7 +199,7 @@ pub unsafe fn init(idt: &mut Idt) {
     // SAFETY: the caller's contract: ring 0, interrupts disabled, and the table stays where the
     // pointer names it, each vector it registers a stub of this file's or the syscall gate.
     unsafe {
-        core::arch::asm!("lidt [{}]", in(reg) &idtr, options(readonly, nostack, preserves_flags));
+        core::arch::asm!("lidt [{}]", in(reg) &raw const idtr, options(readonly, nostack, preserves_flags));
     }
 }
 
@@ -339,9 +343,10 @@ fn resolve_or_end(frame: &mut ExceptionFrame) {
     if from_user {
         let status = user_fault_status(frame, raised);
         let vector = frame.vector;
-        // SAFETY: a ring-3 exception frame carries the ring-3 tail: it has the syscall frame's
-        // shape, word for word.
-        let trap = unsafe { &mut *(frame as *mut ExceptionFrame as *mut crate::user::TrapFrame) };
+        let trap = core::ptr::from_mut(frame).cast::<crate::user::TrapFrame>();
+        // SAFETY: a ring-3 exception frame (only the stubs build one, see the type) carries the
+        // ring-3 tail: it has the syscall frame's shape, word for word.
+        let trap = unsafe { &mut *trap };
         if crate::user::seh::dispatch_fault(trap, vector, status, cr2) {
             return;
         }
@@ -492,8 +497,9 @@ fn ring3_tail(frame: &ExceptionFrame) -> Option<(u32, u32)> {
     }
     // SAFETY: the frame's CS carries RPL 3, so the CPU changed privilege on entry and pushed the
     // user ESP and SS above the common frame on the TSS stack: the words `Ring3ExceptionFrame`
-    // reads past `ExceptionFrame` are part of this exception's frame.
-    let ring3 = unsafe { &*(core::ptr::addr_of!(*frame) as *const Ring3ExceptionFrame) };
+    // reads past `ExceptionFrame` are part of this exception's frame (only the stubs build an
+    // `ExceptionFrame`, in place on that stack: its fields are private and it is never copied).
+    let ring3 = unsafe { &*core::ptr::from_ref(frame).cast::<Ring3ExceptionFrame>() };
     Some((ring3.user_esp, ring3.user_ss))
 }
 

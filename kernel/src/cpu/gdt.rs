@@ -268,7 +268,7 @@ pub unsafe fn init(gdt: &mut Gdt, tss: &mut TaskStateSegment) {
             "push {scratch}",
             "retf",
             "2:",
-            gdtr = in(reg) &gdtr,
+            gdtr = in(reg) &raw const gdtr,
             data = in(reg) KERNEL_DATA_SELECTOR as u32,
             code = const KERNEL_CODE_SELECTOR,
             scratch = out(reg) _,

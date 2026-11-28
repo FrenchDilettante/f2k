@@ -98,7 +98,7 @@ pub enum CacheFlush {
 pub fn check_request(info: &DeviceInfo, lba: u64, buffer: &[u8]) -> Result<u64, NtStatus> {
     let size = info.sector_size as usize;
     assert!(
-        !buffer.is_empty() && buffer.len() % size == 0,
+        !buffer.is_empty() && buffer.len().is_multiple_of(size),
         "a block read moves whole sectors"
     );
     let sectors = (buffer.len() / size) as u64;

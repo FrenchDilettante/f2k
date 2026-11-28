@@ -71,7 +71,7 @@ pub fn fat_from_filetime(filetime: u64) -> (u16, u16, u8) {
     }
     let year = (civil.year - 1980).min(127);
     let date = year << 9 | civil.month << 5 | civil.day;
-    let time = civil.hour << 11 | civil.minute << 5 | civil.second / 2;
+    let time = civil.hour << 11 | civil.minute << 5 | (civil.second / 2);
     let hundredths = (civil.second % 2) * 100 + civil.milliseconds / 10;
     (date, time, hundredths as u8)
 }
@@ -179,8 +179,10 @@ pub fn system_filetime() -> u64 {
 pub fn set_system_filetime(now: u64) {
     let _masked = crate::pcr::pcr().mask_guard();
     let boot = now.wrapping_sub(crate::interrupt::clock::system_time());
-    level::raised::<Clock, _>(|at_clock| *BOOT_FILETIME.get(at_clock) = boot);
-    crate::user::shared::set_system_time(now);
+    level::raised::<Clock, _>(|at_clock| {
+        *BOOT_FILETIME.get(at_clock) = boot;
+        crate::user::shared::set_system_time(at_clock, now);
+    });
 }
 
 #[cfg(test)]

@@ -261,13 +261,12 @@ pub struct SpinGuard<'a> {
 impl Drop for SpinGuard<'_> {
     #[inline]
     fn drop(&mut self) {
-        // SAFETY: this guard's acquisition holds the lock on this processor (the guard cannot
-        // leave it), and the guard ends here.
-        unsafe {
-            match self.old {
-                Some(old) => self.lock.release_raw(old),
-                None => self.lock.release_from_dpc_level_raw(),
-            }
+        match self.old {
+            // SAFETY: this guard's acquisition holds the lock on this processor (the guard cannot
+            // leave it), with the raise that returned `old`, and the guard ends here.
+            Some(old) => unsafe { self.lock.release_raw(old) },
+            // SAFETY: as above, taken at the dispatch level without a raise.
+            None => unsafe { self.lock.release_from_dpc_level_raw() },
         }
     }
 }

@@ -277,9 +277,7 @@ impl FileObject {
     /// reference to the event is formed: the dispatcher may be walking its waiters meanwhile). It
     /// stays where it is while anything holds the object.
     pub fn completion(&self) -> WaitableId {
-        // SAFETY: a projection inside the object's own cell, live as long as `self`: it computes
-        // the header's address and reads nothing.
-        let header = unsafe { core::ptr::addr_of_mut!((*self.completion.get()).waitable) };
+        let header = crate::sync::field::field_ptr!(self.completion.get(), Event, waitable);
         WaitableId::Embedded(NonNull::new(header).expect("an object is not null"))
     }
 
@@ -368,9 +366,7 @@ impl FileLock {
     /// The event's name, as the dispatcher takes it: its header's address. No reference to the
     /// event is formed: the dispatcher may be walking its waiters meanwhile.
     fn event(&self) -> WaitableId {
-        // SAFETY: a projection inside the lock's own cell, live as long as `self`: it computes the
-        // header's address and reads nothing.
-        let header = unsafe { core::ptr::addr_of_mut!((*self.event.get()).waitable) };
+        let header = crate::sync::field::field_ptr!(self.event.get(), Event, waitable);
         WaitableId::Embedded(NonNull::new(header).expect("a lock is not null"))
     }
 

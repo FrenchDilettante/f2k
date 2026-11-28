@@ -73,7 +73,7 @@ impl<const N: usize> SectorCache<N> {
     /// Keep the cached copies of the sectors from `lba` in step with a write of `data` (whole
     /// sectors) that reached the device. Sectors not cached stay uncached.
     pub fn wrote(&mut self, lba: u64, data: &[u8]) {
-        for (offset, bytes) in data.chunks_exact(512).enumerate() {
+        for (offset, bytes) in data.as_chunks::<512>().0.iter().enumerate() {
             if let Some(slot) = self.slot_of(lba + offset as u64) {
                 self.data[slot].copy_from_slice(bytes);
             }

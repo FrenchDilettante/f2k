@@ -270,7 +270,7 @@ fn walk(mut ebp: u32, cs: u32, frames: &mut [u32; MAX_STACK]) -> usize {
         // read is volatile: the word is another context's stack, not memory this code owns.
         let next = unsafe { frame.read_volatile() };
         // SAFETY: as above, for the frame's second word.
-        let ret = unsafe { frame.add(1).read_volatile() };
+        let ret = unsafe { frame.wrapping_add(1).read_volatile() };
         // The return address must name code the ring can run, and the chain must rise (stacks
         // grow down); a chain that does not rise is garbage, not a stack.
         let ok = if ring3 {

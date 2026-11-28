@@ -92,6 +92,10 @@ pub mod ordinals;
 mod identity;
 use identity::{Identity, IdentityCell};
 
+/// A process record written in place, at its final address in the pool.
+#[cfg(target_arch = "x86")]
+mod record;
+
 /// The foreground process and its stretched quantum (Windows 2000's priority separation).
 pub mod foreground;
 
@@ -894,31 +898,6 @@ impl Process {
     }
 }
 
-// SAFETY: `write_fresh` writes every field of the record.
-#[cfg(target_arch = "x86")]
-unsafe impl crate::slots::Record for Process {
-    /// Write a record no process holds at `record`, part by part: the in-place form of
-    /// [`Process::empty`], for a record made at its final address in the process pool's side
-    /// table (by value it would pass through the caller's stack, which is smaller than it). The
-    /// address space and the working set are built in place at their locks' first acquisitions;
-    /// the handle table holds no page until its first insert, so it is small enough to write.
-    unsafe fn write_fresh(record: *mut Process, _: u32) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written, the two large ones in place.
-        unsafe {
-            addr_of_mut!((*record).sched).write(PinnedProcess::new(
-                PhysAddr::ZERO,
-                crate::sched::NORMAL_BASE,
-            ));
-            addr_of_mut!((*record).identity).write(IdentityCell::new(Identity::NONE));
-            addr_of_mut!((*record).state).write(ShortLock::new(ProcessState::fresh()));
-            addr_of_mut!((*record).handles).write(ShortLock::new(HandleTable::new()));
-            ShortLock::write_in_place(addr_of_mut!((*record).space), AddressSpace::write_empty);
-            ShortLock::write_in_place(addr_of_mut!((*record).working_set), WorkingSet::write_empty);
-        }
-    }
-}
-
 #[cfg(target_arch = "x86")]
 impl Process {
     /// Create a process with no thread: a fresh address space with the record taken from the
@@ -1251,7 +1230,7 @@ pub fn release_address_space(
 /// table's entries.
 const WALK_CHUNK: usize = 128;
 
-const _: () = assert!(crate::mem::paging::PT_ENTRIES % WALK_CHUNK == 0);
+const _: () = assert!(crate::mem::paging::PT_ENTRIES.is_multiple_of(WALK_CHUNK));
 
 /// Release every frame a finished process owns: the address space, and the directory frame last of
 /// all. Its threads' gate stacks are not among them: every thread has ended by now, its stack

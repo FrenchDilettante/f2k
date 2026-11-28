@@ -722,7 +722,7 @@ pub fn create_entry(
             for (unit, &byte) in units.iter_mut().zip(name) {
                 *unit = decode_byte(byte);
             }
-            if name.len() % PART_UNITS != 0 {
+            if !name.len().is_multiple_of(PART_UNITS) {
                 units[name.len()] = 0;
             }
             let sum = checksum(&stored);

@@ -56,8 +56,8 @@ pub unsafe fn init() {
     let (cr0, cr4): (u32, u32);
     // SAFETY: reading the control registers at ring 0.
     unsafe {
-        asm!("mov {}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
-        asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
+        asm!("mov {}, cr0", "mov {}, cr4", out(reg) cr0, out(reg) cr4,
+             options(nomem, nostack, preserves_flags));
     }
     let Some((cr0, cr4)) = control_registers(features, cr0, cr4) else {
         crate::stop!(
@@ -73,10 +73,8 @@ pub unsafe fn init() {
     static INITIAL: crate::sched::thread::FxSaveArea = crate::sched::thread::FxSaveArea::initial();
     // SAFETY: the caller's contract; the image is 16-byte aligned (its type's alignment).
     unsafe {
-        asm!("mov cr0, {}", in(reg) cr0, options(nostack, preserves_flags));
-        asm!("mov cr4, {}", in(reg) cr4, options(nostack, preserves_flags));
-        asm!("fninit", "fxrstor [{}]", in(reg) core::ptr::addr_of!(INITIAL),
-             options(nostack, preserves_flags));
+        asm!("mov cr0, {}", "mov cr4, {}", "fninit", "fxrstor [{}]", in(reg) cr0, in(reg) cr4,
+             in(reg) &raw const INITIAL, options(nostack, preserves_flags));
     }
 }
 
