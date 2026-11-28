@@ -109,7 +109,7 @@ pub(crate) mod host {
 
     pub unsafe extern "system" fn RtlLengthRequiredSid(count: u32) -> u32 {
         (SID_HEADER + 4 * count as usize) as u32
-    }
+    } // jscpd:ignore-start: the host stand-in mirrors ntdll's RtlEqualPrefixSid, by design
 
     pub unsafe extern "system" fn RtlEqualPrefixSid(sid1: *const u8, sid2: *const u8) -> u32 {
         // SAFETY: the caller's two SIDs.
@@ -121,7 +121,7 @@ pub(crate) mod host {
                 && a[2..SID_HEADER] == b[2..SID_HEADER]
                 && a[..prefix] == b[..prefix],
         )
-    }
+    } // jscpd:ignore-end
 
     pub unsafe extern "system" fn RtlCopySid(
         length: u32,

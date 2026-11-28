@@ -82,7 +82,7 @@ pub const fn ascii_units<const N: usize>(text: &str) -> [u16; N] {
         at += 1;
     }
     units
-}
+} // jscpd:ignore-start: exe::text mirrors this, by design: programs keep off rtl
 
 /// `text` (ASCII) as UTF-16 units into `out`, as many as it has room for: the units written. The
 /// text is checked to be ASCII in a debug build only; text that may hold any byte goes through
@@ -94,7 +94,7 @@ pub fn ascii_into(out: &mut [u16], text: &[u8]) -> usize {
         *unit = u16::from(byte);
     }
     count
-}
+} // jscpd:ignore-end
 
 #[cfg(test)]
 mod tests {

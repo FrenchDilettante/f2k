@@ -1,18 +1,4 @@
 {
   "version": 1,
-  "fingerprints": {
-    "11f84309a3aa2e8f": 1,
-    "23e5f2f002f06a1d": 1,
-    "276d8f6ec2c9a296": 1,
-    "443c7b2709e8dfe5": 1,
-    "4f122cf39f26b13a": 1,
-    "7c6e997af2a96ee2": 1,
-    "86b96a0160cd57ec": 1,
-    "92a32a3f40b6f30a": 1,
-    "9361f46c5f450282": 1,
-    "b4416184e3c06d8c": 1,
-    "cd2c3b3ce449a291": 1,
-    "fabacd37b7dc3011": 1,
-    "fb651801a033c32a": 1
-  }
+  "fingerprints": {}
 }
