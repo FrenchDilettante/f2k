@@ -29,10 +29,9 @@ mod testing;
 
 use core::fmt;
 
-/// The longest command line, in characters: Windows 2000's, as Microsoft documents it (2,047 on
-/// Windows 2000 and Windows NT 4.0, 8,191 from Windows XP on). A line typed, read or given to `/C`,
-/// and a line once its variables are expanded, holds this many at most; a batch file's line is cut
-/// there.
+/// The longest command line, in characters, as Microsoft documents it (2,047 on Windows 2000 and
+/// NT 4.0, 8,191 from XP on): a line typed, read or given to `/C`, expanded or not; a batch file's
+/// line is cut there.
 pub const MAX_LINE: usize = 2047;
 
 /// The units a line read holds: [`MAX_LINE`], and its line break (CR LF).
@@ -60,8 +59,8 @@ pub const BANNER: &str = "F2K [Version 5.00.2195]\r\n";
 /// The prompt without a PROMPT variable: the current directory, then `>`.
 pub const DEFAULT_PROMPT: &str = "$P$G";
 
-/// What `cd` prints when SetCurrentDirectoryW refuses the path (Windows 2000's cmd's text for
-/// ERROR_PATH_NOT_FOUND, whatever the failure).
+/// What `cd` prints when SetCurrentDirectoryW refuses the path, whatever the failure (Windows
+/// 2000's text for ERROR_PATH_NOT_FOUND).
 pub const PATH_NOT_FOUND: &str = "The system cannot find the path specified.\r\n";
 
 /// Windows 2000's text for ERROR_FILE_NOT_FOUND.
@@ -192,12 +191,10 @@ impl State {
 }
 
 /// Whether `command`, a built-in, sets the ERRORLEVEL to 0 when it succeeds (its failures set it
-/// to 1). `cd`, `type` and `ver` always do; `set`, `path` and `prompt` do when the batch file run
-/// from the prompt (or `/C`'s string) is named `.cmd` (`in_cmd_script`), whatever the batch files
-/// it runs are named, and leave it at the prompt and under a `.bat` file, as Windows 2000's
-/// documentation of the two extensions says and its cmd does (a `.bat` file called from a `.cmd`
-/// one clears it); `echo`, `rem` and `cls` never touch it. Programs, `call` and `exit` set it
-/// their own way.
+/// to 1). `cd`, `type` and `ver` always do; `set`, `path` and `prompt` only when the batch file run
+/// from the prompt (or `/C`'s string) is a `.cmd` (`in_cmd_script`), whatever the batch files it
+/// calls are named (a `.bat` called from a `.cmd` clears it), as Windows 2000 documents and does;
+/// `echo`, `rem` and `cls` never touch it. Programs, `call` and `exit` set it their own way.
 pub fn clears_errorlevel(command: &Command<'_>, in_cmd_script: bool) -> bool {
     match command {
         Command::ChangeDirectory(_) | Command::Type(_) | Command::Version => true,
@@ -843,8 +840,8 @@ fn format(value: &mut [u16], args: fmt::Arguments<'_>) -> Result<usize, TooLong>
     Ok(units.length)
 }
 
-/// The variable `name`'s value, written to the start of `value`: the environment's, else a
-/// dynamic variable's (`set /?`): `%CD%`, `%DATE%`, `%TIME%`, `%RANDOM%`, `%ERRORLEVEL%` (signed),
+/// The variable `name`'s value, at the start of `value`: the environment's, else a dynamic
+/// variable's (`set /?`): `%CD%`, `%DATE%`, `%TIME%`, `%RANDOM%`, `%ERRORLEVEL%` (signed),
 /// `%CMDEXTVERSION%`, `%CMDCMDLINE%`. None for neither.
 fn variable(
     name: &[u16],
@@ -1080,12 +1077,12 @@ pub fn expand_within<'a>(
 const BANG: u16 = b'!' as u16;
 const CARET: u16 = b'^' as u16;
 
-/// Delayed expansion (`/V:ON`, `setlocal ENABLEDELAYEDEXPANSION`): a command's text, as it is about
-/// to run (its escapes resolved, its loop variables replaced), with its `!NAME!` variables
-/// replaced, in `out`; `text` itself when it holds no `!`. As `set /?` documents it, `!NAME!` is
-/// read as the command runs, not as its line is read, so that a block or a `for`'s command sees
-/// the values its own commands set; it takes the dynamic variables and the edits `%NAME%` does
-/// (`!NAME:~1,2!`, `!NAME:a=b!`; see [`expand`]). A value is copied as it is, never read again.
+/// Delayed expansion (`/V:ON`, `setlocal ENABLEDELAYEDEXPANSION`): a command's text as it is about
+/// to run (escapes resolved, loop variables replaced) with its `!NAME!` variables replaced, in
+/// `out`; `text` itself when it holds no `!`. As `set /?` documents, `!NAME!` is read as the
+/// command runs, so a block or a `for`'s command sees the values its own commands set; it takes
+/// the dynamic variables and `%NAME%`'s edits (`!NAME:~1,2!`, `!NAME:a=b!`; see [`expand`]). A
+/// value is copied as it is, never read again.
 ///
 /// Once the text holds a `!`, a `^` escapes the unit after it, quoted or not, and goes (`^!` is a
 /// `!`); a `!` without one closing it goes. An undefined `!NAME!` is nothing in a batch file
@@ -1545,10 +1542,9 @@ impl fmt::Display for Clock<'_> {
 /// The prompt: `text` (the PROMPT variable, or [`DEFAULT_PROMPT`]) with its `$` codes replaced, as
 /// `prompt /?` lists them: `$A` &, `$B` |, `$C` (, `$D` the date, `$E` escape, `$F` ), `$G` >,
 /// `$H` a backspace (the character before erased), `$L` <, `$N` the drive, `$P` the drive and
-/// path, `$Q` =, `$S` a space, `$T` the time, `$V` the version, `$_` CR LF, `$$` $; and, with
-/// command extensions, `$+` (one `+` per directory `pushd` saved) and `$M` (the
-/// remote name of a network drive: none). Any other code ends the prompt, what follows it not
-/// shown; a `$` that ends the text shows nothing.
+/// path, `$Q` =, `$S` a space, `$T` the time, `$V` the version, `$_` CR LF, `$$` $; with command
+/// extensions, `$+` (a `+` per directory `pushd` saved) and `$M` (a network drive's remote name:
+/// none). Any other code ends the prompt; a `$` that ends the text shows nothing.
 pub struct Prompt<'a> {
     pub text: &'a [u16],
     /// The current directory, empty when it cannot be read.
