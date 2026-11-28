@@ -8,7 +8,7 @@
   "ignore": [
     "**/target/**",
     "**/.worktrees/**",
-    "**/node_modules/**",
+    "**/.scratch/**",
     "**/userland/kernel32/src/locale/sortkey/weights.rs",
     "**/userland/rtl/src/codepage/tables.rs",
     "**/userland/rtl/src/status_table.rs"
