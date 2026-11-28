@@ -1,6 +1,11 @@
 """uefi - the disk booted under UEFI firmware: OVMF on an x86-64 machine runs Limine's
 \\EFI\\BOOT\\BOOTX64.EFI off the same hybrid disk SeaBIOS boots through its MBR, and Limine starts
-the kernel by Multiboot 1, as under BIOS (`f2kboot.boot`'s `firmware="uefi"`, `f2kboot.FIRMWARES`).
+the kernel by Multiboot 2, as under BIOS (`f2kboot.boot`'s `firmware="uefi"`, `f2kboot.FIRMWARES`).
+
+The firmware is left as it is, S3 on: OVMF then keeps [8 MiB, 9 MiB) as ACPI NVS, inside the kernel
+image's preferred place. The loader's Multiboot 2 load runs below it, and the kernel image goes
+where the memory map has room, relocated (kernel/loader/src/multiboot2.rs); the hand-off's lines
+show the firmware, the GOP framebuffer, the RSDP, the reservation and the image's place.
 
 The boot runs hello.exe and reads COM1 only: OVMF leaves its GOP framebuffer in a graphics mode, so
 the kernel's VGA text page shows nothing (the screen keeps Limine's last line). The firmware's own
@@ -20,6 +25,12 @@ EXPECTS = [
     # OVMF's boot manager starting the disk's \EFI\BOOT\BOOTX64.EFI.
     'BdsDxe: starting Boot0001 "UEFI QEMU HARDDISK',
     "F2K Booted Successfully",
+    "F2K: hand-off: multiboot 2, firmware uefi",
+    "F2K: hand-off: framebuffer ",
+    "F2K: hand-off: acpi rsdp revision ",
+    # OVMF's S3 reservation, ACPI NVS (type 4), where the kernel image would sit at its base.
+    "F2K: hand-off: memory 0x0000811000-0x00008fffff type 4",
+    "F2K: hand-off: ntoskrnl.exe at ",
     "F2K: command line: hello.exe",
     "F2K: frame database audit: ok",
     "F2K: image loaded",
@@ -32,13 +43,16 @@ EXPECTS = [
 
 @pytest.mark.disk
 def test_uefi_hello(builder, log_path, boot_timeout, write_profile):
-    """hello.exe prints "Hello, world!" on COM1 and exits 0, booted under OVMF through Limine's UEFI
-    loader."""
+    """hello.exe prints "Hello, world!" on COM1 and exits 0, booted under OVMF (S3 on) through
+    Limine's UEFI loader, the hand-off naming the firmware, its framebuffer, its RSDP and its
+    reservation, and the kernel image placed clear of it."""
     if not (f2kboot.OVMF_DIR / "edk2-x86_64-code.fd").is_file():
         pytest.skip(f"no OVMF firmware in {f2kboot.OVMF_DIR} (F2K_OVMF_DIR)")
     build = builder([])
     expectation = f2kboot.Expectation(expects=EXPECTS, ordered=True,
-                                      forbids=["KERNEL PANIC", "F2K: object audit FAILED"])
+                                      forbids=["KERNEL PANIC", "F2K: object audit FAILED",
+                                               "F2K: hand-off: framebuffer none",
+                                               "F2K: hand-off: acpi rsdp none"])
     log, stopped = f2kboot.boot(
         build,
         image="disk",

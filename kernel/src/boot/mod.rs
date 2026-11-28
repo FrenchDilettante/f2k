@@ -1,18 +1,25 @@
 //! Boot entry: the image's entry point, `_start`, and the boot's subsystems `kmain` starts.
 //!
-//! Any Multiboot 1 loader starts the boot loader (`kernel/loader`) that carries this image: QEMU's
-//! `-kernel`, Limine (`protocol: multiboot1`) and GRUB. The boot loader maps the image at its base,
-//! relocates it if it must, maps the kernel image window over physical `[0, 16 MiB)` with the low
-//! 16 MiB identity-mapped beside it, turns paging on, and jumps to `_start` with EAX = the
-//! Multiboot magic and EBX = the physical address of the Multiboot information structure, as the
-//! Multiboot loader left them. It provides no stack, so `_start` sets one up before calling into
-//! Rust.
-
-/// Value a Multiboot 1 loader leaves in EAX when it enters the kernel.
-pub const MULTIBOOT_BOOTLOADER_MAGIC: u32 = 0x2BAD_B002;
+//! A Multiboot loader starts the boot loader (`kernel/loader`) that carries this image: QEMU's
+//! `-kernel` and GRUB by Multiboot 1, Limine by Multiboot 2 (`protocol: multiboot2`, under BIOS and
+//! UEFI). The boot loader maps the image at its base, or where the memory map has room and
+//! relocates it, maps the kernel image window over physical `[0, 16 MiB)` with the low 16 MiB
+//! identity-mapped beside it, turns paging on, and jumps to `_start` with EAX = the Multiboot magic
+//! and EBX = the physical address of the information (under Multiboot 2, the loader's copy of it
+//! in the low 16 MiB). It provides no stack, so `_start` sets one up before calling into Rust. The
+//! memory subsystem's start reads the hand-off into the boot record ([`handoff`]).
 
 /// The kernel command line and the user command line it carries.
 pub mod cmdline;
+
+/// The boot record: the boot loader's hand-off, whatever its protocol.
+pub mod handoff;
+
+/// The Multiboot 1 hand-off, read into the boot record.
+pub mod multiboot1;
+
+/// The Multiboot 2 hand-off, read into the boot record.
+pub mod multiboot2;
 
 /// The diagnostic boots the smoke and fault-test features select, each run at its place in the
 /// boot sequence.
@@ -299,12 +306,12 @@ fn cpu() {
     unsafe { crate::cpu::fpu::init() };
 }
 
-/// The loader's hand-off and physical memory: the Multiboot magic checked (a kernel some other way
-/// started stops), the boot banner, the kernel command line captured, every usable frame handed to
-/// the frame database, and paging moved onto the kernel's own tables, in frames of their own.
+/// The loader's hand-off and physical memory: the boot banner, the hand-off read into the boot
+/// record (a kernel started by neither Multiboot protocol stops), every usable frame handed to the
+/// frame database, and paging moved onto the kernel's own tables, in frames of their own.
 #[cfg(target_arch = "x86")]
 fn memory(magic: u32, multiboot_info: u32) {
-    if magic != MULTIBOOT_BOOTLOADER_MAGIC {
+    if magic != handoff::MULTIBOOT1_MAGIC && magic != handoff::MULTIBOOT2_MAGIC {
         crate::stop!(
             PHASE0_INITIALIZATION_FAILED,
             [magic, 0, 0, 0],
@@ -321,8 +328,8 @@ fn memory(magic: u32, multiboot_info: u32) {
         raw,
         "Fenêtre 2000 - Windows 2000 compatible OS in Rust"
     );
-    // The command line first: it lives in loader memory the frame allocator reclaims next.
-    cmdline::capture(multiboot_info);
+    // The hand-off first: it lives in loader memory the frame allocator reclaims next.
+    handoff::capture(magic, multiboot_info);
     if let Some(line) = cmdline::user_command_line(cmdline::kernel_command_line()) {
         crate::klog!(
             Debug,
@@ -334,7 +341,7 @@ fn memory(magic: u32, multiboot_info: u32) {
 
     // Size the frame database from the memory map and hand every usable frame (minus the kernel
     // image's, the database's own and, for now, the boot loader's) to the frame allocator.
-    crate::mem::bootmem::boot_init(multiboot_info);
+    crate::mem::bootmem::boot_init(handoff::record());
     crate::mem::bootmem::with_frame_db(|db| {
         let pages = crate::mem::bootmem::physical_pages();
         crate::klog!(

@@ -16,6 +16,9 @@
 
 #![cfg_attr(not(test), no_std)]
 
+/// The Multiboot 2 hand-off: the information copied, the image placed.
+pub mod multiboot2;
+
 use core::mem::size_of;
 use core::ops::Range;
 

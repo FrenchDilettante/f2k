@@ -781,8 +781,9 @@ def boot_subsystems(needs, *, cmdline: str | None, storage: str, kernel_options:
 # "uefi", OVMF (Homebrew QEMU's edk2 build) on an x86-64 machine, as a recent PC, which runs Limine's
 # \EFI\BOOT\BOOTX64.EFI off the same disk. A kernel boot (`-kernel`) is always "bios": OVMF cannot
 # load a Multiboot image itself. The UEFI machine stays QEMU's `pc`, whose IDE disk the kernel reads,
-# with S3 off: OVMF then leaves the low 16 MiB Limine places the kernel in usable (with S3 on it
-# reserves part of it, and Limine refuses the image). OVMF and Limine need more than `boot`'s 64M.
+# with S3 on, as firmware leaves it: OVMF then keeps [8 MiB, 9 MiB) as ACPI NVS, and the loader's
+# Multiboot 2 load runs below it while the kernel image goes where the memory map has room
+# (kernel/loader/src/multiboot2.rs). OVMF and Limine need more than `boot`'s 64M.
 FIRMWARES = ("bios", "uefi")
 UEFI_QEMU = os.environ.get("F2K_UEFI_QEMU", "qemu-system-x86_64")
 OVMF_DIR = Path(os.environ.get("F2K_OVMF_DIR", "/opt/homebrew/share/qemu"))
@@ -794,7 +795,7 @@ def uefi_args(variables: Path) -> list[str]:
     of its variable store, which the firmware writes its boot entries to."""
     shutil.copyfile(OVMF_DIR / "edk2-i386-vars.fd", variables)
     return [
-        "-machine", "pc", "-global", "PIIX4_PM.disable_s3=1",
+        "-machine", "pc",
         "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_DIR / 'edk2-x86_64-code.fd'}",
         "-drive", f"if=pflash,format=raw,file={variables}",
     ]

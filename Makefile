@@ -88,12 +88,12 @@ DD ?= dd
 QEMU ?= qemu-system-i386
 QEMU_FLAGS ?= -m 256M -serial stdio -no-reboot -no-shutdown -net none
 # make run-uefi's machine: x86-64 with OVMF, QEMU's edk2 build (Homebrew's qemu ships it), its
-# variable store a fresh copy each run. QEMU's `pc` keeps the IDE disk the kernel reads, and S3 is
-# off: OVMF then leaves the low memory Limine loads the kernel into usable (tests/f2kboot.py).
+# variable store a fresh copy each run. QEMU's `pc` keeps the IDE disk the kernel reads; S3 stays
+# on, as on a real machine (tests/f2kboot.py).
 QEMU_UEFI ?= qemu-system-x86_64
 OVMF_DIR ?= $(abspath $(dir $(shell command -v $(QEMU_UEFI)))../share/qemu)
 OVMF_VARS ?= $(OUT_DIR)/f2k-uefi-vars.fd
-QEMU_UEFI_FLAGS ?= -machine pc -global PIIX4_PM.disable_s3=1 \
+QEMU_UEFI_FLAGS ?= -machine pc \
 	-drive if=pflash,format=raw,readonly=on,file=$(OVMF_DIR)/edk2-x86_64-code.fd \
 	-drive if=pflash,format=raw,file=$(OVMF_VARS)
 

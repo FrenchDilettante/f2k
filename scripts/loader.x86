@@ -1,4 +1,4 @@
-/* Linker script for F2K's boot loader (Multiboot 1, 32-bit x86): kernel/loader. */
+/* Linker script for F2K's boot loader (Multiboot 1 and 2, 32-bit x86): kernel/loader. */
 
 OUTPUT_FORMAT("elf32-i386")
 OUTPUT_ARCH(i386)
@@ -19,10 +19,9 @@ SECTIONS
         *(.text .text.*)
         *(.rodata .rodata.*)
         *(.data .data.*)
-    }
-
-    /* Its stack and page tables: memory the Multiboot loader zeroes. */
-    .loader_bss (NOLOAD) : {
+        /* Its stack, page tables and the Multiboot 2 information's copy, zeros carried in the
+         * file: a Multiboot 2 load is the file's bytes from here on, one run (the header's address
+         * tag), so nothing of the loader may be left for the boot loader to zero. */
         *(.bss .bss.*)
         *(COMMON)
     }
@@ -46,6 +45,14 @@ SECTIONS
     __image_va = ADDR(.image);
     __image_phys = LOADADDR(.image);
     __image_file_size = SIZEOF(.image);
+    /* Under Multiboot 2 the file is loaded as one run from the loader's start (the header's
+     * address tag), so the image's file lands right behind the loader, the carrier: the file
+     * holds the image's bytes at the page after the loader's (its offsets follow its addresses
+     * page by page, kernel/loader/src/main.rs checks the image's headers there). The run ends
+     * with the file: none of the image's own memory is asked for (kernel/loader/src/multiboot2.rs
+     * places it). */
+    __image_carrier = _loader_end;
+    __carrier_end = __image_carrier + SIZEOF(.image);
 
     ASSERT(SIZEOF(.image) > 0, "the loader carries no kernel image: build the kernel first (make kernel)")
     ASSERT(_loader_end <= LOADADDR(.image), "the loader outgrows the space below the kernel image")

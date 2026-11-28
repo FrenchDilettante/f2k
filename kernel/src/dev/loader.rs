@@ -303,10 +303,11 @@ mod target {
     /// resolve through it (`kernel/exports.toml` is what the image's export directory is built
     /// from). Returns the directory and the mapped bytes its lookups read.
     fn kernel_exports() -> Option<(pe::Exports, &'static [u8])> {
-        let base = layout::NTOSKRNL_BASE as usize;
+        let base = layout::ntoskrnl_base() as usize;
         let end = layout::KERNEL_IMAGE.end() as usize;
         // SAFETY: the kernel image window maps physical [0, 16 MiB) at KERNEL_BASE on, and the
-        // kernel's image sits at NTOSKRNL_BASE within it, so the slice covers the whole image.
+        // kernel's image sits at its base (ntoskrnl_base) within it, so the slice covers the whole
+        // image.
         let mapped = unsafe { core::slice::from_raw_parts(base as *const u8, end - base) };
         pe::exports_of_mapped(mapped).map(|exports| (exports, mapped))
     }
@@ -337,7 +338,7 @@ mod target {
                 ImportName::Ordinal(ordinal) => exports.by_ordinal(mapped, ordinal),
             };
             return match export {
-                Some(pe::Export::Address(rva)) => Ok(layout::NTOSKRNL_BASE + rva),
+                Some(pe::Export::Address(rva)) => Ok(layout::ntoskrnl_base() + rva),
                 Some(pe::Export::Forwarder(forwarder)) => {
                     let (target_module, target) =
                         pe::split_forwarder(forwarder).ok_or(Unresolved::NoEntry)?;

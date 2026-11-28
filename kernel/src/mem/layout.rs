@@ -133,6 +133,25 @@ pub const KERNEL_IMAGE: Region = Region {
 /// span, as Windows 2000's kernel sits at `0x80400000`. The linker script's `__ImageBase`.
 pub const NTOSKRNL_BASE: u32 = KERNEL_IMAGE.start + ENTRY_SPAN;
 
+/// Where ntoskrnl.exe runs: [`NTOSKRNL_BASE`], unless a Multiboot 2 boot loader's memory map had
+/// no room there (OVMF with S3 keeps part of it) and the boot loader put the image elsewhere in the
+/// kernel image window, relocated, as NTLDR relocates a boot driver it cannot load at its base.
+/// Read from the image's own first code byte, a page past its headers (the linker script), which
+/// the relocations moved with it.
+#[cfg(target_arch = "x86")]
+pub fn ntoskrnl_base() -> u32 {
+    unsafe extern "C" {
+        static _kernel_start: u8;
+    }
+    (&raw const _kernel_start as u32) - 0x1000
+}
+
+/// Where ntoskrnl.exe runs: on the host, its base.
+#[cfg(not(target_arch = "x86"))]
+pub fn ntoskrnl_base() -> u32 {
+    NTOSKRNL_BASE
+}
+
 /// The kernel stacks: each thread's ring-0 stack, a guard page below every one, numbered across the
 /// region and mapped in every address space ([`crate::mem::kstacks`]). 112 entries, 448 MiB, from
 /// Windows 2000's additional system PTEs' start up to the page tables; its page tables are made as

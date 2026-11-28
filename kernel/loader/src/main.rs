@@ -1,19 +1,27 @@
-//! F2K's boot loader: the Multiboot 1 image the loaders boot (QEMU's `-kernel`, Limine's
-//! `multiboot1` protocol, GRUB), carrying the kernel's image, ntoskrnl.exe.
+//! F2K's boot loader: the Multiboot image the loaders boot (QEMU's `-kernel` and GRUB by Multiboot
+//! 1, Limine by Multiboot 2), carrying the kernel's image, ntoskrnl.exe.
 //!
 //! It plays the part Windows 2000's loader plays for its kernel: it maps the image, relocates it,
-//! and enters it. The Multiboot loader places the loader at physical 1 MiB and the image's file at
+//! and enters it. A Multiboot 1 loader places the loader at physical 1 MiB and the image's file at
 //! physical 4 MiB, where it runs (the linker script, `scripts/loader.x86`, gives both their places,
 //! and reserves the image's memory past its file, so the Multiboot loader keeps its own structures
-//! clear of it). Entered with paging off, the loader turns the file into the mapped image where it
-//! lies and applies its base relocations when the image is not at its base
-//! ([`f2k_loader::Image`]), maps the kernel image window, `[0x80000000, 0x81000000)`, over physical
-//! `[0, 16 MiB)` with the low 16 MiB identity-mapped beside it, turns paging on, and jumps to the
-//! image's entry point with the Multiboot loader's EAX and EBX as it left them. The kernel takes
-//! over its own tables once its frame database exists; it keeps the loader's frames until then.
+//! clear of it). A Multiboot 2 loader loads the file as one run from 1 MiB instead (the header's
+//! address tag): the loader, then the image's file right behind it, and nothing more, so firmware
+//! that reserves part of the low 16 MiB (OVMF with S3 on) is no obstacle as long as that run is
+//! free. The loader copies the information the kernel reads into its own memory, chooses where the
+//! image runs from the memory map, and moves the file there ([`f2k_loader::multiboot2`]).
 //!
-//! The Multiboot loader's modules (the test boots' disk image) stay where it put them: the loader
-//! refuses a module in the memory it writes, its own or the image's, before it writes any.
+//! Entered with paging off, the loader turns the file into the mapped image where it is to run and
+//! applies its base relocations when that is not its base ([`f2k_loader::Image`]), maps the kernel
+//! image window, `[0x80000000, 0x81000000)`, over physical `[0, 16 MiB)` with the low 16 MiB
+//! identity-mapped beside it, turns paging on, and jumps to the image's entry point with EAX the
+//! Multiboot loader's magic and EBX its information (under Multiboot 2, the loader's copy). The
+//! kernel takes over its own tables once its frame database exists; it keeps the loader's frames
+//! until then.
+//!
+//! The Multiboot loader's modules (the test boots' disk image) stay where they were put: the loader
+//! refuses a Multiboot 1 module in the memory it writes, its own or the image's, before it writes
+//! any, and places a Multiboot 2 image clear of every module.
 //!
 //! An image the loader refuses is reported on COM1 in a build with the debug port (the `debugport`
 //! feature, QEMU's builds), and the machine halts.
@@ -34,13 +42,27 @@ const WINDOW_SIZE: u32 = WINDOW_TABLES as u32 * 0x40_0000;
 /// Page-table entry bits: present, writable.
 const PRESENT_WRITABLE: u32 = 0x3;
 
-// The image's place, from the linker script: the address it runs at, the physical address of its
-// file (where the Multiboot loader put it), and its file's size. Only their addresses are taken.
+/// Where the image runs under Multiboot 2 when the memory map allows: its preferred place,
+/// physical 4 MiB, as under Multiboot 1.
+const PREFERRED: u32 = 0x40_0000;
+/// The steps of the image's other places: Windows' allocation granularity, 64 KiB.
+const GRANULARITY: u32 = 0x1_0000;
+/// The room for the Multiboot 2 information's copy: the kernel's tags (a memory map of a few
+/// hundred records, the command line, the modules) fit with room to spare.
+const INFO_ROOM: usize = 0x4000;
+/// The largest Multiboot 2 information the loader reads: a sanity bound on its size word (Limine's
+/// is a few KiB, its EFI memory map the largest part).
+const INFO_LIMIT: usize = 0x10_0000;
+
+// The image's place, from the linker script: the address it is linked at, the physical address of
+// its file under Multiboot 1 (where the Multiboot loader put it) and under Multiboot 2 (right
+// behind the loader), and its file's size. Only their addresses are taken.
 unsafe extern "C" {
     static __loader_start: u8;
     static _loader_end: u8;
     static __image_va: u8;
     static __image_phys: u8;
+    static __image_carrier: u8;
     static __image_file_size: u8;
 }
 
@@ -54,6 +76,16 @@ unsafe impl Sync for Tables {}
 
 static TABLES: Tables = Tables(UnsafeCell::new([[0; 1024]; 1 + WINDOW_TABLES]));
 
+/// The Multiboot 2 information's copy, in the loader's own memory (inside the low 16 MiB the
+/// kernel reads), 8-aligned as the information is.
+#[repr(C, align(8))]
+struct InfoCopy(UnsafeCell<[u8; INFO_ROOM]>);
+
+// SAFETY: as `Tables`: the loader runs alone and writes the copy once, before the kernel reads it.
+unsafe impl Sync for InfoCopy {}
+
+static INFO_COPY: InfoCopy = InfoCopy(UnsafeCell::new([0; INFO_ROOM]));
+
 core::arch::global_asm!(
     // The Multiboot 1 header: 4-byte aligned, within the file's first 8 KiB (the linker script
     // puts it first). Flags: modules page-aligned, the memory information provided.
@@ -62,13 +94,45 @@ core::arch::global_asm!(
     ".long 0x1BADB002",
     ".long 0x00000003",
     ".long -(0x1BADB002 + 0x00000003)",
+    // The Multiboot 2 header: 8-aligned, within the file's first 32 KiB. Architecture i386.
+    ".align 8",
+    "multiboot2_header:",
+    ".long 0xE85250D6",
+    ".long 0",
+    ".long multiboot2_header_end - multiboot2_header",
+    ".long -(0xE85250D6 + (multiboot2_header_end - multiboot2_header))",
+    // The information request, optional (flag 1), so a machine lacking one of them still boots:
+    // the command line (1), the modules (3), the basic memory sizes (4), the memory map (6), the
+    // framebuffer (8), the EFI system tables (11, 12), the ACPI RSDP old and new (14, 15). No
+    // framebuffer tag: a BIOS boot keeps the VGA text mode, a UEFI boot gets the GOP's mode.
+    ".short 1, 1",
+    ".long 8 + 4 * 9",
+    ".long 1, 3, 4, 6, 8, 11, 12, 14, 15",
+    ".align 8",
+    // The address tag: the file's bytes from the loader's start to the image file's end load as
+    // one run at 1 MiB (the header's own address fixes where in the file the run starts), with no
+    // zeroed memory past it.
+    ".short 2, 0",
+    ".long 24",
+    ".long multiboot2_header",
+    ".long __loader_start",
+    ".long __carrier_end",
+    ".long 0",
+    // The entry, which the address tag needs.
+    ".short 3, 0",
+    ".long 12",
+    ".long _start",
+    ".align 8",
+    ".short 0, 0",
+    ".long 8",
+    "multiboot2_header_end:",
     // The loader's stack.
     ".section .bss.loader_stack, \"aw\", @nobits",
     ".align 16",
     ".skip 16384",
     "loader_stack_top:",
-    // The entry: paging off, EAX the Multiboot magic, EBX the information structure's physical
-    // address, no stack. `loader_main(magic, info)`, which never returns.
+    // The entry: paging off, EAX the Multiboot magic (1 or 2), EBX the information structure's
+    // physical address, no stack. `loader_main(magic, info)`, which never returns.
     ".section .text.entry, \"ax\"",
     ".global _start",
     "_start:",
@@ -178,34 +242,52 @@ unsafe extern "C" {
     fn loader_enter(directory: u32, entry: u32, magic: u32, info: u32) -> !;
 }
 
-/// Map the kernel's image, relocate it when it is not at its base, map the window, and enter it.
+/// Map the kernel's image where it runs, relocate it when that is not its base, map the window, and
+/// enter it.
 #[unsafe(no_mangle)]
 extern "C" fn loader_main(magic: u32, info: u32) -> ! {
     let load = &raw const __image_va as u32;
-    let physical = &raw const __image_phys as u32;
     let file_len = &raw const __image_file_size as usize;
-    if load.wrapping_sub(KERNEL_BASE) != physical {
+    if load.wrapping_sub(KERNEL_BASE) != &raw const __image_phys as u32 {
         fail("the kernel image's address is not where the kernel image window maps its memory");
     }
-    // SAFETY: the Multiboot loader put the image's file at `physical`, `file_len` bytes (the
-    // linker script's placement), and nothing writes it while this borrow lasts.
-    let file = unsafe { core::slice::from_raw_parts(physical as *const u8, file_len) };
+    let multiboot2 = magic == f2k_loader::multiboot2::MAGIC;
+    let (file_at, info) = if multiboot2 {
+        (&raw const __image_carrier as u32, copy_information(info))
+    } else {
+        (&raw const __image_phys as u32, info)
+    };
+    // SAFETY: the Multiboot loader put the image's file at `file_at`, `file_len` bytes (the linker
+    // script's placement for its protocol), and nothing writes it while this borrow lasts.
+    let file = unsafe { core::slice::from_raw_parts(file_at as *const u8, file_len) };
     let image = Image::parse(file).unwrap_or_else(|refusal| fail(refusal.text()));
     let size = image.size_of_image();
+    let physical = if multiboot2 {
+        place_image(file_at, size)
+    } else {
+        file_at
+    };
     if physical as u64 + size as u64 > WINDOW_SIZE as u64 {
         fail(f2k_loader::Refusal::TooLarge.text());
     }
-    check_modules(info, physical..physical + size as u32);
-    // SAFETY: paging is off, so physical memory reads at its own address; `[physical, physical +
-    // size)` is the image's memory (its file, then the reservation the linker script gives it,
-    // which the Multiboot loader keeps clear of its own structures), inside the window, and the
-    // loader alone touches it. The file's borrow above has ended.
-    let memory = unsafe { core::slice::from_raw_parts_mut(physical as *mut u8, size) };
+    if !multiboot2 {
+        check_modules(info, physical..physical + size as u32);
+    }
+    let offset = (physical - file_at) as usize;
+    // SAFETY: paging is off, so physical memory reads at its own address; `[file_at, physical +
+    // size)` is the image's file and the memory it runs in (under Multiboot 1 the same place, its
+    // reservation past the file keeping the Multiboot loader's structures out; under Multiboot 2 a
+    // place at or above the file that the memory map has free and no module holds), inside the
+    // window, and the loader alone touches it. The file's borrow above has ended.
+    let memory = unsafe { core::slice::from_raw_parts_mut(file_at as *mut u8, offset + size) };
+    f2k_loader::multiboot2::move_up(memory, 0, offset, file_len);
+    let memory = &mut memory[offset..];
     image
         .map_in_place(memory, file_len)
         .unwrap_or_else(|refusal| fail(refusal.text()));
     // An image at its base needs no fixups, as Windows' loaders skip them.
-    let delta = load.wrapping_sub(image.image_base());
+    let runs_at = KERNEL_BASE + physical;
+    let delta = runs_at.wrapping_sub(image.image_base());
     if delta != 0 {
         image
             .relocate(memory, delta)
@@ -213,8 +295,45 @@ extern "C" fn loader_main(magic: u32, info: u32) -> ! {
     }
     let directory = map_window();
     // SAFETY: the directory maps the window and the identity the loader runs in; the image is
-    // mapped and relocated for `load`, and its entry point lies in it.
-    unsafe { loader_enter(directory, load.wrapping_add(image.entry()), magic, info) }
+    // mapped and relocated for its place in the window, and its entry point lies in it.
+    unsafe { loader_enter(directory, runs_at.wrapping_add(image.entry()), magic, info) }
+}
+
+/// Copy the Multiboot 2 information at `info` into the loader's own memory, the tags the kernel
+/// reads ([`f2k_loader::multiboot2::copy_kept`]): the copy's physical address.
+fn copy_information(info: u32) -> u32 {
+    // SAFETY: paging is off, so physical memory reads at its own address; the Multiboot loader put
+    // the information at `info`, 8-aligned, its first word its total size, and nothing writes it
+    // while the loader runs.
+    let total = unsafe { (info as *const u32).read() } as usize;
+    if total > INFO_LIMIT {
+        fail("the Multiboot 2 information is too large");
+    }
+    // SAFETY: as above, for the information's `total` bytes.
+    let source = unsafe { core::slice::from_raw_parts(info as *const u8, total) };
+    // SAFETY: the loader runs alone and writes the copy once, here, before anything reads it.
+    let copy = unsafe { &mut *INFO_COPY.0.get() };
+    if f2k_loader::multiboot2::copy_kept(source, copy).is_none() {
+        fail("the Multiboot 2 information does not fit the loader's copy");
+    }
+    copy.as_ptr() as u32
+}
+
+/// Where the image of `size` bytes runs under Multiboot 2, from the copied information's memory map
+/// and modules ([`f2k_loader::multiboot2::place`]): never below its own file at `file_at`, always
+/// inside the window.
+fn place_image(file_at: u32, size: usize) -> u32 {
+    // SAFETY: the loader's copy of the information, written once before this read and never again.
+    let info = unsafe { &*INFO_COPY.0.get() };
+    f2k_loader::multiboot2::place(
+        info,
+        size as u32,
+        file_at,
+        PREFERRED,
+        WINDOW_SIZE,
+        GRANULARITY,
+    )
+    .unwrap_or_else(|| fail("no free memory in the kernel image window holds the kernel image"))
 }
 
 /// Refuse a Multiboot module (`info`'s module list) lying in memory the loader writes: its own
