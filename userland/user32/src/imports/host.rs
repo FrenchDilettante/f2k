@@ -2,12 +2,11 @@
 //! The ones every system DLL shares (the last error, DbgPrint, the heap, the code page's
 //! conversions, the status mapping, the memory probe) are rtl's ([`rtl::host`]).
 //!
-//! win32k's window services are served by a window manager of the stand-ins' own ([`Wm`]): classes,
-//! windows, the calling thread's queue (its sent and posted messages and its WM_QUIT), the update
-//! regions, the DCs and the display, each with the kernel's rules as far as the tests reach them,
-//! and the kernel's statuses. The window procedures and callbacks the tests register are host
-//! functions, named by small numbers ([`procedure`], [`monitor_procedure`]) as a 32-bit program's
-//! addresses name them.
+//! win32k's services are served by the stand-ins' own window manager ([`Wm`]): classes, windows,
+//! the calling thread's queue (sent and posted messages, WM_QUIT), update regions, DCs and the
+//! display, with the kernel's rules and statuses as far as the tests reach them. The tests' window
+//! procedures and callbacks are host functions named by small numbers ([`procedure`],
+//! [`monitor_procedure`]), as a 32-bit program's addresses name them.
 
 use core::mem::size_of;
 use std::cell::{Cell, RefCell};
@@ -85,8 +84,7 @@ pub use canvas::{
 };
 
 std::thread_local! {
-    /// The window station handle, the desktop handle and the thread the services know, as the
-    /// kernel answers them.
+    /// The window station, desktop and thread the services know.
     pub static WINDOW_STATION: Cell<u32> = const { Cell::new(0x18) };
     pub static DESKTOP: Cell<u32> = const { Cell::new(0x1C) };
     pub static THREAD_ID: Cell<u32> = const { Cell::new(0x10) };
@@ -96,8 +94,7 @@ std::thread_local! {
     /// length names), and the status the server answers.
     pub static SERVER_CALLS: RefCell<std::vec::Vec<(u32, std::vec::Vec<u32>)>> = const { RefCell::new(std::vec::Vec::new()) };
     pub static SERVER_ANSWER: Cell<u32> = const { Cell::new(0) };
-    /// What NtUserChangeDisplaySettings was last given (the name's units, the DEVMODEW as far
-    /// as its dmSize goes, the window, the flags, the parameter), and what it answers.
+    /// What NtUserChangeDisplaySettings was given ([`DisplayChange`]), and what it answers.
     pub static DISPLAY_CHANGES: RefCell<std::vec::Vec<DisplayChange>> = const { RefCell::new(std::vec::Vec::new()) };
     pub static DISPLAY_ANSWER: Cell<i32> = const { Cell::new(0) };
 }
@@ -117,8 +114,8 @@ pub struct DisplayChange {
 /// The module NULL names in the resource calls: the program's.
 pub const PROGRAM: usize = 0x0040_0000;
 
-/// One resource of the stand-ins' modules: its module (never NULL), numbered type and name, and
-/// data (leaked: a module's image outlives the calls).
+/// A resource of the stand-ins' modules: its module (never NULL), numbered type and name, and data
+/// (leaked: a module's image outlives the calls).
 pub struct HostResource {
     pub module: usize,
     pub kind: u16,
@@ -132,7 +129,7 @@ std::thread_local! {
     pub static RESOURCE_LANGUAGES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A resource added to the module `module`'s, its data `data`; its data's address.
+/// A resource added to `module`; its data's address.
 pub fn add_resource(module: usize, kind: u16, name: u16, data: &[u8]) -> usize {
     let data: &'static [u8] = std::boxed::Box::leak(data.to_vec().into_boxed_slice());
     RESOURCES.with(|resources| {
@@ -146,9 +143,9 @@ pub fn add_resource(module: usize, kind: u16, name: u16, data: &[u8]) -> usize {
     data.as_ptr() as usize
 }
 
-/// FindResourceExW over [`RESOURCES`], for numbered types and names, whatever the language: an
-/// HRSRC of the stand-in's (the resource's index plus one); kernel32's level errors otherwise,
-/// ERROR_RESOURCE_TYPE_NOT_FOUND (1813) and ERROR_RESOURCE_NAME_NOT_FOUND (1814).
+/// FindResourceExW over [`RESOURCES`], numbered types and names, any language: the resource's
+/// index plus one; otherwise ERROR_RESOURCE_TYPE_NOT_FOUND (1813) or ERROR_RESOURCE_NAME_NOT_FOUND
+/// (1814), as kernel32 sets them.
 pub unsafe extern "system" fn FindResourceExW(
     module: usize,
     kind: *const u16,
@@ -195,8 +192,8 @@ pub unsafe extern "system" fn LockResource(data: usize) -> usize {
     data
 }
 
-/// CsrClientCallServer: the message kept, answered with [`SERVER_ANSWER`] as the server
-/// answers it (its ReturnValue, the API number and capture buffer as the call named them).
+/// CsrClientCallServer: the message kept and answered with [`SERVER_ANSWER`] (its ReturnValue;
+/// the API number and capture buffer as the call named them).
 pub unsafe extern "system" fn CsrClientCallServer(
     message: *mut rtl::console::CsrApiMsg,
     capture_buffer: *mut u8,
@@ -214,8 +211,8 @@ pub unsafe extern "system" fn CsrClientCallServer(
     status
 }
 
-/// The kernel's reads, as the service makes them: the name to its NUL, the DEVMODEW as far as
-/// its dmSize goes; the answer is [`DISPLAY_ANSWER`].
+/// Read as the kernel reads them: the name to its NUL, the DEVMODEW as far as its dmSize goes;
+/// answers [`DISPLAY_ANSWER`].
 pub unsafe extern "system" fn NtUserChangeDisplaySettings(
     device: *const u16,
     dev_mode: *const rtl::display::DevModeW,
@@ -278,8 +275,8 @@ pub unsafe extern "system" fn NtUserGetThreadDesktop(thread_id: u32, desktop: *m
     0
 }
 
-/// The kernel's answers for the stand-ins' window station: its name, its type's name and its
-/// flags (WSF_VISIBLE), with the kernel's lengths and statuses.
+/// The stand-ins' window station: its name, its type's name and its flags (WSF_VISIBLE), with the
+/// kernel's lengths and statuses.
 pub unsafe extern "system" fn NtUserGetObjectInformation(
     object: usize,
     index: u32,
@@ -323,8 +320,7 @@ pub unsafe extern "system" fn NtUserGetObjectInformation(
     0
 }
 
-// --- The procedures
-// --------------------------------------------------------------------------------
+// --- The procedures ------------------------------------------------------------------------------
 
 /// A window procedure, as the tests write one.
 pub type WndProc = fn(u32, u32, u32, i32) -> i32;
@@ -380,10 +376,10 @@ pub unsafe fn call_monitor_procedure(
     proc(monitor, dc, unsafe { rect.read() }, data)
 }
 
-// --- The window manager
-// -----------------------------------------------------------------------------
+// --- The window manager --------------------------------------------------------------------------
 
-/// The desktop window's handle and class atom, and the message window's, as the boot makes them.
+/// The desktop window's handle and class atom, and the message window's handle, as the boot makes
+/// them.
 pub const DESKTOP_WINDOW: u32 = 0x8;
 pub const DESKTOP_ATOM: u16 = 0x8001;
 pub const MESSAGE_WINDOW: u32 = 0x4;
@@ -395,11 +391,11 @@ pub const SCREEN: Rect = Rect {
     bottom: 480,
 };
 pub const LISTED_MODE: (u32, u32) = (800, 600);
-// STATUS_INFO_LENGTH_MISMATCH, the query service's refusal of an answer of another length.
+// The query service's refusal of an answer of another length.
 use rtl::status::STATUS_INFO_LENGTH_MISMATCH;
 
-/// The window manager's refusals whose Win32 error has no NTSTATUS of its own, as its services
-/// answer them: the error itself in a FACILITY_NTWIN32 status (win32k's `Failure::status`).
+/// A refusal whose Win32 error has no NTSTATUS of its own: the error in a FACILITY_NTWIN32 status
+/// (win32k's `Failure::status`).
 const fn carried(error: u32) -> u32 {
     NtStatus::from_win32(error).0
 }
@@ -492,26 +488,24 @@ pub struct Wm {
     pub next_atom: u16,
     pub windows: Vec<HostWindow>,
     pub created: Vec<Created>,
-    /// The messages the stand-ins sent the calling thread's windows, not delivered yet
-    /// ([`deliver_sent`]).
+    /// Messages sent to the calling thread's windows, not yet delivered ([`deliver_sent`]).
     pub sent: VecDeque<HostSent>,
-    /// The answers the procedures gave, by message, in order (the stand-ins' callbacks').
+    /// The procedures' answers to the callbacks, by message, in order.
     pub answers: Vec<(u32, i32)>,
     pub posted: VecDeque<Msg>,
     pub quit: Option<u32>,
     pub dcs: Vec<u32>,
     /// The system colors SetSysColors set, in order.
     pub colors: Vec<(u32, u32)>,
-    /// The calling thread's focus window and active window, and the foreground window (0 for
-    /// none).
+    /// The calling thread's focus and active windows, and the foreground window (0 for none).
     pub focus: u32,
     pub active: u32,
     pub foreground: u32,
-    /// The time and the position (x low, y high) of the last message a read retrieved.
+    /// The time and position (x low, y high) of the last message read.
     pub message_time: u32,
     pub message_pos: u32,
-    /// The calling thread's capture window (0 for none), the cursor's place (x low, y high) and
-    /// its shape.
+    /// The calling thread's capture window (0 for none), the cursor's position (x low, y high)
+    /// and shape.
     pub capture: u32,
     pub cursor_pos: u32,
     pub cursor: u32,
@@ -609,8 +603,7 @@ impl Wm {
         })
     }
 
-    /// A new DC's handle: unique among the tests' threads, which share user32's table of the DCs
-    /// it handed out.
+    /// A new DC's handle, unique across the tests' threads: they share user32's table of DCs.
     fn new_dc(&mut self) -> u32 {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x100);
         let dc = NEXT.fetch_add(4, std::sync::atomic::Ordering::Relaxed) + 4;
@@ -619,11 +612,10 @@ impl Wm {
     }
 }
 
-/// Run `f` on the window manager.
-/// The stand-ins' callbacks: the messages a stand-in sent the calling thread's windows (or another
-/// thread's, as a test queues them), each delivered to its procedure in the order they were sent
-/// once the stand-in lets the window manager go, as win32k calls back from inside its service and
-/// its reads; the answers recorded.
+/// The stand-ins' callbacks: the messages sent to the calling thread's windows (or another
+/// thread's, as a test queues them), delivered to their procedures in order once the stand-in
+/// releases the window manager, as win32k calls back from inside its services; the answers
+/// recorded.
 pub fn deliver_sent() {
     while let Some(sent) = WM.with(|wm| wm.borrow_mut().sent.pop_front()) {
         let msg = Msg {
@@ -638,13 +630,13 @@ pub fn deliver_sent() {
     }
 }
 
+/// Run `f` on the window manager.
 pub fn wm<R>(f: impl FnOnce(&mut Wm) -> R) -> R {
     SERVICES.with(|count| count.set(count.get() + 1));
     WM.with(|wm| f(&mut wm.borrow_mut()))
 }
 
-/// Whether two class names are the same, as win32k's class atoms match them
-/// ([`rtl::text::same_atom_name`]).
+/// Whether two class names match, as win32k's class atoms do ([`rtl::text::same_atom_name`]).
 fn same_name(a: &[u16], b: &[u16]) -> bool {
     rtl::text::same_atom_name(a.iter().copied(), b.iter().copied())
 }
@@ -663,8 +655,7 @@ fn status(answer: Result<(), u32>) -> u32 {
     answer.err().unwrap_or(STATUS_SUCCESS)
 }
 
-/// gdi32's DeleteDC of a DC the GetDC family's stand-ins handed out (a memory DC's is the
-/// canvas's, which keeps none).
+/// gdi32's DeleteDC of a DC the GetDC stand-ins handed out (the canvas keeps no memory DCs).
 pub unsafe extern "system" fn DeleteDC(handle: usize) -> u32 {
     wm(
         |wm| match wm.dcs.iter().position(|&dc| dc as usize == handle) {
@@ -894,7 +885,7 @@ pub unsafe extern "system" fn NtUserCreateWindowEx(
         Ok(created) => created,
         Err(status) => return status,
     };
-    // The creation messages, called back as the kernel does, once the stand-ins' state is let go.
+    // The creation messages, called back as the kernel does, once the window manager is released.
     for message in [WM_NCCREATE, WM_CREATE] {
         call_back_create(
             handle,
@@ -1174,8 +1165,8 @@ pub unsafe extern "system" fn NtUserKillTimer(_window: usize, _id: u32) -> u32 {
     STATUS_SUCCESS
 }
 
-/// The window manager's SetClassLong: the extra bytes, GCL_STYLE, GCL_HBRBACKGROUND and
-/// GCL_WNDPROC of the window's class (another index is refused, as an unknown one).
+/// SetClassLong: the class's extra bytes, GCL_STYLE, GCL_HBRBACKGROUND and GCL_WNDPROC; another
+/// index is refused as unknown.
 pub unsafe extern "system" fn NtUserSetClassLong(
     window: usize,
     index: i32,
@@ -1324,8 +1315,7 @@ pub unsafe extern "system" fn NtUserSetWindowPos(
     })
 }
 
-/// The window manager's GetWindowPlacement: the window's rectangle as its normal place, shown
-/// normal.
+/// GetWindowPlacement: the window's rectangle as its normal place, shown normal.
 pub unsafe extern "system" fn NtUserGetWindowPlacement(
     window: usize,
     placement: *mut WindowPlacement,
@@ -1348,7 +1338,7 @@ pub unsafe extern "system" fn NtUserGetWindowPlacement(
     })
 }
 
-/// The window manager's SetWindowPlacement: the window moved to its normal place.
+/// SetWindowPlacement: the window moved to its normal place.
 pub unsafe extern "system" fn NtUserSetWindowPlacement(
     window: usize,
     placement: *const WindowPlacement,
@@ -1361,7 +1351,7 @@ pub unsafe extern "system" fn NtUserSetWindowPlacement(
     wm(|wm| status(wm.window(window).map(|w| w.rect = placement.normal)))
 }
 
-/// The window manager's EndDeferWindowPos: each position as SetWindowPos's stand-in takes it.
+/// EndDeferWindowPos: each position through SetWindowPos's stand-in.
 pub unsafe extern "system" fn NtUserEndDeferWindowPosEx(
     positions: *const WindowPos,
     count: u32,
@@ -1438,8 +1428,7 @@ pub unsafe extern "system" fn NtUserShowWindowAsync(window: usize, command: i32)
     wm(|wm| status(wm.window(window).map(|w| w.visible = command != 0)))
 }
 
-/// The window itself for a point inside it, none outside: the stand-ins' windows have no children
-/// to find.
+/// The window itself for a point inside it, none outside: the stand-ins' windows have no children.
 pub unsafe extern "system" fn NtUserChildWindowFromPointEx(
     parent: usize,
     x: i32,
@@ -1498,7 +1487,7 @@ pub unsafe extern "system" fn NtUserPostThreadMessage(
     unsafe { NtUserPostMessage(0, message, wparam, lparam) }
 }
 
-/// GetMessage's and PeekMessage's read, into the receipt: the sent messages delivered first
+/// GetMessage's and PeekMessage's read into the receipt: sent messages delivered first
 /// ([`deliver_sent`]), then the posted ones the filter takes, WM_QUIT, WM_PAINT.
 fn take(receipt: *mut Receipt, window: usize, min: u32, max: u32, flags: u32) -> u32 {
     let remove = flags & PM_REMOVE != 0;
@@ -1625,8 +1614,8 @@ pub unsafe extern "system" fn NtUserSendNotifyMessage(
     }
 }
 
-/// SendMessageCallback's kernel side: the stand-ins' windows are the calling thread's, their
-/// procedure to call; a window manager's procedure answers 0 at once.
+/// SendMessageCallback: the stand-ins' windows are the calling thread's, their procedure to call;
+/// a window manager's procedure answers 0 at once.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "system" fn NtUserSendMessageCallback(
     window: usize,
@@ -1701,7 +1690,7 @@ pub unsafe extern "system" fn NtUserCallOneParam(
             wm.cursor_level += if param != 0 { 1 } else { -1 };
             Ok(wm.cursor_level as u32)
         }
-        // What the stand-ins' queue holds, the posted messages alone: held and new alike.
+        // The posted messages alone, held and new alike.
         ONE_PARAM_GET_QUEUE_STATUS => {
             let held = match wm.posted.is_empty() && wm.quit.is_none() {
                 true => 0,
@@ -1758,7 +1747,7 @@ pub unsafe extern "system" fn NtUserCallHwndLock(window: usize, routine: u32) ->
     status
 }
 
-/// The window a focus or activation service names: 0 for none, a live window's handle, or
+/// The window a focus or activation service names: 0 for none, a live window, or
 /// STATUS_INVALID_HANDLE.
 fn named(wm: &mut Wm, window: usize) -> Result<u32, u32> {
     if window == 0 {
@@ -1789,8 +1778,7 @@ pub unsafe extern "system" fn NtUserSetFocus(window: usize, previous: *mut u32) 
     status
 }
 
-/// The capture to `window` (0: released): WM_CAPTURECHANGED to the window that had it, as the
-/// kernel sends it.
+/// The capture to `window` (0 releases it): WM_CAPTURECHANGED to the window that had it.
 pub unsafe extern "system" fn NtUserSetCapture(window: usize, previous: *mut u32) -> u32 {
     let status = wm(|wm| {
         let handle = match named(wm, window) {
@@ -1909,8 +1897,8 @@ pub unsafe extern "system" fn NtUserCallHwndParamLock(
 
 // --- The caret -----------------------------------------------------------------------------------
 
-/// The calling thread's caret, as the kernel keeps it: its window (0 for none), its hide count,
-/// its place (kept between carets) and size.
+/// The calling thread's caret, as the kernel keeps it: its window (0 for none), hide count,
+/// position (kept between carets) and size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HostCaret {
     pub window: u32,
@@ -1953,7 +1941,7 @@ pub unsafe extern "system" fn NtUserCreateCaret(
     STATUS_SUCCESS
 }
 
-/// ShowCaret's and HideCaret's stand-in: the count moved for the caret's window (or none named).
+/// ShowCaret and HideCaret: the hide count moved for the caret's window (or none named).
 fn show_or_hide(window: usize, show: bool, done: *mut u32) -> u32 {
     if window != 0 {
         if let Err(status) = wm(|wm| wm.window(window).map(|_| ())) {
@@ -2095,8 +2083,8 @@ pub unsafe extern "system" fn NtUserValidateRect(window: usize, _rect: usize) ->
     wm(|wm| status(wm.window(window).map(|w| w.update = None)))
 }
 
-/// RedrawWindow: the host's windows keep no frames or children; RDW_INVALIDATE is InvalidateRect's,
-/// RDW_VALIDATE ValidateRect's.
+/// RedrawWindow: no frames or children here; RDW_INVALIDATE is InvalidateRect's, RDW_VALIDATE
+/// ValidateRect's.
 pub unsafe extern "system" fn NtUserRedrawWindow(
     window: usize,
     rect: usize,
@@ -2116,7 +2104,7 @@ pub unsafe extern "system" fn NtUserRedrawWindow(
     wm(|wm| status(wm.window(window).map(|_| ())))
 }
 
-/// InvalidateRgn: the host's regions are none, so the whole client area.
+/// InvalidateRgn: no regions here, so the whole client area.
 pub unsafe extern "system" fn NtUserInvalidateRgn(
     window: usize,
     _region: usize,
@@ -2126,7 +2114,7 @@ pub unsafe extern "system" fn NtUserInvalidateRgn(
     unsafe { NtUserInvalidateRect(window, 0, erase) }
 }
 
-/// GetUpdateRgn: the host's regions are none; the complexity is the update rectangle's.
+/// GetUpdateRgn: no regions here; the complexity is the update rectangle's.
 pub unsafe extern "system" fn NtUserGetUpdateRgn(
     window: usize,
     _region: usize,
@@ -2226,8 +2214,8 @@ pub unsafe extern "system" fn NtUserGetDC(_window: usize, dc: *mut u32) -> u32 {
     STATUS_SUCCESS
 }
 
-/// The stand-ins' windows keep no DC of their own (no CS_OWNDC, no CS_CLASSDC): flags with neither
-/// DCX_CACHE nor DCX_USESTYLE get no DC, as win32k's GetDCEx answers.
+/// The stand-ins' windows have no DC of their own (no CS_OWNDC or CS_CLASSDC): flags with neither
+/// DCX_CACHE nor DCX_USESTYLE get no DC, as win32k answers.
 pub unsafe extern "system" fn NtUserGetDCEx(
     window: usize,
     _region: usize,
@@ -2272,8 +2260,8 @@ pub unsafe extern "system" fn NtUserEnumDisplaySettings(
         0 => (LISTED_MODE.0, LISTED_MODE.1, false),
         _ => return STATUS_NO_MORE_ENTRIES,
     };
-    // As win32k's: the description in its own version, the DEVMODEW ending at dmDisplayFrequency,
-    // whatever the caller's dmSize; the caller's bytes past it untouched.
+    // As win32k: its own version, the DEVMODEW ending at dmDisplayFrequency whatever the caller's
+    // dmSize; the caller's bytes past it untouched.
     let mut described = DevModeW::zeroed();
     described.spec_version = DM_SPECVERSION;
     described.size = DISPLAY_FIELDS_END_W as u16;
@@ -2455,12 +2443,12 @@ std::thread_local! {
     /// was given, and what it answers.
     pub static TABLES: RefCell<Vec<Option<HostTable>>> = const { RefCell::new(Vec::new()) };
     pub static TRANSLATED: RefCell<Vec<Msg>> = const { RefCell::new(Vec::new()) };
-    /// The keyboard: the thread's key state (a byte a key, GetKeyboardState's), the INPUT records
-    /// NtUserSendInput was given, the MSGs NtUserTranslateMessage was given.
+    /// The thread's key state (a byte per key), and the INPUTs NtUserSendInput and the MSGs
+    /// NtUserTranslateMessage were given.
     pub static KEYS: RefCell<[u8; 256]> = const { RefCell::new([0; 256]) };
     pub static INPUTS: RefCell<Vec<Input>> = const { RefCell::new(Vec::new()) };
     pub static CHARACTERS: RefCell<Vec<Msg>> = const { RefCell::new(Vec::new()) };
-    /// The cursor records, by handle (index + 1, tagged): what NtUserSetCursorIconData filled in.
+    /// The cursor records NtUserSetCursorIconData filled in, by handle (index + 1, tagged).
     pub static CURSORS: RefCell<Vec<rtl::icon::CursorData>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -2989,7 +2977,7 @@ pub unsafe extern "system" fn NtUserFindExistingCursorIcon(
 ) -> u32 {
     SERVICES.with(|services| services.set(services.get() + 1));
     let is_icon = u32::from(kind == u32::from(rtl::icon::RT_ICON));
-    // The stock ones, the system's: a record of each made at the first lookup of one.
+    // The system's stock ones: a record made at the first lookup of each.
     let stock = module == 0 && {
         let id = resource as u16;
         rtl::icon::STOCK_CURSORS.contains(&id) && is_icon == 0
@@ -3145,11 +3133,10 @@ pub unsafe extern "system" fn NtUserTranslateMessage(
     STATUS_SUCCESS
 }
 
-// --- The scroll bars: a window's own, as the kernel keeps them (its rules in rtl::scroll)
-// ---------
+// --- The scroll bars: a window's own, as the kernel keeps them (rules in rtl::scroll) ------------
 
-/// The window's own bars: those a service set, or a window's bars as made when its style asks for
-/// a bar.
+/// The window's own bars: those a service set, else the default ones when its style asks for a
+/// bar.
 fn host_bars(w: &HostWindow) -> Option<rtl::scroll::ScrollBars> {
     w.scroll.or_else(|| {
         (w.style & (WS_HSCROLL | WS_VSCROLL) != 0).then_some(rtl::scroll::ScrollBars::WINDOW)
