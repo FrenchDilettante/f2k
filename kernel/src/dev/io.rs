@@ -1,110 +1,94 @@
 //! The I/O manager for the drivers NtLoadDriver loads: their DRIVER_OBJECTs, the DEVICE_OBJECTs
 //! they make, the names both go by, the file objects a program's opens of a device make, and the
-//! IRPs that carry each request to a driver's dispatch routines, in Windows 2000's layouts
-//! ([`super::ntddk`]).
+//! IRPs that carry each request to a driver, in Windows 2000's layouts ([`super::ntddk`]).
 //!
 //! # The names
 //!
-//! The object manager's part a legacy driver lives on is three directories: `\Driver`, where the
-//! I/O manager names each driver after its service key (`\Driver\F2Kdrvload`), `\Device`, where a
-//! driver names its devices (IoCreateDevice), and `\??`, the DOS devices, where it links a Win32
-//! name to one (IoCreateSymbolicLink; `\DosDevices` is Windows 2000's link to `\??`, folded here
-//! into it). [`Namespace`] keeps them: a name binds one object, compares without regard to case
-//! (the I/O manager's names are OBJ_CASE_INSENSITIVE), and goes with it. A name in a directory that
-//! does not exist is STATUS_OBJECT_PATH_NOT_FOUND, a name taken STATUS_OBJECT_NAME_COLLISION, as
-//! `drvload`'s `names` capture shows. A program's open (`\\.\F2Kdrvload`, which ntdll makes
-//! `\??\F2Kdrvload`) is resolved here first ([`Namespace::resolve`]): its links followed to a
-//! device, what follows the device's name the open's file name; a name none of the three
-//! directories holds is the file systems' (the boot volume's, the named pipes', the null
-//! device's).
+//! Three object directories: `\Driver` (each driver named after its service key,
+//! `\Driver\F2Kdrvload`), `\Device` (IoCreateDevice) and `\??`, the DOS devices
+//! (IoCreateSymbolicLink; `\DosDevices`, Windows 2000's link to `\??`, is folded into it).
+//! [`Namespace`] keeps them: names compare case-insensitively (OBJ_CASE_INSENSITIVE); a name in a
+//! missing directory is STATUS_OBJECT_PATH_NOT_FOUND, a taken one STATUS_OBJECT_NAME_COLLISION, as
+//! `drvload`'s `names` capture shows. A program's open (`\\.\F2Kdrvload`, `\??\F2Kdrvload` from
+//! ntdll) is resolved here first ([`Namespace::resolve`]): links followed to a device, the rest of
+//! the name the file object's FileName; a name none of the directories holds is the file systems'.
 //!
 //! # The objects
 //!
-//! A driver's structures are blocks of the I/O manager's arena (a [`KernelHeap`] over a static
-//! pool, kernel memory every address space maps): its DRIVER_OBJECT with its DRIVER_EXTENSION, its
-//! module record (DriverSection) and its strings in one block; each DEVICE_OBJECT with its
-//! extension, its DEVOBJ_EXTENSION and, for a volume's type, its VPB in another; a FILE_OBJECT per
-//! open; an IRP per request. The pointers a driver holds are their addresses. A device is
-//! referenced by each open of it (DEVICE_OBJECT.ReferenceCount, counted before IRP_MJ_CREATE goes
-//! down, as Windows 2000's IopParseDevice counts it); a device deleted while opened waits for its
-//! last close (DOE_DELETE_PENDING).
+//! Every structure is a block of the I/O manager's arena (a [`KernelHeap`] over a static pool,
+//! kernel memory every address space maps), and a driver's pointers are the blocks' addresses: a
+//! driver's DRIVER_OBJECT, DRIVER_EXTENSION, module record (DriverSection) and strings in one
+//! block; each DEVICE_OBJECT with its extension, DEVOBJ_EXTENSION and, for a volume's type, VPB in
+//! another; a FILE_OBJECT per open; an IRP per request. Each open references its device
+//! (ReferenceCount, counted before IRP_MJ_CREATE as IopParseDevice counts it); a device deleted
+//! while open waits for its last close (DOE_DELETE_PENDING).
 //!
 //! # The requests
 //!
 //! Every request is synchronous, in the caller's thread, at the passive level: the IRP is built
-//! with one stack location per the device's StackSize, sent down (IoCallDriver's move to the next
-//! location, the location's DeviceObject set, the driver's MajorFunction entry called), and
-//! completed by the driver (IofCompleteRequest, which walks the locations back up, running their
-//! completion routines: [`complete_request`]). The IRP's fields are Windows 2000's for each
-//! request: the create's (IRP_CREATE_OPERATION, its security context, the options and the
-//! disposition, the requestor's mode), the device control's (METHOD_BUFFERED's system buffer,
-//! IRP_BUFFERED_IO, IRP_DEALLOCATE_BUFFER and IRP_INPUT_OPERATION), the cleanup's and the close's
-//! (the kernel's own, IRP_CLOSE_OPERATION), the read's and the write's (IRP_READ_OPERATION,
-//! IRP_WRITE_OPERATION, a DO_BUFFERED_IO device's system buffer, the caller's buffer as UserBuffer
-//! for a device that asks for neither buffering), the flush's.
+//! with one stack location per StackSize, sent down (IoCallDriver) and completed by the driver
+//! (IofCompleteRequest walks the locations back up running their completion routines:
+//! [`complete_request`]). Its fields are Windows 2000's for each major function: the create's
+//! (IRP_CREATE_OPERATION, security context, options and disposition, requestor mode), the device
+//! control's (METHOD_BUFFERED's system buffer, IRP_BUFFERED_IO, IRP_DEALLOCATE_BUFFER,
+//! IRP_INPUT_OPERATION), the cleanup's and close's (the kernel's own, IRP_CLOSE_OPERATION), the
+//! read's and write's (IRP_READ_OPERATION, IRP_WRITE_OPERATION, a DO_BUFFERED_IO device's system
+//! buffer, else the caller's buffer as UserBuffer), the flush's.
 //!
 //! A driver may leave a request pending (IoMarkIrpPending, STATUS_PENDING) and complete it later,
-//! from another request's dispatch routine (the inverted call) or its cleanup; a completion
-//! routine may keep an IRP (STATUS_MORE_PROCESSING_REQUIRED) and complete it again later. The IRP
-//! is completed only once its walk passes the top ([`Progress`]); until then it and everything it
-//! points to stay alive. Its sender waits for it, as Windows 2000's I/O manager waits for a
-//! synchronous request, off the drivers' stacks: a create, a cleanup and a close in kernel mode (as
-//! IopParseDevice and IopCloseFile wait), a read, a write, a device control and a flush in user
-//! mode, which a termination interrupts. The IRP owns its system buffer until its sender takes it
-//! back; a sender terminated while it waits leaves the IRP to its driver, and its completion
-//! retires it, its buffer with it, while the open's close waits for it (the IRP holds its file
-//! object). A request's status is then the IRP's, as a synchronous request's final status is.
+//! from another request's dispatch (the inverted call) or its cleanup; a completion routine may
+//! keep an IRP (STATUS_MORE_PROCESSING_REQUIRED) and complete it again. The IRP is completed only
+//! once its walk passes the top ([`Progress`]); until then it and what it points to stay alive.
+//! Its sender waits for it off the drivers' stacks, as Windows 2000 waits for a synchronous
+//! request: in kernel mode for a create, cleanup or close (as IopParseDevice and IopCloseFile
+//! wait), in user mode, interruptible by a termination, for a read, write, device control or
+//! flush. A sender terminated while it waits leaves the IRP to its driver; the completion retires
+//! it with its system buffer, and the open's close waits for it (the IRP holds its file object).
+//! A request's status is then the IRP's, as a synchronous request's final status is.
 //!
 //! # The stacks and the locks
 //!
-//! The drivers' code runs on stacks of its own ([`on_driver_stack`]): a kernel stack leaves a
-//! driver too little room once a system service's frames are on it. There are [`DRIVER_STACKS`]
-//! of them, each one thread's from its entry to its return ([`Stacks`]); a driver's call back
-//! into the I/O manager (an open of a device name, a close a completion leads to) runs on the
-//! stack it is on, and a thread finding every stack taken waits for one. No lock is held across
-//! a driver's call: the I/O manager's tables (the names, the drivers, the opens, a device's
-//! references and its driver's device list) change in short steps at the high level, so a
-//! dispatch routine that opens a device or waits for another thread's request does not stop the
-//! machine's file opens, and other threads' requests run meanwhile. The load lock serializes the
-//! loads and unloads alone, as Windows 2000's worker runs them one at a time.
+//! Drivers' code runs on stacks of its own ([`on_driver_stack`]): a kernel stack has too little
+//! room left once a system service's frames are on it. Each of the [`DRIVER_STACKS`] is one
+//! thread's from its entry to its return ([`Stacks`]); a driver's call back into the I/O manager
+//! runs on the stack it is on, and a thread finding every stack taken waits. No lock is held
+//! across a driver's call: the tables (names, drivers, opens, references, device lists) change in
+//! short steps at the high level, so a dispatch routine that opens a device or waits for another
+//! thread's request stops no one. The load lock alone serializes loads and unloads, as Windows
+//! 2000's worker runs them one at a time.
 //!
 //! # The loads
 //!
-//! NtLoadDriver's work ([`load_driver`]): the service key opened, `\Driver\<key>` checked free
-//! (STATUS_IMAGE_ALREADY_LOADED), the ImagePath's file read and mapped ([`super::loader`]), the
-//! DRIVER_OBJECT made (every MajorFunction entry the I/O manager's own refusal,
-//! STATUS_INVALID_DEVICE_REQUEST) and DriverEntry called with the RegistryPath, the key's name as
-//! Windows 2000's object manager gives it. NtUnloadDriver's ([`unload_driver`]): DriverUnload
-//! called, the driver's name and image gone. Windows 2000 runs both in a system worker thread,
-//! in the System process: F2K runs them in the caller's thread, standing in for that worker while
-//! they run (the System process is the current one, the previous mode the kernel's).
+//! NtLoadDriver ([`load_driver`]): the service key opened, `\Driver\<key>` checked free
+//! (STATUS_IMAGE_ALREADY_LOADED), the ImagePath read and mapped ([`super::loader`]), the
+//! DRIVER_OBJECT made (every MajorFunction entry STATUS_INVALID_DEVICE_REQUEST's refusal), and
+//! DriverEntry called with the RegistryPath as Windows 2000's object manager names the key.
+//! NtUnloadDriver ([`unload_driver`]): DriverUnload called, the driver's name and image gone.
+//! Windows 2000 runs both in a system worker thread of the System process; F2K runs them in the
+//! caller's thread standing in for it (the System process current, the previous mode kernel).
 //!
-//! An unload while a device of the driver is open is deferred, as Windows 2000 defers it: the
-//! unload marks every device of the driver DOE_UNLOAD_PENDING and succeeds ([`check_unload`]);
-//! from then on an open of one is STATUS_NO_SUCH_DEVICE ([`open_refusal`]) while the opens made
-//! before go on being served; the last of the devices' references dropped (the last open's close)
-//! runs DriverUnload ([`unload_due`]), in the closing thread standing in for the System process's
-//! worker, and the driver's name goes with it, as the `drvload` capture's `unloadopen` block shows.
-//! A device deleted while open stays on its driver's list until its last close
-//! ([`delete_device`]): its reference holds the unload, and its driver object and image stay
-//! while it does. A deferred unload runs under the load lock, once, and only for a driver still
-//! loaded.
+//! An unload while a device of the driver is open is deferred, as Windows 2000 defers it: every
+//! device marked DOE_UNLOAD_PENDING and the unload succeeds ([`check_unload`]); new opens are
+//! STATUS_NO_SUCH_DEVICE ([`open_refusal`]) while earlier ones go on being served; the last
+//! reference dropped runs DriverUnload ([`unload_due`]) in the closing thread as the worker, and
+//! the driver's name goes, as the `drvload` capture's `unloadopen` block shows. A device deleted
+//! while open stays on its driver's list until its last close ([`delete_device`]), holding the
+//! unload and keeping its driver object and image. A deferred unload runs under the load lock,
+//! once, and only for a driver still loaded.
 //!
 //! # What a driver sees of threads and processes
 //!
-//! F2K's threads and processes are not KTHREADs and EPROCESSes: a driver is handed a stand-in for
-//! each (KeGetCurrentThread, IoGetCurrentProcess, PsInitialSystemProcess), a zeroed block of the
-//! structure's size, one per thread record and per process record, and one for the System
-//! process. They compare as the real ones do (the thread an IRP came in is the current thread,
-//! the process the caller's); their fields read zero.
+//! F2K's threads and processes are not KTHREADs and EPROCESSes: a driver gets a zeroed stand-in of
+//! the structure's size per thread and per process, and one for the System process
+//! (KeGetCurrentThread, IoGetCurrentProcess, PsInitialSystemProcess). They compare as the real
+//! ones do; their fields read zero.
 //!
 //! Recorded seams: every request is waited for, an overlapped file object's too (Windows 2000
-//! returns STATUS_PENDING to an asynchronous one, and completes it through an APC to its thread);
-//! no IRP is cancelled (IoCancelIrp, a terminated thread's IoCancelThreadIo); a request a driver
-//! sends from inside another driver call (a nested close, say) and leaves pending is waited for on
-//! the stack it is on (the thread's other calls wait for it); only METHOD_BUFFERED device controls
-//! are served, and no DO_DIRECT_IO read or write (no MDL); a driver whose DriverEntry fails or
-//! whose unload leaves devices behind keeps its image mapped.
+//! returns STATUS_PENDING and completes through an APC); no IRP is cancelled (IoCancelIrp,
+//! IoCancelThreadIo); a request a driver sends from inside another driver call and leaves pending
+//! is waited for on the stack it is on; only METHOD_BUFFERED device controls are served, and no
+//! DO_DIRECT_IO read or write (no MDL); a driver whose DriverEntry fails or whose unload leaves
+//! devices behind keeps its image mapped.
 
 use core::mem::size_of;
 
@@ -418,12 +402,10 @@ pub fn place(out: &mut [u8], text: &[u8]) -> i32 {
     }
 }
 
-/// The name Windows 2000's object manager gives a service key the caller named, its components
-/// as `stored` spells each (the registry keeps its keys' spellings), the hive roots upper-case
-/// (`\REGISTRY\MACHINE\SYSTEM`), and the current control set as the set it links to
-/// (`ControlSet001`): F2K's registry has the one, CurrentControlSet, with no link. None when `out`
-/// has no room: no component is cut short. (The I/O manager builds the name a component at a time,
-/// [`push_object_component`]; this whole-name form is the tests'.)
+/// The name Windows 2000's object manager gives a service key: each component as `stored` spells
+/// it, the hive roots upper-case (`\REGISTRY\MACHINE\SYSTEM`), the current control set as the
+/// set it links to (`ControlSet001`; F2K has only CurrentControlSet, no link). None when `out` has
+/// no room: no component is cut short. The tests' whole-name form of [`push_object_component`].
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn registry_object_name(stored: &[&[u16]], out: &mut [u16]) -> Option<usize> {
     let mut length = 0;
@@ -490,10 +472,9 @@ pub fn registry_path_below_root(units: &[u16], out: &mut [u16]) -> Option<usize>
     Some(length)
 }
 
-/// A synchronous device file's CurrentByteOffset after a transfer at `offset` that moved
-/// `information` bytes: a LARGE_INTEGER sum, as the platform's, which wraps (the offset may be a
-/// write's FILE_WRITE_TO_END_OF_FILE, or whatever the driver left in the object) and never
-/// overflows.
+/// A synchronous device file's CurrentByteOffset after a transfer at `offset` moved `information`
+/// bytes: a wrapping LARGE_INTEGER sum (the offset may be FILE_WRITE_TO_END_OF_FILE, or whatever
+/// the driver left in the object).
 pub fn position_after(offset: u64, information: u32) -> u64 {
     offset.wrapping_add(u64::from(information))
 }
@@ -508,12 +489,11 @@ pub struct UnloadWeight<'a> {
     pub extension_flags: &'a mut u32,
 }
 
-/// NtUnloadDriver's check (Windows 2000's IopCheckUnloadDriver), over a driver's flags and its
-/// devices: STATUS_INVALID_DEVICE_REQUEST for a driver without an unload routine, or whose unload
-/// already ran; else every device marked DOE_UNLOAD_PENDING (the opens it refuses from now on, see
-/// [`open_refusal`]), and whether the unload runs now: no device referenced or attached to, the
-/// driver marked DRVO_UNLOAD_INVOKED. When it does not, the last of the devices' references runs
-/// it ([`unload_due`]); NtUnloadDriver succeeds either way.
+/// NtUnloadDriver's check (IopCheckUnloadDriver): STATUS_INVALID_DEVICE_REQUEST for a driver with
+/// no unload routine or whose unload ran; else every device marked DOE_UNLOAD_PENDING (refusing
+/// opens, [`open_refusal`]), and whether the unload runs now (no device referenced or attached to;
+/// the driver then marked DRVO_UNLOAD_INVOKED). Otherwise the last reference runs it
+/// ([`unload_due`]); NtUnloadDriver succeeds either way.
 pub fn check_unload<'a>(
     driver_flags: &mut u32,
     has_unload: bool,
@@ -535,10 +515,9 @@ pub fn check_unload<'a>(
     Ok(now)
 }
 
-/// Whether a device's last reference gone runs its driver's pending unload (Windows 2000's
-/// IopCompleteUnloadOrDelete): every device of the driver unreferenced, attached to by none, and
-/// marked DOE_UNLOAD_PENDING, and the unload not run yet; the driver then marked
-/// DRVO_UNLOAD_INVOKED, so that it runs once.
+/// Whether a device's last reference gone runs its driver's pending unload
+/// (IopCompleteUnloadOrDelete): every device unreferenced, unattached and DOE_UNLOAD_PENDING, the
+/// unload not run yet; the driver then marked DRVO_UNLOAD_INVOKED, so that it runs once.
 pub fn unload_due<'a>(
     driver_flags: &mut u32,
     devices: impl IntoIterator<Item = UnloadWeight<'a>>,
@@ -586,18 +565,17 @@ pub const IO_NO_INCREMENT: i8 = 0;
 /// What a thread's claim on the drivers' stacks got.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Claim {
-    /// The thread runs on this stack already: a driver's call back into the I/O manager (an
-    /// open of a device name, a close) goes on where it is.
+    /// Already on this stack: a driver's call back into the I/O manager goes on where it is.
     Running(usize),
-    /// This stack, free, is the thread's now.
+    /// This free stack is the thread's now.
     Took(usize),
-    /// Every stack is another thread's: the thread waits for one to be given up.
+    /// Every stack is another thread's: wait for one to be given up.
     Busy,
 }
 
-/// Which thread runs on each of the drivers' stacks: its record's index plus one, 0 for a free
-/// stack. A thread holds one stack at most, from its first entry into the I/O manager's calls to
-/// its return from it; its nested calls run on it.
+/// Which thread runs on each of the drivers' stacks (its record's index plus one, 0 for free). A
+/// thread holds one at most, from its first entry into the I/O manager to its return; its nested
+/// calls run on it.
 pub struct Stacks {
     owners: [u32; DRIVER_STACKS],
 }
@@ -716,13 +694,11 @@ pub fn call<P: Packets>(packets: &mut P, irp: u32, device: u32, entry: u32) -> D
     }
 }
 
-/// IofCompleteRequest's work (Windows 2000's IopfCompleteRequest): the IRP's locations walked back
-/// up from the current one, each one's PendingReturned carried up, its completion routine run when
-/// its Control asks for it (on success, on an error or a warning, on a cancel); a routine's
-/// STATUS_MORE_PROCESSING_REQUIRED stops the walk, the IRP the routine's to complete again. Past
-/// the top, the IRP is completed: its waiting sender woken with the completer's `boost` (the
-/// PriorityBoost the driver passed, IO_DISK_INCREMENT's 1, IO_KEYBOARD_INCREMENT's 6, ...: Windows
-/// 2000 hands it to the wake of the sender's thread), an orphan retired.
+/// IofCompleteRequest (IopfCompleteRequest): the locations walked back up from the current one,
+/// PendingReturned carried up, each completion routine run when its Control asks (on success, on
+/// an error or warning, on a cancel); STATUS_MORE_PROCESSING_REQUIRED stops the walk, the IRP the
+/// routine's to complete again. Past the top the IRP is completed: its waiting sender woken with
+/// the driver's PriorityBoost `boost` (IO_KEYBOARD_INCREMENT's 6, ...), an orphan retired.
 pub fn complete_request<P: Packets>(packets: &mut P, irp: u32, boost: i8) {
     loop {
         let packet = packets.irp(irp);
@@ -961,9 +937,8 @@ mod target {
         })
     }
 
-    /// A stack the I/O manager runs its requests and the drivers' code on: a kernel stack is
-    /// 32 KiB, and a system service's own frames (the kernel is built unoptimized) leave a driver
-    /// too little of it, where Windows 2000 gives one 12 KiB of its own. 64 KiB, kernel memory.
+    /// A drivers' stack: 64 KiB of kernel memory. A 32 KiB kernel stack under a system service's
+    /// unoptimized frames leaves a driver too little of the 12 KiB Windows 2000 gives it.
     const DRIVER_STACK: usize = 64 * 1024;
 
     #[repr(C, align(16))]
@@ -998,11 +973,9 @@ mod target {
         }
     }
 
-    /// Run `body` on a drivers' stack of the running thread's own (inside a critical region: a
-    /// termination waits for the call to finish), waiting while every stack is another thread's;
-    /// at once when the running thread is on one already (a driver's call back into the I/O
-    /// manager). No lock is held across the call: other threads' requests and opens run on the
-    /// other stacks meanwhile, and a request a driver holds pending is waited for off the stack.
+    /// Run `body` on a drivers' stack of the running thread's own, inside a critical region,
+    /// waiting while every stack is taken; at once when already on one (a driver's call back). No
+    /// lock is held across the call; a request left pending is waited for off the stack.
     pub fn on_driver_stack<R>(body: impl FnOnce() -> R) -> R {
         let me = u32::from(crate::sched::current_thread().index()) + 1;
         if with_io(|io| io.stacks.runs(me)) {
@@ -1212,12 +1185,10 @@ mod target {
         }
     }
 
-    // The stand-ins: zeroed kernel memory a driver may read (and write: its own business), by
-    // address. Side tables by thread object index and by process index, from the nonpaged pool
-    // (mapped in every address space, as a driver reaches a stand-in from any), each made with its
-    // thread or process and kept for the next at its index, as an ETHREAD and an EPROCESS are
-    // nonpaged memory beside their thread and process. The System process's is at its index, 0;
-    // the system threads' at theirs, the first thread indices, made at boot.
+    // The stand-ins: zeroed nonpaged kernel memory (mapped in every address space) a driver may
+    // read and write, in side tables by thread object index and process index, each made with its
+    // thread or process and kept for the next at that index, as ETHREADs and EPROCESSes are. The
+    // System process's is at index 0, the system threads' at the first indices, made at boot.
     static THREADS: SideTable<StandIn, { entries_per_page::<StandIn>() }> = SideTable::new();
     static PROCESSES: SideTable<StandIn, { entries_per_page::<StandIn>() }> = SideTable::new();
 
@@ -1451,10 +1422,8 @@ mod target {
     }
 
     /// The IRP for `request` built and sent down to `device` (IoCallDriver), on the drivers'
-    /// stack: what its dispatch routine left. `file` is the open the request counts on (a read's,
-    /// a write's, a device control's, a flush's: the open's close waits for the IRP), `system`
-    /// the system buffer the IRP takes (its SystemBuffer), owned by the IRP until its sender takes
-    /// it back ([`finish`]).
+    /// stack. `file` is the open it counts on (its close waits for the IRP), `system` the
+    /// SystemBuffer, the IRP's until its sender takes it back ([`finish`]).
     fn send(
         device: u32,
         request: &Request,
@@ -1526,12 +1495,10 @@ mod target {
         Ok(Sent { irp, dispatched })
     }
 
-    /// A sent request's end, where its sender is (off the drivers' stack for a request sent from
-    /// outside it): a request its dispatch routine left pending waited for in `mode`, as Windows
-    /// 2000 waits for a synchronous request; its outcome taken, and its IRP given back with its
-    /// system buffer, which the sender takes back. A user-mode wait a termination interrupts
-    /// leaves the IRP to its completion, which retires it and what it holds, and the request ends
-    /// with the wait's status (STATUS_USER_APC).
+    /// A sent request's end, off the drivers' stack: a pending request waited for in `mode`, its
+    /// outcome taken, its IRP given back and its system buffer returned to the sender. A user-mode
+    /// wait a termination interrupts leaves the IRP to its completion to retire, and the request
+    /// ends with the wait's status (STATUS_USER_APC).
     fn finish(sent: Sent, mode: WaitMode) -> Result<(Outcome, Option<Block>), NtStatus> {
         let irp = sent.irp;
         if !sent.dispatched.completed && !await_completion(&mut Kernel, irp) {
@@ -1699,12 +1666,10 @@ mod target {
         release(device);
     }
 
-    /// IoDeleteDevice: the device's name gone, and the device off its driver's list and its block
-    /// given back, or, while an open holds it, once its last close comes (DOE_DELETE_PENDING): it
-    /// stays on its driver's list meanwhile, so its references hold an unload of the driver, and
-    /// the driver object and image it runs on stay, as Windows 2000's IopCompleteUnloadOrDelete
-    /// keeps a referenced device on its driver's list. The check and the mark are one step with a
-    /// close's dropping of the reference ([`dereference_device`]).
+    /// IoDeleteDevice: the name gone, the device off its driver's list and freed; while an open
+    /// holds it, at its last close instead (DOE_DELETE_PENDING), staying listed meanwhile so it
+    /// holds the driver's unload, object and image, as IopCompleteUnloadOrDelete keeps it. The
+    /// check and mark are one step with [`dereference_device`]'s drop.
     pub fn delete_device(device: u32) {
         let now = with_io(|io| {
             io.names.remove_device(device);
@@ -1880,11 +1845,10 @@ mod target {
         pub synchronous: bool,
     }
 
-    /// The create: a FILE_OBJECT made for the device `referenced` holds ([`reference_device`]),
-    /// IRP_MJ_CREATE sent down, and the open recorded: its handle's context and the I/O status's
-    /// Information. A refusal drops the reference and the object. A create its driver leaves
-    /// pending is waited for in kernel mode, as Windows 2000's IopParseDevice waits for it: its
-    /// file object and its security context live until it completes.
+    /// The create: a FILE_OBJECT for the device `referenced` holds ([`reference_device`]),
+    /// IRP_MJ_CREATE sent down, the open recorded: its context and the I/O status's Information. A
+    /// refusal drops the reference and the object. A pending create is waited for in kernel mode,
+    /// as IopParseDevice waits, its file object and security context alive until it completes.
     pub fn create(
         referenced: Referenced,
         request: &OpenRequest,
@@ -1926,11 +1890,10 @@ mod target {
         }
     }
 
-    /// Record an open of `device` through the FILE_OBJECT `file`: its id. A chunk of records the
-    /// open needs is made outside the I/O manager's state, where taking pages is legal, then
-    /// adopted inside; one another open adopted first goes back outside.
-    /// STATUS_TOO_MANY_OPENED_FILES past the u16 index, STATUS_INSUFFICIENT_RESOURCES when the pool
-    /// has no room.
+    /// Record an open of `device` through the FILE_OBJECT `file`: its id. A needed chunk is made
+    /// outside the I/O manager's state (where taking pages is legal) and adopted inside, or given
+    /// back if another open adopted one first. STATUS_TOO_MANY_OPENED_FILES past the u16 index,
+    /// STATUS_INSUFFICIENT_RESOURCES when the pool is full.
     fn record_open(file: u32, device: u32) -> Result<DeviceFile, NtStatus> {
         loop {
             let recorded = with_io(|io| {
@@ -2037,10 +2000,9 @@ mod target {
         }
     }
 
-    /// An open's close, its last reference gone: IRP_MJ_CLOSE, then its FILE_OBJECT and its
-    /// reference on the device go. While a request on the open is still in its driver's hands
-    /// (its sender was terminated while it waited), the close waits for that request's
-    /// completion, as Windows 2000's IRP holds its file object.
+    /// An open's close, its last reference gone: IRP_MJ_CLOSE, then its FILE_OBJECT and device
+    /// reference go. While a request of an abandoned sender is still in its driver's hands, the
+    /// close waits for its completion, as Windows 2000's IRP holds its file object.
     pub fn close(file: DeviceFile) {
         let now = with_io(|io| {
             let Some(slot) = io.files.get_mut(file) else {
