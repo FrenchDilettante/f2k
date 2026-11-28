@@ -48,9 +48,12 @@ pub const CONSOLE_CONTROL_THREAD: ThreadId = ThreadId(1);
 /// win32k's raw input thread's record (see `crate::win32k::input`): a system thread's.
 pub const RAW_INPUT_THREAD: ThreadId = ThreadId(2);
 
+/// The log file's writer's record (see `crate::log::file`), started under `bootlog` alone.
+pub const LOG_WRITER_THREAD: ThreadId = ThreadId(3);
+
 /// How many thread records the system threads hold, from index 0: the thread objects' indices
 /// start past them (the object directory never hands these out), so no object names one.
-pub const SYSTEM_THREADS: u16 = 3;
+pub const SYSTEM_THREADS: u16 = 4;
 
 /// The thread records to a chunk: a page-aligned run of 16 (15 pages).
 const THREADS_PER_CHUNK: usize = 16;

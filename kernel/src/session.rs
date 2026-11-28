@@ -352,12 +352,12 @@ fn end_process(id: crate::ob::ObjectId, routine: Option<u32>, ending: &Ending) -
 }
 
 /// The COM1 line for what the session's end did to the process `id` names: `what` after its id
-/// and name. Nothing for a process gone.
+/// and name; a program's end, so not the log file's. Nothing for a process gone.
 #[cfg(target_arch = "x86")]
 fn report(id: crate::ob::ObjectId, what: core::fmt::Arguments) {
     if let Some((process_id, name)) = with_process(id, |process| (process.id(), process.name())) {
         crate::klog!(
-            File,
+            Debug,
             "session",
             "session: process {} ({}) {}",
             process_id,

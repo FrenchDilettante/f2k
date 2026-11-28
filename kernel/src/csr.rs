@@ -636,56 +636,45 @@ fn show_input(dispatch: &mut At<Dispatch>, state: Option<(WaitableId, bool)>, ra
 }
 
 /// The keyboard DPC's step: one key byte into the console's producer, each record it completes
-/// appended to the input buffer, the lights a toggle changes asked of `lights`. A record the full
-/// buffer cannot take is reported on COM1; the `kbd-smoke` diagnostic boot reports every record as
-/// the buffer holds it.
+/// appended to the input buffer, the lights a toggle changes asked of `lights`. What is lost is
+/// logged ([`log_losses`]); the `kbd-smoke` diagnostic boot reports every record as kept.
 #[cfg(target_arch = "x86")]
 pub fn key_byte(
     dispatch: &mut At<Dispatch>,
     byte: u8,
     lights: &mut impl rtl::console::input::Lights,
 ) {
-    #[cfg(feature = "kbd-smoke")]
     use rtl::console::input::Append;
     let mut server = SERVER.get(dispatch);
     let foreground = server.consoles.foreground();
-    let raised =
-        server
-            .consoles
-            .slot(foreground)
-            .console
-            .key_byte(byte, lights, &mut |outcome, record| {
-                #[cfg(feature = "kbd-smoke")]
-                crate::klog!(
-                    Debug,
-                    "kbd",
-                    "kbd: record {} vk={:#04x} scan={:#04x} char={:#06x} state={:#06x} repeat={}{}",
-                    if record.key_down != 0 { "down" } else { "up" },
-                    record.virtual_key_code,
-                    record.virtual_scan_code,
-                    record.char,
-                    record.control_key_state,
-                    record.repeat_count,
-                    match outcome {
-                        Append::Stored => "",
-                        Append::Coalesced => " (coalesced)",
-                        Append::Filtered => " (filtered)",
-                        Append::Dropped => " (dropped)",
-                    }
-                );
-                #[cfg(not(feature = "kbd-smoke"))]
-                let _ = (outcome, record);
-            });
+    let mut dropped = false;
+    let console = &mut server.consoles.slot(foreground).console;
+    let raised = console.key_byte(byte, lights, &mut |outcome, record| {
+        dropped |= outcome == Append::Dropped;
+        #[cfg(feature = "kbd-smoke")]
+        crate::klog!(
+            Debug,
+            "kbd",
+            "kbd: record {} vk={:#04x} scan={:#04x} char={:#06x} state={:#06x} repeat={}{}",
+            if record.key_down != 0 { "down" } else { "up" },
+            record.virtual_key_code,
+            record.virtual_scan_code,
+            record.char,
+            record.control_key_state,
+            record.repeat_count,
+            match outcome {
+                Append::Stored => "",
+                Append::Coalesced => " (coalesced)",
+                Append::Filtered => " (filtered)",
+                Append::Dropped => " (dropped)",
+            }
+        );
+        #[cfg(not(feature = "kbd-smoke"))]
+        let _ = record;
+    });
     // A control key's event goes to every process of the console, group 0.
-    if let Some(event) = raised {
-        if !server.ctrl.raise(event, 0, foreground) {
-            crate::klog!(
-                File,
-                "kbd",
-                "kbd: control events queue full: an event dropped"
-            );
-        }
-    }
+    let lost = raised.is_some_and(|event| !server.ctrl.raise(event, 0, foreground));
+    log_losses(dropped, lost);
     let input = server.input_state(foreground);
     let raised = server.ctrl.has_pending();
     show_input(server.release(), input, raised);
@@ -705,16 +694,12 @@ pub fn submit_key_event(
 ) -> (rtl::console::input::Append, Option<u32>) {
     use rtl::console::input::{is_break, Append};
     let outcome = console.input.append(record);
-    let raised = if outcome == Append::Filtered && record.key_down != 0 {
-        Some(if is_break(&record) {
-            rtl::console::CTRL_BREAK_EVENT
-        } else {
-            rtl::console::CTRL_C_EVENT
-        })
-    } else {
-        None
+    let held_back = outcome == Append::Filtered && record.key_down != 0;
+    let event = match is_break(&record) {
+        true => rtl::console::CTRL_BREAK_EVENT,
+        false => rtl::console::CTRL_C_EVENT,
     };
-    (outcome, raised)
+    (outcome, held_back.then_some(event))
 }
 
 /// The transport-independent key-event seam: a producer that decoded its transport itself
@@ -728,20 +713,34 @@ pub fn submit_key_event(
 pub fn key_event(dispatch: &mut At<Dispatch>, record: rtl::console::input::KeyEventRecord) {
     let mut server = SERVER.get(dispatch);
     let foreground = server.consoles.foreground();
-    let (_, raised) = submit_key_event(&mut server.consoles.slot(foreground).console, record);
+    let (outcome, raised) = submit_key_event(&mut server.consoles.slot(foreground).console, record);
     // A control key's event goes to every process of the console, group 0.
-    if let Some(event) = raised {
-        if !server.ctrl.raise(event, 0, foreground) {
-            crate::klog!(
-                File,
-                "kbd",
-                "kbd: control events queue full: an event dropped"
-            );
-        }
-    }
+    let lost = raised.is_some_and(|event| !server.ctrl.raise(event, 0, foreground));
+    log_losses(outcome == rtl::console::input::Append::Dropped, lost);
     let input = server.input_state(foreground);
     let raised = server.ctrl.has_pending();
     show_input(server.release(), input, raised);
+}
+
+/// What a key lost, to the log: a key event the full input buffer dropped, once a boot (i8042prt
+/// logs one System event for its overflow); a control event the full queue dropped, each time.
+#[cfg(target_arch = "x86")]
+fn log_losses(dropped: bool, lost: bool) {
+    if dropped {
+        crate::klog!(
+            File,
+            "kbd",
+            once,
+            "kbd: input buffer full: a key event dropped"
+        );
+    }
+    if lost {
+        crate::klog!(
+            File,
+            "kbd",
+            "kbd: control events queue full: an event dropped"
+        );
+    }
 }
 
 /// Start the console's control thread (see [`ctrl`]): once, at boot, before the first process.

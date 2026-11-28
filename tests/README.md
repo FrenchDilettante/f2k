@@ -11,8 +11,8 @@ The tests are grouped by the DLL they exercise, one directory per group:
 tests/
 ├── core/       # the kernel's own boots (kernel/), the Limine, input, screen and shell tests
 │               # (test_limine.py, test_input.py, test_textscreen.py and its screens/hello.png,
-│               # test_bootscreen.py, test_cmd.py, test_framebuffer.py, test_textout.py,
-│               # test_shutdown.py), and the fixtures exit0, ret0, hello and bare
+│               # test_bootscreen.py, test_bootlog.py, test_cmd.py, test_framebuffer.py,
+│               # test_textout.py, test_shutdown.py), and the fixtures exit0, ret0, hello and bare
 ├── screens/    # F2K's own GUI test programs, one directory each: the program's crate (a member of
 │               # the userland workspace), its tests and their committed screenshots: clipshow,
 │               # comboboxshow, dlgshow, drawdemo, fontshow, keyshow, listboxshow, mapshow,
@@ -640,4 +640,5 @@ A block ends when its whole process tree has ended: the kernel prints a program'
 A kernel case can pass the kernel its own options, the text before `--` (`redirected`), through its `kernel_options`.
 The options `end-session=<flags>` and `session-wait=<ms>` drive the session's end (the `session-*` cases of `core/kernel/test_kernel.py`): the boot's first generated control event is taken for `ExitWindowsEx(<flags>)`, and the registry is seeded with that `WaitToKillAppTimeout` (`HKCU\Control Panel\Desktop`, Windows 2000's 20,000 ms otherwise), the wait each process has to end once asked; a restart ends QEMU (its `-no-reboot`), which the harness takes for the boot's end after the kernel's restart line.
 The `session-windows` cases need no option: their program, the `endsess` fixture's companion `endkid.exe`, asks for the session's end itself; they run on both boot paths.
+The option `bootlog` (Windows' `/BOOTLOG`) writes the kernel's log file, `\WINNT\f2klog.txt` on the boot volume, from the volume's mount to the shutdown; no other case gives it, so no other case's volume is changed by it (`core/test_bootlog.py` reads the file back from a kept disk, and checks that a boot without the option leaves the image as it was).
 Host unit tests still read the checked-in `.exe` files directly (`include_bytes!`, test builds only).

@@ -1114,23 +1114,21 @@ mod target {
     }
 
     /// The boot's load (see the module notes): each face of [`BOOT_FONTS`] the volume has, public;
-    /// a file the volume lacks is passed over without a word.
+    /// a file the volume lacks is passed over without a word; a failed load, and the count, logged.
     pub fn load_boot_fonts() {
         use core::sync::atomic::Ordering;
+        let mut count = 0;
         for path in BOOT_FONTS {
             let found = crate::fs::fat32::volume::with_boot_volume(|volume| {
                 crate::fs::fat32::lookup::lookup(volume, path.as_bytes())
             });
-            let Some(Ok(file)) = found else {
-                continue;
-            };
-            let loaded =
-                read_whole(&file).and_then(|block| add(block, identity(&file), Owner::Public));
-            match loaded {
+            let Some(Ok(file)) = found else { continue };
+            match read_whole(&file).and_then(|block| add(block, identity(&file), Owner::Public)) {
                 Ok(_) => {
+                    count += 1;
                     let frames = pool::pages_for(file.size as usize) as u32;
                     BOOT_FRAMES.fetch_add(frames, Ordering::Relaxed);
-                    crate::klog!(Debug, "win32k", "win32k: font loaded: \\{}", path);
+                    crate::klog!(Debug, "win32k", "win32k: font loaded: \\{path}");
                 }
                 Err(status) => crate::klog!(
                     File,
@@ -1140,6 +1138,7 @@ mod target {
                 ),
             }
         }
+        crate::klog!(File, "win32k", "win32k: {count} fonts loaded");
     }
 
     /// The frames the boot's fonts hold: their files' blocks, kept for the system's life.

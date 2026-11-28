@@ -256,8 +256,11 @@ fn init(id: subsys::Subsystem) {
         ),
         // The boot volume: the first registered partition (the RAM disk's, when there is one),
         // mounted as FAT32. Silent — a boot without a volume is normal, and a refused volume is
-        // left unmounted.
-        S::BootVolume => crate::fs::fat32::volume::mount_boot_volume(),
+        // left unmounted. Under `bootlog` the log file opens on it, before the paging file's line.
+        S::BootVolume => {
+            crate::fs::fat32::volume::mount_boot_volume();
+            crate::log::file::open();
+        }
         // The paging file — after the devices' diagnostics, whose disk smoke counts the disk's
         // interrupts from the mount on: the boot volume's own, kept from the last boot (made when
         // there is none), with the system's commit limit set to physical memory plus the file's

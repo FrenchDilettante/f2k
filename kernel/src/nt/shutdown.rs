@@ -10,18 +10,21 @@
 //! the same capture's valid actions answer so while its guard finds the privilege held and
 //! disabled. Then the steps, in order ([`run`]):
 //!
-//! 1. the boot volume closed to changes: a later change is refused with STATUS_TOO_LATE, and a
+//! 1. the action announced, the log file's last line, and the log file closed (`crate::log::file`,
+//!    under `bootlog`): what it still waits for written while the volume takes changes, so the
+//!    flush that follows writes the volume out clean with it;
+//! 2. the boot volume closed to changes: a later change is refused with STATUS_TOO_LATE, and a
 //!    writer under way finishes first, holding the volume's lock (`fs::fat32::volume`);
-//! 2. the boot volume flushed: FSInfo's free count and next-free hint from a FAT scan, then
+//! 3. the boot volume flushed: FSInfo's free count and next-free hint from a FAT scan, then
 //!    FAT[1]'s clean-shutdown bit, as FastFat marks its volumes clean when the system shuts down;
-//! 3. the volume's disk told to write its cache out (ATA FLUSH CACHE, `hw::ide`), as FastFat's
+//! 4. the volume's disk told to write its cache out (ATA FLUSH CACHE, `hw::ide`), as FastFat's
 //!    shutdown sends its volume's device a flush once the volume is marked clean: a drive that
 //!    caches writes could otherwise lose the clean mark and the last writes with its power. It runs
 //!    whatever the volume step did, a failed flush included;
-//! 4. the registry's hives flushed, as Windows 2000's kernel flushes them (`cm::flush_hives`, which
+//! 5. the registry's hives flushed, as Windows 2000's kernel flushes them (`cm::flush_hives`, which
 //!    has nothing to write while the hives live in memory alone);
-//! 5. the end announced on COM1;
-//! 6. for ShutdownNoReboot and ShutdownPowerOff, "It is now safe to turn off your computer." on the
+//! 6. the end announced on COM1;
+//! 7. for ShutdownNoReboot and ShutdownPowerOff, "It is now safe to turn off your computer." on the
 //!    screen and on COM1, and the processor halts (F2K has no ACPI, so a power-off ends there too,
 //!    as Windows 2000's does on a machine without it); for ShutdownReboot, the keyboard
 //!    controller's reset line, then a triple fault if the machine still runs.
@@ -97,6 +100,8 @@ fn shut_down(_: ShutdownAction) -> NtResult {
 /// The machine's side of the shutdown's steps, which [`run`] drives in order: the kernel's own on
 /// the target, a recording in the host tests.
 pub trait Machine {
+    /// Close the log file, its lines written.
+    fn close_log(&mut self);
     /// Close the boot volume to changes.
     fn close_volume(&mut self);
     /// Flush the boot volume: none when no volume is mounted.
@@ -126,6 +131,7 @@ pub fn run(action: ShutdownAction, machine: &mut impl Machine) -> Ending {
         Class::File,
         format_args!("F2K: shutdown: {}", action.name()),
     );
+    machine.close_log();
     machine.close_volume();
     match machine.flush_volume() {
         None => machine.report(
@@ -250,6 +256,10 @@ mod target {
     use crate::boot::subsys::{require, Subsystem};
 
     impl Machine for Kernel {
+        fn close_log(&mut self) {
+            crate::log::file::close();
+        }
+
         fn close_volume(&mut self) {
             require(
                 Subsystem::BootVolume,
@@ -341,6 +351,10 @@ mod tests {
     }
 
     impl Machine for Recording {
+        fn close_log(&mut self) {
+            self.steps.push("close log".into());
+        }
+
         fn close_volume(&mut self) {
             self.steps.push("close volume".into());
         }
@@ -458,9 +472,9 @@ mod tests {
         }
     }
 
-    /// A shutdown that halts: the volume closed, then flushed, then the disk's cache, then the
-    /// registry, the end on COM1, and the closing line on the screen and COM1. A power-off ends
-    /// the same way.
+    /// A shutdown that halts: the log closed after the first line, the volume closed, then flushed,
+    /// then the disk's cache, then the registry, the end on COM1, and the closing line on the
+    /// screen and COM1. A power-off ends the same way.
     #[test]
     fn a_shutdown_closes_then_flushes_then_halts() {
         let mut machine = Recording::answering(FLUSHED);
@@ -469,6 +483,7 @@ mod tests {
             machine.steps,
             [
                 "COM1: F2K: shutdown: ShutdownNoReboot",
+                "close log",
                 "close volume",
                 "flush volume",
                 "COM1: F2K: shutdown: volume flushed (90100 clusters free, next free 36900), marked clean",
@@ -532,9 +547,9 @@ mod tests {
         ] {
             let mut machine = Recording::answering(flush);
             assert_eq!(run(ShutdownAction::NoReboot, &mut machine), Ending::Halt);
-            assert_eq!(machine.steps[3], std::format!("COM1: {line}"));
-            assert_eq!(machine.steps[4], "flush disk cache");
-            assert_eq!(machine.steps[6], "flush registry");
+            assert_eq!(machine.steps[4], std::format!("COM1: {line}"));
+            assert_eq!(machine.steps[5], "flush disk cache");
+            assert_eq!(machine.steps[7], "flush registry");
         }
     }
 
@@ -558,9 +573,9 @@ mod tests {
                 ..Recording::answering(FLUSHED)
             };
             assert_eq!(run(ShutdownAction::Reboot, &mut machine), Ending::Reset);
-            assert_eq!(machine.steps[4], "flush disk cache");
-            assert_eq!(machine.steps[5], std::format!("COM1: {line}"));
-            assert_eq!(machine.steps[6], "flush registry");
+            assert_eq!(machine.steps[5], "flush disk cache");
+            assert_eq!(machine.steps[6], std::format!("COM1: {line}"));
+            assert_eq!(machine.steps[7], "flush registry");
             assert_eq!(
                 machine.steps.last().unwrap(),
                 "COM1: F2K: shutdown: restarting"

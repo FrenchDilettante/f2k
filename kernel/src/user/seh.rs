@@ -588,7 +588,7 @@ mod target {
     /// process ends with the code.
     pub fn second_chance(code: u32, address: u32) -> ! {
         crate::klog!(
-            File,
+            Debug,
             "exception",
             "unhandled exception {code:#010x} at {address:#010x} (second chance)"
         );
