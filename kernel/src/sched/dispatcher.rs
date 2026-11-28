@@ -1087,8 +1087,7 @@ fn saturation_pin() -> i32 {
 mod tests {
     use super::*;
     use crate::sched::apc::{ApcArgs, ApcDelivery, ApcMode};
-    use crate::sched::process::SchedProcess;
-    use crate::sched::testkit::Rec;
+    use crate::sched::testkit::{dispatcher, process, thread, Rec};
     use crate::sched::thread::{Thread, ThreadState};
     use crate::sched::{QUANTUM_RESET, QUANTUM_TICK};
 
@@ -1097,22 +1096,6 @@ mod tests {
     // Threads and processes are kernel objects: they live at fixed addresses for as long as they
     // are linked, so the rig leaks every object it creates (one-shot tests; the addresses never
     // die).
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process(base: i8) -> *mut SchedProcess {
-        let p = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            base,
-        )));
-        p as *mut SchedProcess
-    }
-
-    fn thread(p: *mut SchedProcess) -> Rec<Thread> {
-        crate::sched::testkit::thread(p)
-    }
 
     /// Run `t` as the processor's current thread.
     fn run(d: crate::sched::testkit::Disp, mut t: Rec<Thread>) {

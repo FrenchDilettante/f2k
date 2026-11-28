@@ -160,29 +160,13 @@ impl Dispatcher {
 mod tests {
     use super::*;
     use crate::sched::event::{Event, EventKind, EVENT_WAKE_INCREMENT};
-    use crate::sched::process::SchedProcess;
+    use crate::sched::testkit::{dispatcher, process, thread};
     use crate::sched::thread::Thread;
     use crate::sched::thread::ThreadState;
     use crate::sched::wait::{ClockStamp, WaitDisposition, WaitMode, WaitReason};
     use crate::status::{STATUS_TIMEOUT, STATUS_USER_APC};
 
     // The rig: the same leaked-objects style as the scheduler's other test modules.
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process() -> *mut SchedProcess {
-        let p = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            8,
-        )));
-        p as *mut SchedProcess
-    }
-
-    fn thread(p: *mut SchedProcess) -> crate::sched::testkit::Rec<Thread> {
-        crate::sched::testkit::thread(p)
-    }
 
     fn mutex() -> crate::sched::testkit::Rec<Mutex> {
         crate::sched::testkit::mutex()
@@ -220,7 +204,7 @@ mod tests {
     #[test]
     fn ownership_is_recursive_and_the_last_release_hands_it_over() {
         let mut d = dispatcher();
-        let p = process();
+        let p = process(8);
         let (owner, other) = (thread(p), thread(p));
         let m = mutex();
 
@@ -254,7 +238,7 @@ mod tests {
     #[test]
     fn an_owners_end_abandons_its_mutexes() {
         let mut d = dispatcher();
-        let p = process();
+        let p = process(8);
         let (owner, waiter, late) = (thread(p), thread(p), thread(p));
         let (m1, m2) = (mutex(), mutex());
         assert_eq!(
@@ -297,7 +281,7 @@ mod tests {
     #[test]
     fn wait_any_reports_the_lowest_signaled_index() {
         let mut d = dispatcher();
-        let p = process();
+        let p = process(8);
         let t = thread(p);
         let events = [
             event(EventKind::Synchronization, false),
@@ -339,7 +323,7 @@ mod tests {
     #[test]
     fn wait_all_takes_everything_at_once() {
         let mut d = dispatcher();
-        let p = process();
+        let p = process(8);
         let t = thread(p);
         let (e0, e1) = (
             event(EventKind::Synchronization, true),
@@ -380,7 +364,7 @@ mod tests {
     #[test]
     fn an_alertable_wait_with_user_apcs_queued_completes_at_once() {
         let mut d = dispatcher();
-        let p = process();
+        let p = process(8);
         let mut t = thread(p);
         let e = event(EventKind::Notification, false);
         let mut apc = crate::sched::testkit::apc();

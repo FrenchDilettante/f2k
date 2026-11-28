@@ -1266,29 +1266,12 @@ pub(crate) fn preserving_wait_status(deliver: impl FnOnce()) {
 mod tests {
     use super::*;
     use crate::sched::event::{Event, EventKind, EVENT_WAKE_INCREMENT};
-    use crate::sched::process::SchedProcess;
-    use crate::sched::testkit::Rec;
+    use crate::sched::testkit::{dispatcher, process, thread, Rec};
 
     // --- The rig ----------------------------------------------------------
     //
     // The same style as the dispatcher tests: kernel objects live at fixed addresses for as long as
     // they are linked, so the rig leaks everything it creates.
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process(base: i8) -> *mut SchedProcess {
-        let p = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            base,
-        )));
-        p as *mut SchedProcess
-    }
-
-    fn thread(p: *mut SchedProcess) -> Rec<Thread> {
-        crate::sched::testkit::thread(p)
-    }
 
     /// Run `t` as the processor's current thread.
     fn run(mut d: crate::sched::testkit::Disp, mut t: Rec<Thread>) {

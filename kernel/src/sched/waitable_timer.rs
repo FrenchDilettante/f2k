@@ -113,28 +113,12 @@ impl Dispatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sched::process::SchedProcess;
+    use crate::sched::testkit::{dispatcher, process, thread};
     use crate::sched::thread::{Thread, ThreadState};
     use crate::sched::wait::{ClockStamp, WaitDisposition, WaitMode, WaitReason};
     use crate::status::{STATUS_SUCCESS, STATUS_TIMEOUT, STATUS_USER_APC};
 
     const INCREMENT: u64 = crate::interrupt::clock::INTERVAL_100NS as u64;
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process() -> *mut SchedProcess {
-        let p = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            8,
-        )));
-        p as *mut SchedProcess
-    }
-
-    fn thread(p: *mut SchedProcess) -> crate::sched::testkit::Rec<Thread> {
-        crate::sched::testkit::thread(p)
-    }
 
     fn timer(manual_reset: bool) -> crate::sched::testkit::Rec<WaitableTimer> {
         crate::sched::testkit::waitable_timer(manual_reset)
@@ -176,7 +160,7 @@ mod tests {
     #[test]
     fn a_manual_timer_stays_signaled_until_set_again() {
         let mut d = dispatcher();
-        let t = thread(process());
+        let t = thread(process(8));
         let m = timer(true);
         assert!(!d.set_waitable_timer(m, 10 * INCREMENT, 0, 0, false, SIGNALED_AT));
         assert!(m.armed());
@@ -208,7 +192,7 @@ mod tests {
     #[test]
     fn an_auto_reset_periodic_timer_rearms_and_cancels() {
         let mut d = dispatcher();
-        let t = thread(process());
+        let t = thread(process(8));
         let a = timer(false);
         d.set_waitable_timer(a, 5 * INCREMENT, 0, 5 * INCREMENT, false, SIGNALED_AT);
         for period in 1..=3u64 {
@@ -252,7 +236,7 @@ mod tests {
     #[test]
     fn a_past_due_completion_is_queued_at_the_set() {
         let mut d = dispatcher();
-        let setter = thread(process());
+        let setter = thread(process(8));
         let mut m = timer(true);
         crate::user::apc::init(&mut m.apc, setter.id(), 0x0040_1000, 7);
         d.set_waitable_timer(m, 100, 200, 0, true, SIGNALED_AT);
@@ -269,7 +253,7 @@ mod tests {
     #[test]
     fn the_completion_apc_breaks_an_alertable_wait() {
         let mut d = dispatcher();
-        let p = process();
+        let p = process(8);
         let setter = thread(p);
         let mut m = timer(false);
         crate::user::apc::init(&mut m.apc, setter.id(), 0x0040_1000, 7);

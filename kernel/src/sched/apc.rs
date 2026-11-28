@@ -722,8 +722,7 @@ pub enum ApcDelivery {
 mod tests {
     use super::*;
     use crate::sched::event::{Event, EventKind};
-    use crate::sched::process::SchedProcess;
-    use crate::sched::testkit::Rec;
+    use crate::sched::testkit::{dispatcher, process, thread, Rec};
     use crate::sched::thread::Thread;
     use crate::sched::wait::{ClockStamp, WaitDisposition, WaitMode, WaitReason, WaitableId};
 
@@ -733,22 +732,6 @@ mod tests {
     // as long as they are linked, so the rig leaks everything it creates. The routines an APC runs
     // write through the APC's context pointer, so every test owns its recorder and parallel tests
     // share nothing.
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process(base: i8) -> *mut SchedProcess {
-        let p = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            base,
-        )));
-        p as *mut SchedProcess
-    }
-
-    fn thread(p: *mut SchedProcess) -> Rec<Thread> {
-        crate::sched::testkit::thread(p)
-    }
 
     /// Run `t` as the processor's current thread.
     fn run(mut d: crate::sched::testkit::Disp, mut t: Rec<Thread>) {

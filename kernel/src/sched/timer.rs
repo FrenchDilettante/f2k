@@ -403,8 +403,7 @@ mod tests {
     use super::*;
     use crate::sched::dispatcher::Dispatcher;
     use crate::sched::event::{Event, EventKind, EVENT_WAKE_INCREMENT};
-    use crate::sched::process::SchedProcess;
-    use crate::sched::testkit::Rec;
+    use crate::sched::testkit::{dispatcher, process, thread, Rec};
     use crate::sched::thread::{Thread, ThreadState};
     use crate::sched::wait::{BlockId, Timer};
     use crate::sched::wait::{ClockStamp, WaitDisposition, WaitMode, WaitReason};
@@ -455,22 +454,6 @@ mod tests {
     }
 
     // --- The wait rig (the wait tests' shape) ---------------------------
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process(base: i8) -> *mut SchedProcess {
-        let process = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            base,
-        )));
-        process
-    }
-
-    fn thread(process: *mut SchedProcess) -> crate::sched::testkit::Rec<Thread> {
-        crate::sched::testkit::thread(process)
-    }
 
     fn event(kind: EventKind, signaled: bool) -> &'static Event {
         let event = Box::leak(Box::new(Event::new(kind, signaled)));

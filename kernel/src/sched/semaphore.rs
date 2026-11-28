@@ -97,27 +97,11 @@ impl Dispatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sched::process::SchedProcess;
+    use crate::sched::testkit::{dispatcher, process, thread};
     use crate::sched::thread::Thread;
     use crate::sched::wait::{WaitDisposition, WaitMode, WaitReason};
 
     // The rig: the same leaked-objects style as the scheduler's other test modules.
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
-
-    fn process(base: i8) -> *mut SchedProcess {
-        let p = Box::leak(Box::new(SchedProcess::new(
-            crate::mem::phys::PhysAddr::new(0x0090_0000),
-            base,
-        )));
-        p as *mut SchedProcess
-    }
-
-    fn thread(p: *mut SchedProcess) -> crate::sched::testkit::Rec<Thread> {
-        crate::sched::testkit::thread(p)
-    }
 
     /// A fresh semaphore object of `d`'s pool, at count zero with the ceiling `limit`.
     fn semaphore(mut d: crate::sched::testkit::Disp, limit: i32) -> WaitableId {

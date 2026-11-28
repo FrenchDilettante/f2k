@@ -194,11 +194,8 @@ impl WorkEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sched::testkit::dispatcher;
     use crate::sched::wait::{WaitKind, WAIT_KIND_MASK};
-
-    fn dispatcher() -> crate::sched::testkit::Disp {
-        crate::sched::testkit::dispatcher()
-    }
 
     fn event(kind: EventKind, signaled: bool) -> &'static Event {
         let ev = Box::leak(Box::new(Event::new(kind, signaled)));
