@@ -181,9 +181,10 @@ help:
 	@echo "  compat       - The tests' pins checked against the export specs, the host scenarios run,"
 	@echo "                 and the DLL compatibility report written (target/compat/report.html)"
 	@echo "  precommit    - The gate before every commit, fastest first: build (disk), check,"
-	@echo "                 fmt-check, dup, run-tests, test"
+	@echo "                 fmt-check, file-size, dup, run-tests, test"
 	@echo "  check-all    - run-tests, then compat, then test"
 	@echo "  check        - cargo check + clippy"
+	@echo "  file-size    - Fail on a Rust file over FILE_SIZE_MAX lines (3400), a new one over 1000"
 	@echo "  dup          - Copy-paste detection (jscpd, tools/jscpd/): fail on any duplicated block"
 	@echo "                 not marked as deliberate in the code"
 	@echo "  miri         - The kernel's host tests (those MIRI_TESTS names) under Miri, the"
@@ -434,13 +435,14 @@ miri: userland
 
 # The gate every change passes before it is committed, roughly in order of the time each step
 # takes, stopping at the first failure: the build (the system DLLs, the kernel and the disk), cargo
-# check and clippy, formatting, copy-paste detection, the host unit tests, then the on-target suite
+# check and clippy, formatting, the Rust file-size limit, copy-paste detection, the host unit tests, then the on-target suite
 # (PYTEST_FLAGS passes through, e.g. "-n 2").
 .PHONY: precommit
 precommit:
 	$(MAKE) disk
 	$(MAKE) check
 	$(MAKE) fmt-check
+	$(MAKE) file-size
 	$(MAKE) dup
 	$(MAKE) run-tests
 	$(MAKE) test
@@ -519,6 +521,16 @@ check: userland
 	cd $(KERNEL_DIR) && cargo build
 	cd $(LOADER_DIR) && cargo clippy -- $(CLIPPY_LINTS)
 	cd $(LOADER_DIR) && cargo clippy --features debugport -- $(CLIPPY_LINTS)
+
+# The Rust file-size limit (scripts/file-size.sh): every Rust file, tests included, tracked or not.
+# A file master already has may run to FILE_SIZE_MAX lines; a new one to FILE_SIZE_NEW (the goal).
+# FILE_SIZE_MAX comes down as the longest files are split, so no file grows past it.
+FILE_SIZE_MAX ?= 3400
+FILE_SIZE_NEW ?= 1000
+
+.PHONY: file-size
+file-size:
+	@$(SCRIPTS_DIR)/file-size.sh $(FILE_SIZE_MAX) $(FILE_SIZE_NEW)
 
 # Copy-paste detection: jscpd over the Rust sources, its config and baseline in tools/jscpd/. Not
 # part of check; run by hand. The script builds jscpd with cargo install into target/tools/jscpd/
