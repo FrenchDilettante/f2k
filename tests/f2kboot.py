@@ -777,6 +777,29 @@ def boot_subsystems(needs, *, cmdline: str | None, storage: str, kernel_options:
     return subsys_value(chosen)
 
 
+# The firmwares a disk boot runs under: "bios", the machine's SeaBIOS, which runs Limine's MBR code;
+# "uefi", OVMF (Homebrew QEMU's edk2 build) on an x86-64 machine, as a recent PC, which runs Limine's
+# \EFI\BOOT\BOOTX64.EFI off the same disk. A kernel boot (`-kernel`) is always "bios": OVMF cannot
+# load a Multiboot image itself. The UEFI machine stays QEMU's `pc`, whose IDE disk the kernel reads,
+# with S3 off: OVMF then leaves the low 16 MiB Limine places the kernel in usable (with S3 on it
+# reserves part of it, and Limine refuses the image). OVMF and Limine need more than `boot`'s 64M.
+FIRMWARES = ("bios", "uefi")
+UEFI_QEMU = os.environ.get("F2K_UEFI_QEMU", "qemu-system-x86_64")
+OVMF_DIR = Path(os.environ.get("F2K_OVMF_DIR", "/opt/homebrew/share/qemu"))
+UEFI_MEMORY = "256M"
+
+
+def uefi_args(variables: Path) -> list[str]:
+    """QEMU's options for a UEFI boot: OVMF's code read-only, and `variables`, this boot's own copy
+    of its variable store, which the firmware writes its boot entries to."""
+    shutil.copyfile(OVMF_DIR / "edk2-i386-vars.fd", variables)
+    return [
+        "-machine", "pc", "-global", "PIIX4_PM.disable_s3=1",
+        "-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_DIR / 'edk2-x86_64-code.fd'}",
+        "-drive", f"if=pflash,format=raw,file={variables}",
+    ]
+
+
 def boot(
     build: Build,
     *,
@@ -794,6 +817,7 @@ def boot(
     storage: str | None = None,
     needs=None,
     check_needs: bool = True,
+    firmware: str = "bios",
 ) -> tuple[str, str]:
     """Boot `build` (`image` "kernel": the ELF through QEMU's Multiboot loader, the disk attached;
     "disk": the disk itself through Limine) and log COM1 to `log_path` until `done(log)` holds, QEMU
@@ -813,13 +837,16 @@ def boot(
     (subsystem names; None: what `cmdline`'s programs import, `command_needs`) and `ide` on the IDE
     disk, by a `subsys=` kernel option (`boot_subsystems`: none under FULL_SYSTEM, or when
     `kernel_options` choose their own); with `check_needs`, a log showing a reach into a subsystem it
-    left out fails the test (`undeclared_subsystem`). Returns the log and why the boot stopped:
+    left out fails the test (`undeclared_subsystem`). A disk boot runs under `firmware` (see
+    FIRMWARES). Returns the log and why the boot stopped:
     "done", "timeout", "exited", or "reset" when QEMU's exit followed the kernel's restart line
     (`ended_by_reset`)."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_path.unlink(missing_ok=True)
     disk = kept or build.disk
     variant = None
+    if firmware not in FIRMWARES or (firmware == "uefi" and image == "kernel"):
+        raise ValueError(f"firmware is one of {FIRMWARES}, and a kernel boot's is bios")
     if image != "kernel" or kept is not None:
         storage = "ide"
     elif storage is None:
@@ -827,7 +854,11 @@ def boot(
     subsys = boot_subsystems(needs, cmdline=cmdline, storage=storage, kernel_options=kernel_options)
     if subsys is not None:
         kernel_options = f"{kernel_options} {subsys}".strip()
-    args = [QEMU]
+    variables = WORK / "variants" / f"{log_path.stem}.vars.fd" if firmware == "uefi" else None
+    if variables is not None:
+        variables.parent.mkdir(parents=True, exist_ok=True)
+        memory = UEFI_MEMORY
+    args = [QEMU] if variables is None else [UEFI_QEMU, *uefi_args(variables)]
     if image == "kernel":
         args += ["-kernel", str(build.kernel)]
         if cmdline or kernel_options:
@@ -873,6 +904,8 @@ def boot(
         _, stderr = qemu.communicate()
         if variant is not None:
             variant.unlink(missing_ok=True)
+        if variables is not None:
+            variables.unlink(missing_ok=True)
         if qmp_directory is not None:
             shutil.rmtree(qmp_directory, ignore_errors=True)
     log = read_log(log_path)

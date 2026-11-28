@@ -12,7 +12,8 @@ tests/
 ├── core/       # the kernel's own boots (kernel/), the Limine, input, screen and shell tests
 │               # (test_limine.py, test_input.py, test_textscreen.py and its screens/hello.png,
 │               # test_bootscreen.py, test_bootlog.py, test_cmd.py, test_framebuffer.py,
-│               # test_textout.py, test_shutdown.py), and the fixtures exit0, ret0, hello and bare
+│               # test_textout.py, test_shutdown.py, test_uefi.py: hello under OVMF), and the
+│               # fixtures exit0, ret0, hello and bare
 ├── screens/    # F2K's own GUI test programs, one directory each: the program's crate (a member of
 │               # the userland workspace), its tests and their committed screenshots: clipshow,
 │               # comboboxshow, dlgshow, drawdemo, fontshow, keyshow, listboxshow, mapshow,

@@ -150,6 +150,7 @@ f2k/
 | `make disk`       | Create the Limine-bootable disk image the tests boot                             |
 | `make cmd-disk`   | The disk with `cmd.exe` and the fonts added, booting `CMDLINE` (default cmd.exe) |
 | `make run`        | Boot the cmd disk in a QEMU window                                               |
+| `make run-uefi`   | As `make run`, under UEFI firmware (OVMF): COM1 only                             |
 | `make vbox-image` | The cmd disk as a VirtualBox disk (`target/f2k.vdi`)                             |
 | `make run-tests`  | Run the host unit tests                                                          |
 | `make test`       | Run every on-target QEMU test                                                    |

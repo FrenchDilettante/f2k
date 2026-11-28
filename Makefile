@@ -87,6 +87,15 @@ DD ?= dd
 # takes the PS/2 keyboard, and COM1, the kernel's log, goes to the terminal.
 QEMU ?= qemu-system-i386
 QEMU_FLAGS ?= -m 256M -serial stdio -no-reboot -no-shutdown -net none
+# make run-uefi's machine: x86-64 with OVMF, QEMU's edk2 build (Homebrew's qemu ships it), its
+# variable store a fresh copy each run. QEMU's `pc` keeps the IDE disk the kernel reads, and S3 is
+# off: OVMF then leaves the low memory Limine loads the kernel into usable (tests/f2kboot.py).
+QEMU_UEFI ?= qemu-system-x86_64
+OVMF_DIR ?= $(abspath $(dir $(shell command -v $(QEMU_UEFI)))../share/qemu)
+OVMF_VARS ?= $(OUT_DIR)/f2k-uefi-vars.fd
+QEMU_UEFI_FLAGS ?= -machine pc -global PIIX4_PM.disable_s3=1 \
+	-drive if=pflash,format=raw,readonly=on,file=$(OVMF_DIR)/edk2-x86_64-code.fd \
+	-drive if=pflash,format=raw,file=$(OVMF_VARS)
 
 # Disk image settings
 DISK_IMG ?= $(OUT_DIR)/f2k-disk.img
@@ -145,6 +154,9 @@ SYSTEM_FONTS = $(sort $(wildcard fonts/*.ttf))
 LIMINE_DIR ?= $(BOOT_DIR)/limine
 LIMINE_BIN ?= $(LIMINE_DIR)/limine
 LIMINE_SYS ?= $(LIMINE_DIR)/limine-bios.sys
+# Limine's UEFI loaders: x86-64 firmware runs BOOTX64.EFI, 32-bit firmware BOOTIA32.EFI. Both go in
+# the volume's \EFI\BOOT, the removable-media path firmware boots from, beside the BIOS install.
+LIMINE_EFI ?= $(LIMINE_DIR)/BOOTX64.EFI $(LIMINE_DIR)/BOOTIA32.EFI
 LIMINE_CONF ?= $(BOOT_DIR)/limine.conf
 
 .PHONY: help
@@ -182,6 +194,8 @@ help:
 	@echo "  cmd-disk     - The disk with cmd.exe added, its boot running CMDLINE"
 	@echo "  limine       - Download/setup limine bootloader (if needed)"
 	@echo "  run          - Boot the cmd disk in a QEMU window: cmd.exe, or what CMDLINE names"
+	@echo "  run-uefi     - As run, under UEFI firmware (OVMF) on an x86-64 machine: COM1 only, the"
+	@echo "                 screen keeps the boot loader's last line"
 	@echo "                 (keyboard and screen in the window, COM1 on the terminal)"
 	@echo "  vbox-image   - The cmd disk as a VirtualBox VDI, vbox-image/'s files laid over its volume"
 	@echo "                 (built without the debug port: DEBUGPORT=0)"
@@ -247,6 +261,11 @@ disk: kernel limine
 	mmd -i $(DISK_IMG)@@1M ::/boot ::/boot/limine
 	mcopy -i $(DISK_IMG)@@1M $(KERNEL_ELF) ::/f2k-kernel
 	mcopy -i $(DISK_IMG)@@1M $(LIMINE_SYS) $(LIMINE_CONF) ::/boot/limine/
+	# Limine's UEFI loaders, so the one image boots under BIOS (the MBR's Limine) and UEFI alike:
+	# the firmware runs \EFI\BOOT\BOOTX64.EFI off the FAT32 partition, which finds the same
+	# /boot/limine/limine.conf.
+	mmd -i $(DISK_IMG)@@1M ::/EFI ::/EFI/BOOT
+	mcopy -i $(DISK_IMG)@@1M $(LIMINE_EFI) ::/EFI/BOOT/
 	# The corpus the boots run, by 8.3 name: the loader reads every image from
 	# the volume by path. The root's entries stay within its one sector.
 	for exe in $(foreach fixture,$(DISK_FIXTURES),$(call fixture_dir,$(fixture))/$(fixture).exe); do \
@@ -317,6 +336,13 @@ cmd-disk: disk
 run: cmd-disk
 	@printf 'Booting %s in QEMU: %s\n' '$(CMD_DISK_IMG)' '$(CMDLINE)'
 	$(QEMU) $(QEMU_FLAGS) -drive file=$(CMD_DISK_IMG),format=raw,if=ide
+
+# The cmd disk under UEFI: OVMF runs Limine's \EFI\BOOT\BOOTX64.EFI off the same image.
+.PHONY: run-uefi
+run-uefi: cmd-disk
+	@printf 'Booting %s in QEMU under OVMF: %s\n' '$(CMD_DISK_IMG)' '$(CMDLINE)'
+	cp $(OVMF_DIR)/edk2-i386-vars.fd $(OVMF_VARS)
+	$(QEMU_UEFI) $(QEMU_UEFI_FLAGS) $(QEMU_FLAGS) -drive file=$(CMD_DISK_IMG),format=raw,if=ide
 
 # The cmd disk as a VirtualBox VDI, vbox-image/'s files laid over its volume after cmd.exe (so
 # `vbox-image/WINNT/system32/cmd.exe` replaces F2K's). VirtualBox is not QEMU: its kernel is built
@@ -526,8 +552,9 @@ limine:
 	@echo "Setting up limine bootloader..."
 	@mkdir -p $(LIMINE_DIR)
 	@# A private temporary directory, so parallel checkouts (worktrees) don't race on the download.
-	@# The limine binary is copied last: it's what marks the setup as done.
-	@if [ ! -f $(LIMINE_BIN) ]; then \
+	@# The limine binary is copied last: it's what marks the setup as done (with the UEFI loaders,
+	@# which a setup from before them lacks).
+	@if [ ! -f $(LIMINE_BIN) ] || [ ! -f $(LIMINE_DIR)/BOOTX64.EFI ]; then \
 		tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/limine.XXXXXX") && \
 		trap 'rm -rf "$$tmp"' EXIT && \
 		echo "Downloading limine binary release..." && \
@@ -535,6 +562,7 @@ limine:
 		tar xJf "$$tmp/limine.tar.xz" -C "$$tmp" && \
 		$(MAKE) -C "$$tmp/limine-binary" limine && \
 		cp "$$tmp/limine-binary/limine-bios.sys" $(LIMINE_DIR)/ && \
+		cp "$$tmp/limine-binary/BOOTX64.EFI" "$$tmp/limine-binary/BOOTIA32.EFI" $(LIMINE_DIR)/ && \
 		cp "$$tmp/limine-binary/limine" $(LIMINE_DIR)/ && \
 		chmod +x $(LIMINE_BIN) ; \
 	fi
