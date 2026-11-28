@@ -43,8 +43,7 @@ pub unsafe extern "system" fn create_dc_w(
     init: usize,
 ) -> usize {
     // SAFETY: the caller's strings, or null.
-    let (driver_name, device_name) =
-        unsafe { (InWStr::optional(driver), InWStr::optional(device)) };
+    let [driver_name, device_name] = [driver, device].map(|at| unsafe { InWStr::optional(at) });
     let display = match driver_name {
         Some(name) => {
             let mut units = [0u16; DISPLAY.len()];
@@ -84,7 +83,7 @@ pub unsafe extern "system" fn create_dc_a(
     init: usize,
 ) -> usize {
     // SAFETY: the caller's strings, or null.
-    let (driver, device) = unsafe { (InStr::optional(driver), InStr::optional(device)) };
+    let [driver, device] = [driver, device].map(|at| unsafe { InStr::optional(at) });
     let mut driver_units = [0u16; MAX_NAME];
     let mut device_units = [0u16; MAX_NAME];
     let Some(driver) = widen(driver, &mut driver_units) else {

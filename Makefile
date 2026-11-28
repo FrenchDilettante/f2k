@@ -507,8 +507,21 @@ run-tests: userland
 
 # Lints clippy holds every crate to beyond its defaults: a debug_assert! whose argument mutates
 # (debug_assert_with_mut_call) changes what the code does once a release build compiles the
-# argument out.
-CLIPPY_LINTS = -D clippy::debug_assert_with_mut_call
+# argument out. Then the unsafe rules: unsafe only at the ABI edge (a safe fn never dereferences
+# a pointer it is handed), one unsafe operation per block, a SAFETY comment on each block and a
+# `# Safety` section on each unsafe fn, and pointer casts by `cast`/`cast_mut`/`from_ref` rather
+# than `as`. Host test builds are not linted here.
+CLIPPY_LINTS = \
+	-D clippy::debug_assert_with_mut_call \
+	-D unsafe_op_in_unsafe_fn \
+	-D clippy::undocumented_unsafe_blocks \
+	-D clippy::missing_safety_doc \
+	-D clippy::not_unsafe_ptr_arg_deref \
+	-D clippy::multiple_unsafe_ops_per_block \
+	-D clippy::ptr_as_ptr \
+	-D clippy::ptr_cast_constness \
+	-D clippy::borrow_as_ptr \
+	-D clippy::as_ptr_cast_mut
 
 .PHONY: check
 check: userland

@@ -341,7 +341,8 @@ mod tests {
         let attached = thread(p);
         let ev = event(EventKind::Synchronization, false);
         run(d, running);
-        assert!(d.attach_space(attached.id(), target).is_some());
+        // SAFETY: a leaked test record, live for the test.
+        assert!(unsafe { d.attach_space(attached.id(), target) }.is_some());
         block_on(d, attached, ev, None);
 
         assert!(d.request_termination(attached, exit_normal, 1));

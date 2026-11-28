@@ -147,17 +147,16 @@ pub unsafe fn plant(thread: &mut Thread, params: &StartParams) {
     let base = thread.initial_stack - planted_size(params);
     let startup_addr = core::ptr::addr_of!(super::switch::THREAD_STARTUP) as u32;
     let frame = initial_frame(params, startup_addr);
-    // SAFETY: the caller's contract: `base` lies inside the thread's freshly mapped slot (the
-    // frame is far smaller than it), 4-byte aligned below the page-aligned top, and nothing else
-    // reaches the slot until the thread first runs.
-    unsafe {
-        match &params.user {
-            Some(user) => (base as *mut UserInitialFrame).write(UserInitialFrame {
-                frame,
-                trap: user_trap_frame(user),
-            }),
-            None => (base as *mut InitialFrame).write(frame),
+    match &params.user {
+        Some(user) => {
+            let trap = user_trap_frame(user);
+            // SAFETY: the caller's contract: `base` lies inside the thread's freshly mapped slot
+            // (the frame is far smaller than it), 4-byte aligned below the page-aligned top, and
+            // nothing else reaches the slot until the thread first runs.
+            unsafe { (base as *mut UserInitialFrame).write(UserInitialFrame { frame, trap }) }
         }
+        // SAFETY: as above.
+        None => unsafe { (base as *mut InitialFrame).write(frame) },
     }
     thread.kernel_stack = base;
 }

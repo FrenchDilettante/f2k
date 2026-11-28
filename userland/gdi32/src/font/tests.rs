@@ -1,6 +1,6 @@
 //! The font exports against the host stand-ins (crate::imports::host): the file looked for in the
 //! Fonts directory first, the loads' last error, the font objects' LOGFONTs both ways, the face
-//! names' counts as the ttfont capture shows them, the narrow ranges, metrics and enumerations.
+//! names' counts as the ttfont capture shows them, the narrow ranges and metrics.
 
 use std::string::String;
 use std::vec::Vec;
@@ -10,7 +10,7 @@ use rtl::testing::wide_z;
 use super::*;
 use crate::imports::host::{width_of, HostFonts, DC, FIRST_FONT, FONTS, LAST_ERROR};
 
-fn reset() {
+pub(super) fn reset() {
     FONTS.with(|fonts| *fonts.borrow_mut() = HostFonts::default());
     LAST_ERROR.with(|error| error.set(0xF2F2));
 }
@@ -19,7 +19,7 @@ fn last_error() -> u32 {
     LAST_ERROR.with(|error| error.get())
 }
 
-fn fonts<R>(f: impl FnOnce(&HostFonts) -> R) -> R {
+pub(super) fn fonts<R>(f: impl FnOnce(&HostFonts) -> R) -> R {
     FONTS.with(|fonts| f(&fonts.borrow()))
 }
 
@@ -337,140 +337,6 @@ fn glyph_outlines_check_their_arguments() {
         );
         assert_eq!(last_error(), rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED);
     }
-}
-
-std::thread_local! {
-    static SEEN: core::cell::RefCell<Vec<(String, String, u8, u8)>> = const { core::cell::RefCell::new(Vec::new()) };
-}
-
-fn wide_text(units: &[u16]) -> String {
-    let end = units
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(units.len());
-    String::from_utf16(&units[..end]).unwrap()
-}
-
-fn narrow_text(bytes: &[u8]) -> String {
-    let end = bytes
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(bytes.len());
-    String::from_utf8(bytes[..end].to_vec()).unwrap()
-}
-
-unsafe extern "system" fn seen_w(
-    log_font: *const u8,
-    metric: *const u8,
-    font_type: u32,
-    value: isize,
-) -> i32 {
-    // SAFETY: the enumeration's structures.
-    let (log_font, metric) = unsafe {
-        (
-            (log_font as *const EnumLogFontExW).read_unaligned(),
-            (metric as *const NewTextMetricExW).read_unaligned(),
-        )
-    };
-    assert_eq!(font_type, TRUETYPE_FONTTYPE);
-    SEEN.with(|seen| {
-        seen.borrow_mut().push((
-            wide_text(&log_font.log_font.face_name),
-            wide_text(&log_font.script),
-            log_font.log_font.char_set,
-            metric.metric.text_metric.char_set,
-        ))
-    });
-    value as i32
-}
-
-unsafe extern "system" fn seen_a(
-    log_font: *const u8,
-    metric: *const u8,
-    _font_type: u32,
-    value: isize,
-) -> i32 {
-    // SAFETY: the enumeration's structures.
-    let (log_font, metric) = unsafe {
-        (
-            (log_font as *const EnumLogFontExA).read_unaligned(),
-            (metric as *const NewTextMetricExA).read_unaligned(),
-        )
-    };
-    assert_eq!(
-        (
-            metric.metric.text_metric.first_char,
-            metric.metric.text_metric.last_char
-        ),
-        (0x1E, 0xFF)
-    );
-    SEEN.with(|seen| {
-        seen.borrow_mut().push((
-            narrow_text(&log_font.log_font.face_name),
-            narrow_text(&log_font.script),
-            log_font.log_font.char_set,
-            metric.metric.text_metric.char_set,
-        ))
-    });
-    value as i32
-}
-
-fn seen() -> Vec<(String, String, u8, u8)> {
-    SEEN.with(|seen| seen.take())
-}
-
-/// The enumerations: each face's records through the callback, converted for the narrow forms;
-/// the callback's answer the call's, its 0 stopping it; 1 when nothing is enumerated; the face
-/// name and the character set as the LOGFONT gives them, and EnumFontFamilies' each face once.
-#[test]
-fn enumerations_call_back() {
-    reset();
-    seen();
-    let mut lf = LogFontW::zeroed();
-    lf.char_set = DEFAULT_CHARSET;
-    lf.face_name[..10].copy_from_slice(&wide_z("F2K Tahoma")[..10]);
-    // SAFETY: the tests' own structures and callbacks.
-    unsafe {
-        assert_eq!(enum_font_families_ex_w(DC, &lf, Some(seen_w), 5, 0), 5);
-        assert_eq!(
-            seen(),
-            [
-                ("F2K Tahoma".into(), "Western".into(), 0, 0),
-                ("F2K Tahoma".into(), "Cyrillic".into(), 204, 204)
-            ]
-        );
-        assert_eq!(enum_font_families_ex_w(DC, &lf, Some(seen_w), 0, 0), 0);
-        assert_eq!(seen().len(), 1, "stopped at the first");
-        let mut lfa = LogFontA::zeroed();
-        lfa.char_set = ANSI_CHARSET;
-        lfa.face_name[..10].copy_from_slice(b"F2K Tahoma");
-        assert_eq!(enum_font_families_ex_a(DC, &lfa, Some(seen_a), 1, 0), 1);
-        assert_eq!(
-            seen()[1],
-            ("F2K Tahoma".into(), "Cyrillic".into(), 204, 204)
-        );
-        assert_eq!(
-            enum_font_families_w(DC, wide_z("F2K Tahoma").as_ptr(), Some(seen_w), 1),
-            1
-        );
-        assert_eq!(seen().len(), 1);
-        assert_eq!(
-            enum_font_families_a(DC, c"F2K No Such Face".as_ptr().cast(), Some(seen_a), 3),
-            1
-        );
-        assert!(seen().is_empty());
-        assert_eq!(enum_font_families_w(DC, core::ptr::null(), None, 1), 0);
-    }
-    assert_eq!(
-        fonts(|fonts| fonts.enumerated.clone()),
-        [
-            ("F2K Tahoma".into(), DEFAULT_CHARSET, 0),
-            ("F2K Tahoma".into(), DEFAULT_CHARSET, 0),
-            ("F2K Tahoma".into(), ANSI_CHARSET, 0),
-            ("F2K Tahoma".into(), DEFAULT_CHARSET, 1),
-            ("F2K No Such Face".into(), DEFAULT_CHARSET, 1),
-        ]
-    );
 }
 
 /// GetFontData answers the kernel's answer, GDI_ERROR included, leaving the last error.

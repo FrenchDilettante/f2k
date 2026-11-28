@@ -387,8 +387,10 @@ mod tests {
         let (mut d, target) = rig();
         let home = leaked(0x00B0_0000);
         let (first, second) = (attach(home), attach(home));
-        assert!(d.attach_space(first, target).is_some());
-        assert!(d.attach_space(second, target).is_some());
+        // SAFETY: a leaked test record, live for the test.
+        assert!(unsafe { d.attach_space(first, target) }.is_some());
+        // SAFETY: as above.
+        assert!(unsafe { d.attach_space(second, target) }.is_some());
         assert_eq!(d.detach_space(first), (PhysAddr::new(0x00B0_0000), false));
         assert_eq!(d.detach_space(second), (PhysAddr::new(0x00B0_0000), true));
         // SAFETY: the record is leaked, and no borrow of it is live.

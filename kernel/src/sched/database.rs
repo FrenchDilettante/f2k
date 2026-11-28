@@ -116,11 +116,10 @@ impl ThreadRecords {
         for (offset, slot) in chunk.iter_mut().enumerate() {
             // SAFETY: the pages hold the chunk's records, page-aligned (a thread record's
             // alignment divides a page's), ours alone until published here.
-            unsafe {
-                let record = at.add(offset);
-                <Thread as Record>::write_fresh(record.as_ptr(), (first + offset) as u32);
-                *slot = Some(record);
-            }
+            let record = unsafe { at.add(offset) };
+            // SAFETY: as above: the record's own place in the chunk.
+            unsafe { <Thread as Record>::write_fresh(record.as_ptr(), (first + offset) as u32) };
+            *slot = Some(record);
         }
         Ok(())
     }
@@ -188,19 +187,26 @@ impl Database {
     /// `database` is valid for writes, aligned, and the records' final address; its previous
     /// contents are overwritten, not dropped.
     pub unsafe fn write_empty(database: *mut Database) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written.
-        unsafe {
-            ThreadRecords::write_empty(addr_of_mut!((*database).threads));
-            addr_of_mut!((*database).events).write(SideTable::new());
-            addr_of_mut!((*database).semaphores).write(SideTable::new());
-            addr_of_mut!((*database).mutexes).write(SideTable::new());
-            addr_of_mut!((*database).timers).write(SideTable::new());
-            addr_of_mut!((*database).processes).write(SideTable::new());
-            addr_of_mut!((*database).user_apcs).write(SideTable::new());
-            addr_of_mut!((*database).user_apc_chunks).write(0);
-            addr_of_mut!((*database).free_user_apcs).write(None);
-        }
+        use crate::sync::field::field_ptr;
+        let at = database;
+        // SAFETY: the caller's contract, for each field in turn; every field is written.
+        unsafe { ThreadRecords::write_empty(field_ptr!(at, Database, threads)) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, events).write(SideTable::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, semaphores).write(SideTable::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, mutexes).write(SideTable::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, timers).write(SideTable::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, processes).write(SideTable::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, user_apcs).write(SideTable::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, user_apc_chunks).write(0) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Database, free_user_apcs).write(None) };
     }
 }
 
@@ -256,7 +262,7 @@ unsafe impl Record for UserApcs {
             // would pass through the stack).
             unsafe {
                 records
-                    .add(k)
+                    .wrapping_add(k)
                     .write(Apc::new(ApcId::User(index as u16, k as u8)))
             };
         }
@@ -468,10 +474,8 @@ impl Dispatcher {
             return None;
         };
         let records = self.db.user_apcs.address(chunk.into())?;
-        // SAFETY: a made record's element: only the address is taken.
-        Some(unsafe {
-            core::ptr::NonNull::new_unchecked(records.as_ptr().cast::<Apc>().add(k as usize))
-        })
+        // A made record's element: only the address is taken.
+        core::ptr::NonNull::new(records.cast::<Apc>().as_ptr().wrapping_add(k as usize))
     }
 
     /// A user-APC record in no queue, for one queuing (NtQueueApcThread's KAPC, which Windows 2000

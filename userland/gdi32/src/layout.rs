@@ -374,16 +374,19 @@ fn placement(
     let n = laid.glyphs;
     out_string(got.out_string, n);
     // SAFETY: the caller's arrays, each null or of `nGlyphs` elements at least.
-    unsafe {
-        if let Some(mut order) = OutBuf::optional(got.order as *mut u32, n) {
-            (0..n).for_each(|index| order.set(index, index as u32));
-        }
-        if let Some(mut dx) = OutBuf::optional(got.dx as *mut i32, n) {
-            (0..n).for_each(|index| dx.set(index, Placement::advance(partials, index)));
-        }
-        if let Some(mut caret) = OutBuf::optional(got.caret_pos as *mut i32, n) {
-            (0..n).for_each(|index| caret.set(index, Placement::caret(partials, index)));
-        }
+    let order = unsafe { OutBuf::optional(got.order as *mut u32, n) };
+    // SAFETY: as above.
+    let dx = unsafe { OutBuf::optional(got.dx as *mut i32, n) };
+    // SAFETY: as above.
+    let caret = unsafe { OutBuf::optional(got.caret_pos as *mut i32, n) };
+    if let Some(mut order) = order {
+        (0..n).for_each(|index| order.set(index, index as u32));
+    }
+    if let Some(mut dx) = dx {
+        (0..n).for_each(|index| dx.set(index, Placement::advance(partials, index)));
+    }
+    if let Some(mut caret) = caret {
+        (0..n).for_each(|index| caret.set(index, Placement::caret(partials, index)));
     }
     if got.glyphs != 0 {
         let _ = imports::glyph_indices(dc, wide, n as u32, Caller(got.glyphs), 0);
@@ -416,13 +419,12 @@ pub unsafe extern "system" fn get_character_placement_w(
         results,
         flags,
         |out, n| {
-            // SAFETY: the caller's string of `count` units, and its out string of `nGlyphs`
-            // units at least (or null); `n` is no more than either.
-            unsafe {
-                if let Some(mut out) = OutBuf::optional(out as *mut u16, n) {
-                    let units = InBuf::new(string, n);
-                    (0..n).for_each(|index| out.set(index, units.get(index)));
-                }
+            // SAFETY: the caller's out string of `nGlyphs` units at least (or null); `n` is no
+            // more than it.
+            if let Some(mut out) = unsafe { OutBuf::optional(out as *mut u16, n) } {
+                // SAFETY: the caller's string of `count` units; `n` is no more than it.
+                let units = unsafe { InBuf::new(string, n) };
+                (0..n).for_each(|index| out.set(index, units.get(index)));
             }
         },
     )
@@ -499,7 +501,7 @@ pub extern "system" fn poly_text_out_w(dc: usize, texts: *const PolyText, count:
             text.x,
             text.y,
             text.options,
-            &text.rect as *const Rect as usize,
+            core::ptr::from_ref(&text.rect) as usize,
             text.string as *const u16,
             text.count,
             text.dx as *const i32,
@@ -526,7 +528,7 @@ pub unsafe extern "system" fn poly_text_out_a(
                 text.x,
                 text.y,
                 text.options,
-                &text.rect as *const Rect as usize,
+                core::ptr::from_ref(&text.rect) as usize,
                 text.string as *const u8,
                 text.count,
                 text.dx as *const i32,

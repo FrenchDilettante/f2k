@@ -45,16 +45,21 @@ pub struct Attached {
 }
 
 /// Attach the running thread to `process`'s address space: from here until the guard drops, the
-/// thread runs on `process`'s directory. `process` must outlive the scope: a process the caller
-/// holds a reference on, or one being built or torn down by the caller.
+/// thread runs on `process`'s directory.
 ///
 /// # Panics
 ///
 /// The thread is attached to another process already (attaches do not nest), or no thread runs.
-pub fn attach(process: *mut SchedProcess) -> Attached {
+///
+/// # Safety
+///
+/// `process` is a live process record that outlives the scope: a process the caller holds a
+/// reference on, or one being built or torn down by the caller.
+pub unsafe fn attach(process: *mut SchedProcess) -> Attached {
     let thread = super::try_current_thread().expect("an attach runs on a thread");
     let changed = masked(|dispatcher| {
-        let Some(dir_phys) = dispatcher.attach_space(thread, process) else {
+        // SAFETY: the caller's contract.
+        let Some(dir_phys) = (unsafe { dispatcher.attach_space(thread, process) }) else {
             return false;
         };
         let (process, space) = dispatcher.thread(thread).process_indices();

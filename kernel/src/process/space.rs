@@ -9,7 +9,9 @@ impl Process {
     /// stays the calling process ([`super::current`]). The record outlives the scope: the caller
     /// holds a reference on the process, or builds it.
     pub fn attach(&self) -> crate::sched::attach::Attached {
-        crate::sched::attach::attach(self.sched_ptr())
+        // SAFETY: the scheduling record is pinned with this process record; the caller holds a
+        // reference on the process, or builds it, so it outlives the scope.
+        unsafe { crate::sched::attach::attach(self.sched_ptr()) }
     }
 
     /// Unmap every view of the process's address space, the live one: a write view's written pages

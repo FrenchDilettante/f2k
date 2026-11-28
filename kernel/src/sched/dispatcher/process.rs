@@ -54,15 +54,19 @@ impl Dispatcher {
     /// # Panics
     ///
     /// The thread is attached to another process already: attaches do not nest.
-    pub(crate) fn attach_space(
+    ///
+    /// # Safety
+    ///
+    /// `target` is a live process record that outlives the scope.
+    pub(crate) unsafe fn attach_space(
         &mut self,
         thread: ThreadId,
         target: *mut SchedProcess,
     ) -> Option<crate::mem::phys::PhysAddr> {
         let process = ProcessRef::of(target);
-        // SAFETY: the target outlives the scope (the attach's contract: its caller holds it), and
-        // this exclusive borrow of the dispatcher serializes every use of it; the thread record is
-        // another record than the process's.
+        // SAFETY: the target outlives the scope (the caller's contract), and this exclusive
+        // borrow of the dispatcher serializes every use of it; the thread record is another
+        // record than the process's.
         let dir_phys = unsafe { self.thread_mut(thread).attach_space(target) }?;
         // SAFETY: as above.
         let target = unsafe { process.get_mut() };

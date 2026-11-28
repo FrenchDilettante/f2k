@@ -94,19 +94,23 @@ impl Dispatcher {
     /// `dispatcher` is valid for writes, aligned, and the records' final address; its previous
     /// contents are overwritten, not dropped.
     pub unsafe fn write_empty(dispatcher: *mut Dispatcher) {
-        use core::ptr::addr_of_mut;
-        // SAFETY: the caller's contract; every field is written.
-        unsafe {
-            addr_of_mut!((*dispatcher).ready).write([IndexList::new(); PRIORITY_LEVELS]);
-            addr_of_mut!((*dispatcher).ready_summary).write(0);
-            addr_of_mut!((*dispatcher).processor_idle).write(false);
-            addr_of_mut!((*dispatcher).waiting).write(IndexList::new());
-            addr_of_mut!((*dispatcher).timer_table).write(TimerTable::new(
-                crate::interrupt::clock::INTERVAL_100NS as u64,
-            ));
-            addr_of_mut!((*dispatcher).scan_level).write(1);
-            Database::write_empty(addr_of_mut!((*dispatcher).db));
-        }
+        use crate::sync::field::field_ptr;
+        let at = dispatcher;
+        let timers = TimerTable::new(crate::interrupt::clock::INTERVAL_100NS as u64);
+        // SAFETY: the caller's contract, for each field in turn; every field is written.
+        unsafe { field_ptr!(at, Dispatcher, ready).write([IndexList::new(); PRIORITY_LEVELS]) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Dispatcher, ready_summary).write(0) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Dispatcher, processor_idle).write(false) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Dispatcher, waiting).write(IndexList::new()) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Dispatcher, timer_table).write(timers) };
+        // SAFETY: as above.
+        unsafe { field_ptr!(at, Dispatcher, scan_level).write(1) };
+        // SAFETY: as above.
+        unsafe { Database::write_empty(field_ptr!(at, Dispatcher, db)) };
         slots().reset();
         TimerTable::publish_empty();
     }

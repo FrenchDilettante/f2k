@@ -10,10 +10,11 @@ use crate::sched::event::{Event, EventKind};
 use crate::sched::wait::{WaitMode, WaitReason, WaitableId};
 use crate::status::*;
 
-type DispatchRoutine = extern "stdcall" fn(u32, u32) -> i32;
-type CompletionRoutine = extern "stdcall" fn(u32, u32, u32) -> i32;
-pub(super) type DriverEntryRoutine = extern "stdcall" fn(u32, u32) -> i32;
-pub(super) type UnloadRoutine = extern "stdcall" fn(u32);
+// A driver's routines: its own code, run unchecked as Windows runs it, so each call vouches.
+type DispatchRoutine = unsafe extern "stdcall" fn(u32, u32) -> i32;
+type CompletionRoutine = unsafe extern "stdcall" fn(u32, u32, u32) -> i32;
+pub(super) type DriverEntryRoutine = unsafe extern "stdcall" fn(u32, u32) -> i32;
+pub(super) type UnloadRoutine = unsafe extern "stdcall" fn(u32);
 
 /// A routine of a driver's, by its address.
 ///
@@ -117,13 +118,17 @@ impl Packets for Kernel {
     fn dispatch(&mut self, entry: u32, device: u32, irp: u32) -> NtStatus {
         // SAFETY: the driver's MajorFunction entry: the driver's routine, or the I/O manager's.
         let dispatch = unsafe { routine::<DispatchRoutine>(entry) };
-        NtStatus(dispatch(device, irp) as u32)
+        // SAFETY: the driver's routine, taken unchecked as Windows takes it, handed its device
+        // and the IRP sent to it.
+        NtStatus(unsafe { dispatch(device, irp) } as u32)
     }
 
     fn completion(&mut self, address: u32, device: u32, irp: u32, context: u32) -> NtStatus {
         // SAFETY: a completion routine the driver set on its location.
         let completion = unsafe { routine::<CompletionRoutine>(address) };
-        NtStatus(completion(device, irp, context) as u32)
+        // SAFETY: the driver's routine, taken unchecked as Windows takes it, handed the context
+        // the driver set beside it.
+        NtStatus(unsafe { completion(device, irp, context) } as u32)
     }
 
     fn wake(&mut self, irp: u32, boost: i8) {

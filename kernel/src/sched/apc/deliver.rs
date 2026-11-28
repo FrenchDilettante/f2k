@@ -431,7 +431,8 @@ mod tests {
         let other = process(8);
         let t = thread(p);
         run(d, t);
-        assert!(d.attach_space(t.id(), other).is_some());
+        // SAFETY: a leaked test record, live for the test.
+        assert!(unsafe { d.attach_space(t.id(), other) }.is_some());
         let apc = special(t);
         d.queue_apc(apc, 0, 0, 0);
         assert_eq!(deliver_kernel_apcs(), ApcDelivery::Delivered);

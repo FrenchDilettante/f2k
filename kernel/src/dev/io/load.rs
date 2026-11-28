@@ -174,7 +174,9 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
     // SAFETY: the image's entry point, DriverEntry(DriverObject, RegistryPath).
     let entry = unsafe { routine::<DriverEntryRoutine>(image.entry_va) };
     let registry_string = driver + REGISTRY_PATH_AT;
-    let status = NtStatus(as_worker(|| entry(driver, registry_string)) as u32);
+    // SAFETY: the driver's routine, taken unchecked as Windows takes it, handed its object and
+    // its service key's path.
+    let status = NtStatus(as_worker(|| unsafe { entry(driver, registry_string) }) as u32);
     if nt_error(status) {
         forget_driver(slot as u16);
         return Err(status);
@@ -341,7 +343,8 @@ pub(super) unsafe fn run_unload(object: u32) {
     let address = unsafe { at::<DriverObject>(object) }.driver_unload;
     // SAFETY: the caller's contract: its DriverUnload(DriverObject), set.
     let unload = unsafe { routine::<UnloadRoutine>(address) };
-    as_worker(|| unload(object));
+    // SAFETY: the driver's routine, taken unchecked as Windows takes it, handed its object.
+    as_worker(|| unsafe { unload(object) });
     let slot = with_io(|io| {
         io.drivers
             .iter()

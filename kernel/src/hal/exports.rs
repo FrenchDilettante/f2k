@@ -225,13 +225,33 @@ mod symbols {
     use super::*;
     use crate::hal::{Ports, PLATFORM};
 
-    /// One entry point: the symbol the spec's record names, calling the body above.
+    /// One entry point: the symbol the spec's record names, calling the body above. A body over a
+    /// driver's buffer (`with view = buffer(buf, count) =>`) has the buffer as a slice first.
     macro_rules! entry {
         ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty = unsafe $body:expr) => {
             #[no_mangle]
             pub extern "stdcall" fn $name($($arg: $ty),*) -> $ret {
                 // SAFETY: the export's contract: the driver names its own mapped registers.
                 unsafe { $body }
+            }
+        };
+        ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty =
+            with $view:ident = $make:ident($buf:ident, $count:ident) => unsafe $body:expr) => {
+            #[no_mangle]
+            pub extern "stdcall" fn $name($($arg: $ty),*) -> $ret {
+                // SAFETY: the export's contract: the driver names its own buffer.
+                let $view = unsafe { $make($buf, $count) };
+                // SAFETY: the export's contract: the driver names its own mapped registers.
+                unsafe { $body }
+            }
+        };
+        ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty =
+            with $view:ident = $make:ident($buf:ident, $count:ident) => $body:expr) => {
+            #[no_mangle]
+            pub extern "stdcall" fn $name($($arg: $ty),*) -> $ret {
+                // SAFETY: the export's contract: the driver names its own buffer.
+                let $view = unsafe { $make($buf, $count) };
+                $body
             }
         };
         ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty = $body:expr) => {
@@ -242,22 +262,33 @@ mod symbols {
         };
     }
 
-    /// A caller-supplied buffer as a slice, empty when the pointer is null.
-    fn buffer<T>(pointer: *mut T, count: u32) -> &'static mut [T] {
+    /// A driver's buffer as a slice, empty when the pointer is null; unchecked, as Windows takes
+    /// it.
+    ///
+    /// # Safety
+    ///
+    /// A non-null `pointer` names `count` writable elements of the driver's own, aligned, that
+    /// nothing else reaches until the export returns.
+    unsafe fn buffer<'a, T>(pointer: *mut T, count: u32) -> &'a mut [T] {
         if pointer.is_null() {
             &mut []
         } else {
-            // SAFETY: the caller names `count` elements of its buffer, which outlives the call.
+            // SAFETY: the caller's contract.
             unsafe { core::slice::from_raw_parts_mut(pointer, count as usize) }
         }
     }
 
-    /// A caller-supplied const buffer as a slice.
-    fn const_buffer<T>(pointer: *const T, count: u32) -> &'static [T] {
+    /// A driver's const buffer as a slice, empty when the pointer is null.
+    ///
+    /// # Safety
+    ///
+    /// A non-null `pointer` names `count` readable elements of the driver's own, aligned, that
+    /// nothing writes until the export returns.
+    unsafe fn const_buffer<'a, T>(pointer: *const T, count: u32) -> &'a [T] {
         if pointer.is_null() {
             &[]
         } else {
-            // SAFETY: as above.
+            // SAFETY: the caller's contract.
             unsafe { core::slice::from_raw_parts(pointer, count as usize) }
         }
     }
@@ -275,17 +306,17 @@ mod symbols {
     entry!(f2k_export_WRITE_PORT_ULONG(port: *mut u32, value: u32) -> () =
         write_port_ulong(&mut Ports, port as u16, value));
     entry!(f2k_export_READ_PORT_BUFFER_UCHAR(port: *const u8, buf: *mut u8, count: u32) -> () =
-        read_port_buffer_uchar(&mut Ports, port as u16, buffer(buf, count)));
+        with view = buffer(buf, count) => read_port_buffer_uchar(&mut Ports, port as u16, view));
     entry!(f2k_export_READ_PORT_BUFFER_USHORT(port: *const u16, buf: *mut u16, count: u32) -> () =
-        read_port_buffer_ushort(&mut Ports, port as u16, buffer(buf, count)));
+        with view = buffer(buf, count) => read_port_buffer_ushort(&mut Ports, port as u16, view));
     entry!(f2k_export_READ_PORT_BUFFER_ULONG(port: *const u32, buf: *mut u32, count: u32) -> () =
-        read_port_buffer_ulong(&mut Ports, port as u16, buffer(buf, count)));
+        with view = buffer(buf, count) => read_port_buffer_ulong(&mut Ports, port as u16, view));
     entry!(f2k_export_WRITE_PORT_BUFFER_UCHAR(port: *mut u8, buf: *const u8, count: u32) -> () =
-        write_port_buffer_uchar(&mut Ports, port as u16, const_buffer(buf, count)));
+        with view = const_buffer(buf, count) => write_port_buffer_uchar(&mut Ports, port as u16, view));
     entry!(f2k_export_WRITE_PORT_BUFFER_USHORT(port: *mut u16, buf: *const u16, count: u32) -> () =
-        write_port_buffer_ushort(&mut Ports, port as u16, const_buffer(buf, count)));
+        with view = const_buffer(buf, count) => write_port_buffer_ushort(&mut Ports, port as u16, view));
     entry!(f2k_export_WRITE_PORT_BUFFER_ULONG(port: *mut u32, buf: *const u32, count: u32) -> () =
-        write_port_buffer_ulong(&mut Ports, port as u16, const_buffer(buf, count)));
+        with view = const_buffer(buf, count) => write_port_buffer_ulong(&mut Ports, port as u16, view));
 
     entry!(f2k_export_READ_REGISTER_UCHAR(register: *const u8) -> u8 =
         unsafe read_register_uchar(register));
@@ -300,17 +331,17 @@ mod symbols {
     entry!(f2k_export_WRITE_REGISTER_ULONG(register: *mut u32, value: u32) -> () =
         unsafe write_register_ulong(register, value));
     entry!(f2k_export_READ_REGISTER_BUFFER_UCHAR(register: *const u8, buf: *mut u8, count: u32) -> () =
-        unsafe read_register_buffer_uchar(register, buffer(buf, count)));
+        with view = buffer(buf, count) => unsafe read_register_buffer_uchar(register, view));
     entry!(f2k_export_READ_REGISTER_BUFFER_USHORT(register: *const u16, buf: *mut u16, count: u32) -> () =
-        unsafe read_register_buffer_ushort(register, buffer(buf, count)));
+        with view = buffer(buf, count) => unsafe read_register_buffer_ushort(register, view));
     entry!(f2k_export_READ_REGISTER_BUFFER_ULONG(register: *const u32, buf: *mut u32, count: u32) -> () =
-        unsafe read_register_buffer_ulong(register, buffer(buf, count)));
+        with view = buffer(buf, count) => unsafe read_register_buffer_ulong(register, view));
     entry!(f2k_export_WRITE_REGISTER_BUFFER_UCHAR(register: *mut u8, buf: *const u8, count: u32) -> () =
-        unsafe write_register_buffer_uchar(register, const_buffer(buf, count)));
+        with view = const_buffer(buf, count) => unsafe write_register_buffer_uchar(register, view));
     entry!(f2k_export_WRITE_REGISTER_BUFFER_USHORT(register: *mut u16, buf: *const u16, count: u32) -> () =
-        unsafe write_register_buffer_ushort(register, const_buffer(buf, count)));
+        with view = const_buffer(buf, count) => unsafe write_register_buffer_ushort(register, view));
     entry!(f2k_export_WRITE_REGISTER_BUFFER_ULONG(register: *mut u32, buf: *const u32, count: u32) -> () =
-        unsafe write_register_buffer_ulong(register, const_buffer(buf, count)));
+        with view = const_buffer(buf, count) => unsafe write_register_buffer_ulong(register, view));
 
     entry!(f2k_export_HalGetInterruptVector(
         interface_type: i32, bus: u32, level: u32, vector: u32,
@@ -374,27 +405,27 @@ mod symbols {
 
     entry!(f2k_export_HalGetBusData(
         bus_data_type: i32, bus: u32, slot: u32, buf: *mut u8, length: u32,
-    ) -> u32 = {
+    ) -> u32 = with data = buffer(buf, length) => {
         let mut cfg = pci::PortsConfig::new(Ports);
-        pci::get_bus_data(&mut cfg, pci::devices(), bus_data_type, bus, slot, buffer(buf, length))
+        pci::get_bus_data(&mut cfg, pci::devices(), bus_data_type, bus, slot, data)
     });
     entry!(f2k_export_HalSetBusData(
         bus_data_type: i32, bus: u32, slot: u32, buf: *const u8, length: u32,
-    ) -> u32 = {
+    ) -> u32 = with data = const_buffer(buf, length) => {
         let mut cfg = pci::PortsConfig::new(Ports);
-        pci::set_bus_data(&mut cfg, pci::devices(), bus_data_type, bus, slot, const_buffer(buf, length))
+        pci::set_bus_data(&mut cfg, pci::devices(), bus_data_type, bus, slot, data)
     });
     entry!(f2k_export_HalGetBusDataByOffset(
         bus_data_type: i32, bus: u32, slot: u32, buf: *mut u8, offset: u32, length: u32,
-    ) -> u32 = {
+    ) -> u32 = with data = buffer(buf, length) => {
         let mut cfg = pci::PortsConfig::new(Ports);
-        pci::get_bus_data_by_offset(&mut cfg, pci::devices(), bus_data_type, bus, slot, buffer(buf, length), offset)
+        pci::get_bus_data_by_offset(&mut cfg, pci::devices(), bus_data_type, bus, slot, data, offset)
     });
     entry!(f2k_export_HalSetBusDataByOffset(
         bus_data_type: i32, bus: u32, slot: u32, buf: *const u8, offset: u32, length: u32,
-    ) -> u32 = {
+    ) -> u32 = with data = const_buffer(buf, length) => {
         let mut cfg = pci::PortsConfig::new(Ports);
-        pci::set_bus_data_by_offset(&mut cfg, pci::devices(), bus_data_type, bus, slot, const_buffer(buf, length), offset)
+        pci::set_bus_data_by_offset(&mut cfg, pci::devices(), bus_data_type, bus, slot, data, offset)
     });
 
     entry!(f2k_export_MmMapIoSpace(

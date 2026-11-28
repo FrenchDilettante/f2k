@@ -131,15 +131,16 @@ impl Waitable {
     /// structure is at its final address, before anything waits on it.
     pub fn init(&self) {
         let header = self.as_ptr();
+        // SAFETY: a read by value, as `set_signal_state` writes.
+        let name = unsafe { (*header).name };
+        debug_assert!(
+            !matches!(name, Name::Record(_)),
+            "a database record's header is named by its record"
+        );
         // SAFETY: writes by value, as in `set_signal_state`.
-        unsafe {
-            debug_assert!(
-                !matches!((*header).name, Name::Record(_)),
-                "a database record's header is named by its record"
-            );
-            (*header).waiters = IndexList::new();
-            (*header).name = Name::Embedded;
-        }
+        unsafe { (*header).waiters = IndexList::new() };
+        // SAFETY: as above.
+        unsafe { (*header).name = Name::Embedded };
     }
 
     /// The header's name: its record's, or an embedded header's address — taken from this shared
