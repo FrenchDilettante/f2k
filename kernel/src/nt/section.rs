@@ -37,20 +37,19 @@
 //! ([`park_segment`]), where the allocator may take them, so the next run of the image takes back
 //! the pages still its own without reading the file. The segment's first page is the image's
 //! header page, built from the file's first page when the segment is made: every view and query
-//! parses the headers from it. A cached image is purged when its file is
-//! about to be cut, overwritten, deleted or replaced ([`purge_cached_image`], NT's
-//! MmFlushImageSection) or written ([`forget_image`]), when its record is needed for another image,
-//! and at shutdown; it outlives quiescence, so a boot's later processes map it again without a
-//! read ([`settle_image_cache`]). While the image is in use, an open of its file for writing or to
-//! delete on close is refused ([`flush_image_for_write`]: STATUS_SHARING_VIOLATION, as FastFat's
-//! create answers), so only a handle opened for writing before the image was mapped can still
-//! write the file under it: that write detaches the segment. A view is the
-//! whole image at its preferred base — an image is never relocated, so a base another region holds
-//! is STATUS_CONFLICTING_ADDRESSES — a MEM_IMAGE reservation whose pages carry their sections'
-//! protections, as the loader maps a program's (a writable section's pages copy-on-write: the
-//! segment's frames stay the file's). The segment's frames are made page by page as a view first
-//! needs them, each read from the file through the image's section table. Nothing is snapped: the
-//! imports are the mapper's to resolve (ntdll's loader).
+//! parses the headers from it. A cached image is purged when its file is about to be cut,
+//! overwritten, deleted or replaced ([`purge_cached_image`], NT's MmFlushImageSection) or written
+//! ([`forget_image`]), when its record is needed for another image, and at shutdown; it outlives
+//! quiescence, so a boot's later processes map it again without a read ([`settle_image_cache`]).
+//! While the image is in use, an open of its file for writing or to delete on close is refused
+//! ([`flush_image_for_write`]: STATUS_SHARING_VIOLATION, as FastFat's create answers), so only a
+//! handle opened for writing before the image was mapped can still write the file under it: that
+//! write detaches the segment. A view is the whole image at its preferred base — an image is
+//! never relocated, so a base another region holds is STATUS_CONFLICTING_ADDRESSES — a MEM_IMAGE
+//! reservation whose pages carry their sections' protections, as the loader maps a program's (a
+//! writable section's pages copy-on-write: the segment's frames stay the file's). The segment's
+//! frames are made page by page as a view first needs them, each read from the file through the
+//! image's section table. Nothing is snapped: the imports are the mapper's (ntdll's loader).
 
 use rtl::pod::Pod;
 
@@ -464,8 +463,7 @@ pub fn read_section_page(file: &[u8], index: u32, buf: &mut [u8]) {
     }
 }
 
-// --- NtQuerySection
-// -------------------------------------------------------------------------------
+// --- NtQuerySection -----------------------------------------------------------------------------
 
 info_class! {
     /// The classes NtQuerySection answers (SECTION_INFORMATION_CLASS).
@@ -725,12 +723,11 @@ mod target {
     /// The file object a handle names, referenced for the caller's use (Windows 2000's
     /// ObReferenceObjectByHandle: another thread closing the handle meanwhile leaves the object,
     /// and its file's record, in place), with its file as its record holds it now and the access
-    /// the handle was granted (the handle's, as Windows 2000's NtCreateSection references the file
-    /// for the access the section needs: a duplicate made with less access than its open maps
-    /// less). STATUS_INVALID_HANDLE for a handle naming nothing (a console
-    /// handle included, or one closed before the reference), STATUS_OBJECT_TYPE_MISMATCH for one
-    /// naming another kind, STATUS_INVALID_FILE_FOR_SECTION for a file object of a device other
-    /// than the disk.
+    /// the handle was granted (as Windows 2000's NtCreateSection references the file for the
+    /// access the section needs: a duplicate made with less access than its open maps less).
+    /// STATUS_INVALID_HANDLE for a handle naming nothing (a console handle, or one closed before
+    /// the reference), STATUS_OBJECT_TYPE_MISMATCH for another kind, and
+    /// STATUS_INVALID_FILE_FOR_SECTION for a file object of a device other than the disk.
     fn file_of(
         handle: u32,
     ) -> Result<(ob::ObRef, crate::fs::fat32::lookup::File, Backing), NtStatus> {
@@ -900,9 +897,9 @@ mod target {
         )
     }
 
-    /// A page's buffer from the pool, for the image paths' pages: kept off the kernel stack, which
-    /// these paths share with the services a user callback nests (a callback is sure of 12 KiB
-    /// below its issuer only), where a page's array or two in a frame is a large part of it.
+    /// A page's buffer from the pool, for the image paths: kept off the kernel stack, which these
+    /// paths share with the services a user callback nests (a callback is sure of only 12 KiB
+    /// below its issuer), where a page-sized array or two is a large part of it.
     fn page_buffer() -> Result<PoolBuf, NtStatus> {
         PoolBuf::take(PAGE as usize).ok_or(STATUS_INSUFFICIENT_RESOURCES)
     }
@@ -994,9 +991,9 @@ mod target {
     /// NtMapViewOfSection (see [`view`]): a view of the section in the calling process, at the base
     /// asked for or anywhere, its pages the section's frames (made now when no view needed them
     /// yet: a file's bytes, zeros past its end, or the paging file's zeros) — read-write for
-    /// PAGE_READWRITE, copy-on-write for PAGE_WRITECOPY, read-only or
-    /// no-access otherwise. The base, the offset and the view's size (whole pages) written back.
-    /// The commit size is not used (a view's pages are all committed).
+    /// PAGE_READWRITE, copy-on-write for PAGE_WRITECOPY, read-only or no-access otherwise. The
+    /// base, the offset and the view's size (whole pages) written back. The commit size is unused
+    /// (a view's pages are all committed).
     #[allow(clippy::too_many_arguments)]
     fn map_view_of_section_held(
         call: &mut NtCall,
@@ -1111,9 +1108,9 @@ mod target {
     /// allocation protection `protect` and its maximum `maximum` (see [`view_maximum`]). A
     /// file-backed section's pages are not read now: each page gets a prototype entry naming its
     /// section page index, and the fault path maps its file's data segment's frame for it (see
-    /// [`segment_in`]). A paging-file section's pages are made zeroed now,
-    /// as the view maps, and shared through the section's frames. The address space is locked a
-    /// step at a time: the reservation, each page's entry, the view's record.
+    /// [`segment_in`]). A paging-file section's pages are made zeroed now and shared through the
+    /// section's frames. The address space is locked a step at a time: the reservation, each
+    /// page's entry, the view's record.
     #[allow(clippy::too_many_arguments)]
     fn map_view(
         process: &crate::process::Process,
@@ -1247,9 +1244,9 @@ mod target {
     /// whose pages carry their sections' protections, every page the segment's frame. A page not
     /// made yet is built from the file, through the image's section table (its headers parsed
     /// from the segment's header page: see [`segment_headers`]). The view holds the segment, not
-    /// the section. Returns
-    /// what a process made from the image records of it (see [`ImageView`]). The view is made in
-    /// `process`'s address space, the live one, locked a step at a time as [`map_view`]'s is.
+    /// the section. Returns what a process made from the image records of it (see [`ImageView`]).
+    /// The view is made in `process`'s live address space, locked a step at a time as
+    /// [`map_view`]'s is.
     pub fn map_image(
         process: &crate::process::Process,
         table: &mut CurrentPages,
@@ -1266,8 +1263,7 @@ mod target {
             mapped_record(directory.file(file_object).expect("held"))
         });
         let file = crate::fs::io::file_at(record);
-        // The image is a view of its header page, which stays as read while `buffer` builds the
-        // pages.
+        // The image is a view of its header page, kept as read while `buffer` builds the pages.
         let (header_page, headers) = segment_headers(segment, &file)?;
         let mut buffer = page_buffer()?;
         let image =
@@ -1358,8 +1354,7 @@ mod target {
     /// NtUnmapViewOfSection: unmap the view holding the address — any address inside it names it,
     /// as on Windows 2000 — (a section, or an image segment, nothing names any more goes with its
     /// last view). A write-maximum view of a file's section writes the pages it wrote back to the
-    /// file first (see [`write_back_view`]). STATUS_NOT_MAPPED_VIEW for an address no view
-    /// holds.
+    /// file first (see [`write_back_view`]). STATUS_NOT_MAPPED_VIEW for an address no view holds.
     pub fn unmap_view_of_section(
         call: &mut NtCall,
         process: Handle,
@@ -1391,11 +1386,11 @@ mod target {
     /// NtQuerySection(SectionHandle, Class, Information, Length, ResultLength): a section's basic
     /// information (see [`SectionBasicInformation::of`]), or an image section's image information,
     /// read from its image's headers (see [`image_information`]): the segment's header page (see
-    /// [`segment_headers`]), inside a critical region. The class
-    /// and the length are checked first (see [`query_size`]), then the buffers are probed for
-    /// writing, then the handle — a section handle granted SECTION_QUERY (see [`query_access`]) —
-    /// and last whether a data section is asked its image information
-    /// (STATUS_SECTION_NOT_IMAGE). The structure's size goes into ResultLength.
+    /// [`segment_headers`]), inside a critical region. The class and the length are checked first
+    /// (see [`query_size`]), then the buffers are probed for writing, then the handle — a section
+    /// handle granted SECTION_QUERY (see [`query_access`]) — and last whether a data section is
+    /// asked its image information (STATUS_SECTION_NOT_IMAGE). The structure's size goes into
+    /// ResultLength.
     pub fn query_section(
         _call: &mut NtCall,
         section: Handle,
