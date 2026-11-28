@@ -1,6 +1,5 @@
-//! Window classes: the atom-named registry of window classes, and the services user32's
-//! RegisterClass family, GetClassInfo, UnregisterClass and the SetClassLong/SetClassWord family
-//! come through.
+//! Window classes: the atom-named class registry, and the services of user32's RegisterClass,
+//! GetClassInfo, UnregisterClass and SetClassLong/SetClassWord families.
 //!
 //! A window class is a record in the class pool ([`Registry`]), named by an atom: a global string
 //! atom in 0xC000..=0xFFFF for a string name, or the integer atom the caller gave. Records are
@@ -11,12 +10,11 @@
 //! user32 module (the classes user32 itself registers), then the system list. A private class of
 //! another module is invisible, and only the high word of the module handle is compared.
 //!
-//! Registering a class copies the caller's [`WndClassExW`] fields into the record by value. The
-//! menu name and the ANSI class name are copied into the record's own buffers (an empty
-//! menu-name string becomes none; an integer menu id is kept as a value); the class-extra area
-//! comes with the record and is zeroed, never copied from the caller. Icon and cursor handles are
-//! validated against the handle table and locked into the record; a handle naming no cursor
-//! fails the registration for a 4.0-compatible caller and is silently dropped for an older one.
+//! Registering copies the caller's [`WndClassExW`] fields into the record by value, the menu name
+//! and the ANSI class name into the record's own buffers (an empty menu-name string becomes none;
+//! an integer menu id is kept as a value); the class-extra area is zeroed, never copied. Icon and
+//! cursor handles are validated against the handle table and locked into the record; one naming
+//! no cursor fails a 4.0-compatible caller and is silently dropped for an older one.
 //!
 //! The services (F2K's argument lists, see [`crate::win32k`]; Windows 2000's numbers):
 //!
@@ -33,12 +31,11 @@
 //! hands to GetLastError as is.
 //!
 //! The registry sits in the window manager, behind one lock with the window registry
-//! ([`super::window::WindowManager`]): the window a class change names is the window registry's
-//! record, and the icon-change notification visits that registry's windows
-//! ([`super::window::Windows::class_views`]). The cursor and icon records are the class
-//! registry's table ([`super::icon`]), which a class's handles are validated against. Seams
-//! recorded: what the icon-change notice does to a window (the painting) — the window records
-//! cache no small icon and draw no caption yet.
+//! ([`super::window::WindowManager`]): a class change reaches windows (the icon-change notice
+//! visits [`super::window::Windows::class_views`]), and a window's creation reaches classes. The
+//! cursor and icon records are the class registry's table ([`super::icon`]), which a class's
+//! handles are validated against. Seam: the icon-change notice changes nothing yet, the window
+//! records caching no small icon and drawing no caption.
 
 // Parts of the registry have no caller yet: the SetClassLongPtr form, the pinned atoms, the
 // process-end teardown.
@@ -99,7 +96,6 @@ pub type Atom = u16;
 pub type Owner = u16;
 
 // --- The public ABI and constants (winuser.h)
-// ---------------------------------------------------------
 
 /// WNDCLASSEXW, the 32-bit form the services take: twelve 32-bit fields, 48 bytes.
 #[repr(C)]
@@ -201,7 +197,7 @@ impl Failure {
     }
 }
 
-// --- Names ----------------------------------------------------------------------------------------------
+// --- Names
 
 /// A class name as the caller's WNDCLASSEXW holds it: `lpszClassName` is a pointer to a
 /// NUL-terminated UTF-16 string when its high word is nonzero, an integer atom (the low word)
@@ -255,7 +251,6 @@ pub enum MenuArg<'a> {
 }
 
 // --- The atom table
-// ---------------------------------------------------------------------------------------
 
 /// How many string atoms the table holds.
 const ATOM_TABLE: usize = 256;
@@ -264,7 +259,6 @@ pub const MAX_ATOM_NAME: usize = 128;
 /// The first global string atom.
 const FIRST_STRING_ATOM: Atom = 0xC000;
 
-/// One atom-table entry.
 #[derive(Clone, Copy)]
 struct AtomEntry {
     live: bool,
@@ -315,8 +309,8 @@ impl Atoms {
         }
     }
 
-    /// The pinned range: atoms in it are never deleted. F2K pins none at boot; the range is set
-    /// when the atoms that must survive teardown are registered.
+    /// The pinned range, whose atoms are never deleted: none at boot, set when the atoms that must
+    /// survive teardown are registered.
     pub fn set_pinned_range(&mut self, first: Atom, last: Atom) {
         self.pinned_first = first;
         self.pinned_last = last;
@@ -351,9 +345,7 @@ impl Atoms {
         atom
     }
 
-    /// The atom `name` has; 0 when the table has none. The table's names are matched without
-    /// regard to case, as Windows 2000's atom tables match them (a class registered as "Button"
-    /// is created as "BUTTON").
+    /// [`Atoms::find_folded`]: a class registered as "Button" is created as "BUTTON".
     fn find(&self, name: &[u16]) -> Atom {
         self.find_folded(name)
     }
@@ -398,19 +390,16 @@ impl Atoms {
         written
     }
 
-    /// Whether `atom` is in the table.
     fn contains(&self, atom: Atom) -> bool {
         self.entries.iter().any(|e| e.live && e.atom == atom)
     }
 
-    /// Pin `atom`.
     fn pin(&mut self, atom: Atom) {
         if let Some(entry) = self.entries.iter_mut().find(|e| e.live && e.atom == atom) {
             entry.pinned = true;
         }
     }
 
-    /// Whether `atom` is pinned.
     fn is_pinned(&self, atom: Atom) -> bool {
         self.entries
             .iter()
@@ -419,7 +408,6 @@ impl Atoms {
 }
 
 // --- The class pool
-// -----------------------------------------------------------------------------------------
 
 /// The class-extra bytes a record holds (registrations asking more are refused: the record is
 /// fixed-size, where a pool allocation of any size would do).
@@ -457,8 +445,7 @@ struct Flags {
     wow_defer_destroy: bool,
 }
 
-/// A class's menu name: none, an integer id, or a copied string (the string sits in a fixed-size
-/// buffer, as the kernel has no heap).
+/// A class's menu name: none, an integer id, or a string copied into a fixed-size buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(clippy::large_enum_variant)]
 pub enum MenuName {
@@ -471,9 +458,8 @@ pub enum MenuName {
 }
 
 impl MenuName {
-    /// The raw form the caller passes: 0 for none, the id for an integer id. A string's raw form
-    /// is a pointer, which has no single value here, so it answers 0; the service answers the old
-    /// name through its own out argument.
+    /// The raw form the caller passes: 0 for none, the id for an integer id, 0 for a string (its
+    /// raw form is a pointer; the service answers the old name through its own out argument).
     fn raw(self) -> u32 {
         match self {
             MenuName::None => 0,
@@ -603,7 +589,6 @@ impl ClassPool {
         self.slots.get(id).expect("a live class id")
     }
 
-    /// The live record `id` names, mutable.
     fn at_mut(&mut self, id: ClassId) -> &mut Class {
         self.slots.get_mut(id).expect("a live class id")
     }
@@ -612,7 +597,6 @@ impl ClassPool {
         self.slots.get(id).is_some()
     }
 
-    /// How many classes are live.
     #[cfg(test)]
     fn live(&self) -> u32 {
         self.slots.live()
@@ -620,7 +604,6 @@ impl ClassPool {
 }
 
 // --- The class-data field table
-// -------------------------------------------------------------------------------
 
 /// The width of a class field a negative index names, on the 32-bit platform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -729,11 +712,8 @@ const FIELDS: [Option<FieldEntry>; 27] = [
 ];
 
 // --- Windows, as the class logic sees them
-// -------------------------------------------------------------------
 
-/// A window as the class-change services see it: the seam where the window records land (the
-/// window-creation slice). The services read the window's class, owning process and desktop from
-/// it.
+/// A window as the class-change services see it: its class, owning process and desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
     pub class: ClassId,
@@ -741,8 +721,7 @@ pub struct Window {
     pub desktop: u32,
 }
 
-/// A window as the icon-change notification sees it: the same seam, for the windows the
-/// notification visits.
+/// A window as the icon-change notification sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowView {
     pub class: ClassId,
@@ -759,9 +738,9 @@ pub struct WindowNotice {
     pub redraw_title: bool,
 }
 
-/// The notification for `window` when `class`'s icon changed: only windows of the class are
-/// told, and each is told to destroy its small icon when it asked for drag-icon queries, and to
-/// redraw its title when it has no small-icon property of its own.
+/// The notice for `window` when `class`'s icon changed, none for another class's window: destroy
+/// the small icon when it asked for drag-icon queries, redraw the title when it has no small-icon
+/// property of its own.
 fn notice_for(window: &WindowView, class: ClassId) -> Option<WindowNotice> {
     (window.class == class).then_some(WindowNotice {
         destroy_sm_icon: window.query_drag_icon,
@@ -770,7 +749,6 @@ fn notice_for(window: &WindowView, class: ClassId) -> Option<WindowNotice> {
 }
 
 // --- The registry
-// ---------------------------------------------------------------------------------------------
 
 /// Which list a class sits in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -873,7 +851,6 @@ impl Registry {
     }
 
     // --- The lists
-    // -------------------------------------------------------------------------------------------
 
     fn list_head(&self, list: List) -> Option<ClassId> {
         match list {
@@ -941,15 +918,13 @@ impl Registry {
             .or_else(|| self.inner(atom, List::System, None))
     }
 
-    /// The atom a class name resolves to, as every lookup resolves it: a string's global atom (0
-    /// when the table has none, which names no class), or the integer atom itself. The window
-    /// side's creation names its class through this.
+    /// The atom a class name resolves to, as every lookup resolves it (0 names no class). The
+    /// window side's creation names its class through this.
     pub fn atom_of(&self, name: Name) -> Atom {
         name.atom(&self.atoms)
     }
 
-    /// The atom of the class `id`: its name's string atom, or the integer atom it was registered
-    /// with.
+    /// The atom of the class `id`: a string atom, or the integer atom it was registered with.
     pub fn atom(&self, id: ClassId) -> Atom {
         self.classes.at(id).atom
     }
@@ -967,11 +942,10 @@ impl Registry {
         rtl::cstr::ascii_into(out, ansi)
     }
 
-    /// The atom of a registered name (RegisterClipboardFormat's, and RegisterWindowMessage's on
-    /// Windows 2000, whose two calls register in the one atom table class names live in): the
-    /// atom `name` has already, matched without regard to case as the atom table matches, or a
-    /// fresh one, pinned (a registered name is never deleted). 0 when the name is empty or the
-    /// table cannot take it.
+    /// The atom of a registered name (RegisterClipboardFormat's and RegisterWindowMessage's, which
+    /// on Windows 2000 share the class names' atom table): the atom `name` already has (case
+    /// folded), or a fresh pinned one (a registered name is never deleted); 0 when the name is
+    /// empty or the table cannot take it.
     pub fn register_name(&mut self, name: &[u16]) -> Atom {
         if name.is_empty() {
             return 0;
@@ -990,12 +964,10 @@ impl Registry {
     }
 
     // --- Registration
-    // ----------------------------------------------------------------------------------------
 
     /// Register the class `wc` describes, named `class_name` with the menu name `menu`, for the
-    /// process `owner` on the desktop `desktop`: the record is made, its fields copied, the
-    /// icon/cursor handles validated and locked, the strings copied, and the record linked at
-    /// the head of its list. The class-name atom is the answer.
+    /// process `owner` on the desktop `desktop`: the record made and filled, its handles validated
+    /// and locked, and linked at the head of its list. The class-name atom is the answer.
     #[allow(clippy::too_many_arguments)]
     pub fn register_class(
         &mut self,
@@ -1007,8 +979,8 @@ impl Registry {
         flags: RegisterFlags,
         desktop: u32,
     ) -> Result<Atom, Failure> {
-        // An application may not register a class under the window manager's own module handle;
-        // system registrations are exempt, and so are pre-4.0-compatible callers.
+        // Not under the window manager's own module, but for a system registration or a
+        // pre-4.0-compatible caller.
         if !flags.system_class
             && !flags.server_side_proc
             && wc.instance == WINDOW_MANAGER_MODULE
@@ -1216,7 +1188,7 @@ impl Registry {
                 if compat40 {
                     return Err(Failure::InvalidParameter);
                 }
-                // A pre-4.0 caller: the field is silently set to none and registration continues.
+                // A pre-4.0 caller: the field is silently set to none.
                 self.set_cursor_slot(id, which, None);
             }
         }
@@ -1255,7 +1227,6 @@ impl Registry {
     }
 
     // --- Unregister and teardown
-    // ------------------------------------------------------------------------------
 
     /// Unregister the class `name` for the process `owner` registered under `module`: the
     /// private list is tried first, then the public list. Refused while the class has windows.
@@ -1294,7 +1265,6 @@ impl Registry {
         }
     }
 
-    /// The class `id`'s atom.
     pub fn class_atom(&self, id: ClassId) -> Atom {
         self.classes.at(id).atom
     }
@@ -1451,24 +1421,20 @@ impl Registry {
     }
 
     // --- Class info
-    // -------------------------------------------------------------------------------------------
 
     /// Give the class `atom` that the process `owner` registered under `module` the narrow form
     /// `proc` of its procedure: a window a narrow caller (CreateWindowExA) creates of it takes that
-    /// form, and is no Unicode window, as Windows 2000's system classes' windows take the form of
-    /// the call that created them. Only user32 asks, for the controls and the dialog class it
-    /// registers in every process; a class there is none of is left as it is.
+    /// form and is no Unicode window, as Windows 2000's system classes' windows take their creating
+    /// call's form. Only user32 asks, for the controls and dialog class it registers in every
+    /// process; an unknown class is left alone.
     pub fn set_narrow_procedure(&mut self, atom: Atom, owner: Owner, module: u32, proc: u32) {
         if let Some(id) = self.inner(atom, List::Private(owner), Some(module)) {
             self.classes.at_mut(id).wnd_proc_ansi = proc;
         }
     }
 
-    /// The fields of the class `id` that GetClassLong reads ([`rtl::window::WindowClass`]): its
-    /// atom, its public style, its background, its windows' extra bytes and its own, its procedure
-    /// and its form, its module, its icons (the small one the window manager made from the large
-    /// one too: GetClassLong answers it, where GetClassInfoEx hides it) and cursor, and its menu
-    /// name.
+    /// The fields of the class `id` that GetClassLong reads ([`rtl::window::WindowClass`]), the
+    /// small icon the window manager made from the large one included (GetClassInfoEx hides it).
     pub fn class_data(&self, id: ClassId) -> rtl::window::WindowClass {
         let class = self.classes.at(id);
         rtl::window::WindowClass {
@@ -1501,10 +1467,9 @@ impl Registry {
         }
     }
 
-    /// GetClassLong's and GetClassWord's read of the extra bytes of the class `id` (its base's,
-    /// which its clones share): the `length` (2 or 4) bytes at `offset`, a little-endian value;
-    /// InvalidIndex when they are not all inside the class's cbClsExtra (a negative offset
-    /// included).
+    /// GetClassLong's and GetClassWord's read of the extra bytes of the class `id` (its base's):
+    /// the `length` (2 or 4) bytes at `offset`, little-endian; InvalidIndex when they are not all
+    /// inside cbClsExtra (a negative offset included).
     pub fn extra_value(&self, id: ClassId, offset: i32, length: usize) -> Result<u32, Failure> {
         let base = self.classes.at(id).base;
         let extra = self.classes.at(base).cb_cls_extra.max(0) as usize;
@@ -1519,9 +1484,9 @@ impl Registry {
             .fold(0, |value, &byte| value << 8 | byte as u32))
     }
 
-    /// The small icon of the class `atom` the process `owner` registered under `module` made from
-    /// its large one, when it was registered with an icon and no small icon, as Windows 2000's
-    /// registration makes it: GetClassLong(GCL_HICONSM) answers it, GetClassInfoEx hides it.
+    /// Make the small icon of the class `atom` the process `owner` registered under `module` from
+    /// its large one, when it has an icon and no small icon, as Windows 2000's registration does:
+    /// GetClassLong(GCL_HICONSM) answers it, GetClassInfoEx hides it.
     pub fn cache_small_icon(
         &mut self,
         handles: &mut UserHandles,
@@ -1597,7 +1562,6 @@ impl Registry {
     }
 
     // --- The class-data changes
-    // ---------------------------------------------------------------------------------
 
     /// SetClassWord: the word at `index` in the class-extra area. Another process's window is
     /// refused, a negative index outright, an index past the extra area too.
@@ -1861,11 +1825,10 @@ impl Registry {
         }
     }
 
-    /// The icon-change decision for one class: the old icon is saved, the cached small icon is
-    /// destroyed first when the big icon changes, the new icon is locked in, a small icon is
-    /// synthesized when there is an icon but no small one, and the class's windows are notified —
-    /// all of them when the class has more than one window, just the calling one otherwise. The
-    /// old cursor, revalidated, is returned (none when the old handle no longer names one).
+    /// The icon-change decision for one class: the cached small icon destroyed first when the big
+    /// icon changes, the new icon locked in, a small icon synthesized when there is an icon but no
+    /// small one, and the class's windows notified (all of them when the class has more than one,
+    /// just the calling one otherwise). The old cursor, revalidated, is returned.
     #[allow(clippy::too_many_arguments)]
     fn set_class_icon(
         &mut self,
@@ -1921,7 +1884,6 @@ impl Registry {
                 }
             }
         }
-        // The old handle is revalidated before it is answered.
         if old_handle == 0 {
             None
         } else {
@@ -1930,7 +1892,6 @@ impl Registry {
     }
 
     // --- Reference counting
-    // -------------------------------------------------------------------------------------
 
     /// A window of the class `class` is created: same desktop, just the count up; another
     /// desktop, a clone of the class is made (or reused) for it and both counts go up, with the
@@ -2000,7 +1961,6 @@ impl Registry {
     }
 
     // --- The extra area and the field table
-    // ---------------------------------------------------------------------
 
     fn read_extra_word(&self, id: ClassId, at: usize) -> u16 {
         let extra = &self.classes.at(id).extra;
@@ -2128,8 +2088,6 @@ fn hi_word(value: u32) -> u16 {
     (value >> 16) as u16
 }
 
-// The GDI seams: the class DC's and the brush's deletion land with the GDI slice.
-
 /// Destroy a class's DC (the GDI slice's seam: no class DCs exist yet).
 fn destroy_class_dc(_dc: u32) {}
 
@@ -2137,11 +2095,6 @@ fn destroy_class_dc(_dc: u32) {}
 fn delete_gdi_brush(_brush: u32) {}
 
 // --- The services
-// ----------------------------------------------------------------------------------
-
-// The registry sits in the window manager, behind its one lock with the window registry
-// ([`super::window::WindowManager`]): a class change reaches windows, and a window's creation
-// reaches classes.
 
 /// Read a NUL-terminated UTF-16 name from the caller at `raw` into `units` (an integer atom when
 /// the raw value's high word is zero). A name longer than the buffer is refused.
