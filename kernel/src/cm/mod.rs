@@ -2,58 +2,56 @@
 //! saved to disk yet), which the key services (`nt::key`) open, read and change.
 //!
 //! The registry is a tree of keys, each holding named values of a type and some bytes. Names are
-//! case-insensitive and case-preserving: a lookup folds both sides' units to upper case
-//! (`rtl::text::upcase`), while a key or a value keeps the spelling it was made with. A key's
-//! subkeys are listed in their folded names' order, as Windows 2000's hives index them; its values
-//! in the order they were first set.
+//! case-insensitive and case-preserving: lookups fold both sides to upper case
+//! (`rtl::text::upcase`); a key or value keeps the spelling it was made with. A key's subkeys list
+//! in their folded names' order, as Windows 2000's hives index them; its values in the order they
+//! were first set.
 //!
-//! Keys and values are records in slot pools ([`Slots`]) that grow a chunk at a time, as the
-//! object manager's objects are, and a key is named by its record and the record's generation
-//! ([`Key`]): a deleted key's record moves on to a new generation, so a key object still naming it
-//! ([`KeyBody`]) finds it gone (STATUS_KEY_DELETED) rather than whatever reuses the record. What
-//! bounds them is the u16 record index (65,535 keys, 65,535 values) and memory; the storage quota
-//! below runs out long before either, since every key and value has a name.
+//! Keys and values are records in slot pools ([`Slots`]) that grow a chunk at a time. A key is
+//! named by its record and the record's generation ([`Key`]): a deleted key's record moves on a
+//! generation, so a key object still naming it ([`KeyBody`]) finds it gone (STATUS_KEY_DELETED)
+//! rather than whatever reuses the record. The u16 record index bounds them (65,535 of each), but
+//! the storage quota runs out long before, since every key and value has a name.
 //!
 //! Names, classes and value data live in the registry's storage, taken from the nonpaged pool
-//! ([`crate::mem::pool`]) as it grows, as Windows 2000 keeps its hives in pool memory: chunks of
-//! [`CHUNK`] bytes, each a [`KernelHeap`], for names, classes and data up to [`SMALL_DATA`] bytes,
-//! and pages of its own for larger data (a large value's data is a hive cell of its own on Windows
-//! 2000 too). They are read through the registry, so no slice of them outlives its borrow. The
-//! storage is bounded three ways, so that no one caller takes the registry from every other:
+//! ([`crate::mem::pool`]) as it grows, as Windows 2000 keeps its hives in pool memory:
+//! [`CHUNK`]-byte chunks, each a [`KernelHeap`], for names, classes and data up to [`SMALL_DATA`]
+//! bytes, and pages of its own for larger data (a hive cell of its own on Windows 2000 too). They
+//! are read through the registry, so no slice outlives its borrow. Three bounds keep one caller
+//! from taking the registry from every other:
 //!
-//! - a value's data is at most [`MAX_VALUE_DATA`] bytes, 1 MiB, the documented limit for a value in
-//!   Windows 2000's hive format ("1 MB (standard format)"); larger data is
-//!   STATUS_INSUFFICIENT_RESOURCES, Windows 2000's answer to a hive cell it cannot allocate;
+//! - a value's data is at most [`MAX_VALUE_DATA`] bytes, 1 MiB, the documented limit of Windows
+//!   2000's hive format ("1 MB (standard format)"); more is STATUS_INSUFFICIENT_RESOURCES, Windows
+//!   2000's answer to a hive cell it cannot allocate;
 //! - the storage holds at most [`QUOTA_PAGES`] pages, 4 MiB, as Windows 2000's registry quota
-//!   (RegistrySizeLimit) bounds its hives; a store past it is STATUS_INSUFFICIENT_RESOURCES;
-//! - large data never takes the quota's last [`RESERVE_PAGES`], which are the chunks' alone: a
-//!   registry filled with large values still takes a key, a name, a small value. Windows 2000 has
-//!   no such reserve; it shows only in a registry some 4 MiB full.
+//!   (RegistrySizeLimit) bounds its hives; past it is STATUS_INSUFFICIENT_RESOURCES;
+//! - large data never takes the quota's last [`RESERVE_PAGES`], kept for the chunks: a registry
+//!   full of large values still takes a key, a name, a small value. Windows 2000 has no such
+//!   reserve; it shows only in a registry some 4 MiB full.
 //!
-//! The registry's steps run at the high level, where the pool, high-level state of its own, is out
-//! of reach: memory comes and goes between the steps. A store that finds no room in the chunks, or
-//! no record left in its pool's chunks, says so ([`Registry::need`]), and its caller ([`storing`])
-//! makes what it needs from the pool ([`Need::make`]), hands it in ([`Registry::supply`]) and runs
-//! it again. A large value's data comes on the pages the service copied it into from its
-//! caller, which become the value's; pages a value lets go wait ([`Registry::take_released`]) for
-//! the caller to give them back after the step ([`settle`]). Chunks are kept for the kernel's life.
-//! What a service copies in from its caller or out to it (a name, a class, an answer) is staged on
-//! pages of its own, outside the storage, so no copy of the caller's memory runs inside the
-//! registry, an answer however large cannot starve a store, and a full storage still answers.
+//! The registry's steps run at the high level, where the pool (high-level state of its own) is out
+//! of reach, so memory comes and goes between steps. A store that finds no room in the chunks, or
+//! no record left in its pool, says so ([`Registry::need`]); its caller ([`storing`]) makes it from
+//! the pool ([`Need::make`]), hands it in ([`Registry::supply`]) and runs the step again. A large
+//! value's data comes on the pages the service copied it into from its caller, which become the
+//! value's; pages a value lets go wait ([`Registry::take_released`]) to go back after the step
+//! ([`settle`]). Chunks are kept for the kernel's life. What a service copies in from its caller or
+//! out to it (a name, a class, an answer) is staged on pages of its own, outside the storage, so no
+//! copy of caller memory runs inside the registry, no answer can starve a store, and a full storage
+//! still answers.
 //!
-//! The registry is made at boot with the keys Windows 2000 has from its boot on, reduced
-//! to what F2K needs: the root `\Registry`, the machine's and the users' roots under it (`MACHINE`
-//! and `USER`, as Windows 2000 spells them), the current user's hive `\Registry\User\jeb`
-//! (Windows names it after the user's SID), and the computer's name,
+//! At boot the registry holds Windows 2000's boot-time keys, reduced to what F2K needs: the root
+//! `\Registry`; its `MACHINE` and `USER` roots (Windows 2000's spelling); the current user's hive
+//! `\Registry\User\jeb` (Windows names it after the user's SID); the computer's name,
 //! `\Registry\Machine\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName`'s
-//! `ComputerName`, REG_SZ "QEMU", and the scheduler's priority separation,
+//! `ComputerName`, REG_SZ "QEMU"; the scheduler's priority separation,
 //! `\Registry\Machine\SYSTEM\CurrentControlSet\Control\PriorityControl`'s
 //! `Win32PrioritySeparation`, REG_DWORD 2 (Windows 2000 Professional's default; see
-//! `crate::process::foreground`), and the user's wait at a session's end,
+//! `crate::process::foreground`); and the user's wait at a session's end,
 //! `\Registry\User\jeb\Control Panel\Desktop`'s `WaitToKillAppTimeout`, REG_SZ "20000" (Windows
-//! 2000's default, a string of digits as Windows keeps it; see `crate::session`, and its kernel
-//! option `session-wait`, which a test boot gives to seed another wait). A hive's root
-//! (`\Registry`, its two roots, `SYSTEM`, the user's hive) cannot be deleted.
+//! 2000's default, digits as Windows keeps it; see `crate::session` and its kernel option
+//! `session-wait`, with which a test boot seeds another wait). A hive's root (`\Registry`, its two
+//! roots, `SYSTEM`, the user's hive) cannot be deleted.
 
 use core::alloc::Layout;
 use core::cmp::Ordering;
@@ -72,8 +70,8 @@ use crate::mem::pool::pages_for;
 use crate::slots::{per_page, Chunk, Codec, Match, Record, Reuse, Slots, KERNEL_PAGES};
 use crate::status::*;
 
-/// A chunk of the storage, in bytes: room for the longest name (32 KiB) with the largest small
-/// data, so a fresh chunk holds what any one store puts in chunks.
+/// A chunk of the storage, in bytes: the longest name (32 KiB) and the largest small data fit, so a
+/// fresh chunk holds what any one store puts in chunks.
 pub const CHUNK: usize = 64 * 1024;
 /// The largest data a chunk holds; larger data takes pages of its own.
 pub const SMALL_DATA: usize = 16 * 1024;
@@ -87,8 +85,8 @@ pub const RESERVE_PAGES: usize = 4 * CHUNK_PAGES;
 const CHUNK_PAGES: usize = CHUNK / PAGE_SIZE as usize;
 /// How many chunks the storage can hold: the quota's worth.
 const CHUNKS: usize = QUOTA_PAGES / CHUNK_PAGES;
-/// How many large values' data the storage can hold: the quota's worth, the smallest large data
-/// taking five pages. The quota, not this table, is what runs out.
+/// How many large values' data the storage can hold: the quota's worth at five pages each (the
+/// smallest large data), so the quota runs out first.
 const LARGE: usize = QUOTA_PAGES / (SMALL_DATA / PAGE_SIZE as usize + 1);
 /// The longest key name, in units: the documented limit, 255 characters.
 pub const MAX_KEY_NAME: usize = 255;
@@ -117,18 +115,17 @@ pub const DESKTOP: &str = "USER\\jeb\\Control Panel\\Desktop";
 /// milliseconds, written in decimal: a REG_SZ, as Windows 2000 keeps it.
 pub const WAIT_TO_KILL_APP_TIMEOUT: &str = "WaitToKillAppTimeout";
 
-/// A key: its record and the record's generation. The generation is 32 bits: a stale key would
-/// name its record's new key only after some four billion deletes of that one record, where 16 bits
-/// took 65,536.
+/// A key: its record and the record's generation, 32 bits, so a stale key names its record's new
+/// key only after some four billion deletes of that record (16 bits took 65,536).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Key {
     index: u16,
     generation: u32,
 }
 
-/// A key object's body: the key its open named (none in a pool's fresh record). The object lives
-/// as long as its handles; the key may go first (a delete through another handle), which the
-/// services find through [`Registry::check`].
+/// A key object's body: the key its open named (none in a pool's fresh record). The key may go
+/// before the object's handles do (a delete through another handle); the services find out through
+/// [`Registry::check`].
 #[derive(Clone, Copy, Debug)]
 pub struct KeyBody {
     pub key: Option<Key>,
@@ -147,8 +144,7 @@ impl KeyBody {
 }
 
 /// Pages of the nonpaged pool: a chunk of the storage, a large value's data, or what a service
-/// stages. Dropping them gives them back to the pool, which only code outside the registry's
-/// steps may do.
+/// stages. Dropping them gives them back to the pool: only outside the registry's steps.
 #[cfg(target_arch = "x86")]
 pub use crate::mem::pool::Block as Pages;
 
@@ -225,10 +221,9 @@ enum Home {
     Large(u16),
 }
 
-/// A block of the storage (none for an empty one): where a name, a class or a value's data lives.
-/// The registry reads a live one's bytes through itself ([`Registry::bytes`]), so they are borrowed
-/// for no longer than the registry is. A large value's data is named by its slot alone, its bytes
-/// found through the pages the slot holds.
+/// A block of the storage (none for an empty one): a name, a class or a value's data. The registry
+/// reads a live one's bytes through itself ([`Registry::bytes`]), borrowed no longer than it is. A
+/// large value's data is named by its slot alone, its bytes in the pages the slot holds.
 #[derive(Clone, Copy)]
 struct Blob {
     /// A chunk's block's first byte; none for an empty blob or a large value's data.
@@ -267,9 +262,9 @@ impl Large {
     };
 }
 
-/// The registry's records' ids: a slot's index alone, every lookup matching whatever lives there.
-/// A key carries its own 32-bit generation ([`Key`]), which its record keeps; a value is found by
-/// its key and its name, and no id of one outlives a step.
+/// The registry's records' ids: a slot's index alone, matching whatever lives there. A key carries
+/// its own 32-bit generation ([`Key`]); a value is found by its key and name, and no id of one
+/// outlives a step.
 enum ByIndex {}
 
 impl Codec for ByIndex {
@@ -384,8 +379,8 @@ pub enum Need {
     Values(u32),
 }
 
-/// What [`Need::make`] made: a chunk of the storage, or a chunk of records with the directory pages
-/// its publication takes.
+/// What [`Need::make`] made: a chunk of the storage, or a chunk of records with its directory
+/// pages.
 pub struct Made(Supply);
 
 enum Supply {
@@ -548,9 +543,9 @@ impl Registry {
         self.seed();
     }
 
-    /// Take what a step needed ([`Registry::need`], [`Need::make`]); handed back when it is
-    /// needed no more (another step took the room meanwhile, or the storage's quota has none),
-    /// for the caller to give back outside the step ([`Made::give_back`]).
+    /// Take what a step needed ([`Registry::need`], [`Need::make`]); handed back when no longer
+    /// needed (another step took the room meanwhile, or the quota has none), for the caller to give
+    /// back outside the step ([`Made::give_back`]).
     pub fn supply(&mut self, made: Made) -> Result<(), Made> {
         match made.0 {
             Supply::Storage(pages) => self
@@ -1245,14 +1240,13 @@ pub fn put_units(out: &mut [u8], units: &[u16]) {
 /// The kernel's registry: started at boot ([`init`]), then reached by the key services one short
 /// step at a time ([`with_registry`]).
 ///
-/// No interrupt and no DPC reaches it: its callers are system services, which run with interrupts
-/// masked. A step never waits, never touches its caller's memory (the services copy in before it
-/// and out after it, through pages staged outside it) and never reaches other high-level state (the
-/// clock's reading included). So it runs at the high level, through the bridge: each step masks
-/// interrupts for its own length, as its callers have already, which keeps the interrupt exposure
-/// as it was, and a step reaching the registry from inside another's borrow is refused. The pool
-/// is such other state: the storage and the records' pools grow, and the storage shrinks, between
-/// steps ([`storing`], [`settle`]).
+/// No interrupt or DPC reaches it: its callers are system services, which run with interrupts
+/// masked. A step never waits, never touches its caller's memory (the services copy through pages
+/// staged outside it) and never reaches other high-level state (the clock's reading included), so
+/// it runs at the high level through the bridge: each step masks interrupts for its length, as its
+/// callers have already, and a step reaching the registry from inside another's borrow is refused.
+/// The pool is such other state: the storage and the records' pools grow, and the storage shrinks,
+/// between steps ([`storing`], [`settle`]).
 // Note: Windows 2000 guards the registry with a passive-level lock of its own (an ERESOURCE, taken
 // for the length of a registry call). That is the faithful protection, to adopt together with the
 // object directory's lock.
