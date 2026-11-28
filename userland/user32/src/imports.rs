@@ -1,16 +1,16 @@
-//! user32's seam to the rest of the system: what its code calls, imported by name as Windows 2000's
-//! user32 imports it (ntdll, kernel32 and gdi32), win32k's services through user32's own stubs (as
-//! Windows 2000's user32 enters the kernel itself), the process heap through the PEB, and the
-//! memory probe its stub routine reads arguments through (its import table holds no memory query).
-//! The host tests replace the imports with stand-ins of the same shape ([`host`]).
+//! user32's seam to the rest of the system: ntdll, kernel32 and gdi32 imported by name as Windows
+//! 2000's user32 imports them, win32k's services through user32's own stubs (as Windows 2000's
+//! user32 enters the kernel itself), the process heap through the PEB, and the memory probe its
+//! stub routine reads arguments through (its import table holds no memory query). The host tests
+//! replace the imports with stand-ins of the same shape ([`host`]).
 //!
 //! Each import is wrapped once here in a safe function over references and slices, a service's
-//! failure an `Err` of its status; the only `unsafe` the rest of the DLL's code reaches for an
-//! import is here. Memory a service writes for the caller is a [`UserBuffer`], handed to the
-//! kernel unread; memory it only reads, or writes as a structure the caller gave the address of, is
-//! handed over as its address (`usize`, zero for none), never dereferenced here. The window
-//! procedures and callbacks the program registered are called here too ([`call_procedure`],
-//! [`call_monitor_procedure`]): the kernel answers their addresses, it never calls them itself.
+//! failure an `Err` of its status: the DLL's only `unsafe` for an import is here. Memory a service
+//! writes for the caller is a [`UserBuffer`], handed to the kernel unread; memory it only reads, or
+//! writes as a structure the caller gave the address of, is handed over as its address (`usize`,
+//! zero for none), never dereferenced here. The window procedures and callbacks the program
+//! registered are called here too ([`call_procedure`], [`call_monitor_procedure`]): the kernel
+//! answers their addresses, it never calls them itself.
 //!
 //! One import is not Windows 2000's: ntdll's DbgPrint, which the stub routine logs through
 //! (`scripts/compat.py` tolerates exactly that one, for the stubs' log line).
@@ -896,7 +896,6 @@ impl rtl::heap::ProcessHeap for ProcessHeap {
 pub type HeapBlock = rtl::heap::Block<ProcessHeap>;
 
 // --- kernel32
-// ----------------------------------------------------------------------------------------
 
 /// SetLastError: the calling thread's last error.
 pub fn set_last_error(code: u32) {
@@ -935,9 +934,8 @@ pub fn find_resource(module: usize, kind: u16, name: u16, language: u16) -> Opti
 /// module `module` (as [`find_resource`] found it there), where it lies in the module's mapped
 /// image; none, with kernel32's last error, when it cannot be loaded.
 ///
-/// The data stays mapped for as long as the module stays loaded: the slice's `'static` stands
-/// for that. Its callers hold it only for the call that found it, whose caller keeps the module
-/// it named loaded meanwhile, as the platform's resource calls presume.
+/// The `'static` stands for the module's staying loaded: callers hold the slice only for the call
+/// that found it, whose caller keeps the module loaded, as the platform's resource calls presume.
 pub fn resource_data(module: usize, resource: Hrsrc) -> Option<&'static [u8]> {
     // SAFETY: no pointers; an HRSRC kernel32 answered for this module.
     let data = unsafe { raw::LoadResource(module, resource.0) };
@@ -1239,8 +1237,7 @@ pub fn logical_drives() -> u32 {
 }
 
 /// A movable local memory block locked while this lives (LocalLock, then LocalUnlock when dropped,
-/// which leaves the last error NO_ERROR as the last lock goes, as kernel32's documentation gives
-/// it): its data, as UTF-16 units.
+/// which sets the last error NO_ERROR as the last lock goes): its data, as UTF-16 units.
 pub struct LocalLocked {
     memory: usize,
     at: NonNull<u16>,
@@ -1326,7 +1323,7 @@ impl<T: Pod> LocalFixed<T> {
     }
 }
 
-// --- ntdll -------------------------------------------------------------------------------------------
+// --- ntdll
 
 /// user32's lock over the state its threads share (the records it keeps per window,
 /// [`crate::records`]): a critical section of its data, made free at the process attach
@@ -1375,8 +1372,8 @@ pub fn debug_print(text: &CStr) {
     unsafe { raw::DbgPrint(c"%s".as_ptr().cast(), text.as_ptr().cast::<u8>()) };
 }
 
-/// NtCallbackReturn: the kernel's innermost user-mode callback answers `output` and `status`. Comes
-/// back only when no callback is outstanding, with the service's status.
+/// NtCallbackReturn: the kernel's innermost user-mode callback answers `output` and `status`.
+/// Returns only when none is outstanding, with the service's status.
 #[cfg(all(target_arch = "x86", not(test)))]
 pub fn callback_return(output: &[u8], status: u32) -> u32 {
     // SAFETY: the block is the caller's, read by the kernel before the issuer runs on.
@@ -1443,7 +1440,6 @@ pub fn unicode_to_multi_byte(destination: &mut [u8], source: &[u16]) -> usize {
 }
 
 // --- win32k
-// ------------------------------------------------------------------------------------------
 
 /// NtUserGetProcessWindowStation: the process's window station handle.
 pub fn process_window_station() -> Result<u32, NtStatus> {
@@ -1484,8 +1480,7 @@ pub fn object_information(
 /// NtUserChangeDisplaySettings: the display change ChangeDisplaySettingsExW asks for (the
 /// display's NUL-terminated name, null for the primary one; the DEVMODEW, null for the default
 /// mode; the reserved window and parameter; the CDS_ flags), answered with its DISP_CHANGE code.
-/// The two addresses (zero for none) are handed to the kernel unread: it reads them through its
-/// fault-tolerant copies (a bad address fails the change), and nothing here dereferences them.
+/// The two addresses (zero for none) go to the kernel unread (a bad one fails the change).
 pub fn change_display_settings(
     device: usize,
     dev_mode: usize,
@@ -1515,7 +1510,7 @@ pub fn multi_byte_to_unicode(destination: &mut [u16], source: &[u8]) -> usize {
     }
 }
 
-// --- win32k: window classes ----------------------------------------------------------------------
+// --- win32k: window classes
 
 /// NtUserRegisterClassExWOW: the class `class` describes, named `name` (a NUL-terminated UTF-16
 /// string's address, or an integer atom), registered with the flags word `flags`, `narrow` the
@@ -1572,12 +1567,11 @@ pub fn class_name(window: usize, name: UserBuffer, max: u32) -> Result<u32, NtSt
     written(|copied| unsafe { raw::NtUserGetClassName(window, name.at, max, copied) })
 }
 
-// --- win32k: windows -----------------------------------------------------------------------------
+// --- win32k: windows
 
-/// What NtUserCreateWindowEx takes: CreateWindowExW's arguments, the strings as the addresses of
-/// NUL-terminated UTF-16 strings (the class name an integer atom when its high word is zero, the
-/// window name zero for none), the private ANSI-creator bit in the extended style for a narrow
-/// caller.
+/// What NtUserCreateWindowEx takes: CreateWindowExW's arguments, the strings as NUL-terminated
+/// UTF-16 strings' addresses (the class name an atom when its high word is zero, the window name
+/// zero for none), the private ANSI-creator bit in the extended style for a narrow caller.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Creation {
     pub ex_style: u32,
@@ -1596,8 +1590,8 @@ pub struct Creation {
     pub version: u32,
 }
 
-/// NtUserCreateWindowEx: the window `creation` describes, made: its handle. A failure carries
-/// the handle the service wrote all the same: zero, or the dead handle of a window its procedure
+/// NtUserCreateWindowEx: the window `creation` describes, made: its handle. A failure carries the
+/// handle the service wrote all the same: zero, or the dead handle of a window its procedure
 /// destroyed inside WM_NCCREATE, which Windows 2000's CreateWindowEx answers with the error.
 pub fn create_window(creation: &Creation) -> Result<u32, (NtStatus, u32)> {
     let mut window = 0u32;
@@ -1639,9 +1633,8 @@ pub fn set_window_fnid(window: usize, fnid: u32) -> Result<(), NtStatus> {
 }
 
 /// NtUserFindWindowEx: the first child of `parent` (0: the top-level windows) after `after` (0:
-/// from the top) of the class `class` (a NUL-terminated UTF-16 string's address or an atom, 0 for
-/// any) titled `name` (a NUL-terminated UTF-16 string's address, 0 for any): its handle, 0 for
-/// none.
+/// from the top) of the class `class` (a NUL-terminated UTF-16 string's address or an atom) titled
+/// `name` (a NUL-terminated UTF-16 string's address), 0 for any of either: its handle, 0 for none.
 pub fn find_window_ex(
     parent: usize,
     after: usize,
@@ -1653,11 +1646,10 @@ pub fn find_window_ex(
     written(|found| unsafe { raw::NtUserFindWindowEx(parent, after, class, name, found) })
 }
 
-// --- kernel32: the global atoms, a window property's name -------------------------------------
+// --- kernel32: the global atoms, a window property's name
 
-/// GlobalAddAtomW (`wide`) or GlobalAddAtomA: the global atom of the name at `name` (a string's
-/// address, kernel32 reads it), a string atom's reference counted; 0, kernel32's last error set,
-/// when it is refused.
+/// GlobalAddAtomW (`wide`) or GlobalAddAtomA: the global atom of the string at `name`, a string
+/// atom's reference counted; 0, kernel32's last error set, when it is refused.
 pub fn global_add_atom(name: usize, wide: bool) -> u16 {
     let add = if wide {
         raw::GlobalAddAtomW
@@ -1870,7 +1862,7 @@ pub fn child_window_from_point(parent: usize, x: i32, y: i32, flags: u32) -> Res
     written(|child| unsafe { raw::NtUserChildWindowFromPointEx(parent, x, y, flags, child) })
 }
 
-// --- win32k: the clipboard -----------------------------------------------------------------------
+// --- win32k: the clipboard
 
 /// NtUserOpenClipboard: the clipboard open for the calling thread, with `window` (0 for none).
 pub fn open_clipboard(window: usize) -> Result<(), NtStatus> {
@@ -1963,7 +1955,7 @@ pub fn clipboard_format_name(format: u32, name: UserBuffer) -> Result<u32, NtSta
     })
 }
 
-// --- win32k: messages ----------------------------------------------------------------------------
+// --- win32k: messages
 
 /// NtUserPostMessage: a message posted to `window`'s thread.
 pub fn post_message(window: usize, message: u32, wparam: u32, lparam: i32) -> Result<(), NtStatus> {
@@ -2008,9 +2000,9 @@ pub fn peek_message(
 
 /// NtUserMessageCall: SendMessage's kernel side, with SendMessageTimeout's `timeout` (none for
 /// SendMessage): the window procedure to call for a window of the calling thread's (nonzero), or 0
-/// and the answer (the messages sent to the thread while it waits for another thread's are
-/// delivered by callback inside); STATUS_TIMEOUT as a failure when another thread's answer did not
-/// come in time (or its thread is hung, with SMTO_ABORTIFHUNG).
+/// and the answer (messages sent to the thread while it waits are delivered by callback inside);
+/// STATUS_TIMEOUT as a failure when another thread's answer did not come in time (or its thread is
+/// hung, with SMTO_ABORTIFHUNG).
 pub fn message_call_timeout(
     window: usize,
     message: u32,
@@ -2135,7 +2127,7 @@ pub fn call_procedure(proc: u32, window: u32, message: u32, wparam: u32, lparam:
     unsafe { raw::call_procedure(proc, window, message, wparam, lparam) }
 }
 
-// --- win32k: the focus and activation ------------------------------------------------------------
+// --- win32k: the focus and activation
 
 /// NtUserSetFocus: the focus to `window` (0: to no window); the window that had it (0 for none, or
 /// for a refusal).
@@ -2177,7 +2169,6 @@ pub fn thread_state(routine: u32) -> Result<u32, NtStatus> {
 }
 
 // --- win32k: the caret
-// -----------------------------------------------------------------------------
 
 /// NtUserCreateCaret: a caret of `window`, gray or solid, `width` by `height`; whether it was made.
 pub fn create_caret(window: usize, gray: bool, width: i32, height: i32) -> Result<bool, NtStatus> {
@@ -2225,7 +2216,7 @@ pub fn call_hwnd_param_lock(window: usize, param: u32, routine: u32) -> Result<u
     written(|result| unsafe { raw::NtUserCallHwndParamLock(window, param, routine, result) })
 }
 
-// --- win32k: the scroll bars ---------------------------------------------------------------------
+// --- win32k: the scroll bars
 
 /// NtUserSetScrollInfo: `info` set on `window`'s own bar `bar`; the position (the old one with
 /// SIF_RETURNOLDPOS).
@@ -2286,7 +2277,7 @@ pub fn scroll_window_ex(
     Ok((result as i32, update))
 }
 
-// --- win32k: painting ----------------------------------------------------------------------------
+// --- win32k: painting
 
 /// NtUserInvalidateRect: the rectangle at `rect` (zero: the client area) added to `window`'s update
 /// region.
@@ -2365,7 +2356,7 @@ pub fn end_paint(window: usize, paint: usize) -> Result<(), NtStatus> {
     checked(unsafe { raw::NtUserEndPaint(window, paint) })
 }
 
-// --- win32k: DCs ---------------------------------------------------------------------------------
+// --- win32k: DCs
 
 /// NtUserGetDC: a DC of `window` (zero: the screen).
 pub fn get_dc(window: usize) -> Result<u32, NtStatus> {
@@ -2385,7 +2376,7 @@ pub fn get_window_dc(window: usize) -> Result<u32, NtStatus> {
     written(|dc| unsafe { raw::NtUserGetWindowDC(window, dc) })
 }
 
-// --- win32k: the display -------------------------------------------------------------------------
+// --- win32k: the display
 
 /// NtUserEnumDisplaySettings: mode `mode` of the display named at `device` (zero: the primary
 /// one), described into the DEVMODEW at `dev_mode` in win32k's own version (dmSize 188, whatever
@@ -2465,7 +2456,6 @@ pub fn system_parameters_info(
 }
 
 // --- win32k: the menus, the accelerators, the cursors and icons
-// -----------------------------------
 
 /// NtUserCallNoParam: the routine `routine` (rtl::user's NO_PARAM_*): its result.
 pub fn call_no_param(routine: u32) -> Result<u32, NtStatus> {
@@ -2662,7 +2652,7 @@ pub fn destroy_cursor(cursor: usize) -> Result<(), NtStatus> {
     checked(unsafe { raw::NtUserDestroyCursor(cursor) })
 }
 
-// --- win32k: the keyboard input ------------------------------------------------------------------
+// --- win32k: the keyboard input
 
 /// NtUserSendInput: the `count` INPUT records of `size` bytes each at `inputs` (the caller's,
 /// read by the kernel) run; how many ran.
@@ -2704,7 +2694,7 @@ pub fn translate_message(msg: &Msg) -> Result<bool, NtStatus> {
         .map(|translated| translated != 0)
 }
 
-// --- gdi32 ---------------------------------------------------------------------------------------
+// --- gdi32
 
 /// CreateSolidBrush: a brush of `color`; none when gdi32 could make none.
 pub fn create_solid_brush(color: u32) -> Option<usize> {
