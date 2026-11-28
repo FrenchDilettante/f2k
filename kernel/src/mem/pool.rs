@@ -310,7 +310,7 @@ mod target {
             for page in first..first + pages {
                 let Some(frame) = paging::try_allocate_frame(frames) else {
                     for mapped in first..page {
-                        let frame = paging::unmap_pool_page(page_address(mapped));
+                        let frame = paging::unmap_pool_page(frames, page_address(mapped));
                         frames.release(frame.pfn(), FrameState::Free);
                     }
                     pool.release(first, pages);
@@ -470,7 +470,7 @@ mod target {
             with_database(|database| {
                 let Parts { frames, pool, .. } = database.parts();
                 for page in self.first..self.first + self.pages {
-                    let frame = paging::unmap_pool_page(page_address(page));
+                    let frame = paging::unmap_pool_page(frames, page_address(page));
                     frames.release(frame.pfn(), FrameState::Free);
                 }
                 pool.release(self.first, self.pages);

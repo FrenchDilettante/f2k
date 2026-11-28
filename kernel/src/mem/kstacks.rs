@@ -562,7 +562,7 @@ fn smoke_report(stack: GateStack, made: u32) {
 #[cfg(target_arch = "x86")]
 fn release_in(stacks: &mut KernelStacks, frames: &mut FrameDb, stack: GateStack) {
     use crate::mem::frame::FrameState;
-    let mapped = paging::unmap_gate_pages(stack.top(), stack.pages as usize);
+    let mapped = paging::unmap_gate_pages(frames, stack.top(), stack.pages as usize);
     debug_assert_eq!(
         &mapped[..stack.pages as usize],
         stack.mapped(),

@@ -29,7 +29,7 @@ use super::layout;
 use super::phys::{Pfn, PhysAddr, PhysWord};
 use super::pte::{self, EntryWord, Pte};
 #[cfg(target_arch = "x86")]
-use super::{frame::PRIMARY_COLOR, with_database, Parts};
+use super::{frame::PRIMARY_COLOR, kmap, tlb, tlb::Reach, with_database, Parts};
 
 /// Virtual base of kernel space (user space is the low 2 GiB): the kernel image window's start.
 pub const KERNEL_BASE: u32 = layout::KERNEL_IMAGE.start;
@@ -331,7 +331,7 @@ pub fn map_frame_database(tables: core::ops::Range<Pfn>, storage: core::ops::Ran
         };
     }
     FRAME_DATABASE_TABLES.set(mapped);
-    reload_cr3();
+    tlb::flush_entire(Reach::ThisProcessor);
 }
 
 /// Run `fill` on the boot table at `frame_phys`, through the kernel image window, while it is
@@ -492,7 +492,7 @@ pub fn init_table_access() {
 /// windows; the boot, and steps under the memory manager's database (the kernel stacks, the scratch
 /// window), the kernel half's.
 #[cfg(target_arch = "x86")]
-mod self_map {
+pub(super) mod self_map {
     use super::{directory_index, self_map_pde, self_map_pte, EntryWord, Pte, PT_ENTRIES};
 
     /// Where directory entry `window` sits, on the directory's view of itself.
@@ -647,16 +647,6 @@ fn install_kernel_table(window: usize, table_phys: PhysAddr) {
 #[cfg(target_arch = "x86")]
 static KERNEL_HALF_FROZEN: AtomicBool = AtomicBool::new(false);
 
-/// Invalidate the TLB entry for `vaddr`.
-#[cfg(target_arch = "x86")]
-fn invlpg(vaddr: u32) {
-    // SAFETY: invlpg only drops the page's cached translation, whether or not one is cached; it
-    // changes no register and no memory.
-    unsafe {
-        asm!("invlpg [{va}]", va = in(reg) vaddr, options(nostack, preserves_flags));
-    }
-}
-
 /// Bytes per page, as a length.
 const PAGE_BYTES: usize = PAGE_SIZE as usize;
 
@@ -665,12 +655,13 @@ const PAGE_BYTES: usize = PAGE_SIZE as usize;
 /// and filled before it is mapped anywhere else, and a dead process's tables read without mapping
 /// them.
 ///
-/// The system has one, in the memory manager's database ([`crate::mem`]): its borrow keeps
-/// interrupts masked (the database's level is the high one) and makes it the window's only user,
-/// as Windows uses its per-processor windows at a raised level. Nothing runs between pointing the
-/// window at a frame and the last access through it, and the page [`ScratchWindow::map`] hands
-/// out lives no longer than that borrow. A frame's contents come in or go out through the caller's
-/// buffers, never across a wait (a disk read).
+/// The system has one, in the memory manager's database ([`crate::mem`]): its borrow holds the
+/// database cell's lock (the PFN lock), which makes it the window's only user on every processor,
+/// at the high level, so nothing runs on the user's processor between pointing the window at a
+/// frame and the last access through it; the page [`ScratchWindow::map`] hands out lives no longer
+/// than that borrow. Each use flushes the window on its own processor ([`Reach::ThisProcessor`]),
+/// so a translation another processor kept from its last use is never used. A frame's contents
+/// come in or go out through the caller's buffers, never across a wait (a disk read).
 #[cfg(target_arch = "x86")]
 pub struct ScratchWindow {
     _one: (),
@@ -696,7 +687,7 @@ impl ScratchWindow {
             "the scratch window used with interrupts enabled"
         );
         self_map::set_pte(SCRATCH_VA, Pte::kernel_rw(frame_phys));
-        invlpg(SCRATCH_VA);
+        tlb::flush_single(SCRATCH_VA, Reach::ThisProcessor);
     }
 
     /// The frame at `frame_phys`, as bytes, until the window is next used.
@@ -894,7 +885,7 @@ pub fn set_user_pte(vaddr: u32, entry: EntryWord) {
         self_map::set_pde(window, Pte::user_page(table_phys, pte::WRITE));
     }
     self_map::set_pte(vaddr, Pte::from_raw(entry));
-    invlpg(vaddr);
+    tlb::flush_single(vaddr, Reach::AllProcessors);
 }
 
 // --- Per-process address spaces --------------------------------------------
@@ -1015,10 +1006,11 @@ pub fn create_address_space() -> PhysAddr {
         // Linked in the same borrow as the copy: a kernel table made on demand from here on is
         // installed in it too, and none made before is missing from the copy.
         directories.link(&mut Live { frames, scratch }, dir_phys);
+        // From here on, a kernel-half table created in one directory would be missing from this
+        // one: frozen under the lock the table's creation checks it under.
+        KERNEL_HALF_FROZEN.store(true, Ordering::Relaxed);
         dir_phys
     });
-    // From here on, a kernel-half table created in one directory would be missing from this one.
-    KERNEL_HALF_FROZEN.store(true, Ordering::Relaxed);
     dir_phys
 }
 
@@ -1154,11 +1146,10 @@ pub fn map_kernel_page(vaddr: u32, frame_phys: PhysAddr) {
 /// Past the boot (before any thread runs), the kernel windows change only here and in
 /// [`unmap_kernel_page`], at every thread create and exit, from [`map_gate_pages`] and
 /// [`unmap_gate_pages`], and at every nonpaged pool block's allocation and release, from
-/// [`map_pool_page`] and [`unmap_pool_page`], each under the memory manager's database borrow,
-/// which masks interrupts: on one processor nothing else touches the entry between the check and
-/// the store. Only the boot creates a table here (the frozen-half assertion); the tables of the
-/// regions that grow on demand are made by [`ensure_kernel_tables`] alone, before their pages are
-/// mapped.
+/// [`map_pool_page`] and [`unmap_pool_page`], each holding the PFN lock (the database's borrow),
+/// under which the check and the store are one step ([`kmap`]). Only the boot creates a table here
+/// (the frozen-half assertion); the tables of the regions that grow on demand are made by
+/// [`ensure_kernel_tables`] alone, before their pages are mapped.
 ///
 /// # Panics
 ///
@@ -1209,12 +1200,7 @@ fn map_kernel_page_pte_in(
         );
         install_kernel_table(window, new_table_in(frames, scratch));
     }
-    assert!(
-        !self_map::pte(vaddr).is_some_and(Pte::present),
-        "kernel page already mapped"
-    );
-    self_map::set_pte(vaddr, entry);
-    invlpg(vaddr);
+    kmap::map(&mut kmap::Locked::new(frames), vaddr, entry);
 }
 
 /// Map the frame `frame_phys` at the kernel-half page `vaddr` with the caches disabled: the
@@ -1269,7 +1255,7 @@ pub fn install_low_identity() {
     for (i, &table) in boot_directory().identity.iter().enumerate() {
         self_map::set_pde(i, Pte::kernel_rw(table));
     }
-    reload_cr3();
+    tlb::flush_entire(Reach::ThisProcessor);
 }
 
 /// Remove the low identity window from the current directory (the trampoline's
@@ -1279,7 +1265,7 @@ pub fn remove_low_identity() {
     for entry in 0..BOOT_TABLE_COUNT {
         self_map::set_pde(entry, Pte::EMPTY);
     }
-    reload_cr3();
+    tlb::flush_entire(Reach::AllProcessors);
 }
 
 /// The current directory's physical address (CR3's frame).
@@ -1291,28 +1277,22 @@ pub fn current_directory_phys() -> PhysAddr {
     cr3_directory(cr3)
 }
 
-/// Reload CR3 with the current directory, flushing the TLB.
+/// Remove the kernel-half mapping at `vaddr` and flush it from every processor's TLB, returning
+/// the frame it named, the caller's to release. The bridge to [`unmap_kernel_page_in`] for code
+/// that does not hold the memory manager's database (a driver image's unload).
 #[cfg(target_arch = "x86")]
-fn reload_cr3() {
-    let cr3: u32;
-    // SAFETY: reading CR3 changes nothing; reloading it with the current directory keeps every
-    // present mapping (the kernel half above all) in place.
-    unsafe {
-        asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack, preserves_flags));
-        asm!("mov cr3, {}", in(reg) cr3, options(nostack, preserves_flags));
-    }
+pub fn unmap_kernel_page(vaddr: u32) -> PhysAddr {
+    with_database(|database| unmap_kernel_page_in(database.frames(), vaddr))
 }
 
-/// Remove the kernel-half mapping at `vaddr` from the current directory and flush it from the TLB,
-/// returning the frame it named. The frame itself is the caller's to release. The callers,
-/// [`unmap_gate_pages`] and [`unmap_pool_page`], run under the memory manager's database borrow
-/// with interrupts masked, so nothing else touches the entry meanwhile.
+/// [`unmap_kernel_page`]'s work, with the PFN lock held (`frames`, the database's borrow), under
+/// which the check and the store are one step ([`kmap::unmap`]).
 ///
 /// # Panics
 ///
 /// The same window rules as [`map_kernel_page`], or nothing mapped at `vaddr`.
 #[cfg(target_arch = "x86")]
-pub fn unmap_kernel_page(vaddr: u32) -> PhysAddr {
+fn unmap_kernel_page_in(frames: &mut FrameDb, vaddr: u32) -> PhysAddr {
     assert!(vaddr % PAGE_SIZE == 0, "kernel address not page-aligned");
     let window = directory_index(vaddr);
     assert!(
@@ -1328,37 +1308,35 @@ pub fn unmap_kernel_page(vaddr: u32) -> PhysAddr {
         "kernel unmapping collides with the runtime access windows"
     );
 
-    let pte = self_map::pte(vaddr)
-        .filter(|pte| pte.present())
-        .expect("kernel page not mapped");
-    self_map::set_pte(vaddr, Pte::EMPTY);
-    invlpg(vaddr);
-    pte.frame()
+    kmap::unmap(&mut kmap::Locked::new(frames), vaddr)
 }
 
 /// Unmap the `count` gate-stack pages under `top` (a slot's top, or a large stack's) from the
-/// shared tables, so from every address space: the inverse of [`map_gate_pages`]. Each page's TLB
-/// entry is flushed here; one cached under another directory goes with the CR3 load that switches
-/// back to it (one processor, and no F2K mapping is global). Returns the frames that were mapped,
-/// the top page's first, for the owner to release. Never call it on the stack the processor is
-/// running on.
+/// shared tables, so from every address space, with the PFN lock held (`frames`): the inverse of
+/// [`map_gate_pages`]. Each page is flushed from every processor's TLB ([`kmap::unmap`]). Returns
+/// the frames that were mapped, the top page's first, for the owner to release. Never call it on
+/// the stack the processor is running on.
 ///
 /// # Panics
 ///
 /// The pages lie outside the region, or one is not mapped.
 #[cfg(target_arch = "x86")]
-pub fn unmap_gate_pages(top: u32, count: usize) -> [PhysAddr; LARGE_STACK_PAGES] {
+pub fn unmap_gate_pages(
+    frames: &mut FrameDb,
+    top: u32,
+    count: usize,
+) -> [PhysAddr; LARGE_STACK_PAGES] {
     assert!(
         count <= LARGE_STACK_PAGES
             && layout::KERNEL_STACKS.holds(top - (count as u32) * PAGE_SIZE)
             && top as u64 <= layout::KERNEL_STACKS.end(),
         "gate-stack pages outside the region"
     );
-    let mut frames = [PhysAddr::ZERO; LARGE_STACK_PAGES];
-    for (i, slot) in frames.iter_mut().enumerate().take(count) {
-        *slot = unmap_kernel_page(top - ((i + 1) as u32) * PAGE_SIZE);
+    let mut mapped = [PhysAddr::ZERO; LARGE_STACK_PAGES];
+    for (i, slot) in mapped.iter_mut().enumerate().take(count) {
+        *slot = unmap_kernel_page_in(frames, top - ((i + 1) as u32) * PAGE_SIZE);
     }
-    frames
+    mapped
 }
 
 /// Map gate-stack pages `from..to` under `top` (page `i` the one at `top - (i + 1)` pages) into the
@@ -1430,19 +1408,19 @@ pub fn map_pool_page(
     map_kernel_page_in(frames, scratch, vaddr, frame_phys);
 }
 
-/// Unmap the nonpaged pool's page `vaddr` from the shared tables, so from every address space:
-/// the frame it mapped, for the caller to release.
+/// Unmap the nonpaged pool's page `vaddr` from the shared tables, so from every address space,
+/// with the PFN lock held (`frames`): the frame it mapped, for the caller to release.
 ///
 /// # Panics
 ///
 /// `vaddr` lies outside the pool's region, or is not mapped.
 #[cfg(target_arch = "x86")]
-pub fn unmap_pool_page(vaddr: u32) -> PhysAddr {
+pub fn unmap_pool_page(frames: &mut FrameDb, vaddr: u32) -> PhysAddr {
     assert!(
         layout::NONPAGED_POOL.holds(vaddr),
         "a pool page outside the nonpaged pool"
     );
-    unmap_kernel_page(vaddr)
+    unmap_kernel_page_in(frames, vaddr)
 }
 
 /// Map the physical page at `phys` (a device register range's page) at the MMIO region's page

@@ -8,6 +8,7 @@ pub mod fault;
 pub mod faultstats;
 pub mod frame;
 pub mod heap;
+pub mod kmap;
 pub mod kstacks;
 pub mod ktables;
 pub mod layout;
@@ -22,6 +23,7 @@ pub mod quota;
 pub mod segment;
 #[cfg(test)]
 pub mod testkit;
+pub mod tlb;
 pub mod vm;
 pub mod ws;
 pub mod wstrim;
@@ -123,7 +125,8 @@ impl Database {
     }
 }
 
-/// The memory manager's database.
+/// The memory manager's database. Its cell's lock is F2K's PFN lock (MmPfnLock): it also guards
+/// the kernel half's page-table entries ([`kmap`]) and the scratch window.
 // Note: Windows 2000 keeps this at DISPATCH_LEVEL, under the PFN lock, and it moves there once its
 // callers hold tokens. Until then the bridge reaches it at the high level, masking interrupts for
 // each step (as the system services and the idle thread's reap, its main callers, run already),
