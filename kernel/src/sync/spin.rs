@@ -23,6 +23,13 @@
 //! build stops on it, SPIN_LOCK_ALREADY_OWNED); the lock word names the holding processor, so the
 //! spin's first read catches it and panics rather than spinning forever.
 //!
+//! A lock reached from every level, the copy of a few words (a process's identity), is taken with
+//! interrupts masked instead of after a raise ([`SpinLock::acquire_masked`]): the x86 form of
+//! Windows 2000's ExInterlocked routines (`pushfd`, `cli`, take, ..., free, `popfd`). Masked, the
+//! holder cannot be interrupted or preempted on its own processor, whatever level it runs at, so
+//! nothing there spins for it; the holder does no more than the copy, so other processors spin for
+//! a few instructions at most.
+//!
 //! On the host each test thread is a processor of its own (see [`crate::pcr::pcr`]), so the tests
 //! below run the lock as a multiprocessor would.
 
@@ -164,6 +171,24 @@ impl SpinLock {
         }
     }
 
+    /// The lock taken with interrupts masked, at whatever level the processor runs, behind a guard
+    /// whose drop frees it and puts the interrupt flag back as the take found it (the module
+    /// notes: ExInterlocked's `cli` and take). For a leaf lock held over a few words' copy: its
+    /// holder takes no other lock and never waits.
+    ///
+    /// # Panics
+    ///
+    /// The processor holds the lock already.
+    #[inline]
+    pub fn acquire_masked(&self) -> MaskedSpinGuard<'_> {
+        let masked = pcr().mask_guard();
+        self.take();
+        MaskedSpinGuard {
+            lock: self,
+            _masked: masked,
+        }
+    }
+
     /// Take the lock: the interlocked exchange, and while it finds the lock held, read until it is
     /// free (with `pause`), then exchange again.
     #[inline]
@@ -244,6 +269,23 @@ impl Drop for SpinGuard<'_> {
                 None => self.lock.release_from_dpc_level_raw(),
             }
         }
+    }
+}
+
+/// A [`SpinLock`] held with interrupts masked ([`SpinLock::acquire_masked`]): frees it when
+/// dropped, then puts the interrupt flag back (the mask guard, dropped after the free). Stays on
+/// the processor that took the lock: the mask guard is not `Send`.
+#[must_use = "dropping the guard frees the lock at once"]
+pub struct MaskedSpinGuard<'a> {
+    lock: &'a SpinLock,
+    /// The mask, put back as found once the lock is free (fields drop after `drop`).
+    _masked: crate::pcr::MaskGuard,
+}
+
+impl Drop for MaskedSpinGuard<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        self.lock.free();
     }
 }
 
@@ -328,7 +370,7 @@ mod tests {
                 let shared = Arc::clone(&shared);
                 std::thread::spawn(move || {
                     for _ in 0..TAKES {
-                        match which % 3 {
+                        match which % 4 {
                             0 => {
                                 crate::level::raised::<crate::level::Dispatch, _>(|_| {
                                     let _held = shared.lock.acquire_at_dpc_level();
@@ -341,6 +383,12 @@ mod tests {
                                 shared.bump();
                                 // SAFETY: taken just above with the raise that returned `old`.
                                 unsafe { shared.lock.release_raw(old) };
+                            }
+                            2 => {
+                                let _held = shared.lock.acquire_masked();
+                                assert_eq!(pcr().current(), irql::PASSIVE, "no raise");
+                                assert!(!pcr().interrupts_enabled());
+                                shared.bump();
                             }
                             _ => {
                                 let old = shared.lock.acquire_raised_raw(irql::CLOCK);
@@ -382,6 +430,28 @@ mod tests {
             drop(held);
             assert_eq!(pcr().current(), irql::CLOCK);
         });
+        assert_eq!(pcr().audit(), Ok(()));
+    }
+
+    /// The masked take changes no level and masks interrupts while held, at any level, and its
+    /// drop puts the flag back as it found it.
+    #[test]
+    fn the_masked_take_masks_and_puts_the_flag_back() {
+        let lock = SpinLock::new();
+        let enabled = pcr().interrupts_enabled();
+        {
+            let _held = lock.acquire_masked();
+            assert_eq!(pcr().current(), irql::PASSIVE);
+            assert!(!pcr().interrupts_enabled());
+            assert!(lock.is_held_here());
+        }
+        assert_eq!(pcr().interrupts_enabled(), enabled);
+        assert!(!lock.is_held());
+        crate::level::raised::<crate::level::Clock, _>(|_| {
+            let _held = lock.acquire_masked();
+            assert_eq!(pcr().current(), irql::CLOCK);
+        });
+        assert_eq!(pcr().interrupts_enabled(), enabled);
         assert_eq!(pcr().audit(), Ok(()));
     }
 

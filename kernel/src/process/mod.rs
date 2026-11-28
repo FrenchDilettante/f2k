@@ -88,6 +88,10 @@ pub mod teardowns;
 /// The process's thread ordinals: which thread holds which TEB page.
 pub mod ordinals;
 
+/// Who a process is, behind the process lock.
+mod identity;
+use identity::{Identity, IdentityCell};
+
 /// The foreground process and its stretched quantum (Windows 2000's priority separation).
 pub mod foreground;
 
@@ -98,8 +102,6 @@ pub use pool::{current, queue_reap, reap_pending};
 /// path.
 #[cfg(target_arch = "x86")]
 pub mod threads;
-
-use core::cell::UnsafeCell;
 
 #[cfg(target_arch = "x86")]
 use crate::mem::paging;
@@ -118,7 +120,7 @@ use crate::sync::ShortLock;
 ///
 /// - the scheduling record (KPROCESS) is the dispatcher's, at the dispatch level;
 /// - the identity is written when the process is created, before anything can name it, and read
-///   freely after;
+///   freely after, each copy whole under the process lock (a spin lock, see [`IdentityCell`]);
 /// - the handle table, the address space and the rest of what changes are each behind a short lock
 ///   of their own (Windows 2000's handle-table lock, the address-space locks, the process lock),
 ///   held only for the change itself: never across a wait, a hold of the directory or a copy of
@@ -142,91 +144,6 @@ pub struct Process {
     working_set: ShortLock<WorkingSet>,
     /// What else changes over the process's life (see [`ProcessState`]).
     state: ShortLock<ProcessState>,
-}
-
-/// Who a process is: set when its record is taken, never changed after.
-#[derive(Clone, Copy)]
-struct Identity {
-    /// The image's name, as its end reports it on COM1.
-    name: ProcessName,
-    /// The process's client id (what GetCurrentProcessId reports, through the TEB): its entry in
-    /// the client-id table ([`cid`]) until its teardown, the value kept here after.
-    id: u32,
-    /// The process's place in the order of creation: the process listing's order (Windows 2000's
-    /// list of active processes, each created process added at its tail), which ids, reused, no
-    /// longer give.
-    serial: u32,
-    /// The client id of the process that created it (ProcessBasicInformation's
-    /// InheritedFromUniqueProcessId): zero for a boot's program, which no process created.
-    parent_id: u32,
-    /// The boot's program the process runs as, its 1-based index in the boot's list (see
-    /// `runner`); none for a process another process started. Its end reports by it.
-    leg: Option<u32>,
-    /// The process's object: what a handle to the process names and a wait on it waits for. It
-    /// holds the process's own reference until its deletion, and its index is the record's
-    /// in the pool.
-    object: crate::ob::ObjectId,
-    /// The process's page-directory frame.
-    dir_phys: PhysAddr,
-}
-
-impl Identity {
-    /// A record no process holds.
-    const NONE: Identity = Identity {
-        name: ProcessName::EMPTY,
-        id: 0,
-        serial: 0,
-        parent_id: 0,
-        leg: None,
-        object: crate::ob::ObjectId {
-            kind: crate::ob::ObjectType::Process,
-            index: 0,
-            generation: 0,
-        },
-        dir_phys: PhysAddr::ZERO,
-    };
-}
-
-/// A process record's identity, written by the pool as it takes the record for a new process and
-/// copied out by every read. Nothing names the process during the write — its object was free
-/// until the pool took it — but the pool's walks read every record whose object lives, by index,
-/// and the object is live before the write: a walk can reach the record while it is written. So
-/// both copies run with interrupts masked: the clock cannot end a quantum inside either, and no
-/// other thread's copy lands between a copy's words.
-struct IdentityCell(UnsafeCell<Identity>);
-
-// SAFETY: one processor, and the identity is reached only by the copies below, each made whole
-// with interrupts masked and keeping no reference into the cell: no thread switch and no interrupt
-// comes inside one, so no two of them overlap. On a multiprocessor masking excludes only the local
-// processor: the copies would need a lock (or a sequence count) of their own.
-unsafe impl Sync for IdentityCell {}
-
-impl IdentityCell {
-    const fn new(identity: Identity) -> Self {
-        IdentityCell(UnsafeCell::new(identity))
-    }
-
-    /// The identity, copied out, masked (see [`IdentityCell`]).
-    fn get(&self) -> Identity {
-        let _masked = crate::pcr::pcr().mask_guard();
-        // SAFETY: a copy made whole with interrupts masked, so no write lands inside it (see the
-        // `Sync` impl); no reference into the cell outlives it.
-        unsafe { *self.0.get() }
-    }
-
-    /// Write a new process's identity, masked (see [`IdentityCell`]).
-    ///
-    /// # Safety
-    ///
-    /// The record is taken for a new process whose object nothing names yet, so no other write
-    /// comes; the walks' reads are kept out of the write by the mask.
-    #[cfg(target_arch = "x86")]
-    unsafe fn renew(&self, identity: Identity) {
-        let _masked = crate::pcr::pcr().mask_guard();
-        // SAFETY: the caller's contract, and interrupts are masked, so no read lands inside the
-        // write; no reference into the cell is live.
-        unsafe { *self.0.get() = identity };
-    }
 }
 
 /// What changes in a process besides its handles and its address space, behind one short lock:
@@ -441,9 +358,9 @@ impl Process {
             object,
             dir_phys,
         };
-        // SAFETY: the record is taken for a new process whose object the directory has just made:
-        // nothing names it yet, so nothing else writes its identity.
-        unsafe { self.identity.renew(identity) };
+        // The record is taken for a new process whose object the directory has just made: nothing
+        // names it yet, so nothing else writes its identity.
+        self.identity.renew(identity);
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
             let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
             let sched = self.sched.get_mut(&mut dispatcher);
@@ -1627,7 +1544,7 @@ mod tests {
     fn record_at(dir: u32) -> Process {
         let mut process = Process::empty();
         process.sched = PinnedProcess::new(PhysAddr::new(dir), 8);
-        *process.identity.0.get_mut() = Identity {
+        *process.identity.get_mut() = Identity {
             name: ProcessName::new(b"fixture"),
             id: FIRST_CLIENT_ID,
             serial: 0,

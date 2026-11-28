@@ -12,11 +12,15 @@
 //! on a hash match, so two descriptors that hash alike but differ still get entries of their own.
 //!
 //! The table's state lives in a dispatch-level cell (see [`crate::level`]): reached with the
-//! dispatch token, which no execution holds twice, so the table needs no lock of its own — the same
-//! discipline the dispatcher database's state uses, and the one shape that is reachable both from
-//! the object directory's lock (whose holder lends the APC token to raise further) and from plain
-//! passive-level code through the level bridge. A handle's clone and drop take the token briefly
-//! too, for the count alone.
+//! dispatch token, which no execution holds twice on its processor, under the cell's spin lock,
+//! which excludes the other processors (raise + lock, KeAcquireSpinLock's shape), so the table
+//! needs no lock beside the cell's — the same discipline the dispatcher database's state uses, and
+//! the one shape that is reachable both from the object directory's lock (whose holder lends the
+//! APC token to raise further) and from plain passive-level code through the level bridge. A
+//! handle's clone and drop take the cell briefly too, for the count alone. An entry's bytes are
+//! read outside the cell: they are written once, before the insert chains the entry under the lock,
+//! and never after; a handle is made only under the lock and handed on only through other locks
+//! (the directory's, a record's), so whoever holds one sees the bytes the insert wrote.
 
 use core::fmt;
 use core::ops::Deref;
@@ -156,9 +160,10 @@ struct Cache {
     entries: usize,
 }
 
-// SAFETY: the cell hands its `&mut Cache` to the one execution holding the dispatch token, as every
-// level cell does; the entries it names are pool pages, mapped in every address space and read by
-// any thread, and their bytes are never rewritten after the insert.
+// SAFETY: the cell hands its `&mut Cache` to the one execution holding the dispatch token and the
+// cell's spin lock, as every level cell does, so one processor at a time; the entries it names are
+// pool pages, mapped in every address space and read by any thread, and their bytes are never
+// rewritten after the insert, which the lock's release publishes with the chain.
 unsafe impl Send for Cache {}
 
 impl Cache {
@@ -227,14 +232,15 @@ impl Cache {
     }
 }
 
-/// The kernel's cache, at the dispatch level: reached with the dispatch token, which no execution
-/// holds twice, so the table needs no lock of its own.
+/// The kernel's cache, at the dispatch level: reached with the dispatch token under the cell's spin
+/// lock (see the module notes).
 #[cfg(target_arch = "x86")]
 static CACHE: LevelCell<Dispatch, Cache> = LevelCell::new(Cache::empty());
 
-/// Run `f` on the cache. On the target, through the bridge to the dispatch level; on the host, on
-/// the calling thread's own cache (a host test thread runs alone, as the target's one processor
-/// does).
+/// Run `f` on the cache. On the target, through the bridge to the dispatch level, the cell's lock
+/// held for `f`; on the host, on the calling thread's own cache (each host test thread keeps its
+/// own, so tests counting entries do not see each other's: the host stands in for the cell's
+/// exclusion, not for sharing).
 #[cfg(target_arch = "x86")]
 fn with<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
     crate::level::raised::<Dispatch, _>(|dispatch| f(&mut CACHE.get(dispatch)))

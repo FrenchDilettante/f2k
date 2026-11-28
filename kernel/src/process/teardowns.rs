@@ -21,7 +21,7 @@
 
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::level::{raised, Dispatch};
 use crate::sched::event::{Event, EventKind, EVENT_WAKE_INCREMENT};
@@ -33,10 +33,11 @@ use crate::sched::DISPATCHER;
 /// named.
 struct ReapSignal(UnsafeCell<Event>);
 
-// SAFETY: one processor. The event is touched directly once, by its naming ([`ReapSignal::id`]'s
-// first call, with interrupts masked), before anything signals it or waits on it, since both name
-// it through that call first; from then on only the dispatcher reaches its header, by its address,
-// serialized at the dispatch level.
+// SAFETY: the event is touched directly once, by its naming ([`ReapSignal::name`]), before anything
+// signals it or waits on it: both name it through [`ReapSignal::id`] first, which reads the name
+// only once [`NAMED`] reads [`SET`] (acquire), published by the naming (release) after its writes.
+// Which caller names it is settled by one compare-exchange, on whatever processor each runs. From
+// then on only the dispatcher reaches its header, by its address, under the dispatcher lock.
 unsafe impl Sync for ReapSignal {}
 
 static REAPED: ReapSignal = ReapSignal(UnsafeCell::new(Event::new(
@@ -44,8 +45,11 @@ static REAPED: ReapSignal = ReapSignal(UnsafeCell::new(Event::new(
     false,
 )));
 
-/// Whether the event has been named.
-static NAMED: AtomicBool = AtomicBool::new(false);
+/// The event's naming, as [`crate::sync::InitOnce`]'s state: not named, being named, named.
+static NAMED: AtomicU8 = AtomicU8::new(UNNAMED);
+const UNNAMED: u8 = 0;
+const NAMING: u8 = 1;
+const SET: u8 = 2;
 
 /// Whether the idle thread is inside a reap step: from its start to its signal.
 static REAPING: AtomicBool = AtomicBool::new(false);
@@ -55,19 +59,36 @@ impl ReapSignal {
     /// or the first wait, whichever comes first: a fault-test boot reaps with no runner). No
     /// reference to the event is formed after that.
     fn id(&self) -> WaitableId {
-        {
-            let _masked = crate::pcr::pcr().mask_guard();
-            if !NAMED.swap(true, Ordering::SeqCst) {
-                // SAFETY: the one direct reach into the event (see the `Sync` impl): nothing has
-                // named it yet, so nothing waits on it or signals it, and interrupts are masked
-                // for the reference's life.
-                unsafe { (*self.0.get()).init() };
-            }
+        if NAMED.load(Ordering::Acquire) != SET {
+            self.name();
         }
         // SAFETY: a projection inside the static's own cell: it computes the header's address and
         // reads nothing.
         let header: *mut Waitable = unsafe { core::ptr::addr_of_mut!((*self.0.get()).waitable) };
         WaitableId::Embedded(NonNull::new(header).expect("a static is not null"))
+    }
+
+    /// Name the event, once (InitOnce-style): the caller whose exchange claims the naming does it
+    /// with interrupts masked, so nothing preempts it on its processor between the claim and the
+    /// publication; a caller on another processor finding it under way spins for those few
+    /// stores.
+    #[cold]
+    fn name(&self) {
+        let _masked = crate::pcr::pcr().mask_guard();
+        if NAMED
+            .compare_exchange(UNNAMED, NAMING, Ordering::Acquire, Ordering::Acquire)
+            .is_ok()
+        {
+            // SAFETY: the one direct reach into the event (see the `Sync` impl): the exchange
+            // made this the one naming, and nothing reads the name before NAMED reads SET, so
+            // nothing waits on the event or signals it.
+            unsafe { (*self.0.get()).init() };
+            NAMED.store(SET, Ordering::Release);
+            return;
+        }
+        while NAMED.load(Ordering::Acquire) != SET {
+            core::hint::spin_loop();
+        }
     }
 }
 

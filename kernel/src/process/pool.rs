@@ -226,6 +226,13 @@ pub fn queue_reap() {
 /// need not: it runs on its own only when no other thread is ready — so none holds a short lock —
 /// and a last thread hands it the processor only while none is held (see `crate::sync`'s notes).
 /// Checked first all the same: a held lock holds the look off until the idle thread's next pass.
+///
+/// Phase 4 (more processors): the check reads a count of every processor's holds for a decision
+/// on this one, and a thread on another processor may take a short lock between the check and
+/// the reap's take, which the idle thread would then have to wait for. Windows 2000 does not reap
+/// on the idle thread: PspReaper runs on a system worker thread, which can wait, queued by the
+/// last thread's exit. Phase 4 moves the reap there, and this check (with the last thread's
+/// handoff to the idle thread, see `threads`' exit) goes.
 #[cfg(target_arch = "x86")]
 pub fn reap_pending() -> bool {
     REAP.due(|| {

@@ -206,9 +206,11 @@ unsafe impl Record for ObRecord<Segment> {
 
 // SAFETY: the directory's raw pointers are the links of the file objects' embedded lock headers,
 // which name waitable headers and threads of the dispatcher database, reached there only with the
-// dispatch token, and the slot pools' chunk pointers, which only the directory's holder follows.
-// One processor, and the directory is reached only through its lock, so whichever kernel thread
-// holds it is the only one reaching its records.
+// dispatch token under the dispatcher lock, and the slot pools' chunk pointers, which only the
+// directory's holder follows. The directory is reached only through its short lock (Windows 2000's
+// object-manager fast mutex), whose interlocked count grants it to one thread at a time on any
+// processor, its acquire and release ordering handing one holder's writes to the next: whichever
+// kernel thread holds it, on whichever processor, is the only one reaching its records.
 unsafe impl Send for Directory {}
 
 /// A kind whose body the directory holds in a slot pool (no dispatcher object's, nor a

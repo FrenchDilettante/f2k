@@ -553,7 +553,8 @@ fn end_thread(end: ThreadEnd) -> ! {
         // record and address space never wait for the processor to fall idle on its own (with
         // interrupts open in the system services, a busy parent may never let it). Not while a
         // preempted thread holds a short lock, which the idle thread could not wait for: the reap
-        // waits for the processor to fall idle then.
+        // waits for the processor to fall idle then. (A count of every processor's holds: phase 4
+        // moves the reap to a worker thread, PspReaper's way; see `pool::reap_pending`.)
         let selected = match process_end {
             Some(_) if crate::sync::short_locks_free() => dispatcher
                 .idle_thread()

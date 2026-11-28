@@ -16,7 +16,6 @@
 pub mod apc;
 pub mod args;
 pub mod callback;
-#[cfg(target_arch = "x86")]
 pub mod context;
 pub mod params;
 pub mod seh;
