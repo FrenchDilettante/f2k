@@ -487,7 +487,10 @@ RAW_ACCESS_ALLOWED = {
     "kernel/src/mem/bootmem.rs": "the boot memory map and the frame database, before any process",
     "kernel/src/mem/kstacks.rs": "(pool-smoke builds only) a fresh kernel stack's words, read"
     " through a directory made before its table",
-    "kernel/src/mem/paging.rs": "the page tables and frames, through the kernel's own windows",
+    "kernel/src/mem/paging/boot.rs": "the boot loader's directory and the boot tables, through the"
+    " kernel image window, before any process",
+    "kernel/src/mem/paging/self_map.rs": "the current directory's entries and page tables, through"
+    " its self-map",
     "kernel/src/mem/pool.rs": "the nonpaged pool's blocks, kernel memory mapped in the shared"
     " tables",
     "kernel/src/mem/vm/vads.rs": "an address space's region records (its VADs), a run of pages of the"
