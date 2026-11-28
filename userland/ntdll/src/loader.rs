@@ -65,6 +65,7 @@ use core::mem::size_of;
 use core::sync::atomic::Ordering::Relaxed;
 use core::sync::atomic::{AtomicBool, AtomicUsize};
 
+use rtl::edge::In;
 use rtl::heap::HEAP_ZERO_MEMORY;
 use rtl::modules::{
     self,
@@ -1011,8 +1012,8 @@ pub unsafe extern "system" fn ldr_get_dll_handle(
     name: *const UnicodeString,
     handle: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string.
-    let name = unsafe { (*name).units() };
+    // SAFETY: the caller's string (the function's contract).
+    let name = unsafe { crate::strings::caller_units(name) };
     let found = locked(|memory| find(memory, name).map(|module| base_of(memory, module)));
     // SAFETY: the caller's handle.
     unsafe { handle.write(found.unwrap_or(0)) };
@@ -1041,13 +1042,10 @@ pub unsafe extern "system" fn ldr_load_dll(
     name: *const UnicodeString,
     handle: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string, and its characteristics when given.
-    let (name, characteristics) = unsafe {
-        (
-            (*name).units(),
-            characteristics.as_ref().map_or(0, |&value| value),
-        )
-    };
+    // SAFETY: the caller's string (the function's contract).
+    let name = unsafe { crate::strings::caller_units(name) };
+    // SAFETY: the caller's characteristics, when given (the function's contract).
+    let characteristics = unsafe { In::optional(characteristics) }.map_or(0, |at| at.read());
     let found = locked(|memory| {
         if let Some(module) = find(memory, name) {
             change_load_count(memory, module, modules::referenced);

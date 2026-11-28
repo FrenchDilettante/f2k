@@ -5,8 +5,12 @@ use rtl::image::{self, ImageDosHeader, ImageNtHeaders32, NT_SIGNATURE};
 /// RtlImageNtHeader: the NT headers of the image mapped at `base` (its DOS header's e_lfanew from
 /// the base), or null when `base` is null or -1, the image has no MZ signature, or its headers have
 /// no PE signature. An image whose headers are not mapped faults the caller, as on Windows 2000.
+///
+/// # Safety
+///
+/// `base` is null, -1 or a mapped image's base, its headers readable.
 #[unsafe(export_name = "f2k_export_RtlImageNtHeader")]
-pub extern "system" fn rtl_image_nt_header(base: usize) -> *const ImageNtHeaders32 {
+pub unsafe extern "system" fn rtl_image_nt_header(base: usize) -> *const ImageNtHeaders32 {
     if base == 0 || base == usize::MAX {
         return core::ptr::null();
     }
@@ -18,8 +22,11 @@ pub extern "system" fn rtl_image_nt_header(base: usize) -> *const ImageNtHeaders
     else {
         return core::ptr::null();
     };
+    let signature_at = headers
+        .wrapping_byte_add(core::mem::offset_of!(ImageNtHeaders32, signature))
+        .cast::<u32>();
     // SAFETY: as above: the signature e_lfanew points at.
-    let signature = unsafe { core::ptr::addr_of!((*headers).signature).read_unaligned() };
+    let signature = unsafe { signature_at.read_unaligned() };
     if signature == NT_SIGNATURE {
         headers
     } else {

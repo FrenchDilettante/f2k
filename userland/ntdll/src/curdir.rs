@@ -10,6 +10,7 @@
 //! RootDirectory), as on Windows 2000.
 
 use rtl::cstr::units_until_nul;
+use rtl::edge::{Out, OutBuf};
 use rtl::file::{FILE_DIRECTORY_FILE, FILE_SYNCHRONOUS_IO_NONALERT};
 use rtl::file::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 // NtOpenFile's arguments for a current directory: traverse and synchronize, the share modes
@@ -34,6 +35,7 @@ use rtl::text::eq_ignore_case;
 
 use crate::params::{with_own_parameters, OwnParameters};
 use crate::service::{self, ObjectAttributes};
+use crate::strings::caller_units;
 
 /// The OBJECT_ATTRIBUTES naming `name` (the namespace's root its directory), with `attributes`.
 fn attributes(name: &UnicodeString, attributes: u32) -> ObjectAttributes<'_> {
@@ -52,7 +54,7 @@ fn counted(units: &[u16]) -> UnicodeString {
     UnicodeString {
         length: (2 * units.len()) as u16,
         maximum_length: (2 * units.len()) as u16,
-        buffer: units.as_ptr() as *mut u16,
+        buffer: units.as_ptr().cast_mut(),
     }
 }
 
@@ -85,8 +87,8 @@ fn open_directory(name: &[u16]) -> Result<u32, u32> {
 /// `path` is a UNICODE_STRING whose buffer holds its length.
 #[unsafe(export_name = "f2k_export_RtlSetCurrentDirectory_U")]
 pub unsafe extern "system" fn rtl_set_current_directory_u(path: *const UnicodeString) -> u32 {
-    // SAFETY: the caller's string.
-    let path = unsafe { (*path).units() };
+    // SAFETY: the caller's string (the function's contract).
+    let path = unsafe { caller_units(path) };
     with_own_parameters(|own| set_current_directory(own, path))
 }
 
@@ -153,20 +155,19 @@ pub unsafe extern "system" fn rtl_get_current_directory_u(
     buffer_length: u32,
     buffer: *mut u16,
 ) -> u32 {
+    // SAFETY: the caller's buffer of `buffer_length` bytes (the function's contract).
+    let mut out = unsafe { OutBuf::new(buffer, buffer_length as usize / 2) };
     with_own_parameters(|own| {
         let units = own.current_path();
         let mut length = units.len();
         if length > 3 && units[length - 1] == u16::from(b'\\') {
             length -= 1;
         }
-        if (buffer_length as usize) < 2 * (length + 1) {
+        if out.len() < length + 1 {
             (2 * (length + 1)) as u32
         } else {
-            // SAFETY: the caller's buffer, which holds the path and its terminator.
-            unsafe {
-                buffer.copy_from_nonoverlapping(units.as_ptr(), length);
-                buffer.add(length).write(0);
-            }
+            out.put(&units[..length]);
+            out.set(length, 0);
             (2 * length) as u32
         }
     })
@@ -192,6 +193,7 @@ pub fn open_starting_directory() {
 /// RTL_RELATIVE_NAME, Windows 2000's: the name relative to the directory, and the directory's
 /// handle.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct RelativeName {
     pub name: UnicodeString,
     pub containing_directory: u32,
@@ -253,8 +255,14 @@ pub unsafe extern "system" fn rtl_dos_path_name_to_nt_path_name_u(
     file_part: *mut *mut u16,
     relative: *mut RelativeName,
 ) -> u32 {
-    // SAFETY: the caller's string.
+    // SAFETY: the caller's string (the function's contract).
     let path = unsafe { terminated(dos) };
+    // SAFETY: the caller's structures (the function's contract).
+    let mut nt = unsafe { Out::new(nt) };
+    // SAFETY: as above, each optional.
+    let mut file_part = unsafe { Out::optional(file_part) };
+    // SAFETY: as above.
+    let mut relative = unsafe { Out::optional(relative) };
     let mut current = [0u16; MAX_PATH + 1];
     let (current_length, handle) = current_directory(&mut current);
     let heap = sys::process_heap();
@@ -272,38 +280,36 @@ pub unsafe extern "system" fn rtl_dos_path_name_to_nt_path_name_u(
         }
     };
     let base = buffer as *mut u16;
-    // SAFETY: the caller's structures; the pointers stay inside the block.
-    unsafe {
-        *nt = UnicodeString {
-            length: (2 * name.length) as u16,
-            maximum_length: (2 * room) as u16,
-            buffer: base,
-        };
-        if !file_part.is_null() {
-            *file_part = name
-                .file_part
-                .map_or(core::ptr::null_mut(), |at| base.add(at));
-        }
-        if !relative.is_null() {
-            *relative = match name.relative {
-                Some(at) => RelativeName {
-                    name: UnicodeString {
-                        length: (2 * (name.length - at)) as u16,
-                        maximum_length: (2 * (name.length - at)) as u16,
-                        buffer: base.add(at),
-                    },
-                    containing_directory: handle,
+    nt.set(UnicodeString {
+        length: (2 * name.length) as u16,
+        maximum_length: (2 * room) as u16,
+        buffer: base,
+    });
+    if let Some(file_part) = &mut file_part {
+        file_part.set(
+            name.file_part
+                .map_or(core::ptr::null_mut(), |at| base.wrapping_add(at)),
+        );
+    }
+    if let Some(relative) = &mut relative {
+        relative.set(match name.relative {
+            Some(at) => RelativeName {
+                name: UnicodeString {
+                    length: (2 * (name.length - at)) as u16,
+                    maximum_length: (2 * (name.length - at)) as u16,
+                    buffer: base.wrapping_add(at),
                 },
-                None => RelativeName {
-                    name: UnicodeString {
-                        length: 0,
-                        maximum_length: 0,
-                        buffer: core::ptr::null_mut(),
-                    },
-                    containing_directory: 0,
+                containing_directory: handle,
+            },
+            None => RelativeName {
+                name: UnicodeString {
+                    length: 0,
+                    maximum_length: 0,
+                    buffer: core::ptr::null_mut(),
                 },
-            };
-        }
+                containing_directory: 0,
+            },
+        });
     }
     1
 }
@@ -370,8 +376,12 @@ pub unsafe extern "system" fn rtl_get_full_path_name_u(
     buffer: *mut u16,
     file_part: *mut *mut u16,
 ) -> u32 {
-    // SAFETY: the caller's string.
+    // SAFETY: the caller's string (the function's contract).
     let path = unsafe { terminated(path) };
+    // SAFETY: the caller's buffer of `buffer_length` bytes (the function's contract).
+    let mut out = unsafe { OutBuf::new(buffer, buffer_length as usize / 2) };
+    // SAFETY: the caller's pointer, when given (the function's contract).
+    let mut file_part = unsafe { Out::optional(file_part) };
     let mut current = [0u16; MAX_PATH + 1];
     let (current_length, _) = current_directory(&mut current);
     // The full path is no longer than the current directory, the path, a prefix and a separator.
@@ -384,14 +394,11 @@ pub unsafe extern "system" fn rtl_get_full_path_name_u(
     let full = unsafe { core::slice::from_raw_parts_mut(block as *mut u16, room) };
     let answer = match full_path_name(path, &current[..current_length], full) {
         Err(_) => 0,
-        Ok((length, _)) if (buffer_length as usize) < 2 * (length + 1) => (2 * (length + 1)) as u32,
+        Ok((length, _)) if out.len() < length + 1 => (2 * (length + 1)) as u32,
         Ok((length, part)) => {
-            // SAFETY: the caller's buffer holds the path and its terminator.
-            unsafe {
-                buffer.copy_from_nonoverlapping(full.as_ptr(), length + 1);
-                if !file_part.is_null() {
-                    *file_part = part.map_or(core::ptr::null_mut(), |at| buffer.add(at));
-                }
+            out.put(&full[..length + 1]);
+            if let Some(file_part) = &mut file_part {
+                file_part.set(part.map_or(core::ptr::null_mut(), |at| buffer.wrapping_add(at)));
             }
             (2 * length) as u32
         }

@@ -5,6 +5,7 @@ use super::*;
 
 /// Add a known ACE (allowed, denied or audit) to the ACL at `acl`.
 pub(crate) fn add_known_ace(
+    c: Caller,
     acl: *mut u8,
     ace_revision: u32,
     flags: u32,
@@ -12,11 +13,11 @@ pub(crate) fn add_known_ace(
     sid: *const u8,
     new_type: u8,
 ) -> u32 {
-    // SAFETY: the caller's SID, its header readable.
+    // SAFETY: the caller's SID, its header readable (the token vouches for it).
     if unsafe { rtl_valid_sid(sid) } == 0 {
         return STATUS_INVALID_SID;
     }
-    let header = acl_of(acl);
+    let header = acl_of(c, acl);
     if u32::from(header.revision) > MAX_ACL_REVISION || ace_revision > MAX_ACL_REVISION {
         return STATUS_REVISION_MISMATCH;
     }
@@ -30,20 +31,19 @@ pub(crate) fn add_known_ace(
             return STATUS_INVALID_PARAMETER;
         }
     }
-    if !valid_acl(acl) {
+    if !valid_acl(c, acl) {
         return STATUS_INVALID_ACL;
     }
-    let Some(free) = first_free(acl) else {
+    let Some(free) = first_free(c, acl) else {
         return STATUS_INVALID_ACL;
     };
-    // SAFETY: the SID's header is readable.
-    let sid_len = unsafe { sid_len_of(bytes(sid, SID_HEADER)) };
+    let sid_len = c.sid_len(sid);
     let ace_size = 8 + sid_len;
     let free = free.unwrap_or(acl as usize + usize::from(header.size));
     if free + ace_size > acl as usize + usize::from(header.size) {
         return STATUS_ALLOTTED_SPACE_EXCEEDED;
     }
-    write(
+    c.write(
         free as *mut u8,
         AceHeader {
             ace_type: new_type,
@@ -51,19 +51,19 @@ pub(crate) fn add_known_ace(
             ace_size: ace_size as u16,
         },
     );
-    set_dword((free + 4) as *mut u8, mask);
-    // SAFETY: the ACE holds the SID; the source is the caller's SID.
-    unsafe { bytes_mut((free + 8) as *mut u8, sid_len).copy_from_slice(sid_slice(sid)) };
-    let mut header = acl_of(acl);
+    c.set_dword((free + 4) as *mut u8, mask);
+    c.copy(sid, (free + 8) as *mut u8, sid_len);
+    let mut header = acl_of(c, acl);
     header.ace_count += 1;
     header.revision = new_revision;
-    write(acl, header);
+    c.write(acl, header);
     STATUS_SUCCESS
 }
 
 /// Add an object ACE to the ACL at `acl`, the GUIDs it carries placed before the SID.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_known_object_ace(
+    c: Caller,
     acl: *mut u8,
     ace_revision: u32,
     flags: u32,
@@ -73,11 +73,11 @@ pub(crate) fn add_known_object_ace(
     sid: *const u8,
     new_type: u8,
 ) -> u32 {
-    // SAFETY: the caller's SID, its header readable.
+    // SAFETY: the caller's SID, its header readable (the token vouches for it).
     if unsafe { rtl_valid_sid(sid) } == 0 {
         return STATUS_INVALID_SID;
     }
-    let header = acl_of(acl);
+    let header = acl_of(c, acl);
     if u32::from(header.revision) > MAX_ACL_REVISION || ace_revision != MAX_ACL_REVISION {
         return STATUS_REVISION_MISMATCH;
     }
@@ -91,14 +91,13 @@ pub(crate) fn add_known_object_ace(
             return STATUS_INVALID_PARAMETER;
         }
     }
-    if !valid_acl(acl) {
+    if !valid_acl(c, acl) {
         return STATUS_INVALID_ACL;
     }
-    let Some(free) = first_free(acl) else {
+    let Some(free) = first_free(c, acl) else {
         return STATUS_INVALID_ACL;
     };
-    // SAFETY: the SID's header is readable.
-    let sid_len = unsafe { sid_len_of(bytes(sid, SID_HEADER)) };
+    let sid_len = c.sid_len(sid);
     let mut ace_size = 12 + sid_len;
     let mut object_flags = 0;
     if !object_type.is_null() {
@@ -113,7 +112,7 @@ pub(crate) fn add_known_object_ace(
     if free + ace_size > acl as usize + usize::from(header.size) {
         return STATUS_ALLOTTED_SPACE_EXCEEDED;
     }
-    write(
+    c.write(
         free as *mut u8,
         AceHeader {
             ace_type: new_type,
@@ -121,29 +120,31 @@ pub(crate) fn add_known_object_ace(
             ace_size: ace_size as u16,
         },
     );
-    set_dword((free + 4) as *mut u8, mask);
-    set_dword((free + 8) as *mut u8, object_flags);
+    c.set_dword((free + 4) as *mut u8, mask);
+    c.set_dword((free + 8) as *mut u8, object_flags);
     let mut at = free + 12;
-    // SAFETY: the caller's GUIDs hold 16 bytes each; the ACE holds them and the SID.
-    unsafe {
-        if !object_type.is_null() {
-            bytes_mut(at as *mut u8, 16).copy_from_slice(bytes(object_type, 16));
-            at += 16;
-        }
-        if !inherited_object_type.is_null() {
-            bytes_mut(at as *mut u8, 16).copy_from_slice(bytes(inherited_object_type, 16));
-            at += 16;
-        }
-        bytes_mut(at as *mut u8, sid_len).copy_from_slice(sid_slice(sid));
+    // The caller's GUIDs hold 16 bytes each; the ACE holds them and the SID.
+    if !object_type.is_null() {
+        c.copy(object_type, at as *mut u8, 16);
+        at += 16;
     }
-    let mut header = acl_of(acl);
+    if !inherited_object_type.is_null() {
+        c.copy(inherited_object_type, at as *mut u8, 16);
+        at += 16;
+    }
+    c.copy(sid, at as *mut u8, sid_len);
+    let mut header = acl_of(c, acl);
     header.ace_count += 1;
     header.revision = new_revision;
-    write(acl, header);
+    c.write(acl, header);
     STATUS_SUCCESS
 }
 
 /// RtlAddAccessAllowedAce: an allowed ACE for `sid` appended to the ACL.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAccessAllowedAce")]
 pub unsafe extern "system" fn rtl_add_access_allowed_ace(
     acl: *mut u8,
@@ -151,10 +152,16 @@ pub unsafe extern "system" fn rtl_add_access_allowed_ace(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
-    add_known_ace(acl, ace_revision, 0, mask, sid, ACCESS_ALLOWED_ACE_TYPE)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    add_known_ace(c, acl, ace_revision, 0, mask, sid, ACCESS_ALLOWED_ACE_TYPE)
 }
 
 /// RtlAddAccessAllowedAceEx: as RtlAddAccessAllowedAce, with inherit flags.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAccessAllowedAceEx")]
 pub unsafe extern "system" fn rtl_add_access_allowed_ace_ex(
     acl: *mut u8,
@@ -163,10 +170,24 @@ pub unsafe extern "system" fn rtl_add_access_allowed_ace_ex(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
-    add_known_ace(acl, ace_revision, flags, mask, sid, ACCESS_ALLOWED_ACE_TYPE)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    add_known_ace(
+        c,
+        acl,
+        ace_revision,
+        flags,
+        mask,
+        sid,
+        ACCESS_ALLOWED_ACE_TYPE,
+    )
 }
 
 /// RtlAddAccessAllowedObjectAce: an allowed object ACE appended; with no GUIDs, a plain ACE.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAccessAllowedObjectAce")]
 pub unsafe extern "system" fn rtl_add_access_allowed_object_ace(
     acl: *mut u8,
@@ -177,10 +198,21 @@ pub unsafe extern "system" fn rtl_add_access_allowed_object_ace(
     inherited_object_type: *const u8,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     if object_type.is_null() && inherited_object_type.is_null() {
-        add_known_ace(acl, ace_revision, flags, mask, sid, ACCESS_ALLOWED_ACE_TYPE)
+        add_known_ace(
+            c,
+            acl,
+            ace_revision,
+            flags,
+            mask,
+            sid,
+            ACCESS_ALLOWED_ACE_TYPE,
+        )
     } else {
         add_known_object_ace(
+            c,
             acl,
             ace_revision,
             flags,
@@ -194,6 +226,10 @@ pub unsafe extern "system" fn rtl_add_access_allowed_object_ace(
 }
 
 /// RtlAddAccessDeniedAce: a denied ACE for `sid` appended to the ACL.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAccessDeniedAce")]
 pub unsafe extern "system" fn rtl_add_access_denied_ace(
     acl: *mut u8,
@@ -201,10 +237,16 @@ pub unsafe extern "system" fn rtl_add_access_denied_ace(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
-    add_known_ace(acl, ace_revision, 0, mask, sid, ACCESS_DENIED_ACE_TYPE)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    add_known_ace(c, acl, ace_revision, 0, mask, sid, ACCESS_DENIED_ACE_TYPE)
 }
 
 /// RtlAddAccessDeniedAceEx: as RtlAddAccessDeniedAce, with inherit flags.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAccessDeniedAceEx")]
 pub unsafe extern "system" fn rtl_add_access_denied_ace_ex(
     acl: *mut u8,
@@ -213,10 +255,24 @@ pub unsafe extern "system" fn rtl_add_access_denied_ace_ex(
     mask: u32,
     sid: *const u8,
 ) -> u32 {
-    add_known_ace(acl, ace_revision, flags, mask, sid, ACCESS_DENIED_ACE_TYPE)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    add_known_ace(
+        c,
+        acl,
+        ace_revision,
+        flags,
+        mask,
+        sid,
+        ACCESS_DENIED_ACE_TYPE,
+    )
 }
 
 /// RtlAddAccessDeniedObjectAce: a denied object ACE appended; with no GUIDs, a plain ACE.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAccessDeniedObjectAce")]
 pub unsafe extern "system" fn rtl_add_access_denied_object_ace(
     acl: *mut u8,
@@ -227,10 +283,21 @@ pub unsafe extern "system" fn rtl_add_access_denied_object_ace(
     inherited_object_type: *const u8,
     sid: *const u8,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     if object_type.is_null() && inherited_object_type.is_null() {
-        add_known_ace(acl, ace_revision, flags, mask, sid, ACCESS_DENIED_ACE_TYPE)
+        add_known_ace(
+            c,
+            acl,
+            ace_revision,
+            flags,
+            mask,
+            sid,
+            ACCESS_DENIED_ACE_TYPE,
+        )
     } else {
         add_known_object_ace(
+            c,
             acl,
             ace_revision,
             flags,
@@ -244,6 +311,10 @@ pub unsafe extern "system" fn rtl_add_access_denied_object_ace(
 }
 
 /// RtlAddAuditAccessAce: an audit ACE appended, its success/failure flags from the booleans.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAuditAccessAce")]
 pub unsafe extern "system" fn rtl_add_audit_access_ace(
     acl: *mut u8,
@@ -253,6 +324,8 @@ pub unsafe extern "system" fn rtl_add_audit_access_ace(
     audit_success: u32,
     audit_failure: u32,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     let mut flags = 0;
     if audit_success != 0 {
         flags |= SUCCESSFUL_ACCESS_ACE_FLAG;
@@ -260,10 +333,22 @@ pub unsafe extern "system" fn rtl_add_audit_access_ace(
     if audit_failure != 0 {
         flags |= FAILED_ACCESS_ACE_FLAG;
     }
-    add_known_ace(acl, ace_revision, flags, mask, sid, SYSTEM_AUDIT_ACE_TYPE)
+    add_known_ace(
+        c,
+        acl,
+        ace_revision,
+        flags,
+        mask,
+        sid,
+        SYSTEM_AUDIT_ACE_TYPE,
+    )
 }
 
 /// RtlAddAuditAccessAceEx: as RtlAddAuditAccessAce, with inherit flags.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAuditAccessAceEx")]
 pub unsafe extern "system" fn rtl_add_audit_access_ace_ex(
     acl: *mut u8,
@@ -274,16 +359,30 @@ pub unsafe extern "system" fn rtl_add_audit_access_ace_ex(
     audit_success: u32,
     audit_failure: u32,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     if audit_success != 0 {
         flags |= SUCCESSFUL_ACCESS_ACE_FLAG;
     }
     if audit_failure != 0 {
         flags |= FAILED_ACCESS_ACE_FLAG;
     }
-    add_known_ace(acl, ace_revision, flags, mask, sid, SYSTEM_AUDIT_ACE_TYPE)
+    add_known_ace(
+        c,
+        acl,
+        ace_revision,
+        flags,
+        mask,
+        sid,
+        SYSTEM_AUDIT_ACE_TYPE,
+    )
 }
 
 /// RtlAddAuditAccessObjectAce: an audit object ACE appended; with no GUIDs, a plain ACE.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddAuditAccessObjectAce")]
 pub unsafe extern "system" fn rtl_add_audit_access_object_ace(
     acl: *mut u8,
@@ -296,6 +395,8 @@ pub unsafe extern "system" fn rtl_add_audit_access_object_ace(
     audit_success: u32,
     audit_failure: u32,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     if audit_success != 0 {
         flags |= SUCCESSFUL_ACCESS_ACE_FLAG;
     }
@@ -303,9 +404,18 @@ pub unsafe extern "system" fn rtl_add_audit_access_object_ace(
         flags |= FAILED_ACCESS_ACE_FLAG;
     }
     if object_type.is_null() && inherited_object_type.is_null() {
-        add_known_ace(acl, ace_revision, flags, mask, sid, SYSTEM_AUDIT_ACE_TYPE)
+        add_known_ace(
+            c,
+            acl,
+            ace_revision,
+            flags,
+            mask,
+            sid,
+            SYSTEM_AUDIT_ACE_TYPE,
+        )
     } else {
         add_known_object_ace(
+            c,
             acl,
             ace_revision,
             flags,
@@ -319,6 +429,10 @@ pub unsafe extern "system" fn rtl_add_audit_access_object_ace(
 }
 
 /// RtlAddCompoundAce: a compound ACE of the server and client SIDs appended to the ACL.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAddCompoundAce")]
 pub unsafe extern "system" fn rtl_add_compound_ace(
     acl: *mut u8,
@@ -328,32 +442,33 @@ pub unsafe extern "system" fn rtl_add_compound_ace(
     server_sid: *const u8,
     client_sid: *const u8,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     // SAFETY: the caller's two SIDs, their headers readable.
     if unsafe { rtl_valid_sid(server_sid) } == 0 || unsafe { rtl_valid_sid(client_sid) } == 0 {
         return STATUS_INVALID_SID;
     }
-    let header = acl_of(acl);
+    let header = acl_of(c, acl);
     if u32::from(header.revision) > MAX_ACL_REVISION
         || !(ACL_REVISION3..=MAX_ACL_REVISION).contains(&ace_revision)
     {
         return STATUS_REVISION_MISMATCH;
     }
     let new_revision = u32::from(header.revision).max(ace_revision) as u8;
-    if !valid_acl(acl) {
+    if !valid_acl(c, acl) {
         return STATUS_INVALID_ACL;
     }
-    let Some(free) = first_free(acl) else {
+    let Some(free) = first_free(c, acl) else {
         return STATUS_INVALID_ACL;
     };
-    // SAFETY: the SIDs' headers are readable.
-    let server_len = unsafe { sid_len_of(bytes(server_sid, SID_HEADER)) };
-    let client_len = unsafe { sid_len_of(bytes(client_sid, SID_HEADER)) };
+    let server_len = c.sid_len(server_sid);
+    let client_len = c.sid_len(client_sid);
     let ace_size = 12 + client_len + server_len;
     let free = free.unwrap_or(acl as usize + usize::from(header.size));
     if free + ace_size > acl as usize + usize::from(header.size) {
         return STATUS_ALLOTTED_SPACE_EXCEEDED;
     }
-    write(
+    c.write(
         free as *mut u8,
         AceHeader {
             ace_type: ACCESS_ALLOWED_COMPOUND_ACE_TYPE,
@@ -361,19 +476,15 @@ pub unsafe extern "system" fn rtl_add_compound_ace(
             ace_size: ace_size as u16,
         },
     );
-    set_dword((free + 4) as *mut u8, mask);
-    write((free + 8) as *mut u8, compound_type as u16);
-    write((free + 10) as *mut u8, 0u16);
-    // SAFETY: the ACE holds both SIDs; the sources are the caller's.
-    unsafe {
-        bytes_mut((free + 12) as *mut u8, server_len).copy_from_slice(sid_slice(server_sid));
-        bytes_mut((free + 12 + server_len) as *mut u8, client_len)
-            .copy_from_slice(sid_slice(client_sid));
-    }
-    let mut header = acl_of(acl);
+    c.set_dword((free + 4) as *mut u8, mask);
+    c.write((free + 8) as *mut u8, compound_type as u16);
+    c.write((free + 10) as *mut u8, 0u16);
+    c.copy(server_sid, (free + 12) as *mut u8, server_len);
+    c.copy(client_sid, (free + 12 + server_len) as *mut u8, client_len);
+    let mut header = acl_of(c, acl);
     header.ace_count += 1;
     header.revision = new_revision;
-    write(acl, header);
+    c.write(acl, header);
     STATUS_SUCCESS
 }
 
@@ -407,7 +518,10 @@ mod tests {
             unsafe { rtl_add_audit_access_ace(acl, 2, 1, sid.as_ptr(), 1, 1) },
             STATUS_SUCCESS
         );
-        assert_eq!(ace_of((acl as usize + 8) as *const u8).ace_flags, 0xC0);
+        assert_eq!(
+            ace_of(caller(), (acl as usize + 8) as *const u8).ace_flags,
+            0xC0
+        );
         // Room: 64 - 8 - 24 = 32 bytes left, one more ACE of 24 fits, the next does not.
         assert_eq!(
             unsafe { rtl_add_access_allowed_ace(acl, 2, 1, sid.as_ptr()) },
@@ -445,7 +559,7 @@ mod tests {
         );
         // A one-ACE list inserted at index 0.
         let mut list = [0u8; 24];
-        write(
+        caller().write(
             list.as_mut_ptr(),
             AceHeader {
                 ace_type: ACCESS_ALLOWED_ACE_TYPE,
@@ -453,18 +567,20 @@ mod tests {
                 ace_size: 24,
             },
         );
-        set_dword(list.as_mut_ptr().wrapping_add(4), 0x77);
+        caller().set_dword(list.as_mut_ptr().wrapping_add(4), 0x77);
         unsafe { bytes_mut(list.as_mut_ptr().wrapping_add(8), 16).copy_from_slice(&sid) };
         assert_eq!(
             unsafe { rtl_add_ace(acl, 2, 0, list.as_ptr(), 24) },
             STATUS_SUCCESS
         );
-        assert_eq!(acl_of(acl).ace_count, 3);
+        assert_eq!(acl_of(caller(), acl).ace_count, 3);
         let mut ace = core::ptr::null_mut();
         assert_eq!(unsafe { rtl_get_ace(acl, 0, &mut ace) }, STATUS_SUCCESS);
-        assert_eq!(dword((ace as *const u8).wrapping_add(4)), 0x77); // the inserted one, at 0
+        assert_eq!(caller().dword((ace as *const u8).wrapping_add(4)), 0x77); // the inserted one,
+                                                                              // at 0
         assert_eq!(unsafe { rtl_get_ace(acl, 2, &mut ace) }, STATUS_SUCCESS);
-        assert_eq!(dword((ace as *const u8).wrapping_add(4)), 2); // the old denied one, at the end
+        assert_eq!(caller().dword((ace as *const u8).wrapping_add(4)), 2); // the old denied one, at
+                                                                           // the end
         assert_eq!(unsafe { rtl_valid_acl(acl) }, 1);
         // A list that overruns its length is rejected; a type the revision forbids too.
         assert_eq!(
@@ -472,7 +588,7 @@ mod tests {
             STATUS_INVALID_PARAMETER
         );
         let mut object = [0u8; 48];
-        write(
+        caller().write(
             object.as_mut_ptr(),
             AceHeader {
                 ace_type: ACCESS_ALLOWED_OBJECT_ACE_TYPE,
@@ -490,7 +606,7 @@ mod tests {
             unsafe { rtl_add_ace(acl, 4, MAXULONG, object.as_ptr(), 48) },
             STATUS_SUCCESS
         );
-        assert_eq!(acl_of(acl).revision, 4);
+        assert_eq!(acl_of(caller(), acl).revision, 4);
         assert_eq!(
             unsafe { rtl_add_ace(acl, 4, MAXULONG, list.as_ptr(), 24) },
             STATUS_BUFFER_TOO_SMALL
@@ -513,11 +629,17 @@ mod tests {
             unsafe { rtl_add_compound_ace(acl, 3, 1, 0x55, server.as_ptr(), client.as_ptr()) },
             STATUS_SUCCESS
         );
-        assert_eq!(acl_of(acl).revision, 3);
+        assert_eq!(acl_of(caller(), acl).revision, 3);
         let ace = (acl as usize + 8) as *const u8;
-        assert_eq!(ace_of(ace).ace_type, ACCESS_ALLOWED_COMPOUND_ACE_TYPE);
-        assert_eq!(ace_of(ace).ace_size, 12 + 12 + 16);
-        assert_eq!(word(ace.wrapping_add(8)), COMPOUND_ACE_IMPERSONATION);
+        assert_eq!(
+            ace_of(caller(), ace).ace_type,
+            ACCESS_ALLOWED_COMPOUND_ACE_TYPE
+        );
+        assert_eq!(ace_of(caller(), ace).ace_size, 12 + 12 + 16);
+        assert_eq!(
+            caller().word(ace.wrapping_add(8)),
+            COMPOUND_ACE_IMPERSONATION
+        );
         assert_eq!(unsafe { sid_slice(ace.wrapping_add(12)) }, &server[..]);
         assert_eq!(unsafe { sid_slice(ace.wrapping_add(12 + 16)) }, &client[..]);
         assert_eq!(unsafe { rtl_valid_acl(acl) }, 1);
@@ -552,9 +674,12 @@ mod tests {
             STATUS_SUCCESS
         );
         let ace = (acl as usize + 8 + 40) as *const u8;
-        assert_eq!(ace_of(ace).ace_type, ACCESS_ALLOWED_OBJECT_ACE_TYPE);
-        assert_eq!(ace_of(ace).ace_size, 12 + 16 + 16);
-        assert_eq!(dword(ace.wrapping_add(8)), ACE_OBJECT_TYPE_PRESENT);
+        assert_eq!(
+            ace_of(caller(), ace).ace_type,
+            ACCESS_ALLOWED_OBJECT_ACE_TYPE
+        );
+        assert_eq!(ace_of(caller(), ace).ace_size, 12 + 16 + 16);
+        assert_eq!(caller().dword(ace.wrapping_add(8)), ACE_OBJECT_TYPE_PRESENT);
         assert_eq!(unsafe { bytes(ace.wrapping_add(12), 16) }, &guid[..]);
         assert_eq!(unsafe { sid_slice(ace.wrapping_add(28)) }, &server[..]);
         assert_eq!(unsafe { rtl_valid_acl(acl) }, 1);
@@ -574,7 +699,7 @@ mod tests {
             STATUS_SUCCESS
         );
         assert_eq!(
-            ace_of((acl as usize + 8 + 40 + 44) as *const u8).ace_type,
+            ace_of(caller(), (acl as usize + 8 + 40 + 44) as *const u8).ace_type,
             ACCESS_DENIED_ACE_TYPE
         );
     }

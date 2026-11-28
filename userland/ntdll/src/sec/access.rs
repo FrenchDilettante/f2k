@@ -7,19 +7,20 @@ use super::*;
 
 /// RtlAreAllAccessesGranted: whether `granted` has every bit of `desired`.
 #[unsafe(export_name = "f2k_export_RtlAreAllAccessesGranted")]
-pub unsafe extern "system" fn rtl_are_all_accesses_granted(granted: u32, desired: u32) -> u32 {
+pub extern "system" fn rtl_are_all_accesses_granted(granted: u32, desired: u32) -> u32 {
     u32::from(!granted & desired == 0)
 }
 
 /// RtlAreAnyAccessesGranted: whether `granted` has any bit of `desired`.
 #[unsafe(export_name = "f2k_export_RtlAreAnyAccessesGranted")]
-pub unsafe extern "system" fn rtl_are_any_accesses_granted(granted: u32, desired: u32) -> u32 {
+pub extern "system" fn rtl_are_any_accesses_granted(granted: u32, desired: u32) -> u32 {
     u32::from(granted & desired != 0)
 }
 
 /// The target's RtlAdjustPrivilege, over the token services.
 #[cfg(not(test))]
 pub(crate) fn adjust_privilege(
+    c: Caller,
     privilege: u32,
     enable: u32,
     client: u32,
@@ -45,9 +46,9 @@ pub(crate) fn adjust_privilege(
     }
     // A TOKEN_PRIVILEGES with one entry: count, LUID, attributes.
     let mut new = [0u8; 16];
-    set_dword(new.as_mut_ptr(), 1);
+    c.set_dword(new.as_mut_ptr(), 1);
     new[4..8].copy_from_slice(&privilege.to_le_bytes());
-    set_dword(
+    c.set_dword(
         new.as_mut_ptr().wrapping_add(12),
         if enable != 0 { SE_PRIVILEGE_ENABLED } else { 0 },
     );
@@ -69,25 +70,28 @@ pub(crate) fn adjust_privilege(
         status = STATUS_PRIVILEGE_NOT_HELD;
     }
     if status == STATUS_SUCCESS {
-        let was = if dword(old.as_ptr()) == 0 {
+        let was = if c.dword(old.as_ptr()) == 0 {
             enable != 0
         } else {
-            dword(old.as_ptr().wrapping_add(12)) & SE_PRIVILEGE_ENABLED != 0
+            c.dword(old.as_ptr().wrapping_add(12)) & SE_PRIVILEGE_ENABLED != 0
         };
-        // SAFETY: the caller's out parameter.
-        unsafe { was_enabled.write_unaligned(u32::from(was)) };
+        c.write(was_enabled.cast(), u32::from(was));
     }
     status
 }
 
 /// The tests have no kernel: the token-touching routines are not exercised there.
 #[cfg(test)]
-pub(crate) fn adjust_privilege(_: u32, _: u32, _: u32, _: *mut u32) -> u32 {
+pub(crate) fn adjust_privilege(_: Caller, _: u32, _: u32, _: u32, _: *mut u32) -> u32 {
     unimplemented!("no system services on the host")
 }
 
 /// RtlAdjustPrivilege: enable or disable `privilege` in the thread's or the process's token,
 /// whether it was enabled out.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAdjustPrivilege")]
 pub unsafe extern "system" fn rtl_adjust_privilege(
     privilege: u32,
@@ -95,12 +99,15 @@ pub unsafe extern "system" fn rtl_adjust_privilege(
     client: u32,
     was_enabled: *mut u32,
 ) -> u32 {
-    adjust_privilege(privilege, enable, client, was_enabled)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    adjust_privilege(c, privilege, enable, client, was_enabled)
 }
 
 /// The target's RtlNewSecurityGrantedAccess, over the token services.
 #[cfg(not(test))]
 pub(crate) fn new_security_granted_access(
+    c: Caller,
     desired: u32,
     privileges: *mut u8,
     length: *mut u32,
@@ -125,7 +132,7 @@ pub(crate) fn new_security_granted_access(
     };
     let mut desired = desired;
     if !mapping.is_null() {
-        let map: GenericMapping = read(mapping as *const u8);
+        let map: GenericMapping = c.read(mapping.cast());
         if desired & GENERIC_READ != 0 {
             desired |= map.generic_read;
         }
@@ -140,14 +147,13 @@ pub(crate) fn new_security_granted_access(
         }
         desired &= !(GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE | GENERIC_ALL);
     }
-    // SAFETY: the caller's out parameter.
-    unsafe { remaining.write_unaligned(desired) };
+    c.write(remaining.cast(), desired);
     let mut result = 0u32;
     if desired & ACCESS_SYSTEM_SECURITY != 0 {
         // A PRIVILEGE_SET asking for SeSecurityPrivilege.
         let mut request = [0u8; 20];
-        set_dword(request.as_mut_ptr(), 1);
-        set_dword(
+        c.set_dword(request.as_mut_ptr(), 1);
+        c.set_dword(
             request.as_mut_ptr().wrapping_add(4),
             PRIVILEGE_SET_ALL_NECESSARY,
         );
@@ -166,25 +172,19 @@ pub(crate) fn new_security_granted_access(
             return STATUS_PRIVILEGE_NOT_HELD;
         }
         desired &= !ACCESS_SYSTEM_SECURITY;
-        // SAFETY: the caller's out parameter.
-        unsafe { remaining.write_unaligned(desired) };
+        c.write(remaining.cast(), desired);
     } else if !passed {
         service(nr::NtClose, &[token]);
     }
-    // SAFETY: the caller's size.
-    if 16 > unsafe { *length } {
-        // SAFETY: the caller's size.
-        unsafe { length.write_unaligned(16) };
+    if 16 > c.read::<u32>(length.cast()) {
+        c.write(length.cast(), 16u32);
         return STATUS_BUFFER_TOO_SMALL;
     }
-    // SAFETY: the caller's PRIVILEGE_SET holds 16 bytes.
-    unsafe {
-        let set = bytes_mut(privileges, 16);
-        set[..4].copy_from_slice(&u32::from(result != 0).to_le_bytes());
-        if result != 0 {
-            set[8..12].copy_from_slice(&SE_SECURITY_PRIVILEGE.to_le_bytes());
-            set[12..16].copy_from_slice(&SE_PRIVILEGE_USED_FOR_ACCESS.to_le_bytes());
-        }
+    // The caller's PRIVILEGE_SET holds 16 bytes.
+    c.set_dword(privileges, u32::from(result != 0));
+    if result != 0 {
+        c.set_dword(privileges.wrapping_add(8), SE_SECURITY_PRIVILEGE);
+        c.set_dword(privileges.wrapping_add(12), SE_PRIVILEGE_USED_FOR_ACCESS);
     }
     STATUS_SUCCESS
 }
@@ -192,6 +192,7 @@ pub(crate) fn new_security_granted_access(
 /// The tests have no kernel: the token-touching routines are not exercised there.
 #[cfg(test)]
 pub(crate) fn new_security_granted_access(
+    _: Caller,
     _: u32,
     _: *mut u8,
     _: *mut u32,
@@ -203,6 +204,10 @@ pub(crate) fn new_security_granted_access(
 }
 
 /// RtlNewSecurityGrantedAccess: the access a create may grant, the privilege set used out.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlNewSecurityGrantedAccess")]
 pub unsafe extern "system" fn rtl_new_security_granted_access(
     desired: u32,
@@ -212,17 +217,18 @@ pub unsafe extern "system" fn rtl_new_security_granted_access(
     mapping: *const GenericMapping,
     remaining: *mut u32,
 ) -> u32 {
-    new_security_granted_access(desired, privileges, length, token, mapping, remaining)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    new_security_granted_access(c, desired, privileges, length, token, mapping, remaining)
 }
 
 /// The target's RtlDefaultNpAcl, over the token services: the default named-pipe ACL (SYSTEM,
 /// Administrators and the token's owner: all; Everyone: read).
 #[cfg(not(test))]
-pub(crate) fn default_np_acl(acl_out: *mut *mut u8) -> u32 {
+pub(crate) fn default_np_acl(c: Caller, acl_out: *mut *mut u8) -> u32 {
     use rtl::nt::access::{GENERIC_ALL, GENERIC_READ, TOKEN_QUERY};
     use rtl::sys::nr;
-    // SAFETY: the caller's out parameter.
-    unsafe { acl_out.write_unaligned(core::ptr::null_mut()) };
+    c.write(acl_out.cast(), core::ptr::null_mut::<u8>());
     let mut token = 0u32;
     let mut status = service(
         nr::NtOpenThreadToken,
@@ -258,33 +264,35 @@ pub(crate) fn default_np_acl(acl_out: *mut *mut u8) -> u32 {
             ],
         );
         if status == STATUS_SUCCESS {
-            // SAFETY: the block holds the TOKEN_OWNER.
-            let owner = read::<usize>(owner_block as *const u8);
-            // SAFETY: the owner is a SID.
-            let owner_len = unsafe { sid_len_of(bytes(owner as *const u8, SID_HEADER)) };
+            // The block holds the TOKEN_OWNER.
+            let owner = c.read::<usize>(owner_block as *const u8);
+            let owner_len = c.sid_len(owner as *const u8);
             let acl_size = 8 + 3 * 12 + owner_len + 16;
             if let Some(acl) = heap_alloc(acl_size) {
                 let acl = acl as *mut u8;
-                // SAFETY: the block is the ACL the descriptor's out parameter carries.
-                unsafe {
-                    rtl_create_acl(acl, acl_size as u32, ACL_REVISION);
-                    let mut sid = [0u8; 16];
-                    rtl_initialize_sid(sid.as_mut_ptr(), NT_AUTHORITY.as_ptr(), 1);
-                    set_dword(sid.as_mut_ptr().wrapping_add(8), SECURITY_LOCAL_SYSTEM_RID);
-                    rtl_add_access_allowed_ace(acl, ACL_REVISION, GENERIC_ALL, sid.as_ptr());
-                    rtl_initialize_sid(sid.as_mut_ptr(), NT_AUTHORITY.as_ptr(), 2);
-                    set_dword(
-                        sid.as_mut_ptr().wrapping_add(8),
-                        SECURITY_BUILTIN_DOMAIN_RID,
-                    );
-                    set_dword(sid.as_mut_ptr().wrapping_add(12), DOMAIN_ALIAS_RID_ADMINS);
-                    rtl_add_access_allowed_ace(acl, ACL_REVISION, GENERIC_ALL, sid.as_ptr());
-                    rtl_add_access_allowed_ace(acl, ACL_REVISION, GENERIC_ALL, owner as *const u8);
-                    rtl_initialize_sid(sid.as_mut_ptr(), WORLD_AUTHORITY.as_ptr(), 1);
-                    set_dword(sid.as_mut_ptr().wrapping_add(8), SECURITY_WORLD_RID);
-                    rtl_add_access_allowed_ace(acl, ACL_REVISION, GENERIC_READ, sid.as_ptr());
-                    acl_out.write_unaligned(acl);
-                }
+                // SAFETY: the block is the ACL the descriptor's out parameter carries, ours.
+                unsafe { rtl_create_acl(acl, acl_size as u32, ACL_REVISION) };
+                let mut sid = [0u8; 16];
+                let sid = sid.as_mut_ptr();
+                // SAFETY: our SID buffer, of 16 bytes, and the authorities' six.
+                let init = |authority: &[u8; 6], count| unsafe {
+                    rtl_initialize_sid(sid, authority.as_ptr(), count)
+                };
+                // SAFETY: our ACL, and our SID or the token's owner's.
+                let allow =
+                    |mask, sid| unsafe { rtl_add_access_allowed_ace(acl, ACL_REVISION, mask, sid) };
+                init(&NT_AUTHORITY, 1);
+                c.set_dword(sid.wrapping_add(8), SECURITY_LOCAL_SYSTEM_RID);
+                allow(GENERIC_ALL, sid);
+                init(&NT_AUTHORITY, 2);
+                c.set_dword(sid.wrapping_add(8), SECURITY_BUILTIN_DOMAIN_RID);
+                c.set_dword(sid.wrapping_add(12), DOMAIN_ALIAS_RID_ADMINS);
+                allow(GENERIC_ALL, sid);
+                allow(GENERIC_ALL, owner as *mut u8);
+                init(&WORLD_AUTHORITY, 1);
+                c.set_dword(sid.wrapping_add(8), SECURITY_WORLD_RID);
+                allow(GENERIC_READ, sid);
+                c.write(acl_out.cast(), acl);
             } else {
                 status = STATUS_NO_MEMORY;
             }
@@ -293,12 +301,10 @@ pub(crate) fn default_np_acl(acl_out: *mut *mut u8) -> u32 {
     }
     service(nr::NtClose, &[token]);
     if status != STATUS_SUCCESS {
-        // SAFETY: the caller's out parameter.
-        let made = unsafe { *acl_out };
+        let made: *mut u8 = c.read(acl_out.cast());
         if !made.is_null() {
             heap_free(made as usize);
-            // SAFETY: the caller's out parameter.
-            unsafe { acl_out.write_unaligned(core::ptr::null_mut()) };
+            c.write(acl_out.cast(), core::ptr::null_mut::<u8>());
         }
     }
     status
@@ -306,14 +312,20 @@ pub(crate) fn default_np_acl(acl_out: *mut *mut u8) -> u32 {
 
 /// The tests have no kernel: the token-touching routines are not exercised there.
 #[cfg(test)]
-pub(crate) fn default_np_acl(_: *mut *mut u8) -> u32 {
+pub(crate) fn default_np_acl(_: Caller, _: *mut *mut u8) -> u32 {
     unimplemented!("no system services on the host")
 }
 
 /// RtlDefaultNpAcl: the default named-pipe ACL in a heap block, its address out.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlDefaultNpAcl")]
 pub unsafe extern "system" fn rtl_default_np_acl(acl_out: *mut *mut u8) -> u32 {
-    default_np_acl(acl_out)
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    default_np_acl(c, acl_out)
 }
 
 #[cfg(test)]
@@ -323,9 +335,9 @@ mod tests {
 
     #[test]
     fn access_masks_compare() {
-        assert_eq!(unsafe { rtl_are_all_accesses_granted(0xF0, 0x10) }, 1);
-        assert_eq!(unsafe { rtl_are_all_accesses_granted(0xF0, 0x100) }, 0);
-        assert_eq!(unsafe { rtl_are_any_accesses_granted(0xF0, 0x100) }, 0);
-        assert_eq!(unsafe { rtl_are_any_accesses_granted(0xF0, 0x10) }, 1);
+        assert_eq!(rtl_are_all_accesses_granted(0xF0, 0x10), 1);
+        assert_eq!(rtl_are_all_accesses_granted(0xF0, 0x100), 0);
+        assert_eq!(rtl_are_any_accesses_granted(0xF0, 0x100), 0);
+        assert_eq!(rtl_are_any_accesses_granted(0xF0, 0x10), 1);
     }
 }

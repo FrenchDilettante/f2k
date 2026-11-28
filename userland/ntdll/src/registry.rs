@@ -3,6 +3,8 @@
 //! options (`rtl::execution_options`: the key named after the image's file name under Image File
 //! Execution Options), read through the key services, NtOpenKey and NtQueryValueKey.
 
+use rtl::cstr::units_until_nul;
+use rtl::edge::{caller_bytes_mut, In, Out};
 use rtl::execution_options::{self, OPTIONS_KEY};
 // KEY_QUERY_VALUE: the access the options' key is opened with.
 use rtl::nt::access::KEY_QUERY_VALUE;
@@ -31,7 +33,7 @@ fn counted(units: &[u16]) -> UnicodeString {
     UnicodeString {
         length: (2 * units.len()) as u16,
         maximum_length: (2 * units.len()) as u16,
-        buffer: units.as_ptr() as *mut u16,
+        buffer: units.as_ptr().cast_mut(),
     }
 }
 
@@ -119,32 +121,26 @@ pub unsafe extern "system" fn ldr_query_image_file_execution_options(
     buffer_size: u32,
     returned: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's strings, buffer and count.
-    let (image, value_name, out, returned) = unsafe {
-        let Some(image) = image_name.as_ref() else {
-            return STATUS_INVALID_PARAMETER;
-        };
-        if value_name.is_null() {
-            return STATUS_INVALID_PARAMETER;
-        }
-        let image: &[u16] = if image.buffer.is_null() || image.length == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(image.buffer, image.length as usize / 2)
-        };
-        let length = (0..).take_while(|&i| value_name.add(i).read() != 0).count();
-        let out: &mut [u8] = if buffer.is_null() {
-            &mut []
-        } else {
-            core::slice::from_raw_parts_mut(buffer, buffer_size as usize)
-        };
-        (
-            image,
-            core::slice::from_raw_parts(value_name, length),
-            out,
-            returned.as_mut(),
-        )
+    // SAFETY: the caller's image name, when given (the function's contract).
+    let Some(image) = (unsafe { In::optional(image_name) }) else {
+        return STATUS_INVALID_PARAMETER;
     };
+    if value_name.is_null() {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let image = image.read();
+    let image: &[u16] = if image.buffer.is_null() || image.length == 0 {
+        &[]
+    } else {
+        // SAFETY: its buffer holds its length (the function's contract).
+        unsafe { core::slice::from_raw_parts(image.buffer, image.length as usize / 2) }
+    };
+    // SAFETY: the caller's NUL-terminated string (the function's contract).
+    let value_name = unsafe { units_until_nul(value_name) };
+    // SAFETY: the caller's buffer of `buffer_size` bytes, or null (the function's contract).
+    let out = unsafe { caller_bytes_mut(buffer, buffer_size as usize) }.unwrap_or_default();
+    // SAFETY: the caller's count, when given (the function's contract).
+    let returned = unsafe { Out::optional(returned) };
     let mut name = [0u16; KEY_NAME_ROOM];
     let Some(length) = execution_options::key_name(image, &mut name) else {
         return STATUS_NAME_TOO_LONG;
@@ -171,8 +167,8 @@ pub unsafe extern "system" fn ldr_query_image_file_execution_options(
         STATUS_BUFFER_OVERFLOW => (STATUS_BUFFER_OVERFLOW, value.data_length as usize),
         status => return status,
     };
-    if let Some(returned) = returned {
-        *returned = answer_length as u32;
+    if let Some(mut returned) = returned {
+        returned.set(answer_length as u32);
     }
     status
 }

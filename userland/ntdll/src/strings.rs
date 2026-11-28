@@ -7,6 +7,19 @@ use rtl::status::STATUS_SUCCESS;
 use rtl::string::{self, AnsiString, UnicodeString};
 use rtl::sys::{self, Native};
 
+/// The units of a caller's UNICODE_STRING.
+///
+/// # Safety
+///
+/// `string` points at a UNICODE_STRING whose buffer holds its length, aligned for `u16`, both
+/// unchanged for `'a`.
+pub(crate) unsafe fn caller_units<'a>(string: *const UnicodeString) -> &'a [u16] {
+    // SAFETY: the caller's UNICODE_STRING (the function's contract).
+    let string: &'a UnicodeString = unsafe { &*string };
+    // SAFETY: its buffer holds its length (the function's contract).
+    unsafe { string.units() }
+}
+
 /// A block of `size` bytes on the process heap (null when it has no room).
 fn allocate(size: usize) -> *mut u8 {
     sys::process_heap()
@@ -24,8 +37,10 @@ pub unsafe extern "system" fn rtl_init_ansi_string(
     destination: *mut AnsiString,
     source: *const u8,
 ) {
-    // SAFETY: the caller's contract.
-    unsafe { destination.write(string::init_ansi_string(source)) };
+    // SAFETY: the caller's string, null or NUL-terminated (the function's contract).
+    let string = unsafe { string::init_ansi_string(source) };
+    // SAFETY: the caller's destination, writable (the function's contract).
+    unsafe { destination.write(string) };
 }
 
 /// RtlInitString: RtlInitAnsiString's work (a STRING is an ANSI_STRING).
@@ -35,8 +50,8 @@ pub unsafe extern "system" fn rtl_init_ansi_string(
 /// As RtlInitAnsiString's.
 #[unsafe(export_name = "f2k_export_RtlInitString")]
 pub unsafe extern "system" fn rtl_init_string(destination: *mut AnsiString, source: *const u8) {
-    // SAFETY: the caller's contract.
-    unsafe { destination.write(string::init_ansi_string(source)) };
+    // SAFETY: the caller's contract, RtlInitAnsiString's.
+    unsafe { rtl_init_ansi_string(destination, source) };
 }
 
 /// RtlInitUnicodeString: the counted form of a NUL-terminated wide string (an empty one for null),
@@ -51,8 +66,10 @@ pub unsafe extern "system" fn rtl_init_unicode_string(
     destination: *mut UnicodeString,
     source: *const u16,
 ) {
-    // SAFETY: the caller's contract.
-    unsafe { destination.write(string::init_unicode_string(source)) };
+    // SAFETY: the caller's string, null or NUL-terminated (the function's contract).
+    let string = unsafe { string::init_unicode_string(source) };
+    // SAFETY: the caller's destination, writable (the function's contract).
+    unsafe { destination.write(string) };
 }
 
 /// RtlAnsiStringToUnicodeString: the ANSI string converted into the Unicode one, its buffer from
@@ -67,15 +84,14 @@ pub unsafe extern "system" fn rtl_ansi_string_to_unicode_string(
     source: *const AnsiString,
     allocate_destination: u32,
 ) -> u32 {
-    // SAFETY: the caller's contract.
-    unsafe {
-        string::ansi_string_to_unicode_string(
-            &mut *destination,
-            &*source,
-            allocate_destination as u8 != 0,
-            allocate,
-        )
-    }
+    // SAFETY: the caller's strings (the function's contract).
+    let destination = unsafe { &mut *destination };
+    // SAFETY: as above.
+    let source = unsafe { &*source };
+    let allocating = allocate_destination as u8 != 0;
+    // SAFETY: their buffers hold their lengths and, unless allocating, the destination's its room
+    // (the function's contract).
+    unsafe { string::ansi_string_to_unicode_string(destination, source, allocating, allocate) }
 }
 
 /// RtlUnicodeStringToAnsiString: the Unicode string converted into the ANSI one, its buffer from
@@ -90,15 +106,14 @@ pub unsafe extern "system" fn rtl_unicode_string_to_ansi_string(
     source: *const UnicodeString,
     allocate_destination: u32,
 ) -> u32 {
-    // SAFETY: the caller's contract.
-    unsafe {
-        string::unicode_string_to_ansi_string(
-            &mut *destination,
-            &*source,
-            allocate_destination as u8 != 0,
-            allocate,
-        )
-    }
+    // SAFETY: the caller's strings (the function's contract).
+    let destination = unsafe { &mut *destination };
+    // SAFETY: as above.
+    let source = unsafe { &*source };
+    let allocating = allocate_destination as u8 != 0;
+    // SAFETY: their buffers hold their lengths and, unless allocating, the destination's its room
+    // (the function's contract).
+    unsafe { string::unicode_string_to_ansi_string(destination, source, allocating, allocate) }
 }
 
 /// RtlFreeUnicodeString: a string a conversion allocated, its buffer back to the process heap.
@@ -127,17 +142,15 @@ pub unsafe extern "system" fn rtl_upcase_unicode_string(
     source: *const UnicodeString,
     allocate_destination: u32,
 ) -> u32 {
-    // SAFETY: the caller's contract. The source is read whole first: the destination may be the
-    // same structure, upper-cased in place.
-    unsafe {
-        let source = source.read();
-        string::upcase_unicode_string(
-            &mut *destination,
-            &source,
-            allocate_destination as u8 != 0,
-            allocate,
-        )
-    }
+    // SAFETY: the caller's source string (the function's contract). It is read whole first: the
+    // destination may be the same structure, upper-cased in place.
+    let source = unsafe { source.read() };
+    // SAFETY: the caller's destination string (the function's contract).
+    let destination = unsafe { &mut *destination };
+    let allocating = allocate_destination as u8 != 0;
+    // SAFETY: the source's buffer holds its length; unless allocating, the destination's its room
+    // (the function's contract).
+    unsafe { string::upcase_unicode_string(destination, &source, allocating, allocate) }
 }
 
 /// RtlUnicodeStringToInteger: the number the string spells in the base (0: decimal unless a prefix
@@ -153,8 +166,8 @@ pub unsafe extern "system" fn rtl_unicode_string_to_integer(
     base: u32,
     value: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's string, its buffer holding its length.
-    match string::unicode_string_to_integer(unsafe { (*text).units() }, base) {
+    // SAFETY: the caller's string, its buffer holding its length (the function's contract).
+    match string::unicode_string_to_integer(unsafe { caller_units(text) }, base) {
         Ok(number) => {
             // SAFETY: the caller's place.
             unsafe { value.write_unaligned(number) };
@@ -179,13 +192,11 @@ pub unsafe extern "system" fn rtl_unicode_to_multi_byte_n(
     unicode: *const u16,
     unicode_bytes: u32,
 ) -> u32 {
-    // SAFETY: the caller's buffers, of the sizes given.
-    let written = unsafe {
-        string::unicode_to_multi_byte(
-            slice_mut(multi_byte, max_bytes as usize),
-            slice(unicode, unicode_bytes as usize / 2),
-        )
-    };
+    // SAFETY: the caller's buffers, of the sizes given (the function's contract).
+    let out = unsafe { slice_mut(multi_byte, max_bytes as usize) };
+    // SAFETY: as above.
+    let units = unsafe { slice(unicode, unicode_bytes as usize / 2) };
+    let written = string::unicode_to_multi_byte(out, units);
     if !bytes_written.is_null() {
         // SAFETY: the caller's count.
         unsafe { bytes_written.write(written as u32) };
@@ -208,13 +219,11 @@ pub unsafe extern "system" fn rtl_multi_byte_to_unicode_n(
     multi_byte: *const u8,
     multi_byte_bytes: u32,
 ) -> u32 {
-    // SAFETY: the caller's buffers, of the sizes given.
-    let written = unsafe {
-        string::multi_byte_to_unicode(
-            slice_mut(unicode, max_bytes as usize / 2),
-            slice(multi_byte, multi_byte_bytes as usize),
-        )
-    };
+    // SAFETY: the caller's buffers, of the sizes given (the function's contract).
+    let out = unsafe { slice_mut(unicode, max_bytes as usize / 2) };
+    // SAFETY: as above.
+    let bytes = unsafe { slice(multi_byte, multi_byte_bytes as usize) };
+    let written = string::multi_byte_to_unicode(out, bytes);
     if !bytes_written.is_null() {
         // SAFETY: the caller's count.
         unsafe { bytes_written.write(2 * written as u32) };

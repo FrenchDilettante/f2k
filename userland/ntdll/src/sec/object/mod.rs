@@ -45,6 +45,7 @@ const PART_DEFAULTED: [u16; 4] = [
 /// DACL order in the arrays, packed after the header in SACL, DACL, owner, group order), with
 /// `control` and `revision`; none on failure.
 fn heap_relative_sd(
+    c: Caller,
     addrs: [usize; 4],
     sizes: [usize; 4],
     control: u16,
@@ -53,41 +54,39 @@ fn heap_relative_sd(
     let header = core::mem::size_of::<SecurityDescriptorRelative>();
     let total = header + sizes.iter().sum::<usize>();
     let block = heap_alloc(total)?;
-    // SAFETY: the block holds `total` bytes, the parts their own.
-    unsafe {
-        core::ptr::write_bytes(block as *mut u8, 0, header);
-        let mut field = block + header;
-        let mut offsets = [0u32; 4];
-        for index in [2usize, 3, 0, 1] {
-            if sizes[index] > 0 {
-                core::ptr::copy_nonoverlapping(
-                    addrs[index] as *const u8,
-                    field as *mut u8,
-                    sizes[index],
-                );
-                offsets[index] = (field - block) as u32;
-                field += sizes[index];
-            }
+    // The block holds `total` bytes, the parts their own.
+    c.fill(block as *mut u8, 0, header);
+    let mut field = block + header;
+    let mut offsets = [0u32; 4];
+    for index in [2usize, 3, 0, 1] {
+        if sizes[index] > 0 {
+            c.copy(addrs[index] as *const u8, field as *mut u8, sizes[index]);
+            offsets[index] = (field - block) as u32;
+            field += sizes[index];
         }
-        write(
-            block as *mut u8,
-            SecurityDescriptorRelative {
-                revision,
-                sbz1: 0,
-                control,
-                owner: offsets[0],
-                group: offsets[1],
-                sacl: offsets[2],
-                dacl: offsets[3],
-            },
-        );
     }
+    c.write(
+        block as *mut u8,
+        SecurityDescriptorRelative {
+            revision,
+            sbz1: 0,
+            control,
+            owner: offsets[0],
+            group: offsets[1],
+            sacl: offsets[2],
+            dacl: offsets[3],
+        },
+    );
     Some(block)
 }
 
 /// RtlQuerySecurityObject: the parts of the descriptor at `object_descriptor` the
 /// `security_information` names, as a self-relative descriptor in `resultant_descriptor` (of
 /// `descriptor_length` bytes), the size the answer takes into `return_length`.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlQuerySecurityObject")]
 pub unsafe extern "system" fn rtl_query_security_object(
     object_descriptor: *const u8,
@@ -96,9 +95,11 @@ pub unsafe extern "system" fn rtl_query_security_object(
     descriptor_length: u32,
     return_length: *mut u32,
 ) -> u32 {
-    // SAFETY: the caller's descriptor; a bad pointer faults on the read, as it should.
-    let (addrs, sizes) = query_sd(object_descriptor);
-    let control = sd_control(object_descriptor);
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    // The caller's descriptor; a bad pointer faults on the read, as it should.
+    let (addrs, sizes) = query_sd(c, object_descriptor);
+    let control = sd_control(c, object_descriptor);
     // Only the named parts are packed into the answer.
     let mut packed = [0usize; 4];
     let mut size = core::mem::size_of::<SecurityDescriptorRelative>() as u32;
@@ -110,20 +111,17 @@ pub unsafe extern "system" fn rtl_query_security_object(
             answer_control |= control & (PART_PRESENT[index] | PART_DEFAULTED[index]);
         }
     }
-    // SAFETY: the caller's out word, written before the length check.
-    unsafe { return_length.write_unaligned(size) };
+    c.write(return_length.cast(), size);
     if size > descriptor_length {
         return STATUS_BUFFER_TOO_SMALL;
     }
-    let revision = read::<u8>(object_descriptor);
-    let Some(block) = heap_relative_sd(addrs, packed, answer_control, revision) else {
+    let revision = c.read::<u8>(object_descriptor);
+    let Some(block) = heap_relative_sd(c, addrs, packed, answer_control, revision) else {
         return STATUS_NO_MEMORY;
     };
-    // SAFETY: the caller's buffer holds `size` bytes, the block the same answer.
-    unsafe {
-        core::ptr::copy_nonoverlapping(block as *const u8, resultant_descriptor, size as usize);
-        heap_free(block);
-    }
+    // The caller's buffer holds `size` bytes, the block the same answer.
+    c.copy(block as *const u8, resultant_descriptor, size as usize);
+    heap_free(block);
     STATUS_SUCCESS
 }
 
@@ -131,6 +129,7 @@ pub unsafe extern "system" fn rtl_query_security_object(
 /// `modification_descriptor` into the self-relative descriptor the slot at
 /// `objects_security_descriptor` holds, and answer the new descriptor through the slot.
 fn set_security_object(
+    c: Caller,
     security_information: u32,
     modification_descriptor: *const u8,
     objects_security_descriptor: *mut *mut u8,
@@ -138,22 +137,18 @@ fn set_security_object(
     if objects_security_descriptor.is_null() || modification_descriptor.is_null() {
         return STATUS_INVALID_PARAMETER;
     }
-    // SAFETY: the caller's slot and modification descriptor; a bad pointer faults on the
-    // read, as it should.
-    let (current, modification) = unsafe {
-        (
-            objects_security_descriptor.read_unaligned(),
-            modification_descriptor,
-        )
-    };
-    if current.is_null() || sd_control(current) & SE_SELF_RELATIVE == 0 {
+    // The caller's slot and modification descriptor; a bad pointer faults on the read, as it
+    // should.
+    let current: *mut u8 = c.read(objects_security_descriptor.cast());
+    let modification = modification_descriptor;
+    if current.is_null() || sd_control(c, current) & SE_SELF_RELATIVE == 0 {
         return STATUS_BAD_DESCRIPTOR_FORMAT;
     }
-    // SAFETY: both descriptors are the caller's.
-    let (mut addrs, mut sizes) = query_sd(current);
-    let (mod_addrs, mod_sizes) = query_sd(modification);
-    let mut control = sd_control(current);
-    let mod_control = sd_control(modification);
+    // Both descriptors are the caller's.
+    let (mut addrs, mut sizes) = query_sd(c, current);
+    let (mod_addrs, mod_sizes) = query_sd(c, modification);
+    let mut control = sd_control(c, current);
+    let mod_control = sd_control(c, modification);
     for index in 0..4 {
         if security_information & PART_INFO[index] == 0 {
             continue;
@@ -165,20 +160,23 @@ fn set_security_object(
         addrs[index] = mod_addrs[index];
         sizes[index] = mod_sizes[index];
     }
-    let revision = read::<u8>(current);
-    let Some(block) = heap_relative_sd(addrs, sizes, control | SE_SELF_RELATIVE, revision) else {
+    let revision = c.read::<u8>(current);
+    let Some(block) = heap_relative_sd(c, addrs, sizes, control | SE_SELF_RELATIVE, revision)
+    else {
         return STATUS_NO_MEMORY;
     };
-    // SAFETY: the slot holds the old heap descriptor, answered with the new one.
-    unsafe {
-        heap_free(current as usize);
-        objects_security_descriptor.write_unaligned(block as *mut u8);
-    }
+    // The slot holds the old heap descriptor, answered with the new one.
+    heap_free(current as usize);
+    c.write(objects_security_descriptor.cast(), block as *mut u8);
     STATUS_SUCCESS
 }
 
 /// RtlSetSecurityObject: merge the named parts of `modification_descriptor` into the object's
 /// descriptor at `objects_security_descriptor`.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlSetSecurityObject")]
 pub unsafe extern "system" fn rtl_set_security_object(
     security_information: u32,
@@ -187,7 +185,10 @@ pub unsafe extern "system" fn rtl_set_security_object(
     _generic_mapping: *const u8,
     _token: u32,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     set_security_object(
+        c,
         security_information,
         modification_descriptor,
         objects_security_descriptor,
@@ -196,6 +197,10 @@ pub unsafe extern "system" fn rtl_set_security_object(
 
 /// RtlSetSecurityObjectEx: as RtlSetSecurityObject; the auto-inherit flags name no extra part
 /// for an in-memory object.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlSetSecurityObjectEx")]
 pub unsafe extern "system" fn rtl_set_security_object_ex(
     security_information: u32,
@@ -205,7 +210,10 @@ pub unsafe extern "system" fn rtl_set_security_object_ex(
     _generic_mapping: *const u8,
     _token: u32,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     set_security_object(
+        c,
         security_information,
         modification_descriptor,
         objects_security_descriptor,
@@ -320,7 +328,7 @@ mod tests {
             STATUS_SUCCESS
         );
         assert_eq!(needed, 100);
-        let header: SecurityDescriptorRelative = read(buffer.as_ptr());
+        let header: SecurityDescriptorRelative = caller().read(buffer.as_ptr());
         assert_eq!(header.revision, 1);
         assert!(header.control & SE_SELF_RELATIVE != 0);
         assert!(header.control & SE_DACL_PRESENT != 0);
@@ -338,7 +346,7 @@ mod tests {
             STATUS_SUCCESS
         );
         assert_eq!(needed, 20);
-        let header: SecurityDescriptorRelative = read(buffer.as_ptr());
+        let header: SecurityDescriptorRelative = caller().read(buffer.as_ptr());
         assert_eq!(
             (header.owner, header.group, header.sacl, header.dacl),
             (0, 0, 0, 0)
@@ -369,7 +377,7 @@ mod tests {
         );
         assert!(!slot.is_null());
         // SAFETY: the block is the call's answer.
-        let header: SecurityDescriptorRelative = read(slot as *const u8);
+        let header: SecurityDescriptorRelative = caller().read(slot as *const u8);
         assert!(header.control & SE_SELF_RELATIVE != 0);
         assert!(header.control & SE_DACL_PRESENT != 0);
         assert_ne!(header.dacl, 0);
@@ -395,7 +403,7 @@ mod tests {
             },
             STATUS_SUCCESS
         );
-        let answer: SecurityDescriptorRelative = read(buffer.as_ptr());
+        let answer: SecurityDescriptorRelative = caller().read(buffer.as_ptr());
         assert_eq!(answer.dacl, 20);
         assert_eq!(&buffer[20..84], &new_dacl[..]);
         assert_eq!(answer.group, 84);

@@ -15,6 +15,7 @@
 
 use core::mem::size_of;
 
+use rtl::edge::{In, Out};
 use rtl::params::{self, CountedString, CurrentDirectory, ProcessParameters, Strings};
 use rtl::status::{STATUS_INVALID_PARAMETER, STATUS_SUCCESS};
 use rtl::string::UnicodeString;
@@ -29,16 +30,30 @@ const PAGE_READWRITE: u32 = 0x04;
 /// directory, its environment's address) and its DLL search path, which nothing changes after the
 /// block's creation: each a borrow of its own field (the block's other fields are kernel32's, read
 /// and written in place without the lock), for as long as [`with_own_parameters`] holds the lock.
+/// Only [`with_own_parameters`] makes one: its strings are the block's.
 pub(crate) struct OwnParameters<'a> {
-    pub current_directory: &'a mut CurrentDirectory<usize>,
+    current_directory: &'a mut CurrentDirectory<usize>,
     pub environment: &'a mut usize,
-    pub dll_path: &'a CountedString<usize>,
+    dll_path: &'a CountedString<usize>,
 }
 
 impl OwnParameters<'_> {
     /// The current directory's DOS path (with its trailing separator).
     pub fn current_path(&self) -> &[u16] {
-        own_units(&self.current_directory.dos_path)
+        // SAFETY: a string of the process's own block (the type's invariant).
+        unsafe { own_units(&self.current_directory.dos_path) }
+    }
+
+    /// The current directory's DOS path, as bytes.
+    fn current_path_bytes(&self) -> &[u8] {
+        // SAFETY: as `current_path`.
+        unsafe { own_string(&self.current_directory.dos_path) }
+    }
+
+    /// The DLL search path, as bytes.
+    fn dll_path_bytes(&self) -> &[u8] {
+        // SAFETY: as `current_path`.
+        unsafe { own_string(self.dll_path) }
     }
 
     /// The current directory's handle (zero for none).
@@ -78,14 +93,16 @@ pub(crate) fn with_own_parameters<R>(body: impl FnOnce(&mut OwnParameters<'_>) -
         // life and normalized by its first thread before anything reads it; the fields borrowed
         // change only under the PEB lock, held while the borrows live, and the DLL path never
         // after the block's creation. No borrow covers the fields kernel32 writes in place.
-        let mut own = unsafe {
-            OwnParameters {
-                current_directory: &mut (*block).current_directory,
-                environment: &mut (*block).environment,
-                dll_path: &(*block).dll_path,
-            }
-        };
-        body(&mut own)
+        let current_directory = unsafe { &mut (*block).current_directory };
+        // SAFETY: as above.
+        let environment = unsafe { &mut (*block).environment };
+        // SAFETY: as above.
+        let dll_path = unsafe { &(*block).dll_path };
+        body(&mut OwnParameters {
+            current_directory,
+            environment,
+            dll_path,
+        })
     })
 }
 
@@ -99,11 +116,16 @@ pub(crate) fn image_path_name() -> &'static CountedString<usize> {
 
 /// The units of the process's own ImagePathName.
 pub(crate) fn image_path() -> &'static [u16] {
-    own_units(image_path_name())
+    // SAFETY: a string of the process's own block.
+    unsafe { own_units(image_path_name()) }
 }
 
 /// The units of a string of the process's own (normalized) block, borrowed with the string.
-fn own_units(string: &CountedString<usize>) -> &[u16] {
+///
+/// # Safety
+///
+/// `string` is one of the process's own block's strings.
+unsafe fn own_units(string: &CountedString<usize>) -> &[u16] {
     if string.buffer == 0 || string.length < 2 {
         return &[];
     }
@@ -115,7 +137,11 @@ fn own_units(string: &CountedString<usize>) -> &[u16] {
 }
 
 /// A string of the process's own (normalized) block, as bytes, borrowed with the string.
-fn own_string(string: &CountedString<usize>) -> &[u8] {
+///
+/// # Safety
+///
+/// As [`own_units`]'s.
+unsafe fn own_string(string: &CountedString<usize>) -> &[u8] {
     if string.buffer == 0 || string.length == 0 {
         return &[];
     }
@@ -131,12 +157,12 @@ fn own_string(string: &CountedString<usize>) -> &[u8] {
 /// `string` is null or a UNICODE_STRING whose buffer holds its length.
 unsafe fn given<'a>(string: *const UnicodeString) -> Option<&'a [u8]> {
     // SAFETY: the caller's contract.
-    let string = unsafe { string.as_ref() }?;
+    let string = unsafe { In::optional(string) }?.read();
     if string.buffer.is_null() || string.length == 0 {
         return Some(&[]);
     }
     // SAFETY: as above.
-    Some(unsafe { core::slice::from_raw_parts(string.buffer as *const u8, string.length as usize) })
+    Some(unsafe { core::slice::from_raw_parts(string.buffer.cast::<u8>(), string.length as usize) })
 }
 
 /// RtlCreateProcessParameters: a new block in `*parameters`, holding the image's path, the DLL
@@ -165,33 +191,23 @@ pub unsafe extern "system" fn rtl_create_process_parameters(
     shell_info: *const UnicodeString,
     runtime_data: *const UnicodeString,
 ) -> u32 {
-    // SAFETY: the caller's slot and strings.
-    let (out, image_path_name, dll_path, current_directory, command_line) = unsafe {
-        (
-            parameters.as_mut(),
-            given(image_path_name),
-            given(dll_path),
-            given(current_directory),
-            given(command_line),
-        )
-    };
+    // SAFETY: the caller's slot, when given (the function's contract).
+    let out = unsafe { Out::optional(parameters) };
+    let strings = [image_path_name, dll_path, current_directory, command_line];
+    // SAFETY: the caller's strings (the function's contract).
+    let [image_path_name, dll_path, current_directory, command_line] =
+        strings.map(|string| unsafe { given(string) });
+    let strings = [window_title, desktop_info, shell_info, runtime_data];
     // SAFETY: as above.
-    let (window_title, desktop_info, shell_info, runtime_data) = unsafe {
-        (
-            given(window_title),
-            given(desktop_info),
-            given(shell_info),
-            given(runtime_data),
-        )
-    };
-    let (Some(out), Some(image_path_name)) = (out, image_path_name) else {
+    let [window_title, desktop_info, shell_info, runtime_data] =
+        strings.map(|string| unsafe { given(string) });
+    let (Some(mut out), Some(image_path_name)) = (out, image_path_name) else {
         return STATUS_INVALID_PARAMETER;
     };
     with_own_parameters(|own| {
         let strings = Strings {
-            current_directory: current_directory
-                .unwrap_or_else(|| own_string(&own.current_directory.dos_path)),
-            dll_path: dll_path.unwrap_or_else(|| own_string(own.dll_path)),
+            current_directory: current_directory.unwrap_or_else(|| own.current_path_bytes()),
+            dll_path: dll_path.unwrap_or_else(|| own.dll_path_bytes()),
             image_path_name,
             command_line: command_line.unwrap_or(image_path_name),
             window_title,
@@ -213,19 +229,14 @@ pub unsafe extern "system" fn rtl_create_process_parameters(
             Ok(base) => base,
             Err(status) => return status,
         };
+        let header = base as *mut ProcessParameters<usize>;
+        let tail = (base + size_of::<ProcessParameters<usize>>()) as *mut u8;
         // SAFETY: a fresh, page-aligned and zeroed allocation of the block's size, the calling
         // process's alone: the structure at its start, the strings' room right after it.
-        let (header, tail) = unsafe {
-            (
-                &mut *(base as *mut ProcessParameters<usize>),
-                core::slice::from_raw_parts_mut(
-                    (base + size_of::<ProcessParameters<usize>>()) as *mut u8,
-                    strings.room(),
-                ),
-            )
-        };
-        params::lay_out(header, tail, &strings, environment);
-        *out = header;
+        let tail = unsafe { core::slice::from_raw_parts_mut(tail, strings.room()) };
+        // SAFETY: as above.
+        params::lay_out(unsafe { &mut *header }, tail, &strings, environment);
+        out.set(header);
         STATUS_SUCCESS
     })
 }

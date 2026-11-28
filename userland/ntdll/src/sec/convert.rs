@@ -4,63 +4,72 @@ use super::*;
 
 /// RtlMakeSelfRelativeSD: a copy of the SD at `sd` (either form) in self-relative form in
 /// `out`, whose size is in `buffer_length` (the required size out, when too small).
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlMakeSelfRelativeSD")]
 pub unsafe extern "system" fn rtl_make_self_relative_sd(
     sd: *const u8,
     out: *mut u8,
     buffer_length: *mut u32,
 ) -> u32 {
-    let (addrs, sizes) = query_sd(sd);
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    let (addrs, sizes) = query_sd(c, sd);
     let header = core::mem::size_of::<SecurityDescriptorRelative>();
     let allocation = header + sizes.iter().sum::<usize>();
-    // SAFETY: the caller's size.
-    if allocation > unsafe { *buffer_length } as usize {
-        // SAFETY: the caller's size.
-        unsafe { buffer_length.write_unaligned(allocation as u32) };
+    if allocation > c.read::<u32>(buffer_length.cast()) as usize {
+        c.write(buffer_length.cast(), allocation as u32);
         return STATUS_BUFFER_TOO_SMALL;
     }
-    // SAFETY: the out buffer holds `allocation` bytes.
-    unsafe {
-        core::ptr::write_bytes(out, 0, allocation);
-        // The header: revision, sbz1, control.
-        core::ptr::copy_nonoverlapping(sd, out, 4);
-        let mut field = out as usize + header;
-        // SACL, DACL, owner, group, in that order, at dword offsets 12, 16, 4, 8.
-        for (index, offset) in [(2usize, 12usize), (3, 16), (0, 4), (1, 8)] {
-            let at = out.wrapping_add(offset);
-            if sizes[index] > 0 {
-                core::ptr::copy_nonoverlapping(
-                    addrs[index] as *const u8,
-                    field as *mut u8,
-                    sizes[index],
-                );
-                write(at, (field - out as usize) as u32);
-                field += sizes[index];
-            } else {
-                write(at, 0u32);
-            }
+    // The out buffer holds `allocation` bytes.
+    c.fill(out, 0, allocation);
+    // The header: revision, sbz1, control.
+    c.copy(sd, out, 4);
+    let mut field = out as usize + header;
+    // SACL, DACL, owner, group, in that order, at dword offsets 12, 16, 4, 8.
+    for (index, offset) in [(2usize, 12usize), (3, 16), (0, 4), (1, 8)] {
+        let at = out.wrapping_add(offset);
+        if sizes[index] > 0 {
+            c.copy(addrs[index] as *const u8, field as *mut u8, sizes[index]);
+            c.write(at, (field - out as usize) as u32);
+            field += sizes[index];
+        } else {
+            c.write(at, 0u32);
         }
-        let at = out.wrapping_add(2);
-        write(at, word(at) | SE_SELF_RELATIVE);
     }
+    let at = out.wrapping_add(2);
+    c.write(at, c.word(at) | SE_SELF_RELATIVE);
     STATUS_SUCCESS
 }
 
 /// RtlAbsoluteToSelfRelativeSD: as RtlMakeSelfRelativeSD, for an absolute SD only.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAbsoluteToSelfRelativeSD")]
 pub unsafe extern "system" fn rtl_absolute_to_self_relative_sd(
     sd: *const u8,
     out: *mut u8,
     buffer_length: *mut u32,
 ) -> u32 {
-    if sd_control(sd) & SE_SELF_RELATIVE != 0 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    if sd_control(c, sd) & SE_SELF_RELATIVE != 0 {
         return STATUS_BAD_DESCRIPTOR_FORMAT;
     }
-    rtl_make_self_relative_sd(sd, out, buffer_length)
+    // SAFETY: the caller's structures (the function's contract).
+    unsafe { rtl_make_self_relative_sd(sd, out, buffer_length) }
 }
 
 /// RtlSelfRelativeToAbsoluteSD: the self-relative SD at `sd` expanded into absolute form, its
 /// components copied into the caller's buffers, whose sizes are in the `*_size` words.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlSelfRelativeToAbsoluteSD")]
 pub unsafe extern "system" fn rtl_self_relative_to_absolute_sd(
     sd: *const u8,
@@ -75,11 +84,12 @@ pub unsafe extern "system" fn rtl_self_relative_to_absolute_sd(
     group: *mut u8,
     group_size: *mut u32,
 ) -> u32 {
-    if sd_control(sd) & SE_SELF_RELATIVE == 0 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    if sd_control(c, sd) & SE_SELF_RELATIVE == 0 {
         return STATUS_BAD_DESCRIPTOR_FORMAT;
     }
-    let (addrs, sizes) = query_sd(sd);
-    // SAFETY: the caller's size words.
+    let (addrs, sizes) = query_sd(c, sd);
     let wanted = [
         core::mem::size_of::<SecurityDescriptor>(),
         sizes[3],
@@ -87,54 +97,47 @@ pub unsafe extern "system" fn rtl_self_relative_to_absolute_sd(
         sizes[0],
         sizes[1],
     ];
-    let given = unsafe {
-        [*out_size, *dacl_size, *sacl_size, *owner_size, *group_size].map(|v| v as usize)
-    };
+    let words =
+        [out_size, dacl_size, sacl_size, owner_size, group_size].map(<*mut u32>::cast::<u8>);
+    let given = words.map(|at| c.read::<u32>(at) as usize);
     if wanted
         .iter()
         .zip(given.iter())
         .any(|(need, have)| need > have)
     {
-        // SAFETY: the caller's size words, the required sizes out.
-        unsafe {
-            *out_size = wanted[0] as u32;
-            *dacl_size = wanted[1] as u32;
-            *sacl_size = wanted[2] as u32;
-            *owner_size = wanted[3] as u32;
-            *group_size = wanted[4] as u32;
+        // The caller's size words, the required sizes out.
+        for (at, size) in words.into_iter().zip(wanted) {
+            c.write(at, size as u32);
         }
         return STATUS_BUFFER_TOO_SMALL;
     }
     let mut view = SecurityDescriptor {
-        revision: read::<u8>(sd),
-        sbz1: read::<u8>(sd.wrapping_add(1)),
-        control: sd_control(sd) & !SE_SELF_RELATIVE,
+        revision: c.read::<u8>(sd),
+        sbz1: c.read::<u8>(sd.wrapping_add(1)),
+        control: sd_control(c, sd) & !SE_SELF_RELATIVE,
         ..SecurityDescriptor::default()
     };
-    // SAFETY: the out buffer holds a SECURITY_DESCRIPTOR.
-    unsafe { core::ptr::write_bytes(out, 0, core::mem::size_of::<SecurityDescriptor>()) };
-    write(out, view);
+    // The out buffer holds a SECURITY_DESCRIPTOR.
+    c.fill(out, 0, core::mem::size_of::<SecurityDescriptor>());
+    c.write(out, view);
     // The components into the caller's buffers, in owner, group, SACL, DACL order.
     for (index, buffer) in [(0, owner), (1, group), (2, sacl), (3, dacl)] {
         if addrs[index] != 0 {
-            // SAFETY: the component holds its SID or ACL header.
-            let len = unsafe {
-                if index < 2 {
-                    sid_len_of(bytes(addrs[index] as *const u8, SID_HEADER))
-                } else {
-                    usize::from(acl_of(addrs[index] as *const u8).size)
-                }
+            let len = if index < 2 {
+                c.sid_len(addrs[index] as *const u8)
+            } else {
+                usize::from(acl_of(c, addrs[index] as *const u8).size)
             };
-            // SAFETY: the buffers hold their sizes (checked above), the components theirs.
-            unsafe { core::ptr::copy_nonoverlapping(addrs[index] as *const u8, buffer, len) };
-            view = read::<SecurityDescriptor>(out);
+            // The buffers hold their sizes (checked above), the components theirs.
+            c.copy(addrs[index] as *const u8, buffer, len);
+            view = c.read::<SecurityDescriptor>(out);
             match index {
                 0 => view.owner = buffer as usize,
                 1 => view.group = buffer as usize,
                 2 => view.sacl = buffer as usize,
                 _ => view.dacl = buffer as usize,
             }
-            write(out, view);
+            c.write(out, view);
         }
     }
     STATUS_SUCCESS
@@ -142,34 +145,40 @@ pub unsafe extern "system" fn rtl_self_relative_to_absolute_sd(
 
 /// RtlSelfRelativeToAbsoluteSD2: the self-relative SD at `sd` converted in place to absolute
 /// form, the buffer's size in `buffer_size` (the required size out, when too small).
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlSelfRelativeToAbsoluteSD2")]
 pub unsafe extern "system" fn rtl_self_relative_to_absolute_sd2(
     sd: *mut u8,
     buffer_size: *mut u32,
 ) -> u32 {
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
     if sd.is_null() {
         return STATUS_INVALID_PARAMETER_1;
     }
     if buffer_size.is_null() {
         return STATUS_INVALID_PARAMETER_2;
     }
-    if sd_control(sd) & SE_SELF_RELATIVE == 0 {
+    if sd_control(c, sd) & SE_SELF_RELATIVE == 0 {
         return STATUS_BAD_DESCRIPTOR_FORMAT;
     }
-    let (addrs, sizes) = query_sd(sd);
+    let (addrs, sizes) = query_sd(c, sd);
     let base = sd as usize;
     let body = core::mem::size_of::<SecurityDescriptor>();
     let header = core::mem::size_of::<SecurityDescriptorRelative>();
     let delta = body - header;
     if delta == 0 {
         // The two forms are the same size: just point the fields at the components.
-        let mut view: SecurityDescriptor = read(sd);
+        let mut view: SecurityDescriptor = c.read(sd);
         view.control &= !SE_SELF_RELATIVE;
         view.owner = addrs[0];
         view.group = addrs[1];
         view.sacl = addrs[2];
         view.dacl = addrs[3];
-        write(sd, view);
+        c.write(sd, view);
         return STATUS_SUCCESS;
     }
     let align = core::mem::align_of::<usize>();
@@ -184,49 +193,49 @@ pub unsafe extern "system" fn rtl_self_relative_to_absolute_sd2(
     if end != 0 {
         required += (end - (base + header) + align - 1) & !(align - 1);
     }
-    // SAFETY: the caller's size.
-    if required > unsafe { *buffer_size } as usize {
-        // SAFETY: the caller's size.
-        unsafe { buffer_size.write_unaligned(required as u32) };
+    if required > c.read::<u32>(buffer_size.cast()) as usize {
+        c.write(buffer_size.cast(), required as u32);
         return STATUS_BUFFER_TOO_SMALL;
     }
-    // SAFETY: the buffer holds `required` bytes; the components move up past the header.
-    unsafe {
-        if end != 0 {
-            core::ptr::copy(
-                (base + header) as *const u8,
-                (base + body) as *mut u8,
-                required - body,
-            );
-        }
-        let mut view: SecurityDescriptor = read(sd);
-        view.control &= !SE_SELF_RELATIVE;
-        view.owner = if addrs[0] != 0 { addrs[0] + delta } else { 0 };
-        view.group = if addrs[1] != 0 { addrs[1] + delta } else { 0 };
-        view.sacl = if addrs[2] != 0 { addrs[2] + delta } else { 0 };
-        view.dacl = if addrs[3] != 0 { addrs[3] + delta } else { 0 };
-        write(sd, view);
+    // The buffer holds `required` bytes; the components move up past the header.
+    if end != 0 {
+        c.copy(
+            (base + header) as *const u8,
+            (base + body) as *mut u8,
+            required - body,
+        );
     }
+    let mut view: SecurityDescriptor = c.read(sd);
+    view.control &= !SE_SELF_RELATIVE;
+    view.owner = if addrs[0] != 0 { addrs[0] + delta } else { 0 };
+    view.group = if addrs[1] != 0 { addrs[1] + delta } else { 0 };
+    view.sacl = if addrs[2] != 0 { addrs[2] + delta } else { 0 };
+    view.dacl = if addrs[3] != 0 { addrs[3] + delta } else { 0 };
+    c.write(sd, view);
     STATUS_SUCCESS
 }
 
 /// RtlCopySecurityDescriptor: a heap copy of the SD at `input` (either form), contiguous, its
 /// address written to `output`.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlCopySecurityDescriptor")]
 pub unsafe extern "system" fn rtl_copy_security_descriptor(
     input: *const u8,
     output: *mut *mut u8,
 ) -> u32 {
-    let (_, sizes) = query_sd(input);
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    let (_, sizes) = query_sd(c, input);
     let total = core::mem::size_of::<SecurityDescriptor>() + sizes.iter().sum::<usize>();
     let Some(block) = heap_alloc(total) else {
         return STATUS_NO_MEMORY;
     };
-    // SAFETY: the block holds `total` bytes, the input its SD.
-    unsafe {
-        core::ptr::copy_nonoverlapping(input, block as *mut u8, total);
-        output.write_unaligned(block as *mut u8);
-    }
+    // The block holds `total` bytes, the input its SD.
+    c.copy(input, block as *mut u8, total);
+    c.write(output.cast(), block as *mut u8);
     STATUS_SUCCESS
 }
 
@@ -274,7 +283,7 @@ mod tests {
             unsafe { rtl_absolute_to_self_relative_sd(sd, relative.as_mut_ptr(), &mut length) },
             STATUS_SUCCESS
         );
-        let rel: SecurityDescriptorRelative = read(relative.as_ptr());
+        let rel: SecurityDescriptorRelative = caller().read(relative.as_ptr());
         assert_eq!(rel.revision, 1);
         assert!(rel.control & SE_SELF_RELATIVE != 0);
         assert_eq!((rel.sacl, rel.dacl, rel.owner, rel.group), (0, 20, 84, 100));
@@ -293,7 +302,7 @@ mod tests {
             ..Default::default()
         };
         let mut empty_buf = [0u8; 20];
-        write(empty_buf.as_mut_ptr(), empty);
+        caller().write(empty_buf.as_mut_ptr(), empty);
         assert_eq!(
             unsafe {
                 rtl_valid_relative_security_descriptor(
@@ -314,7 +323,7 @@ mod tests {
             0
         );
         let mut bad = relative;
-        write(bad.as_mut_ptr().wrapping_add(16), 4u32); // DACL offset inside the header
+        caller().write(bad.as_mut_ptr().wrapping_add(16), 4u32); // DACL offset inside the header
         assert_eq!(
             unsafe { rtl_valid_relative_security_descriptor(bad.as_ptr(), 112, 0) },
             0
@@ -364,7 +373,7 @@ mod tests {
             },
             STATUS_SUCCESS
         );
-        let view: SecurityDescriptor = read(out.as_ptr());
+        let view: SecurityDescriptor = caller().read(out.as_ptr());
         assert!(view.control & SE_SELF_RELATIVE == 0);
         assert_eq!(view.owner, owner_out.as_ptr() as usize);
         assert_eq!(&owner_out, &owner);
@@ -410,7 +419,7 @@ mod tests {
             unsafe { rtl_self_relative_to_absolute_sd2(inplace.as_mut_ptr(), &mut size) },
             STATUS_SUCCESS
         );
-        assert!(sd_control(inplace.as_ptr()) & SE_SELF_RELATIVE == 0);
+        assert!(sd_control(caller(), inplace.as_ptr()) & SE_SELF_RELATIVE == 0);
         // A copy of the descriptor is one contiguous heap block.
         let mut copy = core::ptr::null_mut();
         assert_eq!(

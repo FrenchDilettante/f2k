@@ -9,18 +9,20 @@ use rtl::bitmap::{self, RtlBitmap};
 ///
 /// `header` is an RTL_BITMAP whose buffer holds its size's bits.
 unsafe fn bits<'a>(header: *const RtlBitmap) -> (&'a mut [u32], u32) {
-    // SAFETY: the caller's contract.
-    unsafe {
-        let size = (*header).size_of_bit_map;
-        let words = bitmap::words(size);
-        if words == 0 {
-            return (&mut [], 0);
-        }
-        (
-            core::slice::from_raw_parts_mut((*header).buffer, words),
-            size,
-        )
+    // SAFETY: the caller's RTL_BITMAP (the function's contract).
+    let RtlBitmap {
+        size_of_bit_map: size,
+        buffer,
+    } = unsafe { header.read() };
+    let words = bitmap::words(size);
+    if words == 0 {
+        return (&mut [], 0);
     }
+    // SAFETY: its buffer holds its size's bits (the function's contract).
+    (
+        unsafe { core::slice::from_raw_parts_mut(buffer, words) },
+        size,
+    )
 }
 
 /// RtlFindClearBitsAndSet: the first run of `count` clear bits from the hint on (else from the

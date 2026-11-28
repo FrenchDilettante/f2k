@@ -16,12 +16,23 @@ use crate::stub::{self, Mapped};
 /// The caller's variable arguments, in place on its stack, a dword at a time.
 struct Stack(*const u32);
 
+impl Stack {
+    /// The arguments at `args`.
+    ///
+    /// # Safety
+    ///
+    /// `args` is where the caller pushed a dword for each its format's conversions take.
+    unsafe fn new(args: *const u32) -> Self {
+        Stack(args)
+    }
+}
+
 impl Args for Stack {
     fn next_u32(&mut self) -> u32 {
-        // SAFETY: the caller pushed an argument for each conversion its format holds.
+        // SAFETY: the caller pushed an argument for each conversion its format holds (`new`'s
+        // contract).
         let value = unsafe { self.0.read_unaligned() };
-        // SAFETY: the next argument's place.
-        self.0 = unsafe { self.0.add(1) };
+        self.0 = self.0.wrapping_add(1);
         value
     }
 
@@ -41,12 +52,20 @@ pub fn print(text: &[u8]) {
 }
 
 /// DbgPrint's body: STATUS_SUCCESS, or the stub path's answer.
+///
+/// # Safety
+///
+/// Called by src/dbgprint.s with DbgPrint's caller's `format`, a NUL-terminated string, and
+/// `args`, where the caller pushed the arguments its conversions take (a bad one faults the
+/// caller, as on Windows).
 #[unsafe(no_mangle)]
-extern "C" fn f2k_dbg_print(format: *const u8, args: *const u32) -> u32 {
-    // SAFETY: the caller's NUL-terminated format (a bad one faults the caller, as on Windows).
+unsafe extern "C" fn f2k_dbg_print(format: *const u8, args: *const u32) -> u32 {
+    // SAFETY: the caller's NUL-terminated format (the function's contract).
     let text = unsafe { core::ffi::CStr::from_ptr(format.cast()) }.to_bytes();
+    // SAFETY: the caller's arguments (the function's contract).
+    let mut args = unsafe { Stack::new(args) };
     let mut line = Line::new();
-    match printf::format(text, &mut Stack(args), &Mapped, &mut line) {
+    match printf::format(text, &mut args, &Mapped, &mut line) {
         Ok(()) => {
             // The text as formatted: Windows 2000's DbgPrint adds no line end (its callers end
             // their own lines; a stub's line, printed through "%s", already carries its LF).

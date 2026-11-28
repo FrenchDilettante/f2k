@@ -88,7 +88,7 @@ impl Frames for Thread {
     fn raise_chained(&self, code: u32, chained: u32) -> ! {
         let mut record = ExceptionRecord::status(code, seh::EXCEPTION_NONCONTINUABLE, chained);
         // SAFETY: a record on this stack.
-        unsafe { sys::raise_exception(&mut record) };
+        unsafe { sys::raise_exception(&raw mut record) };
         // A noncontinuable exception does not resume its raiser.
         // SAFETY: the raise never returns.
         unsafe { sys::raise_status(rtl::status::STATUS_NONCONTINUABLE_EXCEPTION) }
@@ -176,11 +176,10 @@ unsafe extern "C" fn f2k_rtl_unwind(
     own: *mut ExceptionRecord,
 ) -> ! {
     let record = if record == 0 {
+        let mut unwind = ExceptionRecord::status(rtl::status::STATUS_UNWIND, 0, 0);
+        unwind.address = return_address;
         // SAFETY: RtlUnwind's own room, on this stack.
-        unsafe {
-            *own = ExceptionRecord::status(rtl::status::STATUS_UNWIND, 0, 0);
-            (*own).address = return_address;
-        }
+        unsafe { own.write(unwind) };
         own as u32
     } else {
         record
@@ -229,5 +228,5 @@ extern "C" fn f2k_heap_raise_no_memory(size: u32) {
     record.count = 1;
     record.information[0] = size;
     // SAFETY: a record on this stack.
-    unsafe { sys::raise_exception(&mut record) }
+    unsafe { sys::raise_exception(&raw mut record) }
 }

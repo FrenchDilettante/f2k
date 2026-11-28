@@ -10,8 +10,10 @@ use rtl::time::{self, TimeFields};
 /// `time` points at a LARGE_INTEGER, `fields` at a writable TIME_FIELDS.
 #[unsafe(export_name = "f2k_export_RtlTimeToTimeFields")]
 pub unsafe extern "system" fn rtl_time_to_time_fields(time: *const i64, fields: *mut TimeFields) {
-    // SAFETY: the caller's contract.
-    unsafe { fields.write_unaligned(time::time_to_time_fields(time.read_unaligned())) };
+    // SAFETY: the caller's LARGE_INTEGER (the function's contract).
+    let time = unsafe { time.read_unaligned() };
+    // SAFETY: the caller's TIME_FIELDS, writable (the function's contract).
+    unsafe { fields.write_unaligned(time::time_to_time_fields(time)) };
 }
 
 /// RtlTimeFieldsToTime: the time of the civil fields (the weekday not consulted); FALSE, nothing

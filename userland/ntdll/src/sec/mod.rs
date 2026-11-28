@@ -216,25 +216,92 @@ pub struct AceData<P = usize> {
     sid: P,
 }
 
-// --- Small readers over caller buffers -------------------------------------------------
+// --- The caller's buffers, read and written in place ---------------------------------------
 
-/// The value of `T` at `at`, at any alignment.
-fn read<T: Copy>(at: *const u8) -> T {
-    // SAFETY: the caller's buffer holds a T at `at` (its contract), read unaligned.
-    unsafe { (at as *const T).read_unaligned() }
+/// The caller's security structures (SIDs, ACLs, ACEs, descriptors, LUIDs) and out parameters,
+/// read and written in place by address, at any alignment (a bad pointer faults the caller, as on
+/// Windows 2000). Only [`Caller::new`] makes one, whose caller answers for the addresses: an
+/// export, for the structures its caller passes and those they reach, as the API lays them out.
+#[derive(Clone, Copy)]
+pub(crate) struct Caller {
+    _vouched: (),
 }
 
-/// Write `value` at `at`, at any alignment.
-fn write<T: Copy>(at: *mut u8, value: T) {
-    // SAFETY: the caller's buffer holds a T at `at` (its contract), written unaligned.
-    unsafe { (at as *mut T).write_unaligned(value) }
+impl Caller {
+    /// The token, for the addresses its caller vouches for.
+    ///
+    /// # Safety
+    ///
+    /// Every address read through the token is readable memory of the process's for the value's
+    /// bytes, and every address written through it writable memory nothing else reads or writes
+    /// meanwhile: the call's caller's structures and out parameters and what they reach (the
+    /// components an absolute descriptor points at), heap blocks the call made, or the code's own
+    /// buffers.
+    pub(crate) unsafe fn new() -> Caller {
+        Caller { _vouched: () }
+    }
+
+    /// The value of `T` at `at`.
+    pub(crate) fn read<T: Copy>(self, at: *const u8) -> T {
+        // SAFETY: a readable address (`new`'s contract), read unaligned.
+        unsafe { at.cast::<T>().read_unaligned() }
+    }
+
+    /// Write `value` at `at`.
+    pub(crate) fn write<T: Copy>(self, at: *mut u8, value: T) {
+        // SAFETY: a writable address (`new`'s contract), written unaligned.
+        unsafe { at.cast::<T>().write_unaligned(value) }
+    }
+
+    /// The dword at `at`.
+    pub(crate) fn dword(self, at: *const u8) -> u32 {
+        self.read::<u32>(at)
+    }
+
+    /// Write a dword at `at`.
+    pub(crate) fn set_dword(self, at: *mut u8, value: u32) {
+        self.write(at, value);
+    }
+
+    /// The word at `at`.
+    pub(crate) fn word(self, at: *const u8) -> u16 {
+        self.read::<u16>(at)
+    }
+
+    /// Copy `n` bytes from `from` to `to` (the ranges may overlap).
+    pub(crate) fn copy(self, from: *const u8, to: *mut u8, n: usize) {
+        // SAFETY: readable and writable bytes (`new`'s contract), copied at any alignment.
+        unsafe { core::ptr::copy(from, to, n) }
+    }
+
+    /// Set the `n` bytes at `to` to `value`.
+    pub(crate) fn fill(self, to: *mut u8, value: u8, n: usize) {
+        // SAFETY: writable bytes (`new`'s contract).
+        unsafe { core::ptr::write_bytes(to, value, n) }
+    }
+
+    /// The SID header (revision, count, authority) at `at`.
+    pub(crate) fn sid_header(self, at: *const u8) -> [u8; SID_HEADER] {
+        self.read(at)
+    }
+
+    /// The length in bytes of the SID at `at`, from its header.
+    pub(crate) fn sid_len(self, at: *const u8) -> usize {
+        sid_len_of(&self.sid_header(at))
+    }
+
+    /// Write `value` as a BOOLEAN out parameter at `at`: a single byte, leaving the rest of the
+    /// caller's dword alone (the get routines' flag outs are bytes).
+    pub(crate) fn set_boolean(self, at: *mut u32, value: bool) {
+        self.write(at.cast::<u8>(), u8::from(value));
+    }
 }
 
 /// The `n` bytes at `at`.
 ///
 /// # Safety
 ///
-/// `at` is readable for `n` bytes for the call.
+/// `at` is readable for `n` bytes, which nothing writes while they are borrowed.
 unsafe fn bytes<'a>(at: *const u8, n: usize) -> &'a [u8] {
     // SAFETY: the caller's contract.
     unsafe { core::slice::from_raw_parts(at, n) }
@@ -244,32 +311,10 @@ unsafe fn bytes<'a>(at: *const u8, n: usize) -> &'a [u8] {
 ///
 /// # Safety
 ///
-/// `at` is writable for `n` bytes for the call, and nothing else uses them.
+/// `at` is writable for `n` bytes, which nothing else reads or writes while they are borrowed.
 unsafe fn bytes_mut<'a>(at: *mut u8, n: usize) -> &'a mut [u8] {
     // SAFETY: the caller's contract.
     unsafe { core::slice::from_raw_parts_mut(at, n) }
-}
-
-/// The dword at `at`.
-fn dword(at: *const u8) -> u32 {
-    read::<u32>(at)
-}
-
-/// Write a dword at `at`.
-fn set_dword(at: *mut u8, value: u32) {
-    write(at, value);
-}
-
-/// The word at `at`.
-fn word(at: *const u8) -> u16 {
-    read::<u16>(at)
-}
-
-/// Write `value` as a BOOLEAN out parameter at `at`: a single byte, leaving the
-/// rest of the caller's dword alone (the get routines' flag outs are bytes).
-fn set_boolean(at: *mut u32, value: bool) {
-    // SAFETY: the caller's out parameter holds a byte to write.
-    unsafe { (at as *mut u8).write_unaligned(u8::from(value)) };
 }
 
 // --- The process heap and the system services: the target's, stand-ins in the host tests --
@@ -364,6 +409,13 @@ pub(crate) use sid::*;
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
+
+    /// The token, over the tests' own buffers.
+    pub(crate) fn caller() -> Caller {
+        // SAFETY: the tests read and write through it only their own buffers and the blocks the
+        // calls make.
+        unsafe { Caller::new() }
+    }
 
     /// BUILTIN\Administrators, S-1-5-32-544.
     pub(crate) fn admins() -> [u8; 16] {

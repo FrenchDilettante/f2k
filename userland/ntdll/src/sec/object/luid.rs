@@ -12,7 +12,7 @@ const STATUS_BAD_IMPERSONATION_LEVEL: u32 = 0xC000_00A5;
 /// RtlImpersonateSelf: F2K's threads never impersonate, so a level the process token
 /// can carry succeeds and changes nothing; a higher one (delegation) is refused.
 #[unsafe(export_name = "f2k_export_RtlImpersonateSelf")]
-pub unsafe extern "system" fn rtl_impersonate_self(impersonation_level: u32) -> u32 {
+pub extern "system" fn rtl_impersonate_self(impersonation_level: u32) -> u32 {
     if impersonation_level > SECURITY_IMPERSONATION {
         return STATUS_BAD_IMPERSONATION_LEVEL;
     }
@@ -20,28 +20,46 @@ pub unsafe extern "system" fn rtl_impersonate_self(impersonation_level: u32) -> 
 }
 
 /// The 8 bytes of the LUID at `source` into `destination`.
-pub(crate) fn copy_luid(destination: *mut u8, source: *const u8) {
-    // SAFETY: both are the caller's 8-byte LUIDs, writable and readable for the call.
-    unsafe { core::ptr::copy_nonoverlapping(source, destination, 8) };
+pub(crate) fn copy_luid(c: Caller, destination: *mut u8, source: *const u8) {
+    c.write(destination, c.read::<[u8; 8]>(source));
+}
+
+/// Whether the LUIDs at `luid1` and `luid2` are the same 8 bytes.
+pub(crate) fn equal_luid(c: Caller, luid1: *const u8, luid2: *const u8) -> bool {
+    c.dword(luid1) == c.dword(luid2)
+        && c.dword(luid1.wrapping_add(4)) == c.dword(luid2.wrapping_add(4))
 }
 
 /// RtlCopyLuid: the LUID at `source_luid` copied to `destination_luid`.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlCopyLuid")]
 pub unsafe extern "system" fn rtl_copy_luid(destination_luid: *mut u8, source_luid: *const u8) {
-    copy_luid(destination_luid, source_luid);
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    copy_luid(c, destination_luid, source_luid);
 }
 
 /// RtlEqualLuid: whether the LUIDs at `luid1` and `luid2` are the same 8 bytes.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlEqualLuid")]
 pub unsafe extern "system" fn rtl_equal_luid(luid1: *const u8, luid2: *const u8) -> u32 {
-    u32::from(
-        dword(luid1) == dword(luid2)
-            && dword(luid1.wrapping_add(4)) == dword(luid2.wrapping_add(4)),
-    )
+    // SAFETY: the caller's structures and out parameters (the function's contract).
+    let c = unsafe { Caller::new() };
+    u32::from(equal_luid(c, luid1, luid2))
 }
 
 /// RtlCopyLuidAndAttributesArray: `count` LUID_AND_ATTRIBUTES (an 8-byte LUID then a dword of
 /// attributes, 12 bytes each) from `source` to `destination`.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlCopyLuidAndAttributesArray")]
 pub unsafe extern "system" fn rtl_copy_luid_and_attributes_array(
     count: u32,
@@ -60,16 +78,10 @@ mod tests {
     fn impersonation_succeeds_up_to_impersonation_and_refuses_above() {
         // The public levels: anonymous 0, identification 1, impersonation 2, delegation 3.
         for level in [0, 1, 2] {
-            assert_eq!(unsafe { rtl_impersonate_self(level) }, STATUS_SUCCESS);
+            assert_eq!(rtl_impersonate_self(level), STATUS_SUCCESS);
         }
-        assert_eq!(
-            unsafe { rtl_impersonate_self(3) },
-            STATUS_BAD_IMPERSONATION_LEVEL
-        );
-        assert_eq!(
-            unsafe { rtl_impersonate_self(4) },
-            STATUS_BAD_IMPERSONATION_LEVEL
-        );
+        assert_eq!(rtl_impersonate_self(3), STATUS_BAD_IMPERSONATION_LEVEL);
+        assert_eq!(rtl_impersonate_self(4), STATUS_BAD_IMPERSONATION_LEVEL);
     }
 
     #[test]

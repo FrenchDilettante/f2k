@@ -27,6 +27,10 @@ pub(crate) unsafe fn sid_slice(sid: *const u8) -> &'static [u8] {
 }
 
 /// RtlValidSid: whether the SID at `sid` is structurally valid.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlValidSid")]
 pub unsafe extern "system" fn rtl_valid_sid(sid: *const u8) -> u32 {
     if sid.is_null() {
@@ -37,18 +41,30 @@ pub unsafe extern "system" fn rtl_valid_sid(sid: *const u8) -> u32 {
 }
 
 /// RtlEqualSid: whether two SIDs are equal, byte for byte.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlEqualSid")]
 pub unsafe extern "system" fn rtl_equal_sid(sid1: *const u8, sid2: *const u8) -> u32 {
     // SAFETY: the caller's two SIDs.
-    let (a, b) = unsafe { (sid_slice(sid1), sid_slice(sid2)) };
+    let a = unsafe { sid_slice(sid1) };
+    // SAFETY: as above.
+    let b = unsafe { sid_slice(sid2) };
     u32::from(a[0] == b[0] && a[1] == b[1] && a == b)
 }
 
 /// RtlEqualPrefixSid: whether two SIDs are equal except for the last sub-authority.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlEqualPrefixSid")]
 pub unsafe extern "system" fn rtl_equal_prefix_sid(sid1: *const u8, sid2: *const u8) -> u32 {
     // SAFETY: the caller's two SIDs.
-    let (a, b) = unsafe { (sid_slice(sid1), sid_slice(sid2)) };
+    let a = unsafe { sid_slice(sid1) };
+    // SAFETY: as above.
+    let b = unsafe { sid_slice(sid2) };
     let prefix = SID_HEADER + 4 * usize::from(a[1].min(b[1]).saturating_sub(1));
     u32::from(
         a[0] == b[0]
@@ -60,12 +76,16 @@ pub unsafe extern "system" fn rtl_equal_prefix_sid(sid1: *const u8, sid2: *const
 
 /// RtlLengthRequiredSid: the bytes a SID of `count` sub-authorities takes.
 #[unsafe(export_name = "f2k_export_RtlLengthRequiredSid")]
-pub unsafe extern "system" fn rtl_length_required_sid(count: u32) -> u32 {
+pub extern "system" fn rtl_length_required_sid(count: u32) -> u32 {
     (SID_HEADER + 4 * count as usize) as u32
 }
 
 /// RtlAllocateAndInitializeSid: a SID of `authority` and `count` sub-authorities (eight at most)
 /// in a block of the process heap, its address written to `sid`.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlAllocateAndInitializeSid")]
 pub unsafe extern "system" fn rtl_allocate_and_initialize_sid(
     authority: *const u8,
@@ -87,23 +107,26 @@ pub unsafe extern "system" fn rtl_allocate_and_initialize_sid(
         return STATUS_NO_MEMORY;
     };
     let subs = [sub0, sub1, sub2, sub3, sub4, sub5, sub6, sub7];
-    // SAFETY: the block holds the SID; the caller's authority holds six bytes.
-    unsafe {
-        let out = bytes_mut(at as *mut u8, SID_HEADER + 4 * usize::from(count));
-        out[0] = SID_REVISION;
-        out[1] = count;
-        out[2..SID_HEADER].copy_from_slice(bytes(authority, 6));
-        for (index, sub) in subs.iter().enumerate().take(usize::from(count)) {
-            out[SID_HEADER + 4 * index..SID_HEADER + 4 * index + 4]
-                .copy_from_slice(&sub.to_le_bytes());
-        }
-        sid.write_unaligned(at as *mut u8);
+    // SAFETY: the block holds the SID, ours.
+    let out = unsafe { bytes_mut(at as *mut u8, SID_HEADER + 4 * usize::from(count)) };
+    out[0] = SID_REVISION;
+    out[1] = count;
+    // SAFETY: the caller's authority holds six bytes.
+    out[2..SID_HEADER].copy_from_slice(unsafe { bytes(authority, 6) });
+    for (index, sub) in subs.iter().enumerate().take(usize::from(count)) {
+        out[SID_HEADER + 4 * index..SID_HEADER + 4 * index + 4].copy_from_slice(&sub.to_le_bytes());
     }
+    // SAFETY: the caller's out parameter.
+    unsafe { sid.write_unaligned(at as *mut u8) };
     STATUS_SUCCESS
 }
 
 /// RtlInitializeSid: a SID's header (revision 1, the authority, the count) in `sid`; its
 /// sub-authorities are set separately.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlInitializeSid")]
 pub unsafe extern "system" fn rtl_initialize_sid(
     sid: *mut u8,
@@ -113,18 +136,21 @@ pub unsafe extern "system" fn rtl_initialize_sid(
     if count > SID_MAX_SUB_AUTHORITIES {
         return STATUS_INVALID_PARAMETER;
     }
-    // SAFETY: the caller's SID header and authority.
-    unsafe {
-        let out = bytes_mut(sid, SID_HEADER);
-        out[0] = SID_REVISION;
-        out[1] = count;
-        out[2..SID_HEADER].copy_from_slice(bytes(authority, 6));
-    }
+    // SAFETY: the caller's SID header.
+    let out = unsafe { bytes_mut(sid, SID_HEADER) };
+    out[0] = SID_REVISION;
+    out[1] = count;
+    // SAFETY: the caller's authority holds six bytes.
+    out[2..SID_HEADER].copy_from_slice(unsafe { bytes(authority, 6) });
     STATUS_SUCCESS
 }
 
 /// RtlFreeSid: a SID RtlAllocateAndInitializeSid made, given back to the process heap; null on
 /// success, the SID itself when the heap refused.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlFreeSid")]
 pub unsafe extern "system" fn rtl_free_sid(sid: *mut u8) -> usize {
     if heap_free(sid as usize) {
@@ -136,23 +162,27 @@ pub unsafe extern "system" fn rtl_free_sid(sid: *mut u8) -> usize {
 
 /// RtlIdentifierAuthoritySid: the address of the SID's identifier authority.
 #[unsafe(export_name = "f2k_export_RtlIdentifierAuthoritySid")]
-pub unsafe extern "system" fn rtl_identifier_authority_sid(sid: *const u8) -> usize {
+pub extern "system" fn rtl_identifier_authority_sid(sid: *const u8) -> usize {
     sid as usize + 2
 }
 
 /// RtlSubAuthoritySid: the address of the SID's `index`'th sub-authority.
 #[unsafe(export_name = "f2k_export_RtlSubAuthoritySid")]
-pub unsafe extern "system" fn rtl_sub_authority_sid(sid: *const u8, index: u32) -> usize {
+pub extern "system" fn rtl_sub_authority_sid(sid: *const u8, index: u32) -> usize {
     sid as usize + SID_HEADER + 4 * index as usize
 }
 
 /// RtlSubAuthorityCountSid: the address of the SID's sub-authority count.
 #[unsafe(export_name = "f2k_export_RtlSubAuthorityCountSid")]
-pub unsafe extern "system" fn rtl_sub_authority_count_sid(sid: *const u8) -> usize {
+pub extern "system" fn rtl_sub_authority_count_sid(sid: *const u8) -> usize {
     sid as usize + 1
 }
 
 /// RtlLengthSid: the SID's length in bytes.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlLengthSid")]
 pub unsafe extern "system" fn rtl_length_sid(sid: *const u8) -> u32 {
     // SAFETY: the caller's SID, its header readable.
@@ -160,6 +190,10 @@ pub unsafe extern "system" fn rtl_length_sid(sid: *const u8) -> u32 {
 }
 
 /// RtlCopySid: the source SID copied into the destination buffer of `length` bytes.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlCopySid")]
 pub unsafe extern "system" fn rtl_copy_sid(
     length: u32,
@@ -178,6 +212,10 @@ pub unsafe extern "system" fn rtl_copy_sid(
 
 /// RtlCopySidAndAttributesArray: `count` SID_AND_ATTRIBUTES entries copied into the target array,
 /// the SIDs themselves packed dword-aligned into the target SID buffer.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlCopySidAndAttributesArray")]
 pub unsafe extern "system" fn rtl_copy_sid_and_attributes_array(
     count: u32,
@@ -192,7 +230,7 @@ pub unsafe extern "system" fn rtl_copy_sid_and_attributes_array(
     let mut left = target_buffer_size;
     for index in 0..count as usize {
         // SAFETY: the caller's arrays hold `count` entries.
-        let entry = unsafe { &*source.add(index) };
+        let entry = unsafe { source.wrapping_add(index).read_unaligned() };
         // SAFETY: the entry's SID.
         let sid = unsafe { sid_slice(entry.sid as *const u8) };
         let aligned = (sid.len() + 3) & !3;
@@ -200,21 +238,23 @@ pub unsafe extern "system" fn rtl_copy_sid_and_attributes_array(
             return STATUS_BUFFER_TOO_SMALL;
         }
         left -= aligned as u32;
-        // SAFETY: the target array holds `count` entries, the SID buffer `target_buffer_size`.
+        let attributes = entry.attributes;
+        let at = target_array.wrapping_add(index);
+        // SAFETY: the target array holds `count` entries.
         unsafe {
-            target_array.add(index).write_unaligned(SidAndAttributes {
+            at.write_unaligned(SidAndAttributes {
                 sid: next,
-                attributes: entry.attributes,
-            });
-            bytes_mut(next as *mut u8, sid.len()).copy_from_slice(sid);
-        }
+                attributes,
+            })
+        };
+        // SAFETY: the SID buffer holds `target_buffer_size` bytes.
+        unsafe { bytes_mut(next as *mut u8, sid.len()) }.copy_from_slice(sid);
         next += aligned;
     }
     // SAFETY: the caller's out parameters.
-    unsafe {
-        next_target_sid.write_unaligned(next as *mut u8);
-        remaining.write_unaligned(left);
-    }
+    unsafe { next_target_sid.write_unaligned(next as *mut u8) };
+    // SAFETY: as above.
+    unsafe { remaining.write_unaligned(left) };
     STATUS_SUCCESS
 }
 
@@ -268,6 +308,10 @@ pub(crate) fn sid_to_units(sid: &[u8], units: &mut [u16], len: &mut usize) {
 
 /// RtlConvertSidToUnicodeString: the SID's printed form into `string`, the buffer allocated from
 /// the process heap when `allocate` is set.
+///
+/// # Safety
+///
+/// Its pointers are the caller's, as the API has them (see [`Caller::new`]).
 #[unsafe(export_name = "f2k_export_RtlConvertSidToUnicodeString")]
 pub unsafe extern "system" fn rtl_convert_sid_to_unicode_string(
     string: *mut UnicodeString<usize>,
@@ -295,12 +339,10 @@ pub unsafe extern "system" fn rtl_convert_sid_to_unicode_string(
         let Some(buffer) = heap_alloc(byte_count) else {
             return STATUS_NO_MEMORY;
         };
-        // SAFETY: the block holds `byte_count`, the units their own.
-        unsafe {
-            let target = bytes_mut(buffer as *mut u8, byte_count);
-            for (index, unit) in units.iter().take(len + 1).enumerate() {
-                target[2 * index..2 * index + 2].copy_from_slice(&unit.to_le_bytes());
-            }
+        // SAFETY: the block holds `byte_count`, ours.
+        let target = unsafe { bytes_mut(buffer as *mut u8, byte_count) };
+        for (index, unit) in units.iter().take(len + 1).enumerate() {
+            target[2 * index..2 * index + 2].copy_from_slice(&unit.to_le_bytes());
         }
         out.buffer = buffer;
         out.maximum_length = byte_count as u16;
@@ -345,7 +387,7 @@ mod tests {
         let mut other = sid;
         other[15] = 45; // the last sub-authority's low byte
         assert_eq!(unsafe { rtl_length_sid(sid.as_ptr()) }, 16);
-        assert_eq!(unsafe { rtl_length_required_sid(2) }, 16);
+        assert_eq!(rtl_length_required_sid(2), 16);
         assert_eq!(unsafe { rtl_equal_sid(sid.as_ptr(), sid.as_ptr()) }, 1);
         assert_eq!(unsafe { rtl_equal_sid(sid.as_ptr(), other.as_ptr()) }, 0);
         assert_eq!(
@@ -379,16 +421,10 @@ mod tests {
         };
         assert_eq!(status, STATUS_SUCCESS);
         assert_eq!(unsafe { sid_slice(out) }, &admins()[..]);
-        assert_eq!(
-            unsafe { rtl_identifier_authority_sid(out) },
-            out as usize + 2
-        );
-        assert_eq!(
-            unsafe { rtl_sub_authority_count_sid(out) },
-            out as usize + 1
-        );
-        assert_eq!(unsafe { rtl_sub_authority_sid(out, 1) }, out as usize + 12);
-        assert_eq!(dword((out as *const u8).wrapping_add(12)), 544);
+        assert_eq!(rtl_identifier_authority_sid(out), out as usize + 2);
+        assert_eq!(rtl_sub_authority_count_sid(out), out as usize + 1);
+        assert_eq!(rtl_sub_authority_sid(out, 1), out as usize + 12);
+        assert_eq!(caller().dword((out as *const u8).wrapping_add(12)), 544);
         let mut dest = [0u8; 16];
         assert_eq!(
             unsafe { rtl_copy_sid(15, dest.as_mut_ptr(), out) },

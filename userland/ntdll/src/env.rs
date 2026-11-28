@@ -6,6 +6,9 @@
 //! RtlCreateEnvironment makes a block of its own (a copy of the process's, or an empty one), which
 //! RtlDestroyEnvironment releases.
 
+use core::mem::offset_of;
+
+use rtl::edge::{Out, OutBuf};
 use rtl::env::{self, EnvError};
 use rtl::status::{
     STATUS_BUFFER_TOO_SMALL,
@@ -19,6 +22,7 @@ use rtl::sys;
 
 use crate::params::with_own_parameters;
 use crate::service;
+use crate::strings::caller_units;
 
 /// The virtual-memory calls' constants.
 const MEM_COMMIT: u32 = 0x1000;
@@ -48,6 +52,16 @@ unsafe fn with_block<R>(block: *mut u16, body: impl FnOnce(&mut [u16], usize) ->
         unsafe { core::slice::from_raw_parts_mut(block, room) },
         allocation,
     )
+}
+
+/// The buffer of a caller's UNICODE_STRING, its room in units (MaximumLength's whole units).
+///
+/// # Safety
+///
+/// The string's buffer holds its room, which the call may write.
+unsafe fn room<'a>(string: &UnicodeString) -> OutBuf<'a, u16> {
+    // SAFETY: the caller's contract.
+    unsafe { OutBuf::new(string.buffer, usize::from(string.maximum_length) / 2) }
 }
 
 /// Run `body` over the process's environment block, under the PEB lock.
@@ -99,27 +113,26 @@ pub unsafe extern "system" fn rtl_query_environment_variable_u(
     name: *const UnicodeString,
     value: *mut UnicodeString,
 ) -> u32 {
+    // SAFETY: the caller's strings (the function's contract).
+    let name = unsafe { caller_units(name) };
+    // SAFETY: as above.
+    let mut value = unsafe { Out::new(value) };
     let query = |block: &mut [u16]| {
-        // SAFETY: the caller's string.
-        let Some(found) = env::query(block, unsafe { (*name).units() }) else {
+        let Some(found) = env::query(block, name) else {
             return STATUS_VARIABLE_NOT_FOUND;
         };
-        // SAFETY: the caller's string.
-        let value = unsafe { &mut *value };
         let bytes = 2 * found.len();
-        value.length = bytes as u16;
-        if bytes > value.maximum_length as usize {
+        value
+            .part(offset_of!(UnicodeString, length))
+            .set(bytes as u16);
+        // SAFETY: the caller's value string: its buffer holds its room (the function's contract).
+        let mut out = unsafe { room(&value.get()) };
+        if bytes > 2 * out.len() {
             return STATUS_BUFFER_TOO_SMALL;
         }
-        // SAFETY: the caller's buffer, which holds the value (and its terminator when there is
-        // room).
-        unsafe {
-            value
-                .buffer
-                .copy_from_nonoverlapping(found.as_ptr(), found.len());
-            if bytes + 2 <= value.maximum_length as usize {
-                value.buffer.add(found.len()).write(0);
-            }
+        out.put(found);
+        if found.len() < out.len() {
+            out.set(found.len(), 0);
         }
         STATUS_SUCCESS
     };
@@ -142,13 +155,10 @@ pub unsafe extern "system" fn rtl_set_environment_variable(
     name: *const UnicodeString,
     value: *const UnicodeString,
 ) -> u32 {
-    // SAFETY: the caller's strings.
-    let (name, value) = unsafe {
-        (
-            (*name).units(),
-            (!value.is_null()).then(|| (*value).units()),
-        )
-    };
+    // SAFETY: the caller's strings (the function's contract).
+    let name = unsafe { caller_units(name) };
+    // SAFETY: as above, the value's when given.
+    let value = (!value.is_null()).then(|| unsafe { caller_units(value) });
     if environment.is_null() {
         return with_own_parameters(|own| {
             let mut block = *own.environment as *mut u16;
@@ -158,8 +168,10 @@ pub unsafe extern "system" fn rtl_set_environment_variable(
             status
         });
     }
-    // SAFETY: the caller's block pointer.
-    unsafe { set_in(&mut *environment, name, value) }
+    // SAFETY: the caller's block pointer (the function's contract).
+    let slot = unsafe { &mut *environment };
+    // SAFETY: the block it names (the function's contract).
+    unsafe { set_in(slot, name, value) }
 }
 
 /// The set, over the block `*slot` names, the block moved when it must grow.
@@ -214,27 +226,32 @@ pub unsafe extern "system" fn rtl_expand_environment_strings_u(
     destination: *mut UnicodeString,
     returned: *mut u32,
 ) -> u32 {
+    // SAFETY: the caller's strings and count (the function's contract).
+    let source = unsafe { caller_units(source) };
+    // SAFETY: as above.
+    let mut destination = unsafe { Out::new(destination) };
+    // SAFETY: as above, when given.
+    let mut returned = unsafe { Out::optional(returned) };
     let expand = |block: &mut [u16]| {
-        // SAFETY: the caller's strings.
-        let (source, destination) = unsafe { ((*source).units(), &mut *destination) };
-        let room = destination.maximum_length as usize / 2;
+        // SAFETY: the caller's destination string: its buffer holds its room (the function's
+        // contract).
+        let mut out = unsafe { room(&destination.get()) };
         let mut produced = 0usize;
         env::expand(block, source, |unit| {
-            if produced < room {
-                // SAFETY: inside the caller's buffer.
-                unsafe { destination.buffer.add(produced).write(unit) };
+            if produced < out.len() {
+                out.set(produced, unit);
             }
             produced += 1;
         });
-        let fits = produced < room;
+        let fits = produced < out.len();
         if fits {
-            // SAFETY: as above.
-            unsafe { destination.buffer.add(produced).write(0) };
-            destination.length = (2 * produced) as u16;
+            out.set(produced, 0);
+            destination
+                .part(offset_of!(UnicodeString, length))
+                .set((2 * produced) as u16);
         }
-        if !returned.is_null() {
-            // SAFETY: the caller's count.
-            unsafe { returned.write((2 * (produced + 1)) as u32) };
+        if let Some(returned) = &mut returned {
+            returned.set((2 * (produced + 1)) as u32);
         }
         if fits {
             STATUS_SUCCESS
@@ -256,15 +273,15 @@ pub unsafe extern "system" fn rtl_expand_environment_strings_u(
 /// `environment` is null or writable.
 #[unsafe(export_name = "f2k_export_RtlCreateEnvironment")]
 pub unsafe extern "system" fn rtl_create_environment(inherit: u32, environment: *mut usize) -> u32 {
-    // SAFETY: the caller's slot.
-    let Some(out) = (unsafe { environment.as_mut() }) else {
+    // SAFETY: the caller's slot, when given (the function's contract).
+    let Some(mut out) = (unsafe { Out::optional(environment) }) else {
         return STATUS_INVALID_PARAMETER;
     };
     if inherit as u8 == 0 {
         // A fresh allocation is zeroed: an empty block.
         return match sys::allocate_virtual_memory(0, 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) {
             Ok(base) => {
-                *out = base;
+                out.set(base);
                 STATUS_SUCCESS
             }
             Err(status) => status,
@@ -284,7 +301,7 @@ pub unsafe extern "system" fn rtl_create_environment(inherit: u32, environment: 
         // SAFETY: a fresh allocation of `used` units, the calling process's alone.
         let copy = unsafe { core::slice::from_raw_parts_mut(base as *mut u16, used) };
         copy.copy_from_slice(&block[..used]);
-        *out = base;
+        out.set(base);
         STATUS_SUCCESS
     })
 }

@@ -7,6 +7,7 @@
 //! as on the platform). The language searches fall back on F2K's one locale, US English, for the
 //! thread's, the user's and the system's default languages.
 
+use rtl::edge::Out;
 use rtl::message::{self, Arguments};
 use rtl::resource::{self, Defaults};
 use rtl::status::STATUS_SUCCESS;
@@ -98,19 +99,18 @@ pub unsafe extern "system" fn ldr_access_resource(
     address: *mut u32,
     size: *mut u32,
 ) -> u32 {
+    // SAFETY: the caller's places, each when given (the function's contract).
+    let [address, size] = [address, size].map(|at| unsafe { Out::optional(at) });
     // SAFETY: the caller's mapped image and one of its data entries, read in place (the caller's
     // contract).
     let image = unsafe { Mapped::new() };
     match resource::access(&image, module, entry) {
         Ok((at, bytes)) => {
-            // SAFETY: the caller's contract.
-            unsafe {
-                if !address.is_null() {
-                    address.write_unaligned(at);
-                }
-                if !size.is_null() {
-                    size.write_unaligned(bytes);
-                }
+            if let Some(mut address) = address {
+                address.set(at);
+            }
+            if let Some(mut size) = size {
+                size.set(bytes);
             }
             STATUS_SUCCESS
         }
@@ -138,13 +138,12 @@ pub unsafe extern "system" fn rtl_find_message(
     let path = [table, resource::MESSAGE_TABLE_NAME, language & 0xFFFF];
     let (mut data, mut at, mut size) = (0, 0, 0);
     // SAFETY: the path and the out-parameters are ours; the module is the caller's.
-    let status = unsafe {
-        let status = ldr_find_resource_u(module, path.as_ptr(), 3, &mut data);
-        if status != STATUS_SUCCESS {
-            return status;
-        }
-        ldr_access_resource(module, data, &mut at, &mut size)
-    };
+    let status = unsafe { ldr_find_resource_u(module, path.as_ptr(), 3, &raw mut data) };
+    if status != STATUS_SUCCESS {
+        return status;
+    }
+    // SAFETY: as above.
+    let status = unsafe { ldr_access_resource(module, data, &raw mut at, &raw mut size) };
     if status != STATUS_SUCCESS {
         return status;
     }
@@ -187,7 +186,7 @@ pub unsafe extern "system" fn rtl_format_message(
 ) -> u32 {
     let mut units = 0;
     // SAFETY: the caller's string, read to its NUL.
-    while unsafe { format.add(units).read_unaligned() } != 0 {
+    while unsafe { format.wrapping_add(units).read_unaligned() } != 0 {
         units += 1;
     }
     // SAFETY: as above.
@@ -197,7 +196,7 @@ pub unsafe extern "system" fn rtl_format_message(
             arguments
         } else {
             // SAFETY: a va_list's address: the list is a pointer to the first argument.
-            unsafe { (arguments as *const *const usize).read_unaligned() }
+            unsafe { arguments.cast::<*const usize>().read_unaligned() }
         },
         ansi: ansi as u8 != 0,
     });

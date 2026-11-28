@@ -88,7 +88,7 @@ pub fn loader_lock() -> &'static CriticalSection {
 pub fn heaps() -> Process {
     Process {
         list: sys::heap_list(),
-        lock: &HEAP_LIST_LOCK,
+        lock: &raw const HEAP_LIST_LOCK,
     }
 }
 
