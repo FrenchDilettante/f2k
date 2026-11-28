@@ -12,13 +12,34 @@
 //!  - retirement drains in order, clears the inserted state *before* the call (so a routine may
 //!    re-enqueue itself), and clears the active/requested flags only once the queue empties.
 //!
-//! The queue is high-level state: interrupt service routines insert into it, so it is touched only
-//! with every interrupt masked, through the processor control region's cell
-//! ([`crate::pcr::Pcr::dpc_queue`]). Retirement detaches each entry inside that borrow, ends the
-//! borrow, and calls the routine at the dispatch level with the dispatch token. The queue's depth
-//! is published beside the cell as each borrow ends, for the readers that hold no token: the
-//! interrupt exit's test for work and the idle loop's (Windows 2000 reads DpcQueueDepth unlocked
-//! the same way).
+//! # Locking (KPRCB's DpcLock)
+//!
+//! Each processor has its own queue ([`crate::pcr::Pcr::dpc_queue`]), a high-level cell, as
+//! Windows 2000 keeps a DPC list per processor control block: interrupt service routines insert
+//! into it, so it is touched only with every interrupt masked. The cell's spin lock is the queue's
+//! DpcLock: a borrow raises to the high level (masking the processor's own interrupts) and takes
+//! the lock (keeping out other processors). Insertion, removal and each step of a retire pass are
+//! one borrow each. Retirement detaches each entry inside a borrow, ends it, and calls the routine
+//! at the dispatch level with the dispatch token, holding no lock.
+//!
+//! A queued DPC records which queue holds it (KDPC's Lock field, XP's DpcData): null while it is on
+//! none. The insert that claims it sets the record (a compare-exchange from null, so two
+//! processors inserting the same DPC into their own queues cannot both claim it), and the removal
+//! or the retire step that detaches it clears it, each under that queue's lock. A removal from any
+//! processor ([`remove_at`], KeRemoveQueueDpc) therefore locks the queue the record names, then
+//! checks the record again under that lock before it unlinks.
+//!
+//! The queue's depth is published beside the cell as each borrow ends, for the readers that hold
+//! no token and take no lock: the interrupt exit's test for work and the idle loop's (Windows 2000
+//! reads DpcQueueDepth unlocked the same way). A stale read only raises for nothing or leaves the
+//! work to the next test.
+//!
+//! Today every insert goes to the running processor's own queue. Phase 4 adds targeted DPCs
+//! (KeSetTargetProcessorDpc): an insert into another processor's queue, under that queue's lock as
+//! here, whose dispatch request becomes an inter-processor interrupt to the target rather than the
+//! local request flag; the published depth the target reads unlocked is then followed by that
+//! interrupt. A DPC re-inserted while its routine runs may then run again on another processor at
+//! the same time, as on Windows 2000: its routine must allow for it.
 //!
 //! A DPC is an intrusive list member: the queue links through the Dpc itself, so nothing is
 //! allocated and the same object can be re-enqueued for its whole life. The links are `Cell`s of
@@ -26,7 +47,8 @@
 //! surgery needs no pointers.
 
 use core::cell::Cell;
-use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use core::ptr;
+use core::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 
 use crate::level::{Above, At, Dispatch, High, Level, LevelCell};
 use crate::pcr::pcr;
@@ -57,15 +79,20 @@ pub struct Dpc {
     prev: Cell<Option<&'static Dpc>>,
     argument1: Cell<usize>,
     argument2: Cell<usize>,
-    /// Single-flight mark: set at insertion, cleared before the call (or on removal). A second
-    /// insert of a queued DPC is a no-op.
-    queued: AtomicBool,
+    /// The queue holding the DPC, null while it is on none (KDPC's Lock): the single-flight mark.
+    /// Claimed from null at insertion, cleared before the call (or on removal), each under the
+    /// lock of the queue it names. A second insert of a queued DPC is a no-op. Only
+    /// `&'static ProcessorQueue`s are stored.
+    queue: AtomicPtr<ProcessorQueue>,
 }
 
-// SAFETY: one processor. The `Cell`s are read and written only by `DpcQueue`'s methods, which run
-// inside the high-level borrow of the queue (interrupts masked), on the one queue the DPC is on
-// (the `queued` flag keeps it on at most one): no two executions touch them at once. The routine,
-// context and importance never change after construction.
+// SAFETY: the `Cell`s are read and written only by `DpcQueue`'s methods, inside a borrow of the
+// queue the `queue` record names, which holds that queue's spin lock with the processor's
+// interrupts masked: the claim that sets the record is made under that lock, and every later touch
+// until the clear is made under it too, so no two processors, and no interrupt on the holder's own,
+// touch them at once. A clear is a release store made after the last touch, and the next claim (on
+// any processor, under any queue's lock) an acquire exchange, so the next holder's touches come
+// after it. The routine, context and importance never change after construction.
 unsafe impl Sync for Dpc {}
 
 impl Dpc {
@@ -79,7 +106,7 @@ impl Dpc {
             prev: Cell::new(None),
             argument1: Cell::new(0),
             argument2: Cell::new(0),
-            queued: AtomicBool::new(false),
+            queue: AtomicPtr::new(ptr::null_mut()),
         }
     }
 
@@ -88,13 +115,22 @@ impl Dpc {
         Self { importance, ..self }
     }
 
-    /// Whether the DPC is queued now.
+    /// Whether the DPC is queued now: a snapshot.
     pub fn is_queued(&self) -> bool {
-        self.queued.load(Ordering::SeqCst)
+        self.home().is_some()
+    }
+
+    /// The queue holding the DPC, if any: a snapshot, which only that queue's lock confirms.
+    fn home(&self) -> Option<&'static ProcessorQueue> {
+        let queue = self.queue.load(Ordering::Acquire);
+        // SAFETY: the record holds null or a queue an insert stored, which took it as
+        // `&'static ProcessorQueue`: valid and shared for the kernel's lifetime.
+        unsafe { queue.cast_const().as_ref() }
     }
 }
 
-/// The DPC queue: one processor's deferred work.
+/// The DPC list of a processor's queue (KPRCB's DpcListHead and its counters), reached under the
+/// queue's lock (see [`ProcessorQueue`]).
 pub struct DpcQueue {
     /// The first and last queued DPCs.
     head: Option<&'static Dpc>,
@@ -181,10 +217,23 @@ impl DpcQueue {
         self.request_rate
     }
 
-    /// Enqueue `dpc` with the given arguments. Returns whether it was queued: an already-queued DPC
-    /// is left alone (its first insertion's arguments stand).
-    pub fn insert(&mut self, dpc: &'static Dpc, argument1: usize, argument2: usize) -> bool {
-        if dpc.queued.swap(true, Ordering::SeqCst) {
+    /// Enqueue `dpc` with the given arguments on this list, which is `home`'s. Returns whether it
+    /// was queued: an already-queued DPC (on this queue or another) is left alone (its first
+    /// insertion's arguments stand).
+    fn insert(
+        &mut self,
+        home: &'static ProcessorQueue,
+        dpc: &'static Dpc,
+        argument1: usize,
+        argument2: usize,
+    ) -> bool {
+        let claim = dpc.queue.compare_exchange(
+            ptr::null_mut(),
+            ptr::from_ref(home).cast_mut(),
+            Ordering::Acquire,
+            Ordering::Relaxed,
+        );
+        if claim.is_err() {
             // Already queued: no operation performed.
             return false;
         }
@@ -211,14 +260,16 @@ impl DpcQueue {
         true
     }
 
-    /// Dequeue `dpc` if it is queued (on this queue). Returns whether it was.
-    pub fn remove(&mut self, dpc: &Dpc) -> bool {
-        if !dpc.queued.load(Ordering::SeqCst) {
+    /// Dequeue `dpc` if it is queued on this list, which is `home`'s. Returns whether it was.
+    fn remove(&mut self, home: &ProcessorQueue, dpc: &Dpc) -> bool {
+        // Under `home`'s lock the record can name `home` only by an insert into this list, and
+        // only this lock's holder clears it.
+        if !ptr::eq(dpc.queue.load(Ordering::Acquire), home) {
             return false;
         }
         self.depth -= 1;
         self.unlink(dpc);
-        dpc.queued.store(false, Ordering::SeqCst);
+        dpc.queue.store(ptr::null_mut(), Ordering::Release);
         true
     }
 
@@ -245,20 +296,24 @@ impl DpcQueue {
     fn next_call(&mut self) -> Option<Call> {
         let Some(dpc) = self.head else {
             // Only now, with the list empty, clear the drain state. The queue is borrowed with
-            // every interrupt masked, so no enqueue can land between the test and the clear.
+            // every interrupt masked and its lock held, so no enqueue can land between the test
+            // and the clear.
             self.routine_active = false;
             self.interrupt_requested = false;
             return None;
         };
         self.unlink(dpc);
-        // Clear the inserted state BEFORE the call, so the routine may re-enqueue this very DPC.
-        dpc.queued.store(false, Ordering::SeqCst);
         self.depth -= 1;
-        Some(Call {
+        let call = Call {
             dpc,
             argument1: dpc.argument1.get(),
             argument2: dpc.argument2.get(),
-        })
+        };
+        // Clear the inserted state BEFORE the call, so the routine may re-enqueue this very DPC;
+        // after the arguments' read, so an insert the clear lets in elsewhere cannot overwrite
+        // them under it.
+        dpc.queue.store(ptr::null_mut(), Ordering::Release);
+        Some(call)
     }
 
     // --- The intrusive list -----------------------------------------------------------------
@@ -302,14 +357,15 @@ impl DpcQueue {
     }
 }
 
-/// A processor's DPC queue as its control region holds it: the queue, a high-level cell, and its
-/// depth published for readers that hold no token (KPRCB's DpcListHead and DpcQueueDepth).
+/// A processor's DPC queue as its control region holds it: the list, a high-level cell whose spin
+/// lock is the queue's DpcLock, and its depth published for readers that hold no token (KPRCB's
+/// DpcListHead, DpcLock and DpcQueueDepth).
 pub struct ProcessorQueue {
     queue: LevelCell<High, DpcQueue>,
-    /// The queue's depth as the last borrow left it. Written only inside a borrow (with every
-    /// interrupt masked), read anywhere: a reader that sees work which a nested interrupt's drain
-    /// has since retired only raises for nothing, and an insert publishes before the interrupt
-    /// that made it can exit.
+    /// The queue's depth as the last borrow left it. Written only inside a borrow (interrupts
+    /// masked, the lock held), read anywhere: a reader that sees work which a nested interrupt's
+    /// drain has since retired only raises for nothing, and an insert publishes before the
+    /// interrupt that made it can exit.
     depth: AtomicI32,
 }
 
@@ -322,19 +378,31 @@ impl ProcessorQueue {
         }
     }
 
-    /// Run `f` on the queue, for as long as the high token is lent; the depth it leaves is
-    /// published as the borrow ends.
+    /// Run `f` on the queue under its lock, for as long as the high token is lent; the depth it
+    /// leaves is published as the borrow ends, before the lock is freed.
     pub fn with<R>(&self, high: &mut At<High>, f: impl FnOnce(&mut DpcQueue) -> R) -> R {
         let mut queue = self.queue.get(high);
         let result = f(&mut queue);
-        self.depth.store(queue.depth(), Ordering::SeqCst);
+        self.depth.store(queue.depth(), Ordering::Release);
         result
+    }
+
+    /// Enqueue `dpc` on this queue (KeInsertQueueDpc; see [`DpcQueue::insert`]) under its lock.
+    /// Returns whether it was queued.
+    pub fn insert(
+        &'static self,
+        high: &mut At<High>,
+        dpc: &'static Dpc,
+        argument1: usize,
+        argument2: usize,
+    ) -> bool {
+        self.with(high, |queue| queue.insert(self, dpc, argument1, argument2))
     }
 
     /// Whether the published depth shows work: the test a retirement entry makes before it raises,
     /// with no token and nothing masked.
     pub fn has_pending(&self) -> bool {
-        self.depth.load(Ordering::SeqCst) != 0
+        self.depth.load(Ordering::Acquire) != 0
     }
 }
 
@@ -367,9 +435,24 @@ pub fn enqueue_at<L: Level>(
 where
     High: Above<L>,
 {
-    pcr().dpc_queue.with(&mut at.raise::<High>(), |queue| {
-        queue.insert(dpc, argument1, argument2)
-    })
+    pcr()
+        .dpc_queue
+        .insert(&mut at.raise::<High>(), dpc, argument1, argument2)
+}
+
+/// Dequeue a DPC from whichever queue holds it (KeRemoveQueueDpc), from code that holds a level
+/// token: raised to the high level, under the lock of the queue its record names, checked again
+/// there. Returns whether it was queued.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn remove_at<L: Level>(at: &mut At<L>, dpc: &Dpc) -> bool
+where
+    High: Above<L>,
+{
+    let mut high = at.raise::<High>();
+    let Some(home) = dpc.home() else {
+        return false;
+    };
+    home.with(&mut high, |queue| queue.remove(home, dpc))
 }
 
 /// Drain the processor's queue at the dispatch level: the shared body of the retirement entries —
@@ -411,8 +494,13 @@ mod tests {
     }
 
     /// Insert through the bridge, as code without a token would.
-    fn insert(queue: &ProcessorQueue, dpc: &'static Dpc, argument1: usize) -> bool {
-        raised::<High, _>(|high| queue.with(high, |queue| queue.insert(dpc, argument1, 0)))
+    fn insert(queue: &'static ProcessorQueue, dpc: &'static Dpc, argument1: usize) -> bool {
+        raised::<High, _>(|high| queue.insert(high, dpc, argument1, 0))
+    }
+
+    /// Remove through the bridge, from whichever queue holds the DPC.
+    fn remove(dpc: &Dpc) -> bool {
+        raised::<Dispatch, _>(|dispatch| remove_at(dispatch, dpc))
     }
 
     /// Read the queue through the bridge.
@@ -535,14 +623,14 @@ mod tests {
         let queue = bound_queue(4, 0);
         let [first, middle, last] = [recording_dpc(), recording_dpc(), recording_dpc()];
 
-        assert!(!inspect(queue, |q| q.remove(middle))); // idle
+        assert!(!remove(middle)); // idle
 
         assert!(insert(queue, first, 1));
         assert!(insert(queue, middle, 2));
         assert!(insert(queue, last, 3));
-        assert!(inspect(queue, |q| q.remove(middle)));
-        assert!(!inspect(queue, |q| q.remove(middle))); // already removed
-        assert!(inspect(queue, |q| q.remove(last)));
+        assert!(remove(middle));
+        assert!(!remove(middle)); // already removed
+        assert!(remove(last));
         assert_eq!(inspect(queue, |q| q.depth()), 1);
 
         retire_from_passive(queue);
@@ -552,7 +640,7 @@ mod tests {
 
         // The list mended itself each time: the head alone is left, and goes too.
         assert!(insert(queue, first, 4));
-        assert!(inspect(queue, |q| q.remove(first)));
+        assert!(remove(first));
         assert!(inspect(queue, |q| q.is_empty() && q.tail.is_none()));
     }
 
@@ -660,12 +748,11 @@ mod tests {
     fn chained(dispatch: &mut At<Dispatch>, _dpc: &Dpc, _context: usize, _: usize, _: usize) {
         let queue = QUEUE.with(Cell::get).unwrap();
         let follow = recording_dpc_at(Importance::Low);
-        queue.with(&mut dispatch.raise::<High>(), |queue| {
-            assert!(queue.insert(follow, 7, 0));
-            // Mid-drain: no NEW dispatch request is issued (the first DPC's request is still
-            // outstanding, which is exactly why the gate stays closed).
-            assert_eq!(queue.dispatch_requests(), 1);
-        });
+        let mut high = dispatch.raise::<High>();
+        assert!(queue.insert(&mut high, follow, 7, 0));
+        // Mid-drain: no NEW dispatch request is issued (the first DPC's request is still
+        // outstanding, which is exactly why the gate stays closed).
+        assert_eq!(queue.with(&mut high, |queue| queue.dispatch_requests()), 1);
     }
 
     /// Both retirement entries drain without double-draining: after the first drain the queue is
@@ -761,11 +848,57 @@ mod tests {
         assert!(insert(queue, first, 1));
         assert!(insert(queue, second, 2));
         assert!(queue.has_pending());
-        assert!(inspect(queue, |q| q.remove(first)));
+        assert!(remove(first));
         assert!(queue.has_pending(), "one left");
         retire_from_passive(queue);
         assert!(!queue.has_pending());
         assert_eq!(calls().len(), 1);
+    }
+
+    /// A DPC records the queue holding it: an insert into a second queue while it is queued on a
+    /// first is refused there, a removal finds it on the first, and once off it may go on the
+    /// second.
+    #[test]
+    fn a_queued_dpc_is_on_one_queue_and_removed_from_that_one() {
+        let (first, second) = (queue(4, 0), queue(4, 0));
+        let dpc = recording_dpc();
+        assert!(insert(first, dpc, 1));
+        assert!(!insert(second, dpc, 2), "already queued elsewhere");
+        assert_eq!(inspect(second, |q| q.depth()), 0);
+        assert!(ptr::eq(dpc.home().unwrap(), first));
+
+        assert!(remove(dpc));
+        assert!(!dpc.is_queued());
+        assert!(inspect(first, |q| q.is_empty() && q.depth() == 0));
+        assert!(!first.has_pending());
+
+        assert!(insert(second, dpc, 3));
+        assert!(ptr::eq(dpc.home().unwrap(), second));
+        assert!(inspect(second, |q| q
+            .head
+            .is_some_and(|head| ptr::eq(head, dpc))));
+    }
+
+    /// Two processors (host threads, each with its own control region) race one DPC: one inserts
+    /// it into its queue over and over, the other removes it from whichever queue holds it, through
+    /// the queue's lock. Every successful insert is matched by a successful removal or by the DPC
+    /// still queued at the end, and the list agrees with the record.
+    #[test]
+    fn an_insert_and_a_remove_on_two_processors_keep_the_queue_whole() {
+        const ROUNDS: usize = if cfg!(miri) { 50 } else { 5_000 };
+        let home = queue(1_000_000, 0);
+        let dpc = recording_dpc();
+        let (inserted, removed) = std::thread::scope(|scope| {
+            let inserter = scope.spawn(|| (0..ROUNDS).filter(|_| insert(home, dpc, 0)).count());
+            let remover = scope.spawn(|| (0..ROUNDS).filter(|_| remove(dpc)).count());
+            (inserter.join().unwrap(), remover.join().unwrap())
+        });
+        let queued = usize::from(dpc.is_queued());
+        assert_eq!(inserted, removed + queued);
+        assert_eq!(
+            inspect(home, |q| (q.depth(), q.head.is_some(), q.tail.is_some())),
+            (queued as i32, queued == 1, queued == 1)
+        );
     }
 
     /// The request-rate average folds the enqueue-count history.

@@ -18,9 +18,10 @@
 pub mod clock;
 pub mod dpc;
 pub mod irql;
+mod object;
 #[cfg(all(target_arch = "x86", feature = "irq-smoke"))]
 mod smoke;
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, Ordering};
 
 #[cfg(all(target_arch = "x86", feature = "irq-smoke"))]
 pub use smoke::run as smoke;
@@ -29,8 +30,14 @@ mod nest_smoke;
 #[cfg(all(target_arch = "x86", feature = "nest-smoke"))]
 pub use nest_smoke::run as nest_smoke;
 
+#[cfg(test)]
+pub use self::object::initialize;
+pub use self::object::InterruptObject;
+#[cfg(test)]
+use self::object::Service;
 use crate::interrupt::irql::{Irql, OldIrql, HIGH, SYNCH};
-use crate::level::{At, Clock, Ide, Keyboard, Level};
+#[cfg(target_arch = "x86")]
+use crate::level::{At, Clock};
 use crate::pcr::pcr;
 
 /// First hardware vector (the platform's band; IRQ 0).
@@ -87,218 +94,6 @@ pub trait Controller {
     fn is_enabled(&mut self, vector: u8) -> bool;
     /// Whether no interrupt is left half-served on the chip.
     fn in_service_clear(&mut self) -> bool;
-}
-
-/// An interrupt service that takes no level token: `(object, service_context)`. The return value
-/// reports the interrupt handled; a shared vector runs every object's service regardless. The
-/// kernel's own interrupts are all typed; the host tests' objects, at levels of their own, use
-/// this.
-pub type InterruptService = fn(&InterruptObject, usize) -> bool;
-
-/// An interrupt service at level `L`, handed that level's token: `(at, service_context)`.
-pub type TypedService<L> = fn(&mut At<L>, usize) -> bool;
-
-/// An interrupt service at the clock level.
-pub type ClockService = TypedService<Clock>;
-
-/// An interrupt service at the keyboard's level.
-pub type KeyboardService = TypedService<Keyboard>;
-
-/// An interrupt service at the IDE disk's level.
-pub type IdeService = TypedService<Ide>;
-
-/// What an object's claim runs. A service that takes a level token is typed by its level, so the
-/// token it is handed is the one the claim raised to.
-#[derive(Clone, Copy)]
-enum Service {
-    /// A service that takes no token.
-    Untyped(InterruptService),
-    /// A clock-level service.
-    Clock(ClockService),
-    /// A keyboard-level service.
-    Keyboard(KeyboardService),
-    /// An IDE-level service.
-    Ide(IdeService),
-}
-
-/// One connected (or connectable) interrupt.
-pub struct InterruptObject {
-    service: Service,
-    service_context: usize,
-    vector: u8,
-    level: Irql,
-    synchronize_level: Irql,
-    shareable: bool,
-    level_triggered: bool,
-    /// Set and cleared by connect and disconnect, raised to the synchronize level.
-    connected: AtomicBool,
-    /// The exclusion lock synchronize runs under.
-    lock: AtomicBool,
-}
-
-impl InterruptObject {
-    /// A zeroed object; call [`initialize`] before use.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const fn zeroed() -> Self {
-        Self {
-            service: Service::Untyped(never_service),
-            service_context: 0,
-            vector: 0,
-            level: Irql(0),
-            synchronize_level: Irql(0),
-            shareable: false,
-            level_triggered: false,
-            connected: AtomicBool::new(false),
-            lock: AtomicBool::new(false),
-        }
-    }
-
-    /// An object whose service runs at the clock level and is handed its token: the service and
-    /// its context, the vector, and the sharing mode. The level and the synchronize level are the
-    /// clock's. The object starts disconnected; validity is checked at connect.
-    pub const fn at_clock(
-        service: ClockService,
-        service_context: usize,
-        vector: u8,
-        level_triggered: bool,
-        shareable: bool,
-    ) -> Self {
-        Self::typed::<Clock>(
-            Service::Clock(service),
-            service_context,
-            vector,
-            level_triggered,
-            shareable,
-        )
-    }
-
-    /// An object whose service runs at the keyboard's level and is handed its token (see
-    /// [`InterruptObject::at_clock`]).
-    pub const fn at_keyboard(
-        service: KeyboardService,
-        service_context: usize,
-        vector: u8,
-        level_triggered: bool,
-        shareable: bool,
-    ) -> Self {
-        Self::typed::<Keyboard>(
-            Service::Keyboard(service),
-            service_context,
-            vector,
-            level_triggered,
-            shareable,
-        )
-    }
-
-    /// An object whose service runs at the IDE disk's level and is handed its token (see
-    /// [`InterruptObject::at_clock`]).
-    pub const fn at_ide(
-        service: IdeService,
-        service_context: usize,
-        vector: u8,
-        level_triggered: bool,
-        shareable: bool,
-    ) -> Self {
-        Self::typed::<Ide>(
-            Service::Ide(service),
-            service_context,
-            vector,
-            level_triggered,
-            shareable,
-        )
-    }
-
-    /// An object served at level `L`, which is both its level and its synchronize level.
-    const fn typed<L: Level>(
-        service: Service,
-        service_context: usize,
-        vector: u8,
-        level_triggered: bool,
-        shareable: bool,
-    ) -> Self {
-        Self {
-            service,
-            service_context,
-            vector,
-            level: L::IRQL,
-            synchronize_level: L::IRQL,
-            shareable,
-            level_triggered,
-            connected: AtomicBool::new(false),
-            lock: AtomicBool::new(false),
-        }
-    }
-
-    /// The vector this object is bound to.
-    pub fn vector(&self) -> u8 {
-        self.vector
-    }
-
-    /// Whether this object is connected.
-    pub fn is_connected(&self) -> bool {
-        self.connected.load(Ordering::SeqCst)
-    }
-
-    /// Run the service, once the claim has raised the processor from `previous` to `claimed`, the
-    /// level of the vector's first object. A typed service is handed its level's token.
-    fn serve(&self, previous: OldIrql, claimed: Irql) {
-        match self.service {
-            Service::Untyped(service) => {
-                service(self, self.service_context);
-            }
-            Service::Clock(service) => serve_at(service, self.service_context, previous, claimed),
-            Service::Keyboard(service) => {
-                serve_at(service, self.service_context, previous, claimed)
-            }
-            Service::Ide(service) => serve_at(service, self.service_context, previous, claimed),
-        }
-    }
-}
-
-/// Run a service typed by its level `L`, handing it the token the claim proves: the claim raised
-/// the processor from `previous` to `claimed`.
-fn serve_at<L: Level>(service: TypedService<L>, context: usize, previous: OldIrql, claimed: Irql) {
-    // A typed service is handed the token the claim proves, so it must have been claimed at its
-    // own level (a shared vector's second object could differ), from below it.
-    assert!(
-        claimed == L::IRQL && previous.level() < claimed,
-        "a typed interrupt service claimed at another level"
-    );
-    // SAFETY: an entry: the claim raised the processor to `L` from below it (both checked just
-    // above), so no other token for `L` is live; the token dies with the call, before the claim's
-    // end lowers.
-    let mut at = unsafe { At::<L>::enter() };
-    service(&mut at, context);
-}
-
-/// A service that can never be called: the zeroed object's placeholder (a connected object always
-/// has a real service).
-fn never_service(_object: &InterruptObject, _context: usize) -> bool {
-    false
-}
-
-/// Fill an interrupt object: the service and its context, the vector and its level, the synchronize
-/// level, and the sharing mode. The object starts disconnected. Validity is checked at connect.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn initialize(
-    object: &mut InterruptObject,
-    service: InterruptService,
-    service_context: usize,
-    vector: u8,
-    level: Irql,
-    synchronize_level: Irql,
-    level_triggered: bool,
-    shareable: bool,
-) {
-    object.service = Service::Untyped(service);
-    object.service_context = service_context;
-    object.vector = vector;
-    object.level = level;
-    object.synchronize_level = synchronize_level;
-    object.level_triggered = level_triggered;
-    object.shareable = shareable;
-    object.connected = AtomicBool::new(false);
-    object.lock = AtomicBool::new(false);
 }
 
 /// What occupies a vector: nothing, one object, or a shared pair.
@@ -501,8 +296,8 @@ impl VectorTable {
         was_connected
     }
 
-    /// Run `routine` with the object's service excluded: raised to the synchronize level, under the
-    /// object's lock, lowered back after. Returns the routine's result.
+    /// Run `routine` with the object's service excluded (KeSynchronizeExecution; see
+    /// [`InterruptObject::synchronize`]). Returns the routine's result.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn synchronize_execution(
         &self,
@@ -510,16 +305,7 @@ impl VectorTable {
         routine: fn(usize) -> bool,
         context: usize,
     ) -> bool {
-        // Raise first, then take the lock: the level is what keeps the service out; the lock is
-        // what keeps other synchronizers out.
-        let previous = pcr().raise(object.synchronize_level);
-        while object.lock.swap(true, Ordering::SeqCst) {
-            core::hint::spin_loop();
-        }
-        let result = routine(context);
-        object.lock.store(false, Ordering::SeqCst);
-        pcr().lower(previous);
-        result
+        object.synchronize(routine, context)
     }
 
     /// The table's audit: no vector may be enabled without a connected object, and no interrupt may
@@ -740,15 +526,15 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::interrupt::irql::IrqlState;
+    use crate::level::{At, Clock, Ide, Keyboard, Level};
 
-    /// A fake controller: per-line enable/in-service bits, a level state, and a log of the
-    /// claim/end/enable/disable calls.
+    /// A fake controller: per-line enable/in-service bits, and a log of the
+    /// claim/end/enable/disable calls. It claims through the processor's own ledger, as the
+    /// kernel's does, so a service runs at the level its object's lock wants.
     struct FakeController {
         enabled: [bool; VECTOR_COUNT],
         in_service: [bool; VECTOR_COUNT],
         fail_enable_for: Option<u8>,
-        irql: IrqlState,
         claims: RefCell<Vec<(u8, Irql)>>,
         ends: RefCell<Vec<(Irql, u8)>>,
         enables: RefCell<Vec<u8>>,
@@ -761,7 +547,6 @@ mod tests {
                 enabled: [false; VECTOR_COUNT],
                 in_service: [false; VECTOR_COUNT],
                 fail_enable_for: None,
-                irql: IrqlState::new(),
                 claims: RefCell::new(Vec::new()),
                 ends: RefCell::new(Vec::new()),
                 enables: RefCell::new(Vec::new()),
@@ -785,15 +570,14 @@ mod tests {
         fn claim(&mut self, vector: u8, level: Irql) -> Claim {
             self.claims.borrow_mut().push((vector, level));
             if self.in_service[(vector - FIRST_VECTOR) as usize] {
-                Claim::Accepted(self.irql.raise(level))
+                Claim::Accepted(pcr().raise(level))
             } else {
                 Claim::Spurious
             }
         }
 
         fn end(&mut self, previous: OldIrql, vector: u8) {
-            self.complete(vector);
-            self.irql.lower(previous);
+            pcr().end_claim(previous, || self.complete(vector));
             self.ends.borrow_mut().push((previous.level(), vector));
         }
 
@@ -890,7 +674,7 @@ mod tests {
         assert!(object.level_triggered);
         assert!(object.shareable);
         assert!(!object.is_connected());
-        assert!(!object.lock.load(Ordering::SeqCst));
+        assert!(!object.lock.is_held());
         // The service is the one that was installed, untyped (it takes no level token): called,
         // it is the recorder that logs, with the object's context.
         let Service::Untyped(service) = object.service else {
@@ -1110,7 +894,7 @@ mod tests {
         assert!(matches!(outcome, Outcome::Served));
         assert_eq!(controller.ends.borrow().len(), 1);
         assert_eq!(SERVICE_CALLS.with(|c| c.borrow().len()), 1);
-        assert_eq!(controller.irql.current(), crate::interrupt::irql::PASSIVE);
+        assert_eq!(pcr().current(), crate::interrupt::irql::PASSIVE);
         assert!(controller.in_service_clear());
 
         // A spurious interrupt: nothing in service, nothing claimed beyond the probe, nothing
@@ -1120,7 +904,7 @@ mod tests {
         assert!(matches!(outcome, Outcome::Spurious));
         assert_eq!(controller.ends.borrow().len(), 1, "no new end");
         assert_eq!(SERVICE_CALLS.with(|c| c.borrow().len()), 0);
-        assert_eq!(controller.irql.current(), crate::interrupt::irql::PASSIVE);
+        assert_eq!(pcr().current(), crate::interrupt::irql::PASSIVE);
 
         // A real interrupt on an unconnected vector: ended properly, but reported as the kernel bug
         // it is.
@@ -1182,7 +966,7 @@ mod tests {
     fn sync_routine(_context: usize) -> bool {
         // The thread-locals hold the raw pointers the probe reads.
         let level = crate::pcr::pcr().current();
-        let locked = SYNC_OBJECT.with(|o| unsafe { (*(*o.borrow())).lock.load(Ordering::SeqCst) });
+        let locked = SYNC_OBJECT.with(|o| unsafe { (*(*o.borrow())).lock.is_held_here() });
         SYNC_PROBE.with(|p| unsafe {
             let probe = &mut *(*p.borrow());
             *probe.level.borrow_mut() = Some(level);
@@ -1219,10 +1003,7 @@ mod tests {
             crate::interrupt::irql::PASSIVE,
             "lowered after"
         );
-        assert!(
-            !object.lock.load(Ordering::SeqCst),
-            "the lock is released after"
-        );
+        assert!(!object.lock.is_held(), "the lock is released after");
     }
 
     /// A controller that claims through the processor's own ledger, as the kernel's does.

@@ -75,7 +75,7 @@ impl OldIrql {
     }
 }
 
-/// One CPU's level slot and interrupt-flag discipline.
+/// A processor's level slot and interrupt-flag discipline.
 ///
 /// A raise/lower pair is a save/restore: raising masks interrupts, returns the level and the flag
 /// state it found, and re-enables only below the hardware floor; lowering restores the returned

@@ -6,7 +6,8 @@
 //! what level tokens are built on, so it cannot be a level cell itself: it is reached only through
 //! the operations here, each of which masks interrupts before it touches the ledger. The DPC queue
 //! is a cell at the high level, as Windows 2000 keeps its DPC list (interrupt service routines
-//! insert into it), with its depth published for the readers that hold no token. The processor's
+//! insert into it), whose spin lock is the queue's DpcLock, with its depth published for the
+//! readers that hold no token. The processor's
 //! threads — the current, next and idle threads, the running thread's quantum and the quantum-end
 //! request — are the dispatcher's per-processor slots ([`ThreadSlots`]), which the clock interrupt
 //! reaches without the dispatcher.
@@ -29,7 +30,8 @@ use crate::interrupt::dpc::ProcessorQueue;
 use crate::interrupt::irql::{Irql, IrqlState, OldIrql, DISPATCH};
 use crate::sched::processor::ThreadSlots;
 
-/// One processor's control region.
+/// A processor's control region: each processor has its own, reached through [`pcr`] (on the
+/// target, the region FS addresses once each processor has one).
 pub struct Pcr {
     /// The level ledger. Private: every operation below masks interrupts before it reaches it.
     ledger: UnsafeCell<IrqlState>,
@@ -43,11 +45,15 @@ pub struct Pcr {
     pub tables: ProcessorTables,
 }
 
-// SAFETY: one processor. The ledger is reached only through the operations below, which mask
-// interrupts first and never hold the reference across an instruction that takes one, so no
-// interrupt handler's operation can land inside another's; the DPC queue, the thread slots and the
-// processor's tables are `Sync` on their own terms (a level cell, atomics, and the tables' one
-// build).
+// SAFETY: per processor. The ledger is reached only by its own processor, through `pcr` (never
+// another processor's region), and only through the operations below, which mask interrupts first
+// and never hold the reference across an instruction that takes one, so no interrupt handler's
+// operation can land inside another's. What another processor may reach is `Sync` on its own
+// terms: the DPC queue under its spin lock (the DPC's record names the queue a cross-processor
+// removal locks), the thread slots through their atomics, and the tables through their one build.
+// Phase 4's cross-processor reach goes through those same three: targeted DPCs insert into another
+// processor's queue under its lock, and inter-processor interrupts ask the target to read its own
+// slots; nothing reaches another processor's ledger.
 unsafe impl Sync for Pcr {}
 
 /// The boot processor's control region. Named directly only by the context switch's assembly,

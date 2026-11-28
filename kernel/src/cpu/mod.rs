@@ -34,11 +34,14 @@ pub struct ProcessorTables {
     built: AtomicBool,
 }
 
-// SAFETY: Rust reaches the tables' contents only through `build`, which hands out the one set of
-// references, once, at boot, before the tables are loaded; afterwards only the processor and the
-// context switch's assembly write them (one processor, interrupts masked for the switch's stores),
-// and Rust reads them only through their raw addresses; its one later store, the ring-0 stack, is
-// made at the dispatch level, as the switch's is.
+// SAFETY: per processor: each processor's tables are written only by that processor. Rust reaches
+// the contents only through `build`, which hands out the one set of references, once, before the
+// tables are loaded (on the boot processor today; phase 4 builds each processor's set on that
+// processor, before it loads them); afterwards only the processor itself and the context switch's
+// assembly running on it write them (interrupts masked for the switch's stores), and Rust reads
+// them only through their raw addresses; its one later store, the ring-0 stack, is made by the
+// running processor into its own tables at the dispatch level, as the switch's is. No other
+// processor writes them.
 unsafe impl Sync for ProcessorTables {}
 
 /// The tables, handed out once to be built.

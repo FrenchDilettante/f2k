@@ -495,26 +495,35 @@ mod tests {
     /// queue.
     #[test]
     fn full_ticks_fold_the_request_rate() {
-        use crate::interrupt::dpc::DpcQueue;
-        use crate::level::{At, Dispatch};
+        use crate::interrupt::dpc::{DpcQueue, ProcessorQueue};
+        use crate::level::{raised, At, Dispatch, High};
 
         fn noop(_: &mut At<Dispatch>, _: &Dpc, _: usize, _: usize, _: usize) {}
         let mut clock = Clock::new();
         clock.set_time_increment(INTERVAL_100NS, FINEST_100NS);
-        let mut queue = DpcQueue::new(4, 0);
+        let queue: &'static ProcessorQueue = Box::leak(Box::new(ProcessorQueue::new(4, 0)));
+        let with = |f: fn(&mut DpcQueue) -> i32| raised::<High, _>(|high| queue.with(high, f));
 
         // Four distinct deferred works (single flight refuses a re-insert), then four full ticks
         // account for them, as the service does on each.
         for _ in 0..4 {
-            assert!(queue.insert(Box::leak(Box::new(Dpc::new(noop, 0))), 0, 0));
+            let dpc = Box::leak(Box::new(Dpc::new(noop, 0)));
+            assert!(raised::<High, _>(|high| queue.insert(high, dpc, 0, 0)));
         }
-        assert_eq!(queue.depth(), 4);
+        assert_eq!(with(|queue| queue.depth()), 4);
         for expected in [2i32, 1, 0, 0] {
             assert_eq!(clock.tick(), Tick::Full);
-            queue.update_request_rate();
-            assert_eq!(queue.request_rate(), expected);
+            let rate = with(|queue| {
+                queue.update_request_rate();
+                queue.request_rate()
+            });
+            assert_eq!(rate, expected);
         }
-        assert_eq!(queue.depth(), 4, "accounting does not drain the queue");
+        assert_eq!(
+            with(|queue| queue.depth()),
+            4,
+            "accounting does not drain the queue"
+        );
     }
 
     /// The captured constants: the interval a real machine of this family reports, and the finest

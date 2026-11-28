@@ -659,7 +659,7 @@ mod tests {
         use core::cell::Cell;
 
         use crate::interrupt::dpc::{retire, Dpc, ProcessorQueue};
-        use crate::interrupt::irql::{Irql, IrqlState, OldIrql, IDE, PASSIVE};
+        use crate::interrupt::irql::{Irql, OldIrql, IDE, PASSIVE};
         use crate::interrupt::{
             initialize,
             service_interrupt,
@@ -676,11 +676,11 @@ mod tests {
         use crate::sched::thread::ThreadState;
         use crate::sched::wait::{ClockStamp, WaitDisposition, WaitMode, WaitReason};
 
-        /// A controller whose line is in service once the test acknowledges it. Its level is
-        /// published in a cell of its own, for the service routine to read while the interrupt
-        /// core holds the controller borrowed.
+        /// A controller whose line is in service once the test acknowledges it. It claims through
+        /// the processor's ledger, as the kernel's does; the level it leaves is published in a
+        /// cell of its own, for the service routine to read while the interrupt core holds the
+        /// controller borrowed.
         struct Line {
-            irql: IrqlState,
             level: &'static Cell<Irql>,
             in_service: bool,
             ended: u32,
@@ -688,8 +688,8 @@ mod tests {
         impl Controller for Line {
             fn claim(&mut self, _vector: u8, level: Irql) -> Claim {
                 if self.in_service {
-                    let previous = self.irql.raise(level);
-                    self.level.set(self.irql.current());
+                    let previous = crate::pcr::pcr().raise(level);
+                    self.level.set(crate::pcr::pcr().current());
                     Claim::Accepted(previous)
                 } else {
                     Claim::Spurious
@@ -697,8 +697,8 @@ mod tests {
             }
 
             fn end(&mut self, previous: OldIrql, _vector: u8) {
-                self.irql.lower(previous);
-                self.level.set(self.irql.current());
+                crate::pcr::pcr().end_claim(previous, || ());
+                self.level.set(crate::pcr::pcr().current());
                 self.in_service = false;
                 self.ended += 1;
             }
@@ -733,11 +733,7 @@ mod tests {
             let harness = unsafe { &mut *(context as *mut Harness) };
             harness.level_seen = Some(harness.level.get());
             if harness.latch.service(&mut harness.sim, PRIMARY_BASE) {
-                raised::<High, _>(|high| {
-                    harness
-                        .queue
-                        .with(high, |queue| queue.insert(harness.dpc, 0, 0))
-                });
+                raised::<High, _>(|high| harness.queue.insert(high, harness.dpc, 0, 0));
             }
             true
         }
@@ -781,7 +777,6 @@ mod tests {
         // The device side: a command in flight, its data ready and INTRQ asserted.
         let level = Box::leak(Box::new(Cell::new(PASSIVE)));
         let mut line = Box::new(Line {
-            irql: IrqlState::new(),
             level,
             in_service: false,
             ended: 0,
@@ -821,7 +816,7 @@ mod tests {
         let outcome = service_interrupt(&table, &mut *line, PRIMARY_VECTOR);
         assert!(matches!(outcome, Outcome::Served));
         assert_eq!(harness.level_seen, Some(IDE));
-        assert_eq!((line.ended, line.irql.current()), (1, PASSIVE));
+        assert_eq!((line.ended, crate::pcr::pcr().current()), (1, PASSIVE));
         assert!(
             !harness.sim.line(),
             "the service routine's status read acknowledged INTRQ"
