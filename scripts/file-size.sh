@@ -1,21 +1,17 @@
 #!/bin/sh
-# The Rust file-size limit (make file-size). Every Rust file in the tree, tests included: tracked,
-# staged or untracked (ignored files aside). A file this branch's base on master already has may
-# run to $1 lines (the ratchet, lowered as the longest files are split); a new one, absent from
-# that base, to $2 (the goal). The base is where the branch left master, so a file master has split
-# since does not count as new on an older branch.
+# The Rust file-size limit (make file-size): you touch it, you fix it. Every Rust file this branch
+# creates or changes, tests included, may run to $1 lines: committed since the branch left master,
+# staged, unstaged or untracked (ignored files aside). A file nobody touches keeps its length, so
+# the longer files that predate the limit shrink as work reaches them, never in a batch.
+# The base is where the branch left master, so what master changed since does not count here.
 set -eu
-old_max=$1
-new_max=$2
+max=$1
 base=$(git merge-base HEAD master 2>/dev/null || git rev-parse HEAD)
 {
-	git ls-tree -r --name-only "$base" | grep '\.rs$' | sed 's/^/known /'
-	git ls-files -z --cached --others --exclude-standard -- '*.rs' |
-		xargs -0 wc -l | grep -v ' total$' | sed 's/^ *//; s/^/lines /'
-} | awk -v old="$old_max" -v new="$new_max" '
-	$1 == "known" { known[$2] = 1; next }
-	$1 == "lines" {
-		if ($3 in known) { max = old; kind = "" } else { max = new; kind = "new file " }
-		if ($2 > max) { print "file-size: " kind $3 " has " $2 " lines (limit " max ")"; bad = 1 }
-	}
-	END { if (bad) exit 1; print "file-size: no Rust file over " old " lines, no new one over " new }'
+	git diff --name-only --diff-filter=d "$base" -- '*.rs'
+	git ls-files --others --exclude-standard -- '*.rs'
+} | sort -u | while IFS= read -r f; do
+	[ -f "$f" ] && wc -l <"$f" | sed "s|^ *||; s|\$| $f|"
+done | awk -v max="$max" '
+	{ n++; if ($1 > max) { print "file-size: " $2 " has " $1 " lines (limit " max "): split it, you touched it"; bad = 1 } }
+	END { if (bad) exit 1; print "file-size: no touched Rust file over " max " lines (" n + 0 " touched)" }'

@@ -185,7 +185,7 @@ help:
 	@echo "                 fmt-check, file-size, dup, run-tests, test"
 	@echo "  check-all    - run-tests, then compat, then test"
 	@echo "  check        - cargo check + clippy"
-	@echo "  file-size    - Fail on a Rust file over FILE_SIZE_MAX lines (3000), a new one over 1000"
+	@echo "  file-size    - Fail on a Rust file this branch touched that is over FILE_SIZE_MAX (1000)"
 	@echo "  dup          - Copy-paste detection (jscpd, tools/jscpd/): fail on any duplicated block"
 	@echo "                 not marked as deliberate in the code"
 	@echo "  miri         - The kernel's host tests (those MIRI_TESTS names) under Miri, the"
@@ -523,15 +523,14 @@ check: userland
 	cd $(LOADER_DIR) && cargo clippy -- $(CLIPPY_LINTS)
 	cd $(LOADER_DIR) && cargo clippy --features debugport -- $(CLIPPY_LINTS)
 
-# The Rust file-size limit (scripts/file-size.sh): every Rust file, tests included, tracked or not.
-# A file master already has may run to FILE_SIZE_MAX lines; a new one to FILE_SIZE_NEW (the goal).
-# FILE_SIZE_MAX comes down as the longest files are split, so no file grows past it.
-FILE_SIZE_MAX ?= 3000
-FILE_SIZE_NEW ?= 1000
+# The Rust file-size limit (scripts/file-size.sh), "you touch it, you fix it": every Rust file the
+# branch creates or changes (committed, staged, unstaged or untracked), tests included, runs to at
+# most FILE_SIZE_MAX lines. Untouched files keep their length until work reaches them.
+FILE_SIZE_MAX ?= 1000
 
 .PHONY: file-size
 file-size:
-	@$(SCRIPTS_DIR)/file-size.sh $(FILE_SIZE_MAX) $(FILE_SIZE_NEW)
+	@$(SCRIPTS_DIR)/file-size.sh $(FILE_SIZE_MAX)
 
 # Copy-paste detection: jscpd over the Rust sources, its config and baseline in tools/jscpd/. Not
 # part of check; run by hand. The script builds jscpd with cargo install into target/tools/jscpd/
