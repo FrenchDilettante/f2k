@@ -476,6 +476,8 @@ RAW_ACCESS_ALLOWED = {
     "kernel/src/hal/exports.rs": "the hal.dll entry points' device registers and buffers, named by"
     " kernel-mode drivers through their resolved imports: no system service reaches them, so no"
     " program's pointer does",
+    "kernel/src/hal/exports/io.rs": "the device registers a kernel-mode driver names to hal.dll's"
+    " READ_REGISTER_*/WRITE_REGISTER_* entry points: no system service reaches them",
     "kernel/src/hw/ide/disk.rs": "the bus master's descriptor table, a common buffer of the"
     " nonpaged pool the disk alone writes",
     "kernel/src/hw/vbe/trampoline.rs": "the trampoline's run of conventional memory, taken out of"
