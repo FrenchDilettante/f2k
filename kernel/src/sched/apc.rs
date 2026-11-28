@@ -40,7 +40,8 @@
 //! given back as they leave their queue (delivered or run down), as Windows 2000 allocates a KAPC
 //! from the nonpaged pool and frees it. The queues link them by name.
 //!
-//! One processor, no locking: every method runs serialized, like the rest of the scheduler.
+//! The queues are the dispatcher's: every method runs under the dispatcher lock, like the rest of
+//! the scheduler, which covers what Windows 2000's ApcQueueLock does (taken under it there).
 
 use super::dispatcher::Dispatcher;
 use super::list::{self, Link, ListKind};

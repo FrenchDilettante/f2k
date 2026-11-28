@@ -8,11 +8,12 @@
 //! The clock drives everything. At the transition to full tick N its interrupt service checks two
 //! bucket heads — the bucket of tick N-1, then the bucket of tick N — against the just-advanced
 //! interrupt time; a due head enqueues the deferred expiry work with the firing tick's low word as
-//! its argument. The interrupt reads the heads without the dispatcher, as Windows 2000's clock
-//! interrupt reads its timer table's unlocked: the table publishes each bucket's earliest due time
-//! whenever the bucket's head changes ([`hand_due`]). The deferred work then scans the buckets from
-//! the argument's own through the current tick's (the whole table if the work was delayed over a
-//! full table round), collects the due timers in due order, and expires each through the wait
+//! its argument. The interrupt reads the heads without the dispatcher lock, as Windows 2000's clock
+//! interrupt reads its timer table's unlocked — the one such read of dispatcher state, kept apart
+//! in [`dues`]: the table publishes each bucket's earliest due time whenever the bucket's head
+//! changes, as a whole atomic snapshot ([`hand_due`]). The deferred work then scans the buckets
+//! from the argument's own through the current tick's (the whole table if the work was delayed over
+//! a full table round), collects the due timers in due order, and expires each through the wait
 //! discipline's own expiry entry — the same remove-signal-satisfy path a direct expiry takes.
 //!
 //! Due times are clock readings (100 ns units) compared as plain unsigned values; a due time is
@@ -21,15 +22,19 @@
 //! timers themselves are records of the dispatcher database — a thread's wait timer, or a waitable
 //! timer — linked by their names.
 //!
-//! One processor, no locking: every entry runs serialized at the dispatch level or above.
-
-use core::sync::atomic::{AtomicU32, Ordering};
+//! The table is the dispatcher's, so the dispatcher lock (KiDispatcherLock) serializes every entry
+//! on every processor; the clock's published heads are the one part read without it.
 
 use super::dispatcher::Dispatcher;
 use super::list::{self, IndexList, ListKind};
 use super::thread::ThreadId;
 use super::wait::WaitableId;
-use crate::level::{At, Clock};
+
+/// The bucket heads' due times as the clock interrupt reads them, without the dispatcher lock.
+mod dues;
+
+pub use dues::hand_due;
+use dues::{published, published_matches, NO_DUE};
 
 /// The number of buckets: one per hand value, a power of two.
 pub const TIMER_TABLE_SIZE: usize = 128;
@@ -114,89 +119,6 @@ impl TimerTable {
             dues.set(bucket, None);
         }
     }
-}
-
-/// The bucket heads' due times as the clock interrupt reads them: one 64-bit due per bucket, or the
-/// all-ones value for an empty bucket. This target's atomics stop at 32 bits, so a due is two
-/// words, written with interrupts masked; the one reader, the clock interrupt, runs masked too, so
-/// it never sees half of a write.
-struct PublishedDues {
-    low: [AtomicU32; TIMER_TABLE_SIZE],
-    high: [AtomicU32; TIMER_TABLE_SIZE],
-}
-
-/// An empty bucket's published due: never reached by the clock's interrupt time.
-const NO_DUE: u64 = u64::MAX;
-
-impl PublishedDues {
-    /// Every bucket empty.
-    const fn new() -> Self {
-        PublishedDues {
-            low: [const { AtomicU32::new(NO_DUE as u32) }; TIMER_TABLE_SIZE],
-            high: [const { AtomicU32::new((NO_DUE >> 32) as u32) }; TIMER_TABLE_SIZE],
-        }
-    }
-
-    /// Publish `bucket`'s earliest due time, none for an empty bucket. Masked, so the clock never
-    /// reads half of it.
-    fn set(&self, bucket: usize, due: Option<u64>) {
-        let due = due.unwrap_or(NO_DUE);
-        let _masked = crate::pcr::pcr().mask_guard();
-        self.low[bucket].store(due as u32, Ordering::SeqCst);
-        self.high[bucket].store((due >> 32) as u32, Ordering::SeqCst);
-    }
-
-    /// Whether `bucket`'s earliest due time is due by `now`. The clock token proves interrupts are
-    /// masked, so no publication is half done.
-    fn due(&self, _clock: &At<Clock>, bucket: usize, now: u64) -> bool {
-        let low = self.low[bucket].load(Ordering::SeqCst) as u64;
-        let high = self.high[bucket].load(Ordering::SeqCst) as u64;
-        let due = high << 32 | low;
-        due != NO_DUE && due <= now
-    }
-}
-
-/// The published bucket dues of the kernel's one timer table.
-#[cfg(target_arch = "x86")]
-fn published() -> &'static PublishedDues {
-    static DUES: PublishedDues = PublishedDues::new();
-    &DUES
-}
-
-/// The published bucket dues on the host: every test thread has a dispatcher, and a table, of its
-/// own.
-#[cfg(not(target_arch = "x86"))]
-fn published() -> &'static PublishedDues {
-    extern crate std;
-    std::thread_local! {
-        static DUES: &'static PublishedDues =
-            std::boxed::Box::leak(std::boxed::Box::new(PublishedDues::new()));
-    }
-    DUES.with(|dues| *dues)
-}
-
-/// The clock's expiry check at the transition to tick `tick_low`, from its interrupt: the bucket of
-/// tick N-1 first, then the bucket of tick N, against `now` (the already-advanced interrupt time),
-/// through the dues the table published — no dispatcher borrow, which the interrupt may not take.
-/// The result is the firing bucket's tick, the argument the deferred expiry work carries.
-pub fn hand_due(clock: &At<Clock>, now: u64, tick_low: u32) -> Option<u32> {
-    let dues = published();
-    let previous = tick_low.wrapping_sub(1);
-    if dues.due(clock, (previous as usize) & (TIMER_TABLE_SIZE - 1), now) {
-        return Some(previous);
-    }
-    if dues.due(clock, (tick_low as usize) & (TIMER_TABLE_SIZE - 1), now) {
-        return Some(tick_low);
-    }
-    None
-}
-
-/// Whether `bucket`'s published due is `due` (the audit's check of the clock's view).
-fn published_matches(bucket: usize, due: u64) -> bool {
-    let dues = published();
-    let low = dues.low[bucket].load(Ordering::SeqCst) as u64;
-    let high = dues.high[bucket].load(Ordering::SeqCst) as u64;
-    high << 32 | low == due
 }
 
 impl Dispatcher {

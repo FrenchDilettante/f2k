@@ -543,7 +543,7 @@ fn end_thread(end: ThreadEnd) -> ! {
     // before the switch away. Then the processor's next thread is selected — among the waiters
     // the signals woke, or the idle thread when a process ends, for its reap — and takes the
     // current slot at the switch. The exiting thread's timeline ends at the swap, its raise never
-    // lowered.
+    // lowered; the dispatcher lock it holds there is freed by the thread the swap resumes.
     raised::<Dispatch, _>(|dispatch| {
         let mut dispatcher = DISPATCHER.get(dispatch);
         let record = dispatcher.thread(current);
@@ -562,7 +562,7 @@ fn end_thread(end: ThreadEnd) -> ! {
                 .select_next()
                 .expect("selection always yields the idle fallback"),
         };
-        crate::sched::switch::exit_to(dispatcher.release(), current, selected);
+        crate::sched::switch::exit_to(dispatcher, current, selected);
     });
     unreachable!("a terminated thread never resumes")
 }

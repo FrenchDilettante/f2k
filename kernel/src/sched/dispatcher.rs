@@ -1,12 +1,12 @@
 //! The dispatcher: the ready queues, the processor's thread slots, and the dispatcher database.
 //!
-//! One processor. The dispatcher owns the ready lists — one per priority level, summarized in a
-//! 32-bit bitmap whose bit P is set while ready list P is non-empty — and writes the processor's
-//! three thread slots, which the processor control region keeps ([`super::processor`]): `current`
-//! (Running), `next` (the Standby thread the next switch will enter) and `idle` (the resting
-//! thread, installed by the boot). Selection is the bitmap: the highest set bit at or above the
-//! floor names the queue, whose head is taken first-in, first-out. It also owns the records all of
-//! this links (see [`super::database`]): threads are named by their index there.
+//! Every method runs under the dispatcher lock (KiDispatcherLock, [`super::DISPATCHER`]'s cell
+//! lock) at the dispatch level: the level excludes the rest of the holder's processor, the lock
+//! every other processor. It owns the ready lists, one per priority level, summarized in a bitmap
+//! whose bit P is set while list P is non-empty, the records they link ([`super::database`]), and
+//! writes the processor's thread slots in its control region ([`super::processor`]): `current`
+//! (Running), `next` (the Standby thread the next switch enters) and `idle` (the resting thread).
+//! Selection is the bitmap: the highest set bit at or above the floor names the queue, FIFO.
 //!
 //! The state machines below decide, from a thread's state, what a change of priority, a boost, or
 //! the end of a quantum does to the queues and the slots. They never switch: selecting the next
@@ -77,8 +77,8 @@ pub struct Dispatcher {
 // SAFETY: the dispatcher's raw pointers name pinned process records (a thread's owner and
 // address-space process) and embedded waitable headers, each kept alive and in place by its owner
 // while linked, and its own thread records' directory and chunks (nonpaged-pool pages it holds).
-// One processor, and the dispatcher is reached only through its dispatch-level cell, so whichever
-// kernel thread holds the token is the only one reaching what they point at.
+// The dispatcher is reached only through its dispatch-level cell, whose lock (KiDispatcherLock)
+// grants it to one holder at a time, so the guard's holder alone reaches what they point at.
 unsafe impl Send for Dispatcher {}
 
 impl Dispatcher {
@@ -1049,7 +1049,7 @@ fn switch_if_requested(dispatch: &mut At<Dispatch>) -> bool {
         return false;
     };
     let running = running.expect("a dispatch window runs on a thread");
-    super::switch::switch_to(dispatcher.release(), running, target);
+    super::switch::switch_to(dispatcher, running, target);
     true
 }
 

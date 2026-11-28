@@ -25,9 +25,9 @@
 //! 2000 embeds a KEVENT — is no record of the database: it is named by its address, which its
 //! embedder pins.
 //!
-//! One processor, no locking: everything here runs serialized at the dispatch level, so there are
-//! no races to arbitrate — which of a wake and an expiry "wins" is decided by which runs first, and
-//! the loser finds its lists already unwound.
+//! Everything here runs under the dispatcher lock, serialized on every processor, so there are no
+//! races to arbitrate — which of a wake and an expiry "wins" is decided by which takes the lock
+//! first, and the loser finds its lists already unwound.
 
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
@@ -1231,7 +1231,7 @@ pub fn park_and_switch(dispatch: &mut At<Dispatch>) {
     let selected = dispatcher
         .select_next()
         .expect("selection always yields the idle fallback");
-    super::switch::switch_to(dispatcher.release(), parked, selected);
+    super::switch::switch_to(dispatcher, parked, selected);
 }
 
 /// Run `deliver` on the running thread's timeline with its wait status preserved: whatever waits

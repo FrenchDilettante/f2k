@@ -17,10 +17,15 @@
 //! the running thread's kernel or user time, as the interrupted code's mode says (KeUpdateRunTime's
 //! KernelTime and UserTime), in the slots while the thread runs, in its record otherwise.
 //!
-//! Every slot is an atomic: one processor, so the atomics are not about other processors but about
-//! the clock interrupt, which may land between any two instructions of the code that reads and
-//! writes them. A read-modify-write of the quantum by the dispatcher can lose a tick the clock
-//! charged in its middle, as Windows 2000's can.
+//! Every slot is an atomic, for the readers that run without the dispatcher lock: the processor's
+//! own clock interrupt, which may land between any two instructions of the code that reads and
+//! writes them, the running thread's own code at any level, and the idle loop's standby check,
+//! which with many processors finds a thread another processor's dispatcher selected for this one.
+//! The dispatcher writes them under its lock. The orderings are sequentially consistent (a store
+//! at least a release, a load at least an acquire), so a reader that finds a thread in a slot also
+//! finds what its writer wrote before it, on whichever processor. A read-modify-write of the
+//! quantum by the dispatcher can lose a tick the clock charged in its middle, as Windows 2000's
+//! can: only the processor's own clock charges its slots, so that race stays a local one.
 
 use core::sync::atomic::{AtomicBool, AtomicI8, AtomicU16, AtomicU32, Ordering};
 

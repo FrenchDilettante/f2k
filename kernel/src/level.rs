@@ -429,6 +429,25 @@ impl<L: NoPreempt, T> LevelCell<L, T> {
         Held { cell: self, at }
     }
 
+    /// Free the lock a guard handed over across a context switch ([`Held::hand_over`]): the
+    /// resumed thread's half of the handover (KiUnlockDispatcherDatabase after SwapContext). The
+    /// lock word names the processor, not the thread, so the thread the switch resumed frees what
+    /// the thread it switched from took.
+    ///
+    /// # Safety
+    ///
+    /// The running processor holds the lock through a handed-over guard, and runs at the cell's
+    /// level (no token is needed to prove it: a fresh thread has none yet).
+    #[inline]
+    pub(crate) unsafe fn free_handed_over(&self) {
+        debug_assert!(
+            self.lock.is_held_here(),
+            "a handed-over lock is held by the processor freeing it"
+        );
+        // SAFETY: the caller's contract; the guard that took it reaches nothing any more.
+        unsafe { self.lock.release_from_dpc_level_raw() };
+    }
+
     /// The value, through exclusive ownership of the cell (no token needed).
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn get_mut(&mut self) -> &mut T {
@@ -498,6 +517,22 @@ impl<'a, L: NoPreempt, T> Held<'a, L, T> {
             this.cell.lock.release_from_dpc_level_raw();
             core::ptr::read(&this.at)
         }
+    }
+
+    /// End the guard with the cell's lock still held, and hand back the token: the context
+    /// switch's half of the lock's handover. Windows 2000's SwapContext runs holding
+    /// KiDispatcherLock, and the thread it resumes frees it ([`LevelCell::free_handed_over`]).
+    ///
+    /// # Safety
+    ///
+    /// The lock is freed on this processor, at the cell's level, by
+    /// [`LevelCell::free_handed_over`], before the cell is taken again there; nothing reaches the
+    /// value on the strength of this guard after the call.
+    #[inline]
+    pub(crate) unsafe fn hand_over(self) -> &'a mut At<L> {
+        let this = core::mem::ManuallyDrop::new(self);
+        // SAFETY: as in `release`: the token's borrow is moved out of a guard that is not dropped.
+        unsafe { core::ptr::read(&this.at) }
     }
 }
 
@@ -652,6 +687,24 @@ mod tests {
             let dispatch = cell.get(dispatch).release();
             assert!(!cell.lock.is_held(), "the release frees it");
             *cell.get(dispatch) += 1;
+        });
+    }
+
+    /// A guard handed over keeps the lock held past its end, and the free that follows (the
+    /// resumed thread's, after a switch) releases it for the next take.
+    #[test]
+    fn a_handed_over_lock_stays_held_until_freed() {
+        let cell: LevelCell<Dispatch, u32> = LevelCell::new(0);
+        raised::<Dispatch, _>(|dispatch| {
+            let mut held = cell.get(dispatch);
+            *held += 1;
+            // SAFETY: freed below, on this processor, at the cell's level, before the next take.
+            let dispatch = unsafe { held.hand_over() };
+            assert!(cell.lock.is_held_here(), "the handover keeps the lock");
+            // SAFETY: held through the guard handed over above, at the dispatch level.
+            unsafe { cell.free_handed_over() };
+            assert!(!cell.lock.is_held(), "the free releases it");
+            assert_eq!(*cell.get(dispatch), 1);
         });
     }
 

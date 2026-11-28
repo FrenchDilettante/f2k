@@ -56,8 +56,8 @@ pub struct SchedProcess {
     /// Kernel stacks lent out to threads: the sentinel until the first thread attaches, one per
     /// attached thread, back to zero as the last one exits.
     pub(super) stack_count: u16,
-    /// Advanced by one at each thread attach. On one processor it feeds nothing further (no
-    /// per-CPU placement); it stays as observable bookkeeping.
+    /// Advanced by one at each thread attach (Windows 2000's ThreadSeed). It feeds no placement
+    /// yet: the ideal processor a new thread takes from it waits for many processors to run.
     pub(super) thread_seed: u8,
     /// The process's threads, in creation order.
     pub(super) threads: IndexList<ProcessThreads>,
@@ -227,9 +227,9 @@ impl SchedProcess {
 /// at the dispatch level, so the dispatcher's borrow is the record's.
 pub struct PinnedProcess(UnsafeCell<SchedProcess>);
 
-// SAFETY: one processor; the record is reached through its address by the dispatcher (serialized
-// at the dispatch level) and the switch, which runs inside the dispatcher's own calls, and through
-// the accessors below only while the caller borrows the dispatcher, so never beside them.
+// SAFETY: the record is reached through its address by the dispatcher and the switch, both under
+// the dispatcher lock (the switch holds it until the swap is done), and through the accessors
+// below only while the caller holds the dispatcher, so one holder at a time, never beside them.
 unsafe impl Sync for PinnedProcess {}
 
 impl PinnedProcess {

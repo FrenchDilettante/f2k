@@ -23,8 +23,11 @@
 //! ([`list`]): a thread sits on a ready list by carrying the link itself, as Windows 2000's
 //! KTHREAD does, so queueing allocates nothing.
 //!
-//! One processor, no locking: the dispatcher is a dispatch-level cell ([`DISPATCHER`]), so every
-//! method runs serialized at the dispatch level, with the dispatch token lent.
+//! The dispatcher is a dispatch-level cell ([`DISPATCHER`]) whose spin lock is Windows 2000's
+//! KiDispatcherLock: every method runs at the dispatch level with the dispatch token lent and the
+//! lock held, so the dispatcher's calls are serialized across processors, not just on one. The
+//! context switch holds the lock across the swap and the resumed thread frees it ([`switch`]); the
+//! clock's read of the timer table's published heads is the one read made without it ([`timer`]).
 
 // Parts of the state machines stay unwired until their consumers land; the queues, the delivery,
 // the suspend and exit consumers, the forced-resume route, and the re-wait are live.

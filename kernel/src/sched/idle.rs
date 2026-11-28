@@ -182,7 +182,7 @@ mod target {
             .select_next()
             .filter(|&selected| selected != IDLE_THREAD);
         if let Some(selected) = selected {
-            super::super::switch::switch_to(dispatcher.release(), idle, selected);
+            super::super::switch::switch_to(dispatcher, idle, selected);
         }
     }
 

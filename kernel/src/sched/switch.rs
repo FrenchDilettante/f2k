@@ -1,13 +1,24 @@
 //! The context switch: the swap assembly and a new thread's first instructions.
 //!
 //! [`switch_to`] is the one way the processor changes threads (Windows 2000's KiSwapContext): at
-//! the dispatch level, it installs the incoming thread in the processor's current slot and swaps.
-//! No borrow of the dispatcher or of a thread record lives across the swap: other threads run and
-//! change both before the calling thread's timeline resumes, so what the caller needs after it,
-//! it reads afresh. What each raise found stays on the stack of the thread that raised, so the
-//! level ledger needs no handover: the switching thread raised to the dispatch level and lowers
-//! from it when it resumes, and the thread it switches to does the same — or, fresh, lowers at
-//! its start.
+//! the dispatch level, holding the dispatcher, it installs the incoming thread in the processor's
+//! current slot and swaps. No borrow of the dispatcher or of a thread record lives across the swap:
+//! other threads run and change both before the calling thread's timeline resumes, so what the
+//! caller needs after it, it reads afresh. What each raise found stays on the stack of the thread
+//! that raised, so the level ledger needs no handover: the switching thread raised to the dispatch
+//! level and lowers from it when it resumes, and the thread it switches to does the same — or,
+//! fresh, lowers at its start.
+//!
+//! The dispatcher lock (KiDispatcherLock, [`super::DISPATCHER`]'s cell lock) does need one, and is
+//! held across the swap, as Windows 2000's SwapContext holds it: the switching thread takes it
+//! (the caller's guard, handed to [`switch_to`]) and the thread the swap resumes frees it, in
+//! `switch_to`'s return path, or a fresh thread in its first step, before it lowers. The lock word
+//! names the processor, so the free is the same processor's. Until the swap is done, then, no
+//! other processor reaches the dispatcher, and so none can see a half-switched thread: the thread
+//! switched out is already back on a ready list or a wait (or ended), but its registers and stack
+//! are its own until the swap has saved them, and no processor can select it before the lock is
+//! free. The incoming thread's Running state is written by the swap under the same lock. An exit
+//! switch ([`exit_to`]) hands the lock over the same way; its thread never resumes to free one.
 //!
 //! [`swap_context`] moves the processor from one thread to another: it saves the caller's
 //! nonvolatile registers and `esp` into a switch frame on the old thread's kernel stack, saves its
@@ -15,8 +26,9 @@
 //! thread's), installs the new thread's stack top as the TSS `esp0`, rewrites the TEB descriptor's
 //! base, loads CR3 when the address space changes, and resumes the new thread. [`THREAD_STARTUP`]
 //! is a fresh thread's first instructions, reached as the planted return address of the initial
-//! switch: it zeroes the registers, lowers the level from the switch's to the passive one, calls
-//! the system routine, and a user thread then enters ring 3 from its planted trap frame.
+//! switch: it zeroes the registers, frees the dispatcher lock and lowers the level from the
+//! switch's to the passive one, calls the system routine, and a user thread then enters ring 3
+//! from its planted trap frame.
 //!
 //! The address space a thread runs on is its address-space process's (see [`super::attach`]): its
 //! owner's, or while attached the process it attached to. The switch compares the two threads'
@@ -88,45 +100,55 @@ const TEB_BASE_HI_OFF: u32 =
     PCR_TEB_DESCRIPTOR_OFF + crate::cpu::gdt::SegmentDescriptor::BASE_HIGH_OFFSET;
 
 /// Switch the processor from `from`, the running thread, to `to`: install `to` in the current
-/// slot (its quantum handed over), then swap. Returns when a later switch resumes `from`, at the
-/// dispatch level, with every dispatcher borrow the caller held before it gone stale: the caller
-/// reads afresh. The dispatch token is the proof of the level, and borrowing it keeps any
+/// slot (its quantum handed over), then swap, the dispatcher lock held across (see the module
+/// notes). Returns when a later switch resumes `from`, at the dispatch level, with the lock that
+/// switch held freed and every dispatcher borrow the caller held before it gone stale: the caller
+/// reads afresh. The guard is the proof of the level and of the lock, and consuming it keeps any
 /// dispatch-level borrow from crossing the swap.
 #[cfg(target_arch = "x86")]
 pub fn switch_to(
-    dispatch: &mut crate::level::At<crate::level::Dispatch>,
+    mut dispatcher: crate::level::Held<'_, crate::level::Dispatch, super::dispatcher::Dispatcher>,
     from: super::thread::ThreadId,
     to: super::thread::ThreadId,
 ) {
-    let (old, new) = install(dispatch, from, to);
+    let (old, new) = install(&mut dispatcher, from, to);
+    // SAFETY: the thread the swap resumes frees the lock, here below or in a fresh thread's first
+    // step, on this processor at the dispatch level, before anything there takes the dispatcher.
+    let dispatch = unsafe { dispatcher.hand_over() };
     // SAFETY: both records are the database's, pinned; `to` is the dispatcher's selection (a
     // woken waiter, a ready thread, or the idle fallback), so its frame is planted (fresh) or
-    // saved (resumed), and `install` adopted it as the running thread; the dispatch level holds
-    // the dispatcher off until the swap is done, and no borrow of it is live.
+    // saved (resumed), and `install` adopted it as the running thread; the dispatcher lock and
+    // the dispatch level hold every other user of the dispatcher off until the swap is done.
     unsafe { swap_context(old.cast(), new.cast()) };
+    // SAFETY: resumed by a switch, which handed this processor the dispatcher lock at the
+    // dispatch level; no reference reached through it is live.
+    unsafe { super::DISPATCHER.free_handed_over() };
     debug_assert_on_own_space(dispatch);
 }
 
 /// The exit's switch: as [`switch_to`], for a `from` that has ended. Its timeline ends at the swap:
-/// the raise its caller made is never lowered, its kernel stack keeps only abandoned frames.
+/// the raise its caller made is never lowered, its kernel stack keeps only abandoned frames, and
+/// the dispatcher lock it hands over is freed by the thread the swap resumes.
 #[cfg(target_arch = "x86")]
 pub fn exit_to(
-    dispatch: &mut crate::level::At<crate::level::Dispatch>,
+    mut dispatcher: crate::level::Held<'_, crate::level::Dispatch, super::dispatcher::Dispatcher>,
     from: super::thread::ThreadId,
     to: super::thread::ThreadId,
 ) -> ! {
-    let (old, new) = install(dispatch, from, to);
+    let (old, new) = install(&mut dispatcher, from, to);
+    // SAFETY: as in `switch_to`: the thread the swap resumes frees the lock.
+    unsafe { dispatcher.hand_over() };
     // SAFETY: as in `switch_to`; `from` never runs again, which the record's teardown allows (it
     // is renewed only by a create, which no thread runs before this swap).
     unsafe { swap_context(old.cast(), new.cast()) };
     unreachable!("a terminated thread never resumes")
 }
 
-/// The switch's install, in a borrow of the dispatcher that ends before the swap: `to` takes the
-/// current slot. Returns the two records' addresses, what the swap is handed.
+/// The switch's install, in a borrow of the dispatcher that ends before the swap (its lock does
+/// not): `to` takes the current slot. Returns the two records' addresses, what the swap is handed.
 #[cfg(target_arch = "x86")]
 fn install(
-    dispatch: &mut crate::level::At<crate::level::Dispatch>,
+    dispatcher: &mut super::dispatcher::Dispatcher,
     from: super::thread::ThreadId,
     to: super::thread::ThreadId,
 ) -> (*mut super::thread::Thread, *mut super::thread::Thread) {
@@ -137,7 +159,6 @@ fn install(
         crate::pcr::pcr().interrupts_enabled(),
         "a switch at the dispatch level runs enabled"
     );
-    let mut dispatcher = super::DISPATCHER.get(dispatch);
     debug_assert_eq!(
         dispatcher.current(),
         Some(from),
@@ -156,7 +177,8 @@ unsafe extern "C" {
     /// return path executes when a later switch resumes `old`.
     ///
     /// Both records are live; `new`'s switch frame is planted (fresh) or saved (resumed), and the
-    /// dispatcher has adopted it as the running thread.
+    /// dispatcher has adopted it as the running thread; the caller holds the dispatcher lock, which
+    /// the thread resumed frees.
     fn swap_context(old: *mut core::ffi::c_void, new: *mut core::ffi::c_void);
 
     /// The startup stub's address, planted by the frame builder as a fresh thread's switch-frame
@@ -207,8 +229,8 @@ core::arch::global_asm!(
     // Six words pushed: the cdecl arguments now sit at [esp+28] and [esp+32].
     "    mov edi, [esp + 28]",
     "    mov esi, [esp + 32]",
-    // The one data effect with IF still per the caller: the new thread must read Running before the
-    // dispatcher context is released.
+    // The one data effect with IF still per the caller: the new thread reads Running before the
+    // dispatcher lock is freed (by the new thread itself, after the swap).
     "    mov byte ptr [esi + {state_off}], {running}",
     // From here until the new esp is live no interrupt may run. Order: save the old esp, install
     // the new esp0, rewrite the TEB base, load CR3 (only on an address-space change), switch esp.
@@ -309,11 +331,14 @@ core::arch::global_asm!(
 
 // --- The startup stub's callees ---------------------------------------------
 
-/// A fresh thread's first step (cdecl, called from the startup stub): lower from the dispatch level
-/// the switch into it ran at to the passive level, interrupts enabled. The switching thread's raise
-/// is its own to lower when it resumes.
+/// A fresh thread's first step (cdecl, called from the startup stub): free the dispatcher lock the
+/// switch into it handed over, then lower from the dispatch level the switch ran at to the passive
+/// level, interrupts enabled. The switching thread's raise is its own to lower when it resumes.
 #[cfg(target_arch = "x86")]
 unsafe extern "C" fn fresh_thread_level() {
+    // SAFETY: entered only by a switch's swap, which handed this processor the dispatcher lock at
+    // the dispatch level; nothing has run since.
+    unsafe { super::DISPATCHER.free_handed_over() };
     crate::pcr::pcr().lower(crate::interrupt::irql::OldIrql::THREAD_START);
     if cfg!(debug_assertions) {
         crate::level::raised(debug_assert_on_own_space);
