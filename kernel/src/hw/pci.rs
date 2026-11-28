@@ -172,7 +172,7 @@ pub fn init() {
     scan_into(&mut cfg, devices);
     SCAN_REF.set(&*devices);
     let routes = PirqRoutes::read(&mut cfg, devices);
-    crate::klog!(Debug, "pci", "pci: {} devices", devices.len());
+    crate::klog!(Debug, "pci", sos, "pci: {} devices", devices.len());
     for d in devices.iter() {
         let irq = if d.interrupt_pin == 0 {
             None

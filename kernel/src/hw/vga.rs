@@ -103,7 +103,8 @@ impl<M: CellMemory, P: Io> TextScreen<M, P> {
 /// slow (an emulator's trap per byte), and a console's presentation stores every row of its
 /// window at each scroll, where many cells keep their word (the blanks past both lines' ends, a
 /// repeated prefix). What each cell shows is kept beside the page ([`SHOWN`]); every store to the
-/// page comes through here (the console's presentation, the shutdown screen), so it holds.
+/// page comes through here (the boot console's lines, the console's presentation, the shutdown
+/// screen), so it holds.
 #[cfg(target_arch = "x86")]
 pub struct VgaMemory;
 
@@ -122,8 +123,9 @@ impl CellMemory for VgaMemory {
     fn store(&mut self, index: usize, word: u16) {
         use core::sync::atomic::Ordering::Relaxed;
         assert!(index < COLUMNS * ROWS);
-        // The stores are serialized (the console server's level, or the shutdown's masked
-        // interrupts), so the entry and the cell change together.
+        // The stores are serialized (the boot console's lock until the first program takes the
+        // screen, then the console server's level, or the shutdown's masked interrupts), so the
+        // entry and the cell change together.
         let shown = KNOWN | word as u32;
         if SHOWN[index].swap(shown, Relaxed) == shown {
             return;
@@ -141,13 +143,15 @@ pub fn screen() -> TextScreen<VgaMemory, crate::hal::Ports> {
     TextScreen::new(VgaMemory, crate::hal::Ports)
 }
 
+/// The host tests' text screen: cell memory and a port space that record what they are given.
 #[cfg(test)]
-mod tests {
+pub mod fakes {
     use std::vec::Vec;
 
     use super::*;
 
-    struct Memory(Vec<u16>);
+    /// Cell memory: a word per cell.
+    pub struct Memory(pub Vec<u16>);
 
     impl CellMemory for Memory {
         fn store(&mut self, index: usize, word: u16) {
@@ -155,8 +159,9 @@ mod tests {
         }
     }
 
+    /// A port space that records each write and reads 0.
     #[derive(Default)]
-    struct Ports(Vec<(u16, u8)>);
+    pub struct Ports(pub Vec<(u16, u8)>);
 
     impl Io for Ports {
         fn out(&mut self, port: u16, byte: u8) {
@@ -172,8 +177,19 @@ mod tests {
         }
     }
 
+    /// A text screen whose every cell holds `word`.
+    pub fn screen(word: u16) -> TextScreen<Memory, Ports> {
+        TextScreen::new(Memory(std::vec![word; COLUMNS * ROWS]), Ports::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fakes::{Memory, Ports};
+    use super::*;
+
     fn screen() -> TextScreen<Memory, Ports> {
-        TextScreen::new(Memory(std::vec![0; COLUMNS * ROWS]), Ports::default())
+        super::fakes::screen(0)
     }
 
     const A: Cell = Cell {

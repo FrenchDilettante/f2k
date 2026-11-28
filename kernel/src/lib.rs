@@ -20,6 +20,10 @@ extern crate std;
 // The kernel's log: klog!, and the debug port's sink (the debugport feature)
 mod log;
 
+// The boot console: the text screen the boot's screen-class lines show on, until the first program
+// takes it
+mod bootcon;
+
 // Boot module (the image's entry point and the boot's phases)
 mod boot;
 

@@ -561,6 +561,7 @@ mod target {
                 crate::klog!(
                     Debug,
                     "kbd",
+                    sos,
                     "kbd: keyboard ready on IRQ 1 (translation {})",
                     translation
                 );

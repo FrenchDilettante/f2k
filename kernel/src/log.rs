@@ -2,20 +2,25 @@
 //! itself.
 //!
 //! Each line has a [`Class`], which says where it goes, and a tag, a short subsystem name that
-//! plays the part of Windows 2000's `DPFLTR_*` component ids. Only one sink exists so far: the
-//! debug port. The screen and the log file come later (`.scratch/plans/logging-inventory.md`).
+//! plays the part of Windows 2000's `DPFLTR_*` component ids. Two sinks exist so far: the debug
+//! port and the screen. The log file comes later (`.scratch/plans/logging-inventory.md`).
 //!
 //! The debug port is COM1, the port QEMU's boots attach (Windows 2000's `/DEBUGPORT=COM1`, with a
 //! kernel debugger at the other end). It exists only in a build with the `debugport` cargo feature,
 //! as KdPrint exists only in a checked build. Every QEMU build has it: the on-target suite reads
 //! the port. An image for a real machine is built without it, and then the kernel has no UART code
-//! at all: a line of every class compiles to nothing, its arguments unevaluated, until the screen
-//! and file sinks land. Real machines have no COM port.
+//! at all: a line that goes nowhere else compiles to nothing, its arguments unevaluated. Real
+//! machines have no COM port.
+//!
+//! The screen is the boot console ([`crate::bootcon`]), Windows 2000's boot screen: a screen-class
+//! line shows there, with or without a debug port, until the first program's console takes the
+//! screen. A line marked `sos` shows there too when the kernel command line says `sos` (Windows'
+//! `/SOS`): the boot's progress, for a person watching a machine that hangs.
 //!
 //! On the debug port a line is `F2K: ` and the text, byte for byte what the suite matches (its
-//! harness takes `F2K:` lines out of a program's output); a line written `raw` has no prefix.
+//! harness takes `F2K:` lines out of a program's output); a line written `raw` has no prefix. The
+//! screen shows the text without the prefix.
 
-#[cfg(any(test, feature = "debugport"))]
 use core::fmt;
 
 /// Where a line goes. Every class goes to the debug port when the build has one.
@@ -23,7 +28,7 @@ use core::fmt;
 pub enum Class {
     /// The debug port only: test plumbing and diagnostics, as DbgPrint and KdPrint.
     Debug,
-    /// The screen too (its sink is to come), as the boot screen's InbvDisplayString.
+    /// The screen too, as the boot screen's InbvDisplayString (see [`crate::bootcon`]).
     Screen,
     /// The log file too (its sink is to come), as an IoWriteErrorLogEntry event.
     File,
@@ -32,19 +37,24 @@ pub enum Class {
 /// What the debug port puts before a line's text.
 pub const PREFIX: &str = "F2K: ";
 
-/// Log one line: `klog!(Class, "tag", "format", args…)`, or `klog!(Class, "tag", raw, "format",
-/// args…)` for a line with no `F2K: ` prefix. The text is the line without that prefix and without
-/// its line end.
+/// Log one line: `klog!(Class, "tag", "format", args…)`; `klog!(Class, "tag", raw, "format",
+/// args…)` for a line with no `F2K: ` prefix; `klog!(Class, "tag", sos, "format", args…)` for a
+/// line the boot console also shows under the `sos` kernel option. The text is the line without
+/// that prefix and without its line end.
 ///
-/// Without the `debugport` feature the line compiles to nothing (only its arguments' types are
-/// checked), so its arguments must not do anything the kernel needs.
+/// Without the `debugport` feature a line that reaches no screen (not screen-class, not `sos`)
+/// compiles to nothing (only its arguments' types are checked), so its arguments must not do
+/// anything the kernel needs.
 #[macro_export]
 macro_rules! klog {
     ($class:ident, $tag:literal, raw, $($text:tt)+) => {
-        $crate::__klog!($class, $tag, "", $($text)+)
+        $crate::__klog!($class, $tag, "", false, $($text)+)
+    };
+    ($class:ident, $tag:literal, sos, $($text:tt)+) => {
+        $crate::__klog!($class, $tag, $crate::log::PREFIX, true, $($text)+)
     };
     ($class:ident, $tag:literal, $($text:tt)+) => {
-        $crate::__klog!($class, $tag, $crate::log::PREFIX, $($text)+)
+        $crate::__klog!($class, $tag, $crate::log::PREFIX, false, $($text)+)
     };
 }
 
@@ -52,15 +62,24 @@ macro_rules! klog {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __klog {
-    ($class:ident, $tag:literal, $prefix:expr, $($text:tt)+) => {{
+    ($class:ident, $tag:literal, $prefix:expr, $sos:literal, $($text:tt)+) => {{
         #[cfg(feature = "debugport")]
-        $crate::log::line($crate::log::Class::$class, $tag, $prefix, format_args!($($text)+));
+        $crate::log::line(
+            $crate::log::Class::$class,
+            $tag,
+            $prefix,
+            $sos,
+            format_args!($($text)+),
+        );
+        // Without a debug port only a line the screen may show is there at all: the test is a
+        // constant, so the others' calls are gone.
         #[cfg(not(feature = "debugport"))]
-        if false {
-            $crate::log::discard(
+        if $crate::log::may_show($crate::log::Class::$class, $sos) {
+            $crate::log::line(
                 $crate::log::Class::$class,
                 $tag,
                 $prefix,
+                $sos,
                 format_args!($($text)+),
             );
         };
@@ -73,17 +92,26 @@ pub fn init() {
     crate::hw::serial::init();
 }
 
-/// One line to its sinks: for now only the debug port, whatever the class.
-#[cfg(feature = "debugport")]
-pub fn line(class: Class, tag: &'static str, prefix: &str, text: fmt::Arguments<'_>) {
-    // The screen and file sinks will route on these.
-    let _ = (class, tag);
-    #[cfg(target_arch = "x86")]
+/// Whether a line may show on the screen: a screen-class one, or one marked `sos`.
+#[inline(always)]
+pub const fn may_show(class: Class, sos: bool) -> bool {
+    matches!(class, Class::Screen) || sos
+}
+
+/// One line to its sinks: the debug port, whatever the class, when there is one; the boot console
+/// for a screen-class line, and for a line marked `sos` under the `sos` kernel option.
+pub fn line(class: Class, tag: &'static str, prefix: &str, sos: bool, text: fmt::Arguments<'_>) {
+    // The file sink will route on the tag.
+    let _ = tag;
+    #[cfg(all(target_arch = "x86", feature = "debugport"))]
     {
         let _ = write_line(&mut crate::hw::serial::com1(), prefix, text);
     }
-    #[cfg(not(target_arch = "x86"))]
-    let _ = (prefix, text);
+    #[cfg(not(all(target_arch = "x86", feature = "debugport")))]
+    let _ = prefix;
+    if may_show(class, sos && crate::bootcon::sos()) {
+        crate::bootcon::line(text);
+    }
 }
 
 /// A stream's bytes to the debug port as they are, not a line: the consoles' output, which the
@@ -96,12 +124,6 @@ pub fn debug_bytes(bytes: &[u8]) {
     #[cfg(not(all(target_arch = "x86", feature = "debugport")))]
     let _ = bytes;
 }
-
-/// What a line compiles to without a debug port: a call in a branch never taken, which keeps the
-/// arguments type-checked and used.
-#[cfg(not(feature = "debugport"))]
-#[inline(always)]
-pub fn discard(_class: Class, _tag: &'static str, _prefix: &str, _text: core::fmt::Arguments<'_>) {}
 
 /// A line as the debug port shows it: the prefix, the text, the line end.
 #[cfg(any(test, feature = "debugport"))]

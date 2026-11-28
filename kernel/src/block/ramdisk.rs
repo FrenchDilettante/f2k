@@ -151,6 +151,7 @@ mod target {
             crate::klog!(
                 Debug,
                 "ramdisk",
+                sos,
                 "ram disk: {} sectors from the boot module at {:#010x}",
                 disk.sectors,
                 start

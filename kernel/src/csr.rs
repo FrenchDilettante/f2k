@@ -190,22 +190,14 @@ pub fn name_console(image_path: &[u8]) {
     });
 }
 
-/// The boot's step: the text screen shows the fresh console's window (whatever the firmware and
-/// loader left there cleared), the hardware cursor at its cursor.
+/// The console takes the text screen from the boot console (`crate::bootcon::take_over`), at the
+/// boot's first program: the screen shows the fresh console's window (the boot's lines cleared),
+/// the hardware cursor at its cursor.
 ///
-/// The boot runs with interrupts masked and the interrupt controllers not set up yet, so it does
-/// not raise to the server's level (a raise below the clock level enables interrupts). Nor does it
-/// need to look at the server: its console is a fresh one, whose window is blank in the default
-/// attribute with the cursor home, and whose screen buffer holds no change for the first call's
-/// look to copy.
-#[cfg(target_arch = "x86")]
-pub fn init() {
-    show_fresh(&mut crate::hw::vga::screen());
-}
-
-/// Show what a fresh console's window holds: every cell blank in the default attribute, the
-/// cursor home.
-fn show_fresh<M: CellMemory, P: Io>(vga: &mut TextScreen<M, P>) {
+/// It needs no look at the server: no program has run yet, so the console is a fresh one, whose
+/// window is blank in the default attribute with the cursor home, and whose screen buffer holds no
+/// change for the first call's look to copy.
+pub fn take_screen<M: CellMemory, P: Io>(vga: &mut TextScreen<M, P>) {
     vga.clear(DEFAULT_ATTRIBUTE);
     vga.set_cursor(0, 0);
 }
@@ -1355,40 +1347,9 @@ mod tests {
         assert_eq!(console.input.count(), 2, "the control key took no slot");
     }
 
-    /// The text screen's cell memory, for the host.
-    struct Memory(std::vec::Vec<u16>);
+    use crate::hw::vga::fakes::screen as text_screen;
 
-    impl CellMemory for Memory {
-        fn store(&mut self, index: usize, word: u16) {
-            self.0[index] = word;
-        }
-    }
-
-    /// The text screen's ports, for the host: what was written to them.
-    #[derive(Default)]
-    struct Ports(std::vec::Vec<(u16, u8)>);
-
-    impl Io for Ports {
-        fn out(&mut self, port: u16, byte: u8) {
-            self.0.push((port, byte));
-        }
-
-        fn read(&mut self, _port: u16) -> u8 {
-            0
-        }
-
-        fn read_word(&mut self, _port: u16) -> u16 {
-            0
-        }
-    }
-
-    /// A text screen over the host's fakes, every cell holding `word`.
-    fn text_screen(word: u16) -> TextScreen<Memory, Ports> {
-        use crate::hw::vga::{COLUMNS, ROWS};
-        TextScreen::new(Memory(std::vec![word; COLUMNS * ROWS]), Ports::default())
-    }
-
-    /// The boot's step shows what a fresh console's window holds without looking at it: the screen
+    /// The takeover shows what a fresh console's window holds without looking at it: the screen
     /// cleared, then the window's cells and its cursor, over whatever the screen held; and a fresh
     /// console holds no change for the first call's look to copy.
     #[test]
@@ -1403,7 +1364,7 @@ mod tests {
         let (row, column) = screen.window_cursor().expect("the cursor is in the window");
         drawn.set_cursor(row, column);
         let mut shown = text_screen(0x4E41);
-        show_fresh(&mut shown);
+        take_screen(&mut shown);
         let (drawn, shown) = (drawn.parts(), shown.parts());
         assert!(drawn.0 .0 == shown.0 .0, "the same cells");
         assert_eq!(drawn.1 .0, shown.1 .0, "the same cursor");

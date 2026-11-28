@@ -149,12 +149,13 @@ fn report_subsystems(started: u32, on_demand: u32) {
     let names = subsys::Names(&subsys::SUBSYSTEMS, started);
     let (count, of) = (started.count_ones(), subsys::Subsystem::COUNT);
     if on_demand == 0 {
-        crate::klog!(File, "boot", "subsystems: {names} ({count} of {of})");
+        crate::klog!(File, "boot", sos, "subsystems: {names} ({count} of {of})");
     } else {
         let later = subsys::Names(&subsys::SUBSYSTEMS, on_demand);
         crate::klog!(
             File,
             "boot",
+            sos,
             "subsystems: {names} ({count} of {of}), on demand: {later}"
         );
     }
@@ -200,9 +201,9 @@ fn init(id: subsys::Subsystem) {
                 HANDOFF[1].load(Ordering::Relaxed),
             )
         }
-        // The console's text screen: the fresh console's blank screen buffer over whatever the
-        // firmware and loader left on it (silently: the serial line carries the boot's report).
-        S::Console => crate::csr::init(),
+        // The text screen: the boot console's, cleared of whatever the firmware and loader left
+        // on it if no line has cleared it yet, until the first program's console takes it.
+        S::Console => crate::bootcon::start(),
         // The registry: its arena, and the keys Windows 2000 has from its boot on.
         S::Registry => crate::cm::init(),
         // The scheduler's quantum table, by the registry's priority separation (PspInitPhase0's

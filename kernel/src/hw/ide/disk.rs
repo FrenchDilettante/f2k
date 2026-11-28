@@ -246,6 +246,7 @@ mod target {
                 crate::klog!(
                     Debug,
                     "ide",
+                    sos,
                     "ide: DMA mode {:#04x} refused, PIO only",
                     mode
                 );
@@ -303,7 +304,7 @@ mod target {
         /// The bring-up proper, on the held channel; reports the outcome on COM1.
         fn bring_up(&'static self, channel: &mut Channel<Ports>) -> Option<Identity> {
             if !channel.detect() {
-                crate::klog!(Debug, "ide", "ide: no disk on the primary master");
+                crate::klog!(Debug, "ide", sos, "ide: no disk on the primary master");
                 return None;
             }
             // Acknowledge anything the firmware left asserted before the line is enabled.
@@ -317,6 +318,7 @@ mod target {
                     crate::klog!(
                         Debug,
                         "ide",
+                        sos,
                         "ide: primary master: LBA28, {} sectors",
                         identity.sectors
                     );
