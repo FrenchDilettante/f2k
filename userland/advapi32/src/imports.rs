@@ -277,7 +277,7 @@ impl Drop for Wide {
         // SAFETY: the string RtlAnsiStringToUnicodeString allocated, freed once.
         unsafe { raw::RtlFreeUnicodeString(&mut self.string) };
     }
-}
+} // jscpd:ignore-start: the process heap through this DLL's own imports, as gdi32's, by design
 
 /// The process heap, through this DLL's imports (RtlAllocateHeap and RtlFreeHeap on the PEB's
 /// ProcessHeap).
@@ -293,7 +293,7 @@ impl rtl::heap::ProcessHeap for ProcessHeap {
         // SAFETY: the caller's contract: a block of the process heap this DLL took, freed once.
         unsafe { raw::RtlFreeHeap(raw::process_heap(), 0, block) };
     }
-}
+} // jscpd:ignore-end
 
 /// A zeroed block of the process heap, freed when dropped.
 pub type HeapBlock = rtl::heap::Block<ProcessHeap>;
@@ -976,7 +976,7 @@ pub mod host {
         }
         1
     }
-}
+} // jscpd:ignore-start: the conversion fakes' test, as gdi32's, by design
 
 #[cfg(test)]
 mod tests {
@@ -1011,4 +1011,4 @@ mod tests {
         };
         assert_eq!(written, 0);
     }
-}
+} // jscpd:ignore-end

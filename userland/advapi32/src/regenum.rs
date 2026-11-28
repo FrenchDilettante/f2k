@@ -350,7 +350,7 @@ pub unsafe extern "system" fn reg_enum_key_ex_w(
         }
         Ok(())
     })())
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// RegEnumKeyExA: RegEnumKeyExW's name and class converted, their lengths in bytes. A buffer that
 /// does not hold a name and its terminator gets what fits of it, terminated: ERROR_MORE_DATA, the
@@ -409,7 +409,7 @@ pub unsafe extern "system" fn reg_enum_key_ex_a(
         }
         Ok(())
     })())
-}
+} // jscpd:ignore-end
 
 /// The checks RegEnumValue makes before it looks at the key: lpReserved NULL, a name count, and a
 /// size with data.
@@ -485,7 +485,7 @@ pub unsafe extern "system" fn reg_enum_value_w(
             None => Ok(()),
         }
     })())
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// RegEnumValueA: RegEnumValueW's name and string data converted, the sizes the ANSI ones. Data
 /// that does not fit is ERROR_MORE_DATA, the type and size told and nothing written; then the
@@ -540,7 +540,7 @@ pub unsafe extern "system" fn reg_enum_value_a(
         count.set(length);
         Ok(())
     })())
-}
+} // jscpd:ignore-end
 
 /// The out parameters RegQueryInfoKey fills besides the class: the subkeys' count, the longest
 /// subkey name and class (in characters), the values' count, the longest value name (in
@@ -661,7 +661,7 @@ pub unsafe extern "system" fn reg_query_info_key_w(
         counts.give(&reply);
         Ok(())
     })())
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// RegQueryInfoKeyA: the class converted, its length in bytes written back; a buffer that does not
 /// hold it gets what fits, terminated, the capacity minus one and ERROR_MORE_DATA; a null buffer or
@@ -724,7 +724,7 @@ pub unsafe extern "system" fn reg_query_info_key_a(
         counts.give(&reply);
         Ok(())
     })())
-}
+} // jscpd:ignore-end
 
 #[cfg(test)]
 mod tests {
@@ -1169,7 +1169,7 @@ mod tests {
             )
         };
         (ret, count, buffer)
-    }
+    } // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
     /// RegQueryInfoKeyA, as [`info_w`], the class buffer in bytes.
     fn info_a(room: u32, class: bool) -> (u32, u32, Vec<u8>) {
@@ -1197,7 +1197,7 @@ mod tests {
             )
         };
         (ret, count, buffer)
-    }
+    } // jscpd:ignore-end
 
     /// RegQueryInfoKeyW's class: fits written with its length in units; short of the terminator
     /// the length in characters, nothing written, ERROR_INSUFFICIENT_BUFFER

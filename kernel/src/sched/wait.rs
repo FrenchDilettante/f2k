@@ -2737,7 +2737,7 @@ mod tests {
             });
             assert_eq!(t.wait_status(), woken);
         }
-    }
+    } // jscpd:ignore-start: the replay tests below spell out E1's set-up, by design
 
     /// E1c: the replay loop over a wait whose kernel-APC delivery waits inside the park: the break
     /// still reads as a break, so the wait replays and completes on its own terms (here, its
@@ -3009,5 +3009,5 @@ mod tests {
         assert_eq!(status, STATUS_SUCCESS);
         assert_eq!(t.wait_mode(), WaitMode::User, "the mode passed through");
         assert!(t.wait_alertable(), "the alertability passed through");
-    }
+    } // jscpd:ignore-end
 }

@@ -932,7 +932,7 @@ pub unsafe extern "system" fn reg_query_value_ex_w(
         )
     };
     query_value_w(key, &Counted::new(name), kind.as_mut(), data, size.as_mut())
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// RegQueryValueExA: RegQueryValueExW of the name converted, a string value in the ANSI code page
 /// (its sizes the ANSI ones).
@@ -971,7 +971,7 @@ pub unsafe extern "system" fn reg_query_value_ex_a(
         Ok(name) => query_value_a(key, &name.counted(), kind.as_mut(), data, size.as_mut()),
         Err(code) => code,
     }
-}
+} // jscpd:ignore-end
 
 /// RegSetValueExW: `name`'s value of `key` (the default value for a null or empty name) set to
 /// `size` bytes of type `kind`.

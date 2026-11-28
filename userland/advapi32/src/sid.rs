@@ -618,7 +618,7 @@ pub unsafe extern "system" fn convert_sid_to_string_sid_w(
     place.set(block.cast());
     nt::set_last_error(0);
     1
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// ConvertSidToStringSidA: ConvertSidToStringSidW's text converted to the ANSI code page, in a
 /// process-heap block whose address goes into `string`.
@@ -656,7 +656,7 @@ pub unsafe extern "system" fn convert_sid_to_string_sid_a(
     place.set(block);
     nt::set_last_error(0);
     1
-}
+} // jscpd:ignore-end
 
 /// CreateWellKnownSid: the well-known SID of `kind` (a WELL_KNOWN_SID_TYPE) into `sid`, the
 /// domain kinds taking `domain`'s prefix. The room `size` points at must hold the SID;

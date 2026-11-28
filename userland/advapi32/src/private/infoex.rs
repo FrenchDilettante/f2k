@@ -287,7 +287,7 @@ pub unsafe extern "system" fn get_security_info_ex_w(
         }
     };
     info_ex_get_core(handle, info, &mut outs)
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// GetSecurityInfoExA: GetSecurityInfoExW of the ANSI provider and property.
 ///
@@ -321,7 +321,7 @@ pub unsafe extern "system" fn get_security_info_ex_a(
         }
     };
     info_ex_get_core(handle, info, &mut outs)
-}
+} // jscpd:ignore-end
 
 /// SetSecurityInfoExW: the object handle's `info` parts set from the access and audit lists and
 /// the owner and group; a non-NULL provider is answered ERROR_BAD_PROVIDER.

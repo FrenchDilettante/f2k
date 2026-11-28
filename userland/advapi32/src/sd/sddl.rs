@@ -915,7 +915,7 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_w(
     length.set((units.len() + 1) as u32);
     nt::set_last_error(0);
     1
-}
+} // jscpd:ignore-start: the ANSI twin below mirrors the W call, by design
 
 /// ConvertSecurityDescriptorToStringSecurityDescriptorA: as the W form, the string in the ANSI
 /// code page.
@@ -969,7 +969,7 @@ pub unsafe extern "system" fn convert_sd_to_string_sd_a(
     length.set(written as u32);
     nt::set_last_error(0);
     1
-}
+} // jscpd:ignore-end
 
 /// ConvertStringSecurityDescriptorToSecurityDescriptorW's body: the string parsed into a
 /// self-relative descriptor in a process-heap block, its address into `sd` and its size into

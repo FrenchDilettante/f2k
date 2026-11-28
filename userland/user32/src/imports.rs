@@ -874,7 +874,7 @@ impl<'a> From<&'a mut [u16]> for UserBuffer<'a> {
             memory: PhantomData,
         }
     }
-}
+} // jscpd:ignore-start: the process heap through this DLL's own imports, as gdi32's, by design
 
 /// The process heap, through this DLL's imports (RtlAllocateHeap and RtlFreeHeap on the PEB's
 /// ProcessHeap).
@@ -890,7 +890,7 @@ impl rtl::heap::ProcessHeap for ProcessHeap {
         // SAFETY: the caller's contract: a block of the process heap this DLL took, freed once.
         unsafe { raw::RtlFreeHeap(raw::process_heap(), 0, block) };
     }
-}
+} // jscpd:ignore-end
 
 /// A zeroed block of the process heap, freed when dropped.
 pub type HeapBlock = rtl::heap::Block<ProcessHeap>;
@@ -2868,7 +2868,7 @@ pub fn set_bk_mode(dc: usize, mode: u32) -> u32 {
 /// and a window manager of their own behind the services ([`host::Wm`]).
 #[cfg(test)]
 #[allow(non_snake_case)]
-pub mod host;
+pub mod host; // jscpd:ignore-start: the conversion fakes' test, as gdi32's, by design
 
 #[cfg(test)]
 mod tests {
@@ -2903,4 +2903,4 @@ mod tests {
         };
         assert_eq!(written, 0);
     }
-}
+} // jscpd:ignore-end
