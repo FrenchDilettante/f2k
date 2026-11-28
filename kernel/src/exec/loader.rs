@@ -810,6 +810,8 @@ mod tests {
     use super::*;
     use crate::fs::fat32::fixtures::{record, Crafted};
     use crate::mem::paging::PAGE_SIZE;
+    // Page tables with no entries, for a query of a freshly seeded space.
+    use crate::nt::memory::NoPages;
 
     const EXIT0: &[u8] = include_bytes!("../../../tests/core/exit0/exit0.exe");
     const RET0: &[u8] = include_bytes!("../../../tests/core/ret0/ret0.exe");
@@ -905,52 +907,6 @@ mod tests {
                 space.query(&fake, crate::user::TEB_PAGE).mem_type,
                 MEM_PRIVATE
             );
-        }
-    }
-
-    /// Page tables with no entries (a query of a freshly seeded space).
-    struct NoPages;
-
-    impl crate::mem::vm::Pages for NoPages {
-        fn entry(&self, _va: u32) -> crate::mem::pte::EntryWord {
-            0
-        }
-
-        fn set_entry(&mut self, _va: u32, _entry: crate::mem::pte::EntryWord) {}
-
-        fn zeroed_frame(&mut self) -> Option<crate::mem::phys::PhysAddr> {
-            None
-        }
-
-        fn free_frame(&mut self, _frame: crate::mem::phys::PhysAddr) {}
-
-        fn share_frame(&mut self, _frame: crate::mem::phys::PhysAddr) {}
-
-        fn frame_shared(&self, _frame: crate::mem::phys::PhysAddr) -> bool {
-            false
-        }
-
-        fn copy_frame(
-            &mut self,
-            _from: crate::mem::phys::PhysAddr,
-            _to: crate::mem::phys::PhysAddr,
-        ) {
-        }
-
-        fn frame_word(
-            &self,
-            _frame: crate::mem::phys::PhysAddr,
-            _index: u32,
-        ) -> crate::mem::phys::PhysWord {
-            0
-        }
-
-        fn set_frame_word(
-            &mut self,
-            _frame: crate::mem::phys::PhysAddr,
-            _index: u32,
-            _value: crate::mem::phys::PhysWord,
-        ) {
         }
     }
 

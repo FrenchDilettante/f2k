@@ -1638,76 +1638,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-
-    /// Page tables as a map, frames numbered from 1 MiB: their extra holders, their words and their
-    /// contents (a frame's first word stands for its contents), the frames given back, the backing
-    /// slots released, the frames activated off a list, and how many more frames there are to give
-    /// (none: no end).
-    #[derive(Default)]
-    struct Fake {
-        entries: HashMap<u32, EntryWord>,
-        next: u32,
-        freed: Vec<PhysAddr>,
-        discarded: Vec<u32>,
-        activated: Vec<PhysAddr>,
-        holders: HashMap<PhysAddr, u32>,
-        words: HashMap<(PhysAddr, u32), PhysWord>,
-        budget: Option<u32>,
-    }
-
-    impl Pages for Fake {
-        fn entry(&self, va: u32) -> EntryWord {
-            *self.entries.get(&va).unwrap_or(&0)
-        }
-
-        fn set_entry(&mut self, va: u32, entry: EntryWord) {
-            self.entries.insert(va, entry);
-        }
-
-        fn zeroed_frame(&mut self) -> Option<PhysAddr> {
-            if let Some(budget) = &mut self.budget {
-                *budget = budget.checked_sub(1)?;
-            }
-            self.next += 1;
-            Some(PhysAddr::new(0x0010_0000 + self.next * PAGE))
-        }
-
-        fn free_frame(&mut self, frame: PhysAddr) {
-            match self.holders.get_mut(&frame) {
-                Some(extra) if *extra > 0 => *extra -= 1,
-                _ => self.freed.push(frame),
-            }
-        }
-
-        fn share_frame(&mut self, frame: PhysAddr) {
-            *self.holders.entry(frame).or_default() += 1;
-        }
-
-        fn frame_shared(&self, frame: PhysAddr) -> bool {
-            self.holders.get(&frame).is_some_and(|&extra| extra > 0)
-        }
-
-        fn copy_frame(&mut self, from: PhysAddr, to: PhysAddr) {
-            let word = self.frame_word(from, 0);
-            self.set_frame_word(to, 0, word);
-        }
-
-        fn frame_word(&self, frame: PhysAddr, index: u32) -> PhysWord {
-            *self.words.get(&(frame, index)).unwrap_or(&0)
-        }
-
-        fn set_frame_word(&mut self, frame: PhysAddr, index: u32, value: PhysWord) {
-            self.words.insert((frame, index), value);
-        }
-
-        fn activate_frame(&mut self, frame: PhysAddr) {
-            self.activated.push(frame);
-        }
-
-        fn discard_backing(&mut self, slot: u32) {
-            self.discarded.push(slot);
-        }
-    }
+    use crate::mem::testkit::FakePages as Fake;
 
     /// A budget of pages for a space's records, leaked for the test's life.
     fn budget(pages: usize) -> &'static crate::slots::HostPages {

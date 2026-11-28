@@ -1700,6 +1700,7 @@ mod host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mem::testkit::FakePages;
 
     fn error<T: core::fmt::Debug>(result: Result<T, NtStatus>) -> u32 {
         rtl::status::dos_error(result.expect_err("the call fails").0)
@@ -2308,57 +2309,6 @@ mod tests {
         assert!(Maximum::CopyOnWrite.allows(PAGE_READWRITE));
         assert!(!Maximum::Write.allows(PAGE_EXECUTE_READ));
         assert!(!Maximum::Write.allows(PAGE_EXECUTE_WRITECOPY));
-    }
-
-    /// Page tables as a map, for the write-back pass's reads: the entries only.
-    #[derive(Default)]
-    struct FakePages {
-        entries: std::collections::HashMap<u32, u32>,
-    }
-
-    impl crate::mem::vm::Pages for FakePages {
-        fn entry(&self, va: u32) -> crate::mem::pte::EntryWord {
-            *self.entries.get(&va).unwrap_or(&0)
-        }
-
-        fn set_entry(&mut self, va: u32, entry: crate::mem::pte::EntryWord) {
-            self.entries.insert(va, entry);
-        }
-
-        fn zeroed_frame(&mut self) -> Option<crate::mem::phys::PhysAddr> {
-            None
-        }
-
-        fn free_frame(&mut self, _frame: crate::mem::phys::PhysAddr) {}
-
-        fn share_frame(&mut self, _frame: crate::mem::phys::PhysAddr) {}
-
-        fn frame_shared(&self, _frame: crate::mem::phys::PhysAddr) -> bool {
-            false
-        }
-
-        fn copy_frame(
-            &mut self,
-            _from: crate::mem::phys::PhysAddr,
-            _to: crate::mem::phys::PhysAddr,
-        ) {
-        }
-
-        fn frame_word(
-            &self,
-            _frame: crate::mem::phys::PhysAddr,
-            _index: u32,
-        ) -> crate::mem::phys::PhysWord {
-            0
-        }
-
-        fn set_frame_word(
-            &mut self,
-            _frame: crate::mem::phys::PhysAddr,
-            _index: u32,
-            _value: crate::mem::phys::PhysWord,
-        ) {
-        }
     }
 
     /// A section page's file offset, and how many bytes of a section's size its page holds: a
