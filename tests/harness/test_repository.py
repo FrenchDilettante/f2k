@@ -488,7 +488,7 @@ RAW_ACCESS_ALLOWED = {
     "kernel/src/mem/paging.rs": "the page tables and frames, through the kernel's own windows",
     "kernel/src/mem/pool.rs": "the nonpaged pool's blocks, kernel memory mapped in the shared"
     " tables",
-    "kernel/src/mem/vm.rs": "an address space's region records (its VADs), a run of pages of the"
+    "kernel/src/mem/vm/vads.rs": "an address space's region records (its VADs), a run of pages of the"
     " nonpaged pool (the host tests' heap): no program's memory",
     "kernel/src/perf.rs": "(perf-trace builds only) the frame-pointer walk of a sampled stack, each"
     " frame checked against the kernel window or the live page tables first",
@@ -532,14 +532,14 @@ def test_raw_memory_access_stays_off_user_memory():
 # commits, guards and releases user pages through `mem::vm` (`map_prepared`, `map_zeroed`,
 # `commit`, `plant_guard`, `decommit`, `release`), so every user page lies in a region and every
 # frame's release goes through the one place that knows which entries own one.
-PTE_WRITERS = {"kernel/src/mem/vm.rs", "kernel/src/mem/paging.rs"}
+PTE_WRITERS = ("kernel/src/mem/vm.rs", "kernel/src/mem/vm/", "kernel/src/mem/paging.rs")
 PTE_FORMS = ("set_user_pte(", "user_pte(", ".set_entry(", "map_user_page(")
 
 
 def test_only_the_address_space_writes_user_entries():
     """The raw user-entry access appears only in `mem::vm` and the `paging` primitives under it."""
     found = [f"{relative}:{number}" for relative, lines in kernel_code_lines()
-             if relative not in PTE_WRITERS
+             if not relative.startswith(PTE_WRITERS)
              for number, line in lines if any(form in line for form in PTE_FORMS)]
     assert not found, f"user page-table entries written outside mem::vm: {found}"
 

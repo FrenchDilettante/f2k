@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::mem::phys::{PhysAddr, PhysWord};
 use crate::mem::pte::EntryWord;
-use crate::mem::vm::{Pages, PAGE};
+use crate::mem::vm::{AddressSpace, Kind, Maximum, Pages, GRANULARITY, PAGE, PAGE_READWRITE};
 
 /// Page tables as a map, frames numbered from 1 MiB: their extra holders, their words and their
 /// contents (a frame's first word stands for its contents), the frames given back, the backing
@@ -86,4 +86,30 @@ impl Pages for FakePages {
     fn discard_backing(&mut self, slot: u32) {
         self.discarded.push(slot);
     }
+}
+
+/// A data section's mapping, numbered.
+pub fn section(index: u16) -> crate::ob::Mapping {
+    crate::ob::Mapping::Section(crate::ob::ObjectId {
+        kind: crate::ob::ObjectType::Section,
+        index,
+        generation: 0,
+    })
+}
+
+/// Reserve a view's region at `base`, a granule.
+pub fn view_region(space: &mut AddressSpace, base: u32) {
+    space
+        .reserve(
+            Some(base),
+            GRANULARITY,
+            PAGE_READWRITE,
+            Kind::Mapped(Maximum::Write),
+        )
+        .unwrap();
+}
+
+/// An empty space on the heap.
+pub fn space() -> Box<AddressSpace> {
+    Box::new(AddressSpace::new())
 }
