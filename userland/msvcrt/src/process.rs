@@ -148,7 +148,7 @@ impl Strings {
         let array = self.array;
         (0..)
             // SAFETY: the array's contract: entries up to its null one.
-            .map(move |at| unsafe { *array.add(at) })
+            .map(move |at| unsafe { array.wrapping_add(at).read() })
             .take_while(|string| !string.is_null())
             // SAFETY: as above: each entry is NUL-terminated.
             .map(|string| unsafe { rtl::cstr::bytes_until_nul(string) })
@@ -390,13 +390,11 @@ unsafe fn spawn_arrays(
     search_path: bool,
 ) -> isize {
     // SAFETY: the caller's contract.
-    let (name, arguments, environment) = unsafe {
-        (
-            rtl::cstr::bytes_until_nul(name),
-            Strings::new(argv),
-            (!envp.is_null()).then(|| Strings::new(envp)),
-        )
-    };
+    let name = unsafe { rtl::cstr::bytes_until_nul(name) };
+    // SAFETY: as above.
+    let arguments = unsafe { Strings::new(argv) };
+    // SAFETY: as above.
+    let environment = (!envp.is_null()).then(|| unsafe { Strings::new(envp) });
     spawn(mode, name, arguments, environment, search_path)
 }
 
@@ -478,10 +476,9 @@ pub unsafe extern "C" fn spawnle_va(
     arguments: *const *const u8,
 ) -> isize {
     // SAFETY: the caller's contract: the arguments up to their NULL, the envp pointer next.
-    let envp = unsafe {
-        let count = Strings::new(arguments).iter().count();
-        *arguments.add(count + 1) as *const *const u8
-    };
+    let count = unsafe { Strings::new(arguments) }.iter().count();
+    // SAFETY: as above.
+    let envp = unsafe { arguments.wrapping_add(count + 1).read() }.cast::<*const u8>();
     // SAFETY: as above.
     unsafe { spawn_arrays(mode, name, arguments, envp, false) }
 }
@@ -751,7 +748,9 @@ pub unsafe extern "C" fn popen(command: *const u8, mode: *const u8) -> *mut File
         return core::ptr::null_mut();
     }
     // SAFETY: the caller's NUL-terminated strings.
-    let (command, mode) = unsafe { (CStr::from_ptr(command.cast()), bytes_until_nul(mode)) };
+    let command = unsafe { CStr::from_ptr(command.cast()) };
+    // SAFETY: as above.
+    let mode = unsafe { bytes_until_nul(mode) };
     let Some((reading, translation)) = popen_mode(mode) else {
         return core::ptr::null_mut();
     };

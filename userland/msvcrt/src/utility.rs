@@ -868,13 +868,11 @@ pub unsafe extern "C" fn wcsftime(
         };
     }
     // SAFETY: the caller's format, its struct tm and its buffer of `size` units, the call's alone.
-    let (format, tm, out) = unsafe {
-        (
-            edge::wide(format),
-            tm.read_unaligned(),
-            edge::wide_parts_mut(buffer, size),
-        )
-    };
+    let format = unsafe { edge::wide(format) };
+    // SAFETY: as above.
+    let tm = unsafe { tm.read_unaligned() };
+    // SAFETY: as above.
+    let out = unsafe { edge::wide_parts_mut(buffer, size) };
     let count = format_time(out, format, &tm, &setting().names);
     if count == 0 || count > size {
         if let Some(first) = out.first_mut() {

@@ -247,12 +247,7 @@ pub unsafe extern "C" fn memcmp(a: *const u8, b: *const u8, count: usize) -> i32
         return 0;
     }
     // SAFETY: the caller's ranges.
-    let (a, b) = unsafe {
-        (
-            core::slice::from_raw_parts(a, count),
-            core::slice::from_raw_parts(b, count),
-        )
-    };
+    let [a, b] = [a, b].map(|range| unsafe { core::slice::from_raw_parts(range, count) });
     order(a, b)
 }
 

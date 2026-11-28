@@ -133,8 +133,8 @@ pub fn open_standard_streams() {
     // points), so this is the one reference to them.
     let streams = unsafe { &mut *IOB.get() };
     streams[0] = File {
-        ptr: STDIN_BUFFER.get() as *mut u8,
-        base: STDIN_BUFFER.get() as *mut u8,
+        ptr: STDIN_BUFFER.get().cast::<u8>(),
+        base: STDIN_BUFFER.get().cast::<u8>(),
         flag: IOREAD | IOYOURBUF,
         bufsiz: STREAM_BUFFER as i32,
         ..File::UNUSED

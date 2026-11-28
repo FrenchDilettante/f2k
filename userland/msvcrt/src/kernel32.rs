@@ -136,7 +136,7 @@ pub fn read_file(handle: usize, buffer: &mut [u8]) -> Result<usize, Win32Error> 
             handle,
             buffer.as_mut_ptr(),
             buffer.len() as u32,
-            &mut read,
+            &raw mut read,
             0,
         )
     };
@@ -148,8 +148,15 @@ pub fn read_file(handle: usize, buffer: &mut [u8]) -> Result<usize, Win32Error> 
 pub fn write_file(handle: usize, bytes: &[u8]) -> Result<usize, Win32Error> {
     let mut written = 0u32;
     // SAFETY: the call reads `bytes.len()` bytes of `bytes` and writes a dword; no OVERLAPPED.
-    let done =
-        unsafe { imports::WriteFile(handle, bytes.as_ptr(), bytes.len() as u32, &mut written, 0) };
+    let done = unsafe {
+        imports::WriteFile(
+            handle,
+            bytes.as_ptr(),
+            bytes.len() as u32,
+            &raw mut written,
+            0,
+        )
+    };
     succeeded(done)?;
     Ok(written as usize)
 }
@@ -191,8 +198,8 @@ pub fn create_pipe(
     // SAFETY: the call writes the two handles and reads the attributes (or none).
     let done = unsafe {
         imports::CreatePipe(
-            &mut read,
-            &mut write,
+            &raw mut read,
+            &raw mut write,
             security.map_or(core::ptr::null(), core::ptr::from_ref),
             size,
         )
@@ -207,14 +214,15 @@ const DUPLICATE_SAME_ACCESS: u32 = 2;
 /// `handle` duplicated within the process, inheritable, its access the same: the copy.
 pub fn duplicate_inheritable(handle: usize) -> Result<usize, Win32Error> {
     let mut copy = 0usize;
+    // SAFETY: no arguments.
+    let process = unsafe { imports::GetCurrentProcess() };
     // SAFETY: no pointers but the copy's slot.
     let done = unsafe {
-        let process = imports::GetCurrentProcess();
         imports::DuplicateHandle(
             process,
             handle,
             process,
-            &mut copy,
+            &raw mut copy,
             0,
             1,
             DUPLICATE_SAME_ACCESS,
@@ -262,7 +270,7 @@ pub type InputRecord = [u8; 20];
 pub fn console_input_events(console: usize) -> Result<u32, Win32Error> {
     let mut count = 0u32;
     // SAFETY: the call writes a dword.
-    succeeded(unsafe { imports::GetNumberOfConsoleInputEvents(console, &mut count) })?;
+    succeeded(unsafe { imports::GetNumberOfConsoleInputEvents(console, &raw mut count) })?;
     Ok(count)
 }
 
@@ -278,7 +286,7 @@ pub fn peek_console_input(
             console,
             records.as_mut_ptr().cast(),
             records.len() as u32,
-            &mut read,
+            &raw mut read,
         )
     };
     succeeded(done)?;
@@ -297,7 +305,7 @@ pub fn read_console_input(
             console,
             records.as_mut_ptr().cast(),
             records.len() as u32,
-            &mut read,
+            &raw mut read,
         )
     };
     succeeded(done)?;
@@ -308,7 +316,7 @@ pub fn read_console_input(
 pub fn console_mode(console: usize) -> Result<u32, Win32Error> {
     let mut mode = 0u32;
     // SAFETY: the call writes a dword.
-    succeeded(unsafe { imports::GetConsoleMode(console, &mut mode) })?;
+    succeeded(unsafe { imports::GetConsoleMode(console, &raw mut mode) })?;
     Ok(mode)
 }
 
@@ -409,15 +417,19 @@ pub fn leave_critical_section(section: &CriticalSection) {
 
 /// GetCommandLineA: the process's command line, which kernel32 keeps for the process's life.
 pub fn command_line() -> &'static [u8] {
+    // SAFETY: no arguments.
+    let line = unsafe { imports::GetCommandLineA() };
     // SAFETY: kernel32's copy of the command line, NUL-terminated, never freed or changed.
-    unsafe { rtl::cstr::bytes_until_nul(imports::GetCommandLineA()) }
+    unsafe { rtl::cstr::bytes_until_nul(line) }
 }
 
 /// GetCommandLineA and GetCommandLineW: kernel32's two copies of the process's command line, as
 /// their pointers (`_acmdln` and `_wcmdln` hold them).
 pub fn command_line_pointers() -> (*const u8, *const u16) {
     // SAFETY: no arguments; kernel32 keeps both copies for the process's life.
-    unsafe { (imports::GetCommandLineA(), imports::GetCommandLineW()) }
+    (unsafe { imports::GetCommandLineA() }, unsafe {
+        imports::GetCommandLineW()
+    })
 }
 
 /// The process's environment block (GetEnvironmentStrings), given back when dropped.
@@ -591,7 +603,7 @@ pub fn wide_to_multi_byte(
             destination.as_mut_ptr(),
             destination.len() as i32,
             core::ptr::null(),
-            &mut defaulted,
+            &raw mut defaulted,
         )
     };
     (count.max(0) as usize, defaulted != 0)
@@ -601,7 +613,7 @@ pub fn wide_to_multi_byte(
 pub fn system_time() -> u64 {
     let mut time = 0u64;
     // SAFETY: the call writes the FILETIME's two dwords.
-    unsafe { imports::GetSystemTimeAsFileTime(&mut time) };
+    unsafe { imports::GetSystemTimeAsFileTime(&raw mut time) };
     time
 }
 
@@ -609,7 +621,7 @@ pub fn system_time() -> u64 {
 pub fn time_zone_information() -> Option<TimeZoneInformation> {
     let mut information = TimeZoneInformation::UTC;
     // SAFETY: the call writes the structure.
-    let answer = unsafe { imports::GetTimeZoneInformation(&mut information) };
+    let answer = unsafe { imports::GetTimeZoneInformation(&raw mut information) };
     (answer != u32::MAX).then_some(information)
 }
 
@@ -719,8 +731,8 @@ pub fn create_process(
             flags,
             environment.map_or(core::ptr::null(), <[u8]>::as_ptr),
             core::ptr::null(),
-            &startup,
-            &mut information,
+            &raw const startup,
+            &raw mut information,
         )
     };
     succeeded(created)?;
@@ -737,7 +749,7 @@ pub fn wait_for_single_object(handle: usize, milliseconds: u32) -> u32 {
 pub fn exit_code_process(process: usize) -> Result<u32, Win32Error> {
     let mut code = 0u32;
     // SAFETY: the call writes a dword.
-    succeeded(unsafe { imports::GetExitCodeProcess(process, &mut code) })?;
+    succeeded(unsafe { imports::GetExitCodeProcess(process, &raw mut code) })?;
     Ok(code)
 }
 
@@ -755,7 +767,7 @@ pub fn file_attributes(name: &CStr) -> Result<u32, Win32Error> {
 pub fn startup_info() -> StartupInfoA {
     let mut info = StartupInfoA::new();
     // SAFETY: the call writes the structure.
-    unsafe { imports::GetStartupInfoA(&mut info) };
+    unsafe { imports::GetStartupInfoA(&raw mut info) };
     info
 }
 
@@ -775,7 +787,7 @@ pub fn oem_code_page() -> u32 {
 pub fn cp_info(page: u32) -> Option<CpInfo> {
     let mut info = CpInfo::default();
     // SAFETY: the call writes the structure.
-    let done = unsafe { imports::GetCPInfo(page, &mut info) };
+    let done = unsafe { imports::GetCPInfo(page, &raw mut info) };
     (done != 0).then_some(info)
 }
 
@@ -795,8 +807,9 @@ pub unsafe fn create_thread(
 ) -> Result<(usize, u32), Win32Error> {
     let mut id = 0u32;
     // SAFETY: the caller's contract; the call writes the id.
-    let thread =
-        unsafe { imports::CreateThread(security, stack_size, start, parameter, flags, &mut id) };
+    let thread = unsafe {
+        imports::CreateThread(security, stack_size, start, parameter, flags, &raw mut id)
+    };
     if thread == 0 {
         return Err(failure());
     }

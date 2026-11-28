@@ -6,6 +6,8 @@
 //! a caller may hand a wide string at any address (an x86 program may pass an LPCWSTR at an odd
 //! one, which Windows reads like any other), where a `&[u16]` could not be formed.
 
+use crate::format::VaList;
+
 /// A UTF-16 unit of a caller's string, as it lies in memory: two bytes, at any address.
 #[repr(transparent)]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -37,7 +39,7 @@ pub fn units(
 pub unsafe fn bytes_bounded<'a>(string: *const u8, max: usize) -> &'a [u8] {
     let mut length = 0;
     // SAFETY: the caller's string, read up to its NUL or `max` bytes.
-    while length < max && unsafe { string.add(length).read() } != 0 {
+    while length < max && unsafe { string.wrapping_add(length).read() } != 0 {
         length += 1;
     }
     if length == 0 {
@@ -60,6 +62,19 @@ pub unsafe fn wide<'a>(string: *const u16) -> &'a [WideUnit] {
     unsafe { wide_parts(string, length) }
 }
 
+/// The units of the writable wide string at `string`, its NUL left out, to change in place.
+///
+/// # Safety
+///
+/// `string` points at a writable NUL-terminated UTF-16 string (at any address), the caller's alone
+/// while the units are borrowed.
+pub unsafe fn wide_mut<'a>(string: *mut u16) -> &'a mut [WideUnit] {
+    // SAFETY: the caller's contract.
+    let length = unsafe { rtl::cstr::len_until_nul(string) };
+    // SAFETY: the caller's contract: the `length` units before the NUL, as their bytes.
+    unsafe { wide_parts_mut(string, length) }
+}
+
 /// The units of the wide string at `string` up to its NUL (left out) or `max` units, whichever
 /// comes first.
 ///
@@ -70,7 +85,7 @@ pub unsafe fn wide<'a>(string: *const u16) -> &'a [WideUnit] {
 pub unsafe fn wide_bounded<'a>(string: *const u16, max: usize) -> &'a [WideUnit] {
     let mut length = 0;
     // SAFETY: the caller's string, read up to its NUL or `max` units, unaligned.
-    while length < max && unsafe { string.add(length).read_unaligned() } != 0 {
+    while length < max && unsafe { string.wrapping_add(length).read_unaligned() } != 0 {
         length += 1;
     }
     // SAFETY: the `length` units read above.
@@ -101,6 +116,30 @@ pub unsafe fn wide_parts_mut<'a>(string: *mut u16, length: usize) -> &'a mut [Wi
     }
     // SAFETY: the caller's units, as their bytes (WideUnit's alignment is one).
     unsafe { core::slice::from_raw_parts_mut(string.cast::<WideUnit>(), length) }
+}
+
+/// A variadic export's narrow format, read to its NUL, and the arguments it consumes.
+///
+/// # Safety
+///
+/// `text` is NUL-terminated and unchanged while borrowed; `args` is as [`VaList::new`] takes it.
+pub unsafe fn narrow_format<'a>(text: *const u8, args: *const u8) -> (&'a [u8], VaList) {
+    // SAFETY: the caller's contract.
+    let text = unsafe { rtl::cstr::bytes_until_nul(text) };
+    // SAFETY: as above.
+    (text, unsafe { VaList::new(args) })
+}
+
+/// [`narrow_format`]'s wide twin: the format's units, at any address ([`wide`]).
+///
+/// # Safety
+///
+/// As [`wide`]'s for `text`, [`VaList::new`]'s for `args`.
+pub unsafe fn wide_format<'a>(text: *const u16, args: *const u8) -> (&'a [WideUnit], VaList) {
+    // SAFETY: the caller's contract.
+    let text = unsafe { wide(text) };
+    // SAFETY: as above.
+    (text, unsafe { VaList::new(args) })
 }
 
 #[cfg(test)]

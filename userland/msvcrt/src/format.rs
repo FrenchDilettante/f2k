@@ -69,7 +69,7 @@ impl VaList {
     fn take<T: Copy>(&mut self) -> T {
         // SAFETY: the caller's argument block, which `new`'s contract says holds the arguments the
         // format consumes: this one is the next.
-        let value = unsafe { (self.0 as *const T).read_unaligned() };
+        let value = unsafe { self.0.cast::<T>().read_unaligned() };
         let size = core::mem::size_of::<T>().max(4);
         self.0 = self.0.wrapping_add(size);
         value
@@ -429,14 +429,13 @@ fn convert<U: Unit, O: Output>(w: &mut Writer<O>, c: u32, spec: Spec, args: &mut
         b'n' => {
             let pointer = args.pointer();
             if pointer != 0 {
-                // SAFETY: `Args`' contract: an int's storage (a short's with `h`), at any address.
-                unsafe {
-                    if spec.short {
-                        (pointer as *mut u16).write_unaligned(w.count as u16)
-                    } else {
-                        (pointer as *mut u32).write_unaligned(w.count as u32)
-                    }
-                };
+                if spec.short {
+                    // SAFETY: `Args`' contract: a short's storage (`h`), at any address.
+                    unsafe { (pointer as *mut u16).write_unaligned(w.count as u16) }
+                } else {
+                    // SAFETY: as above: an int's.
+                    unsafe { (pointer as *mut u32).write_unaligned(w.count as u32) }
+                }
             }
         }
         b'e' | b'E' | b'f' | b'g' | b'G' => real(w, spec, args.double(), c as u8),
@@ -777,7 +776,7 @@ impl<U> Unbounded<U> {
     /// A unit stored after those written.
     fn store(&mut self, unit: U) {
         // SAFETY: `new`'s contract: the buffer has room for this unit.
-        unsafe { self.at.add(self.written).write_unaligned(unit) };
+        unsafe { self.at.wrapping_add(self.written).write_unaligned(unit) };
         self.written += 1;
     }
 }

@@ -198,7 +198,7 @@ impl<'a> Parser<'a> {
                 b'W' => b"wchar_t",
                 _ => return None,
             },
-            kind @ (b'T' | b'U' | b'V') => {
+            kind @ b'T'..=b'V' => {
                 out.push(match kind {
                     b'T' => b"union ",
                     b'U' => b"struct ",
@@ -428,7 +428,7 @@ pub unsafe fn compare(
     right: *const TypeDescriptor,
 ) -> core::cmp::Ordering {
     // SAFETY: the caller's contract.
-    let (left, right) = unsafe { (descriptor_name(left), descriptor_name(right)) };
+    let [left, right] = [left, right].map(|descriptor| unsafe { descriptor_name(descriptor) });
     fn bytes(name: Option<&CStr>) -> &[u8] {
         name.map_or(&b""[..], CStr::to_bytes)
             .get(1..)
@@ -536,11 +536,10 @@ mod platform {
         flags: u32,
     ) -> *mut TypeDescriptor {
         // SAFETY: the caller's contract: a type_info being destroyed.
-        unsafe {
-            type_info_destructor(this);
-            if flags & 1 != 0 {
-                crate::heap::release(this.cast());
-            }
+        unsafe { type_info_destructor(this) };
+        if flags & 1 != 0 {
+            // SAFETY: as above: a block of the C runtime's heap, given back.
+            unsafe { crate::heap::release(this.cast()) };
         }
         this
     }
@@ -570,10 +569,10 @@ mod platform {
     /// exception::~exception (bad_typeid's): its message given back when it is the object's.
     unsafe extern "thiscall" fn exception_destructor(this: *mut Exception) {
         // SAFETY: the caller's contract: an exception object being destroyed.
-        unsafe {
-            if (*this).free != 0 {
-                crate::heap::release((*this).what.cast_mut());
-            }
+        let object = unsafe { &*this };
+        if object.free != 0 {
+            // SAFETY: as above: its message, the object's to free.
+            unsafe { crate::heap::release(object.what.cast_mut()) };
         }
     }
 
@@ -583,11 +582,10 @@ mod platform {
         flags: u32,
     ) -> *mut Exception {
         // SAFETY: the caller's contract.
-        unsafe {
-            exception_destructor(this);
-            if flags & 1 != 0 {
-                crate::heap::release(this.cast());
-            }
+        unsafe { exception_destructor(this) };
+        if flags & 1 != 0 {
+            // SAFETY: as above: a block of the C runtime's heap, given back.
+            unsafe { crate::heap::release(this.cast()) };
         }
         this
     }
@@ -609,11 +607,14 @@ mod platform {
         other: *const Exception,
         vftable: &'static ExceptionVftable,
     ) {
+        let vftable = core::ptr::from_ref(&vftable.destructor).cast();
         // SAFETY: the caller's contract.
+        let what = unsafe { (*other).what };
+        // SAFETY: as above.
         unsafe {
             this.write(Exception {
-                vftable: (&raw const vftable.destructor).cast(),
-                what: (*other).what,
+                vftable,
+                what,
                 free: 0,
             })
         };
@@ -732,7 +733,11 @@ mod platform {
             )
         }
         // SAFETY: the caller's contract: the object's vftable, its locator in the word before it.
-        unsafe { (**(*object).sub(1)).type_descriptor }
+        let vftable = unsafe { object.read() };
+        // SAFETY: as above.
+        let locator = unsafe { vftable.wrapping_sub(1).read() };
+        // SAFETY: as above.
+        unsafe { (*locator).type_descriptor }
     }
 }
 

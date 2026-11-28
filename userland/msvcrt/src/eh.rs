@@ -329,8 +329,9 @@ pub unsafe fn descriptor_name(descriptor: *const TypeDescriptor) -> Option<&'sta
     if descriptor.is_null() {
         return None;
     }
+    let name = descriptor.wrapping_byte_add(core::mem::offset_of!(TypeDescriptor, name));
     // SAFETY: the caller's contract: the name follows the descriptor's two words.
-    Some(unsafe { CStr::from_ptr((&raw const (*descriptor).name).cast()) })
+    Some(unsafe { CStr::from_ptr(name.cast()) })
 }
 
 /// The sub-object `displacement` describes in the object at `object`: past the member's
@@ -344,11 +345,11 @@ pub unsafe fn adjust_pointer(object: usize, displacement: &Pmd) -> usize {
     let mut adjusted = object.wrapping_add(displacement.mdisp as usize);
     if displacement.pdisp >= 0 {
         let at = object.wrapping_add(displacement.pdisp as usize);
-        // SAFETY: the caller's contract: the object's vbtable pointer, and its entry.
-        let base = unsafe {
-            let vbtable = (at as *const usize).read_unaligned();
-            (vbtable.wrapping_add(displacement.vdisp as usize) as *const i32).read_unaligned()
-        };
+        // SAFETY: the caller's contract: the object's vbtable pointer.
+        let vbtable = unsafe { (at as *const usize).read_unaligned() };
+        let entry = vbtable.wrapping_add(displacement.vdisp as usize) as *const i32;
+        // SAFETY: as above: its entry.
+        let base = unsafe { entry.read_unaligned() };
         adjusted = adjusted
             .wrapping_add(base as usize)
             .wrapping_add(displacement.pdisp as usize);
@@ -363,7 +364,7 @@ pub use platform::{install_unhandled_filter, remove_unhandled_filter, throw_exce
 /// exception frames).
 #[cfg(all(target_arch = "x86", not(test)))]
 mod platform {
-    use core::mem::offset_of;
+    use core::mem::{offset_of, transmute};
 
     use rtl::seh::{disposition, filter, ExceptionRecord};
     // EXCEPTION_NONCONTINUABLE: a throw's flags. EXCEPTION_UNWINDING, and either unwind flag:
@@ -376,12 +377,9 @@ mod platform {
     unsafe extern "C" {
         /// src/seh.s: an unwind action run with EBP `ebp`.
         fn f2k_msvcrt_call_funclet(funclet: *const c_void, ebp: usize) -> usize;
-        /// src/seh.s: a catch block run with EBP `ebp` under `guard`; its continuation.
-        fn f2k_msvcrt_call_catch(
-            funclet: *const c_void,
-            ebp: usize,
-            guard: *mut CatchGuard,
-        ) -> usize;
+        /// src/seh.s: a catch block run with EBP `ebp` under the guard at `guard`; its
+        /// continuation.
+        fn f2k_msvcrt_call_catch(funclet: *const c_void, ebp: usize, guard: usize) -> usize;
         /// src/seh.s: the function resumed at `target`, EBP `ebp`, ESP `esp`.
         fn f2k_msvcrt_jump_to_continuation(target: usize, ebp: usize, esp: usize) -> !;
         /// src/seh.s: the guard's handler, its direction flag cleared.
@@ -395,36 +393,38 @@ mod platform {
     #[repr(transparent)]
     struct Record(*mut ExceptionRecord);
 
+    /// The field at `offset` of the structure at `base`, as a place: no reference to the whole.
+    fn field<S, T>(base: *mut S, offset: usize) -> *mut T {
+        base.wrapping_byte_add(offset).cast()
+    }
+
     impl Record {
         fn code(self) -> u32 {
             // SAFETY: the record is live.
-            unsafe { (&raw const (*self.0).code).read() }
+            unsafe { field::<_, u32>(self.0, offset_of!(ExceptionRecord, code)).read() }
         }
 
         fn flags(self) -> u32 {
             // SAFETY: as `code`'s.
-            unsafe { (&raw const (*self.0).flags).read() }
+            unsafe { field::<_, u32>(self.0, offset_of!(ExceptionRecord, flags)).read() }
         }
 
         fn clear_flags(self, flags: u32) {
+            let (at, flags) = (offset_of!(ExceptionRecord, flags), self.flags() & !flags);
             // SAFETY: as `code`'s; a dispatched record is the dispatch's own, writable memory.
-            unsafe { (&raw mut (*self.0).flags).write(self.flags() & !flags) }
+            unsafe { field::<_, u32>(self.0, at).write(flags) }
         }
 
         fn count(self) -> u32 {
             // SAFETY: as `code`'s.
-            unsafe { (&raw const (*self.0).count).read() }
+            unsafe { field::<_, u32>(self.0, offset_of!(ExceptionRecord, count)).read() }
         }
 
         /// Parameter `index`, below the record's count.
         fn parameter(self, index: usize) -> usize {
+            let at = field::<_, u32>(self.0, offset_of!(ExceptionRecord, information));
             // SAFETY: as `code`'s; the record carries its count's parameters.
-            unsafe {
-                (&raw const (*self.0).information)
-                    .cast::<u32>()
-                    .add(index)
-                    .read() as usize
-            }
+            unsafe { at.wrapping_add(index).read() as usize }
         }
 
         /// The thrown object and its ThrowInfo for a C++ exception (both null for `throw;`),
@@ -443,6 +443,7 @@ mod platform {
     /// A function's frame, from the registration its handler is handed. Its fields are read and
     /// written in place: the function's own stack, which the function uses too.
     #[derive(Clone, Copy)]
+    #[repr(transparent)]
     struct Frame(*mut CxxFrame);
 
     impl Frame {
@@ -467,28 +468,28 @@ mod platform {
 
         fn state(self) -> i32 {
             // SAFETY: `at`'s contract: the frame is live.
-            unsafe { (&raw const (*self.0).state).read() }
+            unsafe { field::<_, i32>(self.0, offset_of!(CxxFrame, state)).read() }
         }
 
         fn set_state(self, state: i32) {
             // SAFETY: as `state`'s.
-            unsafe { (&raw mut (*self.0).state).write(state) }
+            unsafe { field::<_, i32>(self.0, offset_of!(CxxFrame, state)).write(state) }
         }
 
         fn esp(self) -> usize {
             // SAFETY: as `state`'s; the function has a try block (it catches).
-            unsafe { (&raw const (*self.0).esp).read() }
+            unsafe { field::<_, usize>(self.0, offset_of!(CxxFrame, esp)).read() }
         }
 
         fn set_esp(self, esp: usize) {
             // SAFETY: as `esp`'s.
-            unsafe { (&raw mut (*self.0).esp).write(esp) }
+            unsafe { field::<_, usize>(self.0, offset_of!(CxxFrame, esp)).write(esp) }
         }
     }
 
-    /// A FuncInfo and its maps, as slices over the compiler's tables.
+    /// A FuncInfo's maps, as slices over the compiler's tables.
+    #[derive(Clone, Copy)]
     struct Function {
-        info: *const FuncInfo,
         unwind: &'static [UnwindMapEntry],
         tries: &'static [TryBlockMapEntry],
     }
@@ -506,13 +507,10 @@ mod platform {
                 return None;
             }
             // SAFETY: the caller's contract: the maps hold `max_state` and `try_blocks` entries.
-            unsafe {
-                Some(Function {
-                    info,
-                    unwind: entries(tables.unwind_map, tables.max_state.max(0) as usize),
-                    tries: entries(tables.try_block_map, tables.try_blocks as usize),
-                })
-            }
+            let unwind = unsafe { entries(tables.unwind_map, tables.max_state.max(0) as usize) };
+            // SAFETY: as above.
+            let tries = unsafe { entries(tables.try_block_map, tables.try_blocks as usize) };
+            Some(Function { unwind, tries })
         }
     }
 
@@ -548,16 +546,12 @@ mod platform {
     unsafe fn catchable_types(throw: &ThrowInfo) -> impl Iterator<Item = &'static CatchableType> {
         let array = throw.catchable_types;
         // SAFETY: the caller's contract: the array's count, then its pointers.
-        let types: &'static [*const CatchableType] = unsafe {
-            if array.is_null() {
-                &[]
-            } else {
-                entries(
-                    (&raw const (*array).types).cast(),
-                    (*array).count.max(0) as usize,
-                )
-            }
-        };
+        let count = (!array.is_null()).then(|| unsafe { (*array).count }.max(0) as usize);
+        let types = array
+            .wrapping_byte_add(offset_of!(CatchableTypeArray, types))
+            .cast();
+        // SAFETY: as above (none for a null array).
+        let types: &'static [*const CatchableType] = unsafe { entries(types, count.unwrap_or(0)) };
         // SAFETY: as above: each a catchable type.
         types.iter().map(|&catchable| unsafe { &*catchable })
     }
@@ -589,11 +583,11 @@ mod platform {
         /// `f2k_msvcrt_catch_guard_handler`).
         next: usize,
         handler: usize,
-        /// The function whose catch block runs: its registration and FuncInfo, and the try block
-        /// whose catch block it is.
-        frame: usize,
-        info: *const FuncInfo,
-        try_block: *const TryBlockMapEntry,
+        /// The function whose catch block runs: its frame and maps, and the try block whose catch
+        /// block it is.
+        frame: Frame,
+        function: Function,
+        try_block: &'static TryBlockMapEntry,
         /// The exception the catch block took (in the dispatch's frame, above the catch block).
         record: Record,
         /// The frame's ESP slot as it was when the catch block started.
@@ -658,12 +652,7 @@ mod platform {
     /// try blocks nested in that catch block: the function's own registration, further on,
     /// searches the rest. A `throw;` stands for the exception of the innermost catch block
     /// running, terminate when there is none.
-    fn find_handler(
-        record: Record,
-        frame: Frame,
-        function: &Function,
-        guard: Option<*mut CatchGuard>,
-    ) {
+    fn find_handler(record: Record, frame: Frame, function: &Function, guard: Option<&CatchGuard>) {
         let state = frame.state();
         if state < -1 || state >= function.unwind.len() as i32 {
             inconsistency("a frame state outside its unwind map");
@@ -677,8 +666,7 @@ mod platform {
             // SAFETY: the innermost running catch block's guard, on the stack above.
             record = unsafe { (*current).record };
         }
-        // SAFETY: a guard handed here is a running catch block's, its try block the compiler's.
-        let enclosing = guard.map(|guard| unsafe { &*(*guard).try_block });
+        let enclosing = guard.map(|guard| guard.try_block);
         for try_block in function.tries {
             if let Some(enclosing) = enclosing {
                 if try_block.try_low <= enclosing.try_high
@@ -736,14 +724,16 @@ mod platform {
         record: Record,
         frame: Frame,
         function: &Function,
-        try_block: &TryBlockMapEntry,
+        try_block: &'static TryBlockMapEntry,
         caught: Caught,
-        guard: Option<*mut CatchGuard>,
+        guard: Option<&CatchGuard>,
     ) -> ! {
         if let Some(catchable) = caught.catchable {
             build_catch_object(record, frame, caught.handler, catchable);
         }
-        let target = guard.map_or(frame.registration(), |guard| guard as usize);
+        let target = guard.map_or(frame.registration(), |guard| {
+            core::ptr::from_ref(guard) as usize
+        });
         // SAFETY: the guard or the frame is a registration on this thread's chain, under the
         // dispatch; the frames above it are abandoned once the catch block ends.
         unsafe { kernel32::unwind(target, record.0 as usize) };
@@ -779,33 +769,42 @@ mod platform {
         let at = frame.ebp().wrapping_add(handler.catch_object as usize);
         let displacement = &catchable.this_displacement;
         let size = catchable.size.max(0) as usize;
-        // SAFETY: the catch object's room in the function's frame and the thrown object, as the
-        // compiler's tables lay them out; the copy constructor is the type's, __thiscall.
-        unsafe {
-            if handler.adjectives & HT_IS_REFERENCE != 0 {
-                (at as *mut usize).write_unaligned(adjust_pointer(object, displacement));
-            } else if catchable.properties & CT_IS_SIMPLE_TYPE != 0 {
-                core::ptr::copy_nonoverlapping(object as *const u8, at as *mut u8, size);
-                if size == size_of::<usize>() {
-                    let pointer = (at as *const usize).read_unaligned();
-                    if pointer != 0 {
-                        (at as *mut usize).write_unaligned(adjust_pointer(pointer, displacement));
-                    }
-                }
-            } else {
-                let source = adjust_pointer(object, displacement);
-                if catchable.copy_function.is_null() {
-                    core::ptr::copy_nonoverlapping(source as *const u8, at as *mut u8, size);
-                } else if catchable.properties & CT_HAS_VIRTUAL_BASE != 0 {
-                    let copy: unsafe extern "thiscall" fn(usize, usize, i32) =
-                        core::mem::transmute(catchable.copy_function);
-                    copy(at, source, 1);
-                } else {
-                    let copy: unsafe extern "thiscall" fn(usize, usize) =
-                        core::mem::transmute(catchable.copy_function);
-                    copy(at, source);
-                }
+        let (slot, copy) = (at as *mut usize, catchable.copy_function);
+        let by_reference = handler.adjectives & HT_IS_REFERENCE != 0;
+        let simple = catchable.properties & CT_IS_SIMPLE_TYPE != 0 && !by_reference;
+        // Each block below: the catch object's room in the function's frame and the thrown
+        // object, as the compiler's tables lay them out; the copy constructor is the type's.
+        let mut base = object;
+        if simple {
+            // SAFETY: as above.
+            unsafe { core::ptr::copy_nonoverlapping(object as *const u8, at as *mut u8, size) };
+            if size != size_of::<usize>() {
+                return;
             }
+            // SAFETY: as above: a pointer's bytes, copied (adjusted unless null).
+            base = unsafe { slot.read_unaligned() };
+            if base == 0 {
+                return;
+            }
+        }
+        // SAFETY: as above.
+        let source = unsafe { adjust_pointer(base, displacement) };
+        if by_reference || simple {
+            // SAFETY: as above.
+            unsafe { slot.write_unaligned(source) };
+        } else if copy.is_null() {
+            // SAFETY: as above.
+            unsafe { core::ptr::copy_nonoverlapping(source as *const u8, at as *mut u8, size) };
+        } else if catchable.properties & CT_HAS_VIRTUAL_BASE != 0 {
+            // SAFETY: as above.
+            let copy: unsafe extern "thiscall" fn(usize, usize, i32) = unsafe { transmute(copy) };
+            // SAFETY: as above.
+            unsafe { copy(at, source, 1) };
+        } else {
+            // SAFETY: as above.
+            let copy: unsafe extern "thiscall" fn(usize, usize) = unsafe { transmute(copy) };
+            // SAFETY: as above.
+            unsafe { copy(at, source) };
         }
     }
 
@@ -815,25 +814,26 @@ mod platform {
         record: Record,
         frame: Frame,
         function: &Function,
-        try_block: &TryBlockMapEntry,
+        try_block: &'static TryBlockMapEntry,
         handler: *const c_void,
     ) -> usize {
         let mut guard = CatchGuard {
             next: 0,
             handler: f2k_msvcrt_catch_guard_handler as *const () as usize,
-            frame: frame.registration(),
-            info: function.info,
+            frame,
+            function: *function,
             try_block,
             record,
             esp: frame.esp(),
             outer: innermost_catch(),
         };
-        set_innermost_catch(&raw mut guard);
+        let at = &raw mut guard;
+        set_innermost_catch(at);
         // SAFETY: the catch block, called with its frame's EBP; the guard lives on this frame,
         // which the catch block's stack is below, until the call returns.
-        let continuation = unsafe { f2k_msvcrt_call_catch(handler, frame.ebp(), &raw mut guard) };
+        let continuation = unsafe { f2k_msvcrt_call_catch(handler, frame.ebp(), at as usize) };
         // SAFETY: the guard is this call's, the innermost running.
-        unsafe { leave_catch(&raw mut guard, None) };
+        unsafe { leave_catch(at, None) };
         continuation
     }
 
@@ -849,9 +849,7 @@ mod platform {
         // SAFETY: the caller's contract.
         let guard = unsafe { &*guard };
         set_innermost_catch(guard.outer);
-        // SAFETY: the guard's frame is live (its catch block was running).
-        let frame = unsafe { Frame::at(guard.frame) };
-        frame.set_esp(guard.esp);
+        guard.frame.set_esp(guard.esp);
         let rethrown = unwinding.is_some_and(|record| {
             record == guard.record
                 || match (record.thrown(), guard.record.thrown()) {
@@ -897,11 +895,9 @@ mod platform {
         let destructor = unsafe { (*throw).unwind };
         if !destructor.is_null() {
             // SAFETY: the ThrowInfo's destructor of the object, __thiscall.
-            unsafe {
-                let destructor: unsafe extern "thiscall" fn(usize) =
-                    core::mem::transmute(destructor);
-                destructor(object);
-            }
+            let destructor: unsafe extern "thiscall" fn(usize) = unsafe { transmute(destructor) };
+            // SAFETY: as above.
+            unsafe { destructor(object) };
         }
     }
 
@@ -924,12 +920,9 @@ mod platform {
             // SAFETY: the caller's contract; an unwind leaves the catch blocks innermost first.
             unsafe { leave_catch(guard, Some(record)) };
         } else {
-            // SAFETY: the caller's contract: the guard's frame is live, its FuncInfo checked.
-            let (frame, function) =
-                unsafe { (Frame::at((*guard).frame), Function::of((*guard).info)) };
-            if let Some(function) = function {
-                find_handler(record, frame, &function, Some(guard));
-            }
+            // SAFETY: the caller's contract: a running catch block's guard.
+            let held = unsafe { &*guard };
+            find_handler(record, held.frame, &held.function, Some(held));
         }
         disposition::CONTINUE_SEARCH
     }
@@ -977,12 +970,11 @@ mod platform {
         if previous.is_null() {
             return filter::CONTINUE_SEARCH;
         }
+        type Filter = unsafe extern "system" fn(*const *mut ExceptionRecord) -> i32;
         // SAFETY: the filter kernel32 had, a stdcall function of the pointers.
-        unsafe {
-            let previous: unsafe extern "system" fn(*const *mut ExceptionRecord) -> i32 =
-                core::mem::transmute(previous);
-            previous(pointers)
-        }
+        let previous: Filter = unsafe { transmute(previous) };
+        // SAFETY: as above.
+        unsafe { previous(pointers) }
     }
 }
 

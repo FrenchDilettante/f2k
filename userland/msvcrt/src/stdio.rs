@@ -59,7 +59,7 @@ use rtl::sync::Locked;
 use crate::ctype;
 use crate::data::{File, IOB, IOB_ENTRIES, STREAMS, STREAM_BUFFER};
 use crate::edge::{self, WideUnit};
-use crate::format::{self, Args, Output, Unbounded, Unit, VaList};
+use crate::format::{self, Args, Output, Unbounded, Unit};
 use crate::lowio;
 use crate::scan::{self, Units};
 use crate::thread::{set_errno, Lock, UnwindLock, EBADF, EILSEQ, EINVAL, EMFILE};
@@ -231,9 +231,8 @@ fn pending(s: &File) -> (i32, &[u8]) {
     }
     // SAFETY: a `FILE` the C runtime keeps (see `with_stream`): `_base` to `_ptr` is inside its
     // buffer, and the stream's lock keeps it the call's.
-    (count, unsafe {
-        core::slice::from_raw_parts(s.base, count as usize)
-    })
+    let bytes = unsafe { core::slice::from_raw_parts(s.base, count as usize) };
+    (count, bytes)
 }
 
 /// The stream's pending output written to its descriptor, its buffer emptied (`_cnt` 0); a
@@ -259,24 +258,26 @@ fn flush(s: &mut File) -> i32 {
 }
 
 /// `c` stored at the stream's `_ptr`, which moves past it.
-fn store(s: &mut File, c: u8) {
-    // SAFETY: a `FILE` the C runtime keeps (see `with_stream`), and the callers' check: `_ptr` is
-    // inside its buffer, with room for the byte.
-    unsafe {
-        s.ptr.write(c);
-        s.ptr = s.ptr.add(1);
-    }
+///
+/// # Safety
+///
+/// `_ptr` is inside the stream's buffer, with room for the byte (`_cnt` counted it).
+unsafe fn store(s: &mut File, c: u8) {
+    // SAFETY: the caller's contract.
+    unsafe { s.ptr.write(c) };
+    s.ptr = s.ptr.wrapping_add(1);
 }
 
 /// The byte at the stream's `_ptr`, which moves past it.
-fn take(s: &mut File) -> u8 {
-    // SAFETY: a `FILE` the C runtime keeps (see `with_stream`), and the callers' check: `_ptr` is
-    // inside the bytes its buffer holds.
-    unsafe {
-        let c = s.ptr.read();
-        s.ptr = s.ptr.add(1);
-        c
-    }
+///
+/// # Safety
+///
+/// `_ptr` is inside the bytes the stream's buffer holds (`_cnt` counted it).
+unsafe fn take(s: &mut File) -> u8 {
+    // SAFETY: the caller's contract.
+    let c = unsafe { s.ptr.read() };
+    s.ptr = s.ptr.wrapping_add(1);
+    c
 }
 
 /// A character written through the stream's buffer when it is full, or has none yet (MSVC's
@@ -309,8 +310,8 @@ fn flush_and_put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
         let (count, bytes) = pending(s);
         let ok = count <= 0 || lowio::write(fd, bytes) == count;
         s.ptr = s.base;
-        // The buffer's first byte.
-        store(s, c);
+        // SAFETY: the buffer's first byte, a `FILE` the C runtime keeps (see `with_stream`).
+        unsafe { store(s, c) };
         s.cnt = s.bufsiz - 1;
         ok
     } else {
@@ -327,8 +328,8 @@ fn flush_and_put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
 fn put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
     s.cnt -= 1;
     if s.cnt >= 0 {
-        // `_cnt` counted the room.
-        store(s, c);
+        // SAFETY: `_cnt` counted the room.
+        unsafe { store(s, c) };
         return c as i32;
     }
     flush_and_put(c, s, index)
@@ -364,8 +365,8 @@ fn fill(s: &mut File) -> i32 {
         s.bufsiz = STREAM_BUFFER as i32;
     }
     s.cnt = count - 1;
-    // Inside the bytes read.
-    take(s) as i32
+    // SAFETY: inside the bytes read.
+    (unsafe { take(s) }) as i32
 }
 
 /// Whether the stream's buffer is the C runtime's own, of its size: neither a caller's nor one
@@ -378,8 +379,8 @@ fn own_buffer(s: &File) -> bool {
 fn get(s: &mut File) -> i32 {
     s.cnt -= 1;
     if s.cnt >= 0 {
-        // `_cnt` counted the bytes buffered.
-        return take(s) as i32;
+        // SAFETY: `_cnt` counted the bytes buffered.
+        return (unsafe { take(s) }) as i32;
     }
     fill(s)
 }
@@ -509,13 +510,14 @@ impl Output for WideStream<'_, '_> {
     }
 }
 
-/// Wide formatted output to a stream ([`output`]): the count of wide characters, or -1 when a write
-/// failed, or with errno EILSEQ when a character has no form in the locale's code page.
+/// Wide output to a stream ([`output`] through a [`WideStream`]): what `emit` counted (wide
+/// characters), or -1 when a write failed, or with errno EILSEQ when a character has no form in
+/// the locale's code page.
 ///
 /// # Safety
 ///
-/// As [`print`]'s.
-unsafe fn wide_print(stream: *mut File, text: &[WideUnit], args: &mut impl Args) -> i32 {
+/// `stream` is a stream.
+unsafe fn wide_output(stream: *mut File, emit: impl FnOnce(&mut WideStream) -> usize) -> i32 {
     let mut unconverted = false;
     // SAFETY: the caller's contract.
     let count = unsafe {
@@ -526,7 +528,7 @@ unsafe fn wide_print(stream: *mut File, text: &[WideUnit], args: &mut impl Args)
                 text: text_mode,
                 unconverted: false,
             };
-            let count = format::format(text, args, &mut wide);
+            let count = emit(&mut wide);
             unconverted = wide.unconverted;
             count
         })
@@ -545,7 +547,9 @@ unsafe fn wide_print(stream: *mut File, text: &[WideUnit], args: &mut impl Args)
 /// `text` is NUL-terminated, `args` the caller's arguments for it.
 pub unsafe extern "C" fn wprintf_va(text: *const u16, args: *const u8) -> i32 {
     // SAFETY: the caller's contract; stdout is `_iob[1]`.
-    unsafe { wide_print(stream_at(1), edge::wide(text), &mut VaList::new(args)) }
+    let (text, mut args) = unsafe { edge::wide_format(text, args) };
+    // SAFETY: as above.
+    unsafe { wide_output(stream_at(1), |wide| format::format(text, &mut args, wide)) }
 }
 
 /// fwprintf's body.
@@ -555,7 +559,9 @@ pub unsafe extern "C" fn wprintf_va(text: *const u16, args: *const u8) -> i32 {
 /// `stream` is a stream; the rest as wprintf_va's.
 pub unsafe extern "C" fn fwprintf_va(stream: *mut File, text: *const u16, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe { wide_print(stream, edge::wide(text), &mut VaList::new(args)) }
+    let (text, mut args) = unsafe { edge::wide_format(text, args) };
+    // SAFETY: as above.
+    unsafe { wide_output(stream, |wide| format::format(text, &mut args, wide)) }
 }
 
 /// A call's output to a stream, `emit`'s, under the stream's lock: stdout or stderr on a device
@@ -620,7 +626,9 @@ unsafe fn output(stream: *mut File, emit: impl FnOnce(&mut Stream<'_>) -> usize)
 /// `text` is NUL-terminated, `args` the caller's arguments for it.
 pub unsafe extern "C" fn printf_va(text: *const u8, args: *const u8) -> i32 {
     // SAFETY: the caller's contract; stdout is `_iob[1]`.
-    unsafe { print(stream_at(1), bytes_until_nul(text), &mut VaList::new(args)) }
+    let (text, mut args) = unsafe { edge::narrow_format(text, args) };
+    // SAFETY: as above.
+    unsafe { print(stream_at(1), text, &mut args) }
 }
 
 /// fprintf's body.
@@ -630,7 +638,9 @@ pub unsafe extern "C" fn printf_va(text: *const u8, args: *const u8) -> i32 {
 /// `stream` is a stream; the rest as printf_va's.
 pub unsafe extern "C" fn fprintf_va(stream: *mut File, text: *const u8, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe { print(stream, bytes_until_nul(text), &mut VaList::new(args)) }
+    let (text, mut args) = unsafe { edge::narrow_format(text, args) };
+    // SAFETY: as above.
+    unsafe { print(stream, text, &mut args) }
 }
 
 /// sprintf's body: the text and its NUL into `buffer`.
@@ -640,13 +650,9 @@ pub unsafe extern "C" fn fprintf_va(stream: *mut File, text: *const u8, args: *c
 /// `buffer` has room for the text; the rest as printf_va's.
 pub unsafe extern "C" fn sprintf_va(buffer: *mut u8, text: *const u8, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe {
-        format::unbounded(
-            Unbounded::new(buffer),
-            bytes_until_nul(text),
-            &mut VaList::new(args),
-        )
-    }
+    let (text, mut args) = unsafe { edge::narrow_format(text, args) };
+    // SAFETY: as above.
+    format::unbounded(unsafe { Unbounded::new(buffer) }, text, &mut args)
 }
 
 /// The caller's buffer of `count` units, as the bounded formatters write it. VC6's _vsnprintf
@@ -686,13 +692,9 @@ pub unsafe extern "C" fn vsnprintf(
     args: *const u8,
 ) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe {
-        format::bounded(
-            units_out(buffer, count),
-            bytes_until_nul(text),
-            &mut VaList::new(args),
-        )
-    }
+    let (text, mut args) = unsafe { edge::narrow_format(text, args) };
+    // SAFETY: as above.
+    format::bounded(unsafe { units_out(buffer, count) }, text, &mut args)
 }
 
 /// _snprintf's body: _vsnprintf's work over the variadic call's arguments.
@@ -717,13 +719,13 @@ pub unsafe extern "C" fn snprintf_va(
 /// As sprintf_va's, in wide units.
 pub unsafe extern "C" fn swprintf_va(buffer: *mut u16, text: *const u16, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe {
-        format::unbounded(
-            Unbounded::new(buffer.cast::<WideUnit>()),
-            edge::wide(text),
-            &mut VaList::new(args),
-        )
-    }
+    let (text, mut args) = unsafe { edge::wide_format(text, args) };
+    // SAFETY: as above.
+    format::unbounded(
+        unsafe { Unbounded::new(buffer.cast::<WideUnit>()) },
+        text,
+        &mut args,
+    )
 }
 
 /// vswprintf: MSVC 6's, without a count: swprintf with its arguments as a `va_list`.
@@ -820,13 +822,13 @@ pub unsafe extern "C" fn vsnwprintf(
     args: *const u8,
 ) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe {
-        format::bounded(
-            units_out(buffer.cast::<WideUnit>(), count),
-            edge::wide(text),
-            &mut VaList::new(args),
-        )
-    }
+    let (text, mut args) = unsafe { edge::wide_format(text, args) };
+    // SAFETY: as above.
+    format::bounded(
+        unsafe { units_out(buffer.cast::<WideUnit>(), count) },
+        text,
+        &mut args,
+    )
 }
 
 /// swscanf's body: the wide string scanned ([`scan::scan`]).
@@ -836,13 +838,13 @@ pub unsafe extern "C" fn vsnwprintf(
 /// `input` and `text` are NUL-terminated; `args` holds the pointers its fields store through.
 pub unsafe extern "C" fn swscanf_va(input: *const u16, text: *const u16, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe {
-        scan::scan(
-            &mut Units::new(edge::wide(input)),
-            edge::wide(text),
-            &mut VaList::new(args),
-        )
-    }
+    let (text, mut args) = unsafe { edge::wide_format(text, args) };
+    // SAFETY: as above.
+    scan::scan(
+        &mut Units::new(unsafe { edge::wide(input) }),
+        text,
+        &mut args,
+    )
 }
 
 /// sscanf's body: the narrow string scanned ([`scan::scan`]).
@@ -852,13 +854,13 @@ pub unsafe extern "C" fn swscanf_va(input: *const u16, text: *const u16, args: *
 /// As swscanf_va's, in bytes.
 pub unsafe extern "C" fn sscanf_va(input: *const u8, text: *const u8, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe {
-        scan::scan(
-            &mut Units::new(bytes_until_nul(input)),
-            bytes_until_nul(text),
-            &mut VaList::new(args),
-        )
-    }
+    let (text, mut args) = unsafe { edge::narrow_format(text, args) };
+    // SAFETY: as above.
+    scan::scan(
+        &mut Units::new(unsafe { bytes_until_nul(input) }),
+        text,
+        &mut args,
+    )
 }
 
 /// A stream a scan reads (fscanf's and fwscanf's), under its lock: its bytes (`wide` none), or its
@@ -937,7 +939,9 @@ unsafe fn scan_stream<U: Unit>(stream: *mut File, format: &[U], args: &mut impl 
 /// store through.
 pub unsafe extern "C" fn fscanf_va(stream: *mut File, text: *const u8, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe { scan_stream(stream, bytes_until_nul(text), &mut VaList::new(args)) }
+    let (text, mut args) = unsafe { edge::narrow_format(text, args) };
+    // SAFETY: as above.
+    unsafe { scan_stream(stream, text, &mut args) }
 }
 
 /// scanf's body: stdin's bytes scanned.
@@ -957,7 +961,9 @@ pub unsafe extern "C" fn scanf_va(text: *const u8, args: *const u8) -> i32 {
 /// As fscanf_va's, the format wide.
 pub unsafe extern "C" fn fwscanf_va(stream: *mut File, text: *const u16, args: *const u8) -> i32 {
     // SAFETY: the caller's contract.
-    unsafe { scan_stream(stream, edge::wide(text), &mut VaList::new(args)) }
+    let (text, mut args) = unsafe { edge::wide_format(text, args) };
+    // SAFETY: as above.
+    unsafe { scan_stream(stream, text, &mut args) }
 }
 
 /// wscanf's body: stdin's wide characters scanned.
@@ -1543,16 +1549,15 @@ pub unsafe extern "C" fn fopen(name: *const u8, mode: *const u8) -> *mut File {
 /// `text` is NUL-terminated; `stream` is a stream.
 #[unsafe(export_name = "f2k_export_fputs")]
 pub unsafe extern "C" fn fputs(text: *const u8, stream: *mut File) -> i32 {
-    // SAFETY: the caller's string and stream.
-    let written = unsafe {
-        output(stream, |out| {
-            for &byte in bytes_until_nul(text) {
-                out.put(u32::from(byte));
-            }
-            0
-        })
+    let emit = |out: &mut Stream| {
+        // SAFETY: the caller's string, read under the stream's lock.
+        for &byte in unsafe { bytes_until_nul(text) } {
+            out.put(u32::from(byte));
+        }
+        0
     };
-    if written < 0 {
+    // SAFETY: the caller's stream.
+    if unsafe { output(stream, emit) } < 0 {
         EOF
     } else {
         0
@@ -1572,8 +1577,7 @@ fn read_bytes(s: &mut File, bytes: &mut [u8]) -> usize {
             // at `_ptr` are the buffer's.
             let held = unsafe { core::slice::from_raw_parts(s.ptr, count) };
             bytes[done..done + count].copy_from_slice(held);
-            // SAFETY: as above: `_ptr` moves within the bytes held.
-            s.ptr = unsafe { s.ptr.add(count) };
+            s.ptr = s.ptr.wrapping_add(count);
             s.cnt -= count as i32;
             done += count;
             continue;
@@ -1839,31 +1843,17 @@ pub unsafe extern "C" fn clearerr(stream: *mut File) {
 pub unsafe extern "C" fn fputws(text: *const u16, stream: *mut File) -> i32 {
     // SAFETY: the caller's string.
     let units = unsafe { edge::wide(text) };
-    let mut unconverted = false;
-    // SAFETY: the caller's stream.
-    let written = unsafe {
-        output(stream, |out| {
-            let text_mode = lowio::is_text(out.file.file);
-            let mut wide = WideStream {
-                stream: out,
-                text: text_mode,
-                unconverted: false,
-            };
-            for &unit in units {
-                wide.put(u32::from(unit.get()));
-                if wide.unconverted {
-                    break;
-                }
+    let emit = |wide: &mut WideStream| {
+        for &unit in units {
+            wide.put(u32::from(unit.get()));
+            if wide.unconverted {
+                break;
             }
-            unconverted = wide.unconverted;
-            0
-        })
+        }
+        0
     };
-    if unconverted {
-        set_errno(EILSEQ);
-        return -1;
-    }
-    if written < 0 {
+    // SAFETY: the caller's stream.
+    if unsafe { wide_output(stream, emit) } < 0 {
         -1
     } else {
         0
@@ -1910,12 +1900,10 @@ fn unget(bytes: &[u8], s: &mut File) -> bool {
         // Nothing buffered: the buffer's first bytes are free (its size is two at least).
         s.ptr = s.base.wrapping_add(size);
     }
-    // SAFETY: a `FILE` the C runtime keeps (see `with_stream`): the `size` bytes before `_ptr` are
-    // inside its buffer, above `_base`, and the stream's lock keeps them the call's.
-    unsafe {
-        s.ptr = s.ptr.sub(size);
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), s.ptr, size);
-    }
+    s.ptr = s.ptr.wrapping_sub(size);
+    // SAFETY: a `FILE` the C runtime keeps (see `with_stream`): the `size` bytes before the old
+    // `_ptr` are inside its buffer, above `_base`, and the stream's lock keeps them the call's.
+    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), s.ptr, size) };
     s.cnt += size as i32;
     s.flag &= !IOEOF;
     s.flag |= IOREAD;

@@ -80,7 +80,7 @@ fn lower_wide(value: u32) -> u32 {
 #[unsafe(export_name = "f2k_export_strcmp")]
 pub unsafe extern "C" fn strcmp(a: *const u8, b: *const u8) -> i32 {
     // SAFETY: the caller's strings.
-    let (a, b) = unsafe { (bytes_until_nul(a), bytes_until_nul(b)) };
+    let [a, b] = [a, b].map(|string| unsafe { bytes_until_nul(string) });
     difference(narrow_values(a), narrow_values(b), usize::MAX, |b| b).signum()
 }
 
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn strcmp(a: *const u8, b: *const u8) -> i32 {
 #[unsafe(export_name = "f2k_export__stricmp")]
 pub unsafe extern "C" fn stricmp(a: *const u8, b: *const u8) -> i32 {
     // SAFETY: the caller's strings.
-    let (a, b) = unsafe { (bytes_until_nul(a), bytes_until_nul(b)) };
+    let [a, b] = [a, b].map(|string| unsafe { bytes_until_nul(string) });
     difference(narrow_values(a), narrow_values(b), usize::MAX, lower_byte)
 }
 
@@ -131,7 +131,7 @@ unsafe fn wide_difference(
     map: impl Fn(u32) -> u32,
 ) -> i32 {
     // SAFETY: the caller's strings.
-    let (a, b) = unsafe { (edge::wide_bounded(a, count), edge::wide_bounded(b, count)) };
+    let [a, b] = [a, b].map(|string| unsafe { edge::wide_bounded(string, count) });
     difference(wide_values(a), wide_values(b), count, map)
 }
 
@@ -188,10 +188,9 @@ pub unsafe extern "C" fn wcsnicmp(a: *const u16, b: *const u16, count: usize) ->
 pub unsafe extern "C" fn wcscpy(destination: *mut u16, source: *const u16) -> *mut u16 {
     // SAFETY: the caller's string, and its room for the string and the NUL (ranges that overlap,
     // the caller's error in C, are copied as memmove copies).
-    unsafe {
-        let length = rtl::cstr::len_until_nul(source) + 1;
-        core::ptr::copy(source.cast::<u8>(), destination.cast::<u8>(), 2 * length);
-    }
+    let length = unsafe { rtl::cstr::len_until_nul(source) } + 1;
+    // SAFETY: as above.
+    unsafe { core::ptr::copy(source.cast::<u8>(), destination.cast::<u8>(), 2 * length) };
     destination
 }
 
@@ -208,12 +207,9 @@ pub unsafe extern "C" fn wcsncpy(
     count: usize,
 ) -> *mut u16 {
     // SAFETY: the caller's string, read to its NUL or `count` units, and its room of `count` units.
-    let (source, out) = unsafe {
-        (
-            edge::wide_bounded(source, count),
-            edge::wide_parts_mut(destination, count),
-        )
-    };
+    let source = unsafe { edge::wide_bounded(source, count) };
+    // SAFETY: as above.
+    let out = unsafe { edge::wide_parts_mut(destination, count) };
     let (copied, padding) = out.split_at_mut(source.len());
     copied.copy_from_slice(source);
     padding.fill(WideUnit::new(0));
@@ -228,10 +224,9 @@ pub unsafe extern "C" fn wcsncpy(
 #[unsafe(export_name = "f2k_export_wcscat")]
 pub unsafe extern "C" fn wcscat(destination: *mut u16, source: *const u16) -> *mut u16 {
     // SAFETY: the caller's strings and room: the copy goes over `destination`'s NUL.
-    unsafe {
-        let end = destination.add(rtl::cstr::len_until_nul(destination));
-        wcscpy(end, source);
-    }
+    let end = destination.wrapping_add(unsafe { rtl::cstr::len_until_nul(destination) });
+    // SAFETY: as above.
+    unsafe { wcscpy(end, source) };
     destination
 }
 
@@ -287,7 +282,7 @@ pub unsafe extern "C" fn wcsrchr(string: *const u16, c: u32) -> *const u16 {
 #[unsafe(export_name = "f2k_export_wcsstr")]
 pub unsafe extern "C" fn wcsstr(string: *const u16, search: *const u16) -> *const u16 {
     // SAFETY: the caller's strings.
-    let (haystack, wanted) = unsafe { (edge::wide(string), edge::wide(search)) };
+    let [haystack, wanted] = [string, search].map(|string| unsafe { edge::wide(string) });
     if wanted.is_empty() {
         return string;
     }
@@ -308,7 +303,7 @@ pub unsafe extern "C" fn wcsstr(string: *const u16, search: *const u16) -> *cons
 #[unsafe(export_name = "f2k_export_wcsspn")]
 pub unsafe extern "C" fn wcsspn(string: *const u16, set: *const u16) -> usize {
     // SAFETY: the caller's strings.
-    let (string, set) = unsafe { (edge::wide(string), edge::wide(set)) };
+    let [string, set] = [string, set].map(|string| unsafe { edge::wide(string) });
     string
         .iter()
         .position(|unit| !set.contains(unit))
@@ -324,7 +319,7 @@ pub unsafe extern "C" fn wcsspn(string: *const u16, set: *const u16) -> usize {
 #[unsafe(export_name = "f2k_export_wcspbrk")]
 pub unsafe extern "C" fn wcspbrk(string: *const u16, set: *const u16) -> *const u16 {
     // SAFETY: the caller's strings.
-    let (units_of, set) = unsafe { (edge::wide(string), edge::wide(set)) };
+    let [units_of, set] = [string, set].map(|string| unsafe { edge::wide(string) });
     match units_of.iter().position(|unit| set.contains(unit)) {
         Some(at) => unit_address(string, at),
         None => core::ptr::null(),
@@ -339,7 +334,7 @@ pub unsafe extern "C" fn wcspbrk(string: *const u16, set: *const u16) -> *const 
 #[unsafe(export_name = "f2k_export_wcscspn")]
 pub unsafe extern "C" fn wcscspn(string: *const u16, set: *const u16) -> usize {
     // SAFETY: the caller's strings.
-    let (string, set) = unsafe { (edge::wide(string), edge::wide(set)) };
+    let [string, set] = [string, set].map(|string| unsafe { edge::wide(string) });
     string
         .iter()
         .position(|unit| set.contains(unit))
@@ -388,12 +383,9 @@ pub unsafe extern "C" fn wcstok(string: *mut u16, delimiters: *const u16) -> *mu
     }
     // SAFETY: the caller's delimiters, and the string it started (its own, writable, or the rest
     // of it the thread's last call left), the call's alone.
-    let (units_of, delimiters) = unsafe {
-        (
-            edge::wide_parts_mut(start, rtl::cstr::len_until_nul(start)),
-            edge::wide(delimiters),
-        )
-    };
+    let units_of = unsafe { edge::wide_mut(start) };
+    // SAFETY: as above.
+    let delimiters = unsafe { edge::wide(delimiters) };
     let (token, next) = next_token(units_of, delimiters);
     let next = start.wrapping_add(next);
     crate::thread::with_data(|data| data.wcstok.store(next as usize, Relaxed));
@@ -415,7 +407,7 @@ fn map_in_place(string: &mut [WideUnit], map: impl Fn(u16) -> u16) {
 #[unsafe(export_name = "f2k_export__wcslwr")]
 pub unsafe extern "C" fn wcslwr(string: *mut u16) -> *mut u16 {
     // SAFETY: the caller's writable string, the call's alone.
-    let units_of = unsafe { edge::wide_parts_mut(string, rtl::cstr::len_until_nul(string)) };
+    let units_of = unsafe { edge::wide_mut(string) };
     map_in_place(units_of, ctype::wide_lower);
     string
 }
@@ -428,7 +420,7 @@ pub unsafe extern "C" fn wcslwr(string: *mut u16) -> *mut u16 {
 #[unsafe(export_name = "f2k_export__wcsupr")]
 pub unsafe extern "C" fn wcsupr(string: *mut u16) -> *mut u16 {
     // SAFETY: as _wcslwr's.
-    let units_of = unsafe { edge::wide_parts_mut(string, rtl::cstr::len_until_nul(string)) };
+    let units_of = unsafe { edge::wide_mut(string) };
     map_in_place(units_of, ctype::wide_upper);
     string
 }
@@ -441,7 +433,7 @@ pub unsafe extern "C" fn wcsupr(string: *mut u16) -> *mut u16 {
 #[unsafe(export_name = "f2k_export__wcsrev")]
 pub unsafe extern "C" fn wcsrev(string: *mut u16) -> *mut u16 {
     // SAFETY: the caller's writable string, the call's alone.
-    let units_of = unsafe { edge::wide_parts_mut(string, rtl::cstr::len_until_nul(string)) };
+    let units_of = unsafe { edge::wide_mut(string) };
     units_of.reverse();
     string
 }
@@ -491,10 +483,9 @@ pub unsafe extern "C" fn strlen(string: *const u8) -> usize {
 pub unsafe extern "C" fn strcpy(destination: *mut u8, source: *const u8) -> *mut u8 {
     // SAFETY: the caller's string and room (ranges that overlap, the caller's error in C, are
     // copied as memmove copies).
-    unsafe {
-        let length = bytes_until_nul(source).len() + 1;
-        core::ptr::copy(source, destination, length);
-    }
+    let length = unsafe { bytes_until_nul(source) }.len() + 1;
+    // SAFETY: as above.
+    unsafe { core::ptr::copy(source, destination, length) };
     destination
 }
 
@@ -528,7 +519,9 @@ pub unsafe extern "C" fn strncpy(destination: *mut u8, source: *const u8, count:
 #[unsafe(export_name = "f2k_export_strcat")]
 pub unsafe extern "C" fn strcat(destination: *mut u8, source: *const u8) -> *mut u8 {
     // SAFETY: the caller's strings and room: the copy goes over `destination`'s NUL.
-    unsafe { strcpy(destination.add(bytes_until_nul(destination).len()), source) };
+    let end = destination.wrapping_add(unsafe { bytes_until_nul(destination) }.len());
+    // SAFETY: as above.
+    unsafe { strcpy(end, source) };
     destination
 }
 
@@ -543,14 +536,11 @@ pub unsafe extern "C" fn strcat(destination: *mut u8, source: *const u8) -> *mut
 pub unsafe extern "C" fn strncat(destination: *mut u8, source: *const u8, count: usize) -> *mut u8 {
     // SAFETY: the caller's strings: `source` read to its NUL or `count` bytes, `destination` to
     // its NUL.
-    let (source, length) = unsafe {
-        (
-            edge::bytes_bounded(source, count),
-            bytes_until_nul(destination).len(),
-        )
-    };
+    let source = unsafe { edge::bytes_bounded(source, count) };
+    // SAFETY: as above.
+    let end = destination.wrapping_add(unsafe { bytes_until_nul(destination) }.len());
     // SAFETY: the caller's room after `destination`'s bytes, for the appended bytes and the NUL.
-    let out = unsafe { core::slice::from_raw_parts_mut(destination.add(length), source.len() + 1) };
+    let out = unsafe { core::slice::from_raw_parts_mut(end, source.len() + 1) };
     let (appended, nul) = out.split_at_mut(source.len());
     appended.copy_from_slice(source);
     nul[0] = 0;
@@ -597,7 +587,7 @@ fn complement_span(string: &[u8], set: &[u8]) -> usize {
 #[unsafe(export_name = "f2k_export_strcspn")]
 pub unsafe extern "C" fn strcspn(string: *const u8, set: *const u8) -> usize {
     // SAFETY: the caller's strings.
-    let (string, set) = unsafe { (bytes_until_nul(string), bytes_until_nul(set)) };
+    let [string, set] = [string, set].map(|string| unsafe { bytes_until_nul(string) });
     complement_span(string, set)
 }
 
@@ -650,7 +640,7 @@ pub unsafe extern "C" fn strchr(string: *const u8, c: i32) -> *const u8 {
 #[unsafe(export_name = "f2k_export_strstr")]
 pub unsafe extern "C" fn strstr(string: *const u8, search: *const u8) -> *const u8 {
     // SAFETY: the caller's strings.
-    let (haystack, wanted) = unsafe { (bytes_until_nul(string), bytes_until_nul(search)) };
+    let [haystack, wanted] = [string, search].map(|string| unsafe { bytes_until_nul(string) });
     if wanted.is_empty() {
         return string;
     }
@@ -672,7 +662,7 @@ pub unsafe extern "C" fn strstr(string: *const u8, search: *const u8) -> *const 
 #[unsafe(export_name = "f2k_export_strncmp")]
 pub unsafe extern "C" fn strncmp(a: *const u8, b: *const u8, count: usize) -> i32 {
     // SAFETY: the caller's strings.
-    let (a, b) = unsafe { (edge::bytes_bounded(a, count), edge::bytes_bounded(b, count)) };
+    let [a, b] = [a, b].map(|string| unsafe { edge::bytes_bounded(string, count) });
     difference(narrow_values(a), narrow_values(b), count, |b| b)
 }
 
@@ -685,7 +675,7 @@ pub unsafe extern "C" fn strncmp(a: *const u8, b: *const u8, count: usize) -> i3
 #[unsafe(export_name = "f2k_export__strnicmp")]
 pub unsafe extern "C" fn strnicmp(a: *const u8, b: *const u8, count: usize) -> i32 {
     // SAFETY: the caller's strings.
-    let (a, b) = unsafe { (edge::bytes_bounded(a, count), edge::bytes_bounded(b, count)) };
+    let [a, b] = [a, b].map(|string| unsafe { edge::bytes_bounded(string, count) });
     difference(narrow_values(a), narrow_values(b), count, lower_byte)
 }
 

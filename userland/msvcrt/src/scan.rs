@@ -243,112 +243,114 @@ pub fn scan<U: Unit>(input: &mut impl Source, format: &[U], args: &mut impl Args
         }
         let conversion = format.next();
         let limit = if width == 0 { usize::MAX } else { width };
-        // SAFETY: `Args`' contract: a pointer of the type each field stores, for each field not
-        // suppressed.
-        let matched = unsafe {
-            match conversion as u8 {
-                _ if conversion >= 0x80 || conversion == 0 => false,
-                b'n' => {
-                    if !suppress {
-                        store_integer(args.pointer(), size, input.read as u64);
-                    }
-                    continue;
+        // Each block below: `Args`' contract, a pointer of the type each field stores, for each
+        // field not suppressed.
+        let matched = match conversion as u8 {
+            _ if conversion >= 0x80 || conversion == 0 => false,
+            b'n' => {
+                if !suppress {
+                    // SAFETY: as above.
+                    unsafe { store_integer(args.pointer(), size, input.read as u64) };
                 }
-                b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
-                    input.skip_blanks::<U>();
-                    match integer(&mut input, conversion as u8, limit) {
-                        Some(value) => {
-                            if !suppress {
-                                let size = if conversion == b'p' as u16 {
-                                    Size::Default
-                                } else {
-                                    size
-                                };
-                                store_integer(args.pointer(), size, value);
-                            }
-                            true
-                        }
-                        None => false,
-                    }
-                }
-                b'e' | b'f' | b'g' | b'E' | b'G' => {
-                    input.skip_blanks::<U>();
-                    match real(&mut input, limit) {
-                        Some(value) => {
-                            if !suppress {
-                                let pointer = args.pointer();
-                                if matches!(size, Size::Long | Size::LongDouble | Size::Quad) {
-                                    (pointer as *mut f64).write_unaligned(value);
-                                } else {
-                                    (pointer as *mut f32).write_unaligned(value as f32);
-                                }
-                            }
-                            true
-                        }
-                        None => false,
-                    }
-                }
-                b'c' | b'C' | b's' | b'S' | b'[' => {
-                    // The caller's own width for `c`, `s` and `[`, the other for `C` and `S`.
-                    let other = conversion == b'C' as u16 || conversion == b'S' as u16;
-                    let narrow = match size {
-                        Size::Short => true,
-                        Size::Long => false,
-                        _ => other == U::WIDE,
-                    };
-                    let set = if conversion == b'[' as u16 {
-                        match Set::parse(&mut format) {
-                            Some(set) => Some(set),
-                            None => break,
-                        }
-                    } else {
-                        None
-                    };
-                    let character = conversion == b'c' as u16 || conversion == b'C' as u16;
-                    if !character && set.is_none() {
-                        input.skip_blanks::<U>();
-                    }
-                    let limit = if character && width == 0 { 1 } else { limit };
-                    let destination = if suppress { 0 } else { args.pointer() };
-                    let mut count = 0;
-                    while count < limit {
-                        let Some(unit) = input.next_unit() else {
-                            break;
-                        };
-                        let accepted = match &set {
-                            Some(set) => set.contains(unit),
-                            None => character || !is_space::<U>(unit),
-                        };
-                        if !accepted {
-                            break;
-                        }
-                        if destination != 0 {
-                            if narrow {
-                                (destination as *mut u8)
-                                    .add(count)
-                                    .write(narrow_of::<U>(unit));
-                            } else {
-                                (destination as *mut u16)
-                                    .add(count)
-                                    .write_unaligned(wide_of::<U>(unit));
-                            }
-                        }
-                        input.take();
-                        count += 1;
-                    }
-                    // A character field needs all its units; the others one at least.
-                    let complete = if character { count == limit } else { count > 0 };
-                    if complete && destination != 0 && !character {
-                        if narrow {
-                            (destination as *mut u8).add(count).write(0);
-                        } else {
-                            (destination as *mut u16).add(count).write_unaligned(0);
-                        }
-                    }
-                    complete
-                }
-                _ => false,
+                continue;
             }
+            b'd' | b'i' | b'u' | b'o' | b'x' | b'X' | b'p' => {
+                input.skip_blanks::<U>();
+                match integer(&mut input, conversion as u8, limit) {
+                    Some(value) => {
+                        if !suppress {
+                            let size = if conversion == b'p' as u16 {
+                                Size::Default
+                            } else {
+                                size
+                            };
+                            // SAFETY: as above.
+                            unsafe { store_integer(args.pointer(), size, value) };
+                        }
+                        true
+                    }
+                    None => false,
+                }
+            }
+            b'e' | b'f' | b'g' | b'E' | b'G' => {
+                input.skip_blanks::<U>();
+                match real(&mut input, limit) {
+                    Some(value) => {
+                        if !suppress {
+                            let pointer = args.pointer();
+                            if matches!(size, Size::Long | Size::LongDouble | Size::Quad) {
+                                // SAFETY: as above: a double's storage.
+                                unsafe { store(pointer, 0, value) };
+                            } else {
+                                // SAFETY: as above: a float's.
+                                unsafe { store(pointer, 0, value as f32) };
+                            }
+                        }
+                        true
+                    }
+                    None => false,
+                }
+            }
+            b'c' | b'C' | b's' | b'S' | b'[' => {
+                // The caller's own width for `c`, `s` and `[`, the other for `C` and `S`.
+                let other = conversion == b'C' as u16 || conversion == b'S' as u16;
+                let narrow = match size {
+                    Size::Short => true,
+                    Size::Long => false,
+                    _ => other == U::WIDE,
+                };
+                let set = if conversion == b'[' as u16 {
+                    match Set::parse(&mut format) {
+                        Some(set) => Some(set),
+                        None => break,
+                    }
+                } else {
+                    None
+                };
+                let character = conversion == b'c' as u16 || conversion == b'C' as u16;
+                if !character && set.is_none() {
+                    input.skip_blanks::<U>();
+                }
+                let limit = if character && width == 0 { 1 } else { limit };
+                let destination = if suppress { 0 } else { args.pointer() };
+                let mut count = 0;
+                while count < limit {
+                    let Some(unit) = input.next_unit() else {
+                        break;
+                    };
+                    let accepted = match &set {
+                        Some(set) => set.contains(unit),
+                        None => character || !is_space::<U>(unit),
+                    };
+                    if !accepted {
+                        break;
+                    }
+                    if destination != 0 {
+                        if narrow {
+                            // SAFETY: as above: the field's storage, a unit each.
+                            unsafe { store(destination, count, narrow_of::<U>(unit)) };
+                        } else {
+                            // SAFETY: as above.
+                            unsafe { store(destination, count, wide_of::<U>(unit)) };
+                        }
+                    }
+                    input.take();
+                    count += 1;
+                }
+                // A character field needs all its units; the others one at least.
+                let complete = if character { count == limit } else { count > 0 };
+                if complete && destination != 0 && !character {
+                    if narrow {
+                        // SAFETY: as above: and its NUL.
+                        unsafe { store(destination, count, 0u8) };
+                    } else {
+                        // SAFETY: as above.
+                        unsafe { store(destination, count, 0u16) };
+                    }
+                }
+                complete
+            }
+            _ => false,
         };
         if !matched {
             break;
@@ -432,13 +434,27 @@ pub fn digit_value(unit: u16) -> Option<u32> {
 ///
 /// `pointer` holds an integer of that size.
 unsafe fn store_integer(pointer: usize, size: Size, value: u64) {
+    match size {
+        // SAFETY: the caller's contract.
+        Size::Short => unsafe { store(pointer, 0, value as u16) },
+        // SAFETY: as above.
+        Size::Quad => unsafe { store(pointer, 0, value) },
+        // SAFETY: as above.
+        _ => unsafe { store(pointer, 0, value as u32) },
+    }
+}
+
+/// `value` stored at unit `index` of a field's storage at `pointer` (at any address).
+///
+/// # Safety
+///
+/// `pointer` holds a `T` at `index`.
+unsafe fn store<T>(pointer: usize, index: usize, value: T) {
     // SAFETY: the caller's contract.
     unsafe {
-        match size {
-            Size::Short => (pointer as *mut u16).write_unaligned(value as u16),
-            Size::Quad => (pointer as *mut u64).write_unaligned(value),
-            _ => (pointer as *mut u32).write_unaligned(value as u32),
-        }
+        (pointer as *mut T)
+            .wrapping_add(index)
+            .write_unaligned(value)
     }
 }
 

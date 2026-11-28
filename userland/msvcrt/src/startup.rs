@@ -163,6 +163,19 @@ impl Environment {
     fn set_wide_current(&mut self, array: *mut *mut u16) {
         WENVIRON.write(array);
     }
+
+    /// `_environ`'s entries, read under the lock this borrow holds.
+    fn entries(&self) -> Entries<'_, u8> {
+        // SAFETY: `_environ`, the C runtime's array or one alike a program set, changed only under
+        // the lock.
+        unsafe { Entries::of(self.current()) }
+    }
+
+    /// `_wenviron`'s, as [`Environment::entries`].
+    fn wide_entries(&self) -> Entries<'_, u16> {
+        // SAFETY: as `entries`'.
+        unsafe { Entries::of(self.wide_current()) }
+    }
 }
 
 /// __set_app_type: the program's kind, 1 a console program, 2 a GUI one.
@@ -301,13 +314,13 @@ mod fpu {
     pub fn read() -> u16 {
         let mut word = 0u16;
         // SAFETY: fnstcw stores the control word.
-        unsafe { core::arch::asm!("fnstcw [{}]", in(reg) &mut word, options(nostack)) };
+        unsafe { core::arch::asm!("fnstcw [{}]", in(reg) &raw mut word, options(nostack)) };
         word
     }
 
     pub fn write(word: u16) {
         // SAFETY: fldcw loads a control word the C runtime built.
-        unsafe { core::arch::asm!("fldcw [{}]", in(reg) &word, options(nostack)) };
+        unsafe { core::arch::asm!("fldcw [{}]", in(reg) &raw const word, options(nostack)) };
     }
 }
 
@@ -391,7 +404,9 @@ impl Unit for u16 {
 /// units are borrowed.
 unsafe fn units_of<'a, U: Unit>(string: *const U) -> &'a [U] {
     // SAFETY: the caller's contract.
-    unsafe { core::slice::from_raw_parts(string, rtl::cstr::len_until_nul(string)) }
+    let length = unsafe { rtl::cstr::len_until_nul(string) };
+    // SAFETY: as above.
+    unsafe { core::slice::from_raw_parts(string, length) }
 }
 
 /// A command line split into arguments, each unit handed to `each` (`None` ends an argument): the
@@ -515,12 +530,10 @@ fn string_array<U: Unit>(
     // SAFETY: a fresh, zeroed block of the C runtime's heap (8-aligned), this function's alone
     // until it answers it: `count` pointers' words and the NULL's, then `units` units (zero is a
     // valid unit; the words keep their alignment).
-    let (pointers, pool) = unsafe {
-        (
-            core::slice::from_raw_parts_mut(block.cast::<[u8; WORD]>(), count),
-            core::slice::from_raw_parts_mut(block.add(words).cast::<U>(), units),
-        )
-    };
+    let pointers = unsafe { core::slice::from_raw_parts_mut(block.cast::<[u8; WORD]>(), count) };
+    let pool = block.wrapping_add(words).cast::<U>();
+    // SAFETY: as above.
+    let pool = unsafe { core::slice::from_raw_parts_mut(pool, units) };
     let mut writer = ArrayWriter {
         pointers: pointers.iter_mut(),
         base: pool.as_ptr() as usize,
@@ -578,11 +591,11 @@ pub unsafe extern "C" fn getmainargs(
         environment.current()
     });
     // SAFETY: the start-up's storage for argc, argv and envp.
-    unsafe {
-        argc.write(count as i32);
-        argv.write(block);
-        envp.write(environment);
-    }
+    unsafe { argc.write(count as i32) };
+    // SAFETY: as above.
+    unsafe { argv.write(block) };
+    // SAFETY: as above.
+    unsafe { envp.write(environment) };
     0
 }
 
@@ -643,11 +656,11 @@ pub unsafe extern "C" fn wgetmainargs(
         WARGV.write(block);
     });
     // SAFETY: the start-up's storage for argc, argv and envp.
-    unsafe {
-        argc.write(count as i32);
-        argv.write(block);
-        envp.write(environment);
-    }
+    unsafe { argc.write(count as i32) };
+    // SAFETY: as above.
+    unsafe { argv.write(block) };
+    // SAFETY: as above.
+    unsafe { envp.write(environment) };
     0
 }
 
@@ -701,38 +714,48 @@ pub fn environment_value(name: &[u8], out: &mut [u8]) -> Option<usize> {
 
 /// `name`'s value in `_environ`, into `out`: [`environment_value`]'s work, under the lock.
 fn value_of(environment: &Environment, name: &[u8], out: &mut [u8]) -> Option<usize> {
-    let entry = entry_of(environment.current(), name)?;
-    // SAFETY: one of `_environ`'s entries, NUL-terminated, `NAME=value`.
-    let value = &unsafe { bytes_until_nul(entry) }[name.len() + 1..];
+    let (_, entry) = entry_of(environment.entries(), name)?;
+    let value = &entry[name.len() + 1..];
     let room = out.get_mut(..value.len())?;
     room.copy_from_slice(value);
     Some(value.len())
 }
 
-/// The entries of an environment array (`_environ` or `_wenviron`), none for a NULL one.
-///
-/// # Safety
-///
-/// `array` is null or the C runtime's array of NUL-terminated entries, ended by NULL, unchanged
-/// while the entries are borrowed (under the environment's lock).
-unsafe fn entries<'a, U: Unit>(array: *mut *mut U) -> &'a [*mut U] {
-    if array.is_null() {
-        return &[];
+/// An environment array (`_environ` or `_wenviron`) and its entries, read under the environment's
+/// lock (`'a`): `NAME=value` strings, each NUL-terminated.
+#[derive(Clone, Copy)]
+struct Entries<'a, U>(*mut *mut U, &'a [*mut U]);
+
+impl<'a, U: Unit> Entries<'a, U> {
+    /// The entries of `array`, none for a NULL one.
+    ///
+    /// # Safety
+    ///
+    /// `array` is null or the C runtime's array of NUL-terminated entries, ended by NULL, unchanged
+    /// while the entries are borrowed (under the environment's lock).
+    unsafe fn of(array: *mut *mut U) -> Entries<'a, U> {
+        if array.is_null() {
+            return Entries(array, &[]);
+        }
+        // SAFETY: the caller's contract: the entries through the NULL.
+        let set = (0..).take_while(|&i| !unsafe { array.wrapping_add(i).read() }.is_null());
+        // SAFETY: as above.
+        let entries = unsafe { core::slice::from_raw_parts(array, set.count()) };
+        Entries(array, entries)
     }
-    // SAFETY: the caller's contract.
-    unsafe {
-        let count = (0..).take_while(|&i| !(*array.add(i)).is_null()).count();
-        core::slice::from_raw_parts(array, count)
+
+    /// Each entry's address and units, its NUL left out.
+    fn each(self) -> impl Iterator<Item = (*mut U, &'a [U])> + Clone {
+        // SAFETY: `of`'s contract: each entry NUL-terminated.
+        self.1
+            .iter()
+            .map(|&entry| (entry, unsafe { units_of(entry) }))
     }
 }
 
-/// The entry of the environment array `array` that sets `name`, under the environment's lock.
-fn entry_of<U: Unit>(array: *mut *mut U, name: &[U]) -> Option<*mut U> {
-    // SAFETY: `_environ` or `_wenviron`, under the environment's lock; each entry NUL-terminated.
-    unsafe { entries(array) }
-        .iter()
-        .copied()
-        .find(|&entry| sets(unsafe { units_of(entry) }, name))
+/// The entry that sets `name`: its address and its units.
+fn entry_of<'a, U: Unit>(entries: Entries<'a, U>, name: &[U]) -> Option<(*mut U, &'a [U])> {
+    entries.each().find(|&(_, entry)| sets(entry, name))
 }
 
 /// getenv: `name`'s value in the C runtime's environment, its name matched without regard to case:
@@ -751,7 +774,7 @@ pub unsafe extern "C" fn getenv(name: *const u8) -> *mut u8 {
     // SAFETY: the caller's string.
     let name = unsafe { bytes_until_nul(name) };
     ENVIRONMENT.with(|environment| {
-        entry_of(environment.current(), name).map_or(core::ptr::null_mut(), |entry| {
+        entry_of(environment.entries(), name).map_or(core::ptr::null_mut(), |(entry, _)| {
             entry.wrapping_add(name.len() + 1)
         })
     })
@@ -762,16 +785,10 @@ pub unsafe extern "C" fn getenv(name: *const u8) -> *mut u8 {
 /// call to _wgetenv or _wputenv"). Null when there is no room.
 fn widened_environ() -> *mut *mut u16 {
     ENVIRONMENT.with(|environment| {
-        // SAFETY: `_environ`, under the environment's lock.
-        let entries = unsafe { entries(environment.current()) };
-        // SAFETY: each entry NUL-terminated.
-        let strings = || {
-            entries
-                .iter()
-                .map(|&entry| unsafe { bytes_until_nul(entry) })
-        };
+        let entries = environment.entries();
+        let strings = || entries.each().map(|(_, entry)| entry);
         let units = strings().map(|entry| entry.len() + 1).sum();
-        string_array(entries.len(), units, |array| {
+        string_array(entries.1.len(), units, |array| {
             for entry in strings() {
                 entry
                     .iter()
@@ -799,11 +816,7 @@ pub unsafe extern "C" fn wgetenv(name: *const u16) -> *mut u16 {
     let name = unsafe { edge::wide(name) };
     wide_environ(widened_environ);
     ENVIRONMENT.with(|environment| {
-        // SAFETY: `_wenviron`, under the environment's lock.
-        let entries = unsafe { entries(environment.wide_current()) };
-        let found = entries.iter().copied().find(|&entry| {
-            // SAFETY: each entry NUL-terminated.
-            let entry = unsafe { units_of(entry) };
+        let found = environment.wide_entries().each().find(|&(_, entry)| {
             entry.len() > name.len()
                 && entry[name.len()] == u16::from(b'=')
                 && entry
@@ -811,7 +824,7 @@ pub unsafe extern "C" fn wgetenv(name: *const u16) -> *mut u16 {
                     .zip(edge::units(name))
                     .all(|(&a, b)| a.lowered() == b.lowered())
         });
-        found.map_or(core::ptr::null_mut(), |entry| {
+        found.map_or(core::ptr::null_mut(), |(entry, _)| {
             entry.wrapping_add(name.len() + 1)
         })
     })
@@ -828,12 +841,9 @@ pub fn initialize_command_line() {
 /// of the C runtime's heap), added at its end when the name has none, or removed for none: a new
 /// array of the C runtime's heap (the entries are the old array's, which stay where they are: a
 /// pointer getenv handed out stays readable); none when the heap has no room.
-fn edited<U: Unit>(current: *mut *mut U, name: &[U], entry: Option<*mut U>) -> Option<*mut *mut U> {
-    // SAFETY: `_environ` or `_wenviron`, under the environment's lock; each entry NUL-terminated.
-    let entries = unsafe { entries(current) };
-    let found = entries
-        .iter()
-        .position(|&each| sets(unsafe { units_of(each) }, name));
+fn edited<U: Unit>(current: Entries<U>, name: &[U], entry: Option<*mut U>) -> Option<*mut *mut U> {
+    let entries = current.1;
+    let found = current.each().position(|(_, each)| sets(each, name));
     let added = entry.filter(|_| found.is_none());
     let count = entries.len() + usize::from(added.is_some())
         - usize::from(found.is_some() && entry.is_none());
@@ -899,7 +909,7 @@ pub unsafe extern "C" fn putenv(string: *const u8) -> i32 {
 /// array (the old one given back when an edit made it), or the entry given back and false when the
 /// heap has no room.
 fn put_entry<U: Unit>(
-    (current, initial, edit_made): (*mut *mut U, *mut *mut U, bool),
+    (current, initial, edit_made): (Entries<U>, *mut *mut U, bool),
     name: &[U],
     entry: Option<*mut U>,
 ) -> Option<*mut *mut U> {
@@ -911,7 +921,7 @@ fn put_entry<U: Unit>(
         return None;
     };
     // SAFETY: `current` is the array the edit replaced, which an edit made when `edit_made` says.
-    unsafe { release_replaced(current, initial, edit_made) };
+    unsafe { release_replaced(current.0, initial, edit_made) };
     Some(array)
 }
 
@@ -931,7 +941,7 @@ fn widened_copy(bytes: &[u8]) -> *mut u16 {
 
 /// _putenv's work, under the environment's lock: `string`, `NAME=value` with its `=` at `split`,
 /// set in every environment.
-fn put(environment: &mut Environment, string: &[u8], split: usize) -> i32 {
+fn put(env: &mut Environment, string: &[u8], split: usize) -> i32 {
     let (name, value) = (&string[..split], &string[split + 1..]);
     let entry = if value.is_empty() {
         None
@@ -942,17 +952,13 @@ fn put(environment: &mut Environment, string: &[u8], split: usize) -> i32 {
         }
         Some(copy)
     };
-    let narrow = (
-        environment.current(),
-        environment.initial(),
-        environment.edited,
-    );
+    let narrow = (env.entries(), env.initial(), env.edited);
     let Some(array) = put_entry(narrow, name, entry) else {
         return -1;
     };
-    environment.set_current(array);
-    environment.edited = true;
-    if !environment.wide_current().is_null() {
+    env.set_current(array);
+    env.edited = true;
+    if !env.wide_current().is_null() {
         // The entry widened (`NAME=` alone for a removal, which lends the name and goes after).
         let copy = widened_copy(string);
         if copy.is_null() {
@@ -960,11 +966,7 @@ fn put(environment: &mut Environment, string: &[u8], split: usize) -> i32 {
         }
         // SAFETY: the copy's units, the name's first, NUL-terminated after them.
         let wide_name = unsafe { core::slice::from_raw_parts(copy.cast_const(), split) };
-        let wide = (
-            environment.wide_current(),
-            environment.wide_initial(),
-            environment.wide_edited,
-        );
+        let wide = (env.wide_entries(), env.wide_initial(), env.wide_edited);
         let array = put_entry(wide, wide_name, entry.map(|_| copy));
         if entry.is_none() {
             // SAFETY: the copy lent its name, used no more.
@@ -973,8 +975,8 @@ fn put(environment: &mut Environment, string: &[u8], split: usize) -> i32 {
         let Some(array) = array else {
             return -1;
         };
-        environment.set_wide_current(array);
-        environment.wide_edited = true;
+        env.set_wide_current(array);
+        env.wide_edited = true;
     }
     let copy = terminated_copy(name);
     if copy.is_null() {
@@ -982,12 +984,9 @@ fn put(environment: &mut Environment, string: &[u8], split: usize) -> i32 {
     }
     // SAFETY: the name's copy, NUL-terminated; the entry's copy holds `split + 1` bytes and its
     // value after them, NUL-terminated. Both stay until the call below returns.
-    let (name, value) = unsafe {
-        (
-            CStr::from_ptr(copy.cast()),
-            entry.map(|entry| CStr::from_ptr(entry.add(split + 1).cast())),
-        )
-    };
+    let name = unsafe { CStr::from_ptr(copy.cast()) };
+    // SAFETY: as above.
+    let value = entry.map(|entry| unsafe { CStr::from_ptr(entry.wrapping_add(split + 1).cast()) });
     let set = kernel32::set_environment_variable(name, value);
     // SAFETY: the name's copy, used no more.
     unsafe { crate::heap::release(copy) };
@@ -1026,7 +1025,7 @@ unsafe fn append(
         (grown.cast(), capacity)
     };
     // SAFETY: inside the (grown) table.
-    unsafe { functions.add(count).write(function) };
+    unsafe { functions.wrapping_add(count).write(function) };
     Some((functions, capacity))
 }
 
@@ -1061,23 +1060,24 @@ pub unsafe extern "C" fn dllonexit(
     EXIT.with(|_| {
         // SAFETY: the caller's table: its bounds at `begin` and `end`, the table null or a block
         // from malloc holding the entries between them.
-        unsafe {
-            let functions = *begin;
-            let count = if functions.is_null() {
-                0
-            } else {
-                (*end).offset_from(functions) as usize
-            };
-            let capacity = if functions.is_null() {
-                0
-            } else {
-                crate::heap::size_of(functions.cast()) / core::mem::size_of::<ExitFunction>()
-            };
-            let (functions, _) = append(functions, count, capacity, function)?;
-            *begin = functions;
-            *end = functions.add(count + 1);
-            function
-        }
+        let functions = unsafe { begin.read() };
+        let entry = core::mem::size_of::<ExitFunction>();
+        let (count, capacity) = if functions.is_null() {
+            (0, 0)
+        } else {
+            // SAFETY: as above.
+            let count = unsafe { end.read() }.addr().wrapping_sub(functions.addr()) / entry;
+            // SAFETY: as above.
+            let bytes = unsafe { crate::heap::size_of(functions.cast()) };
+            (count, bytes / entry)
+        };
+        // SAFETY: as above.
+        let (functions, _) = unsafe { append(functions, count, capacity, function) }?;
+        // SAFETY: as above.
+        unsafe { begin.write(functions) };
+        // SAFETY: as above.
+        unsafe { end.write(functions.wrapping_add(count + 1)) };
+        function
     })
 }
 
@@ -1087,7 +1087,7 @@ fn run_exit_functions() {
         let next = EXIT.with(|table| {
             table.count = table.count.checked_sub(1)?;
             // SAFETY: inside the table's block, which holds the entries below its count.
-            Some(unsafe { table.functions.add(table.count).read() })
+            Some(unsafe { table.functions.wrapping_add(table.count).read() })
         });
         match next {
             None => break,

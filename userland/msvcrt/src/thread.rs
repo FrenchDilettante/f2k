@@ -167,11 +167,9 @@ unsafe extern "system" fn thread_start(block: usize) -> u32 {
     let block = block as *mut Start;
     // SAFETY: the caller's contract: a Start _beginthreadex wrote, handed to this thread alone,
     // read once and given back.
-    let start = unsafe {
-        let start = block.read();
-        crate::heap::release(block.cast());
-        start
-    };
+    let start = unsafe { block.read() };
+    // SAFETY: as above.
+    unsafe { crate::heap::release(block.cast()) };
     // SAFETY: the program's routine, called with the argument it was given for it.
     let code = unsafe { (start.routine)(start.parameter) };
     endthreadex(code)
