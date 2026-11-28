@@ -1,18 +1,16 @@
 //! The APC machinery: asynchronous procedure calls queued on a thread and delivered on it.
 //!
-//! An APC is a request to run code on a particular thread — the kernel's way to make a thread do
-//! something at a point it did not choose. Each thread owns two queues, kernel-mode and user-mode;
-//! the kernel queue is delivered here, the user queue on the thread's way back to user mode,
-//! through ntdll's KiUserApcDispatcher (see [`crate::user::apc`]).
+//! Each thread owns two queues, kernel-mode and user-mode; the kernel queue is delivered here, the
+//! user queue on the thread's way back to user mode, through ntdll's KiUserApcDispatcher (see
+//! [`crate::user::apc`]).
 //!
-//! The queue discipline keeps specials ahead of normals: a special (no normal routine) lands after
-//! the queued specials, a normal at the tail — so delivery order is specials first, then normals in
-//! the order queued. Delivery runs on the owning thread: every special runs its kernel routine to
-//! completion; every normal runs its kernel routine, then — unless gated — its normal routine at
-//! the passive level, one at a time. The consumers are the thread's two builtin APCs: the suspend
-//! APC, whose normal routine blocks on the thread's suspend semaphore, which is what suspending a
-//! thread is; and the exit APC, whose normal routine runs the thread's own exit, which is what
-//! terminating another thread is (see [`Dispatcher::request_termination`]).
+//! A special (no normal routine) lands after the queued specials, a normal at the tail: delivery
+//! runs specials first, then normals in the order queued, on the owning thread. Every special runs
+//! its kernel routine to completion; every normal its kernel routine, then — unless gated — its
+//! normal routine at the passive level, one at a time. The builtin consumers: the suspend APC,
+//! whose normal routine blocks on the thread's suspend semaphore (that is what suspending a thread
+//! is), and the exit APC, whose normal routine runs the thread's own exit (that is what terminating
+//! another thread is; see [`Dispatcher::request_termination`]).
 //!
 //! [`Dispatcher::request_termination`]: super::dispatcher::Dispatcher::request_termination
 //!
@@ -36,9 +34,9 @@
 //! takes it itself.
 //!
 //! The APC records are the dispatcher database's: a thread's builtin suspend APC, a waitable
-//! timer's completion APC, and the user-APC records QueueUserAPC takes, one for each queuing,
-//! given back as they leave their queue (delivered or run down), as Windows 2000 allocates a KAPC
-//! from the nonpaged pool and frees it. The queues link them by name.
+//! timer's completion APC, and the user-APC records QueueUserAPC takes, one per queuing, given back
+//! as they leave their queue (delivered or run down), as Windows 2000 allocates a KAPC from the
+//! nonpaged pool and frees it. The queues link them by name.
 //!
 //! The queues are the dispatcher's: every method runs under the dispatcher lock, like the rest of
 //! the scheduler, which covers what Windows 2000's ApcQueueLock does (taken under it there).
@@ -729,10 +727,7 @@ mod tests {
 
     // --- The rig ------------------------------------------------------------
     //
-    // The same style as the dispatcher and wait tests: kernel objects live at fixed addresses for
-    // as long as they are linked, so the rig leaks everything it creates. The routines an APC runs
-    // write through the APC's context pointer, so every test owns its recorder and parallel tests
-    // share nothing.
+    // Kernel objects live at fixed addresses while linked, so the rig leaks everything it creates.
 
     /// Run `t` as the processor's current thread.
     fn run(mut d: crate::sched::testkit::Disp, mut t: Rec<Thread>) {
@@ -786,9 +781,9 @@ mod tests {
         ev
     }
 
-    /// The call log: the routines an APC runs record here. A thread-local, because the host model
-    /// runs every delivery on the test's own thread — each test owns its log with no plumbing
-    /// through the APC records (a special's context is forced nil by design).
+    /// The call log the routines record in: thread-local, as the host model runs every delivery on
+    /// the test's own thread, so each test owns its log (a special's context is forced nil, so no
+    /// plumbing through the records).
     thread_local! {
         static CALLS: std::cell::RefCell<Vec<&'static str>> =
             const { std::cell::RefCell::new(Vec::new()) };
@@ -1046,9 +1041,8 @@ mod tests {
         );
     }
 
-    /// B3: there is no front-insert special case for user-mode normals — every normal queues at
-    /// the tail. (The one shape that would front-insert is a user-mode thread-exit APC, and this
-    /// kernel has no such producer.)
+    /// B3: a user-mode normal queues at the tail of the user queue, like any normal (only the
+    /// exit's second stage, [`Dispatcher::queue_user_exit`], goes to the head).
     #[test]
     fn user_normals_queue_at_the_tail_like_any_normal() {
         let mut d = dispatcher();
@@ -1234,8 +1228,8 @@ mod tests {
         assert_eq!(t.state(), ThreadState::Waiting, "the arm refuses to unwait");
     }
 
-    /// C5: a kernel APC on a Ready thread arms nothing but the flag — the smoke's exact kernel-side
-    /// pre-state (a suspended spinner is Ready when the suspend lands).
+    /// C5: a kernel APC on a Ready thread arms nothing but the flag (a suspended spinner is Ready
+    /// when the suspend lands).
     #[test]
     fn a_ready_thread_arms_only_the_flag() {
         let mut d = dispatcher();
@@ -1255,7 +1249,7 @@ mod tests {
     }
 
     /// C6: the user arm — an alertable user-mode wait breaks with the user-APC status; nothing else
-    /// does. No F2K code builds a user APC; this exercises the armed data.
+    /// does.
     #[test]
     fn the_user_arm_breaks_only_an_alertable_user_wait() {
         let mut d = dispatcher();
