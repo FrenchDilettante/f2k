@@ -378,8 +378,9 @@ pub struct TrampolineBios {
 }
 
 impl TrampolineBios {
-    /// The trampoline's BIOS, if its run was reserved at boot; none without it.
-    pub fn new() -> Option<Self> {
+    /// The trampoline's BIOS, if its run was reserved at boot; none without it. Made only by the
+    /// caller [`STATE`] lets in, which owns the run until it finishes.
+    fn new() -> Option<Self> {
         crate::mem::bootmem::TRAMPOLINE_RESERVED
             .load(Ordering::Relaxed)
             .then_some(TrampolineBios { info_ran: false })
@@ -408,25 +409,28 @@ impl TrampolineBios {
             mode_bx: set_mode.unwrap_or(0),
             ..SaveArea::default()
         };
+        let page = (KERNEL_BASE + RUN) as *mut u8;
         // SAFETY: the run is reserved at boot for the trampoline alone (`new` checked) and mapped
-        // in the kernel window for the kernel's lifetime; the mode set runs once at a time
-        // (`ModeSet`), so nothing else reads or writes it. The blob is `size` bytes of the kernel
-        // image, copied into the run's first page. `vbe_enter` writes only the run and returns
-        // with paging on, the identity window still installed, and the caller's interrupt flag.
-        unsafe {
-            let page = (KERNEL_BASE + RUN) as *mut u8;
-            core::ptr::copy_nonoverlapping(vbe_blob as *const u8, page, size);
-            save_area().write_volatile(area);
-            // Run in the boot directory, whose low entries are free: the identity window must not
-            // clobber the calling process's user mappings. The framebuffer region's tables are
-            // shared, so the LFB mapping lands in every address space anyway.
-            let caller_dir = crate::mem::paging::current_directory_phys();
-            crate::mem::paging::activate_address_space(crate::mem::paging::boot_directory_phys());
-            crate::mem::paging::install_low_identity();
-            PLATFORM.with_lines_masked(|| vbe_enter());
-            crate::mem::paging::remove_low_identity();
-            crate::mem::paging::activate_address_space(caller_dir);
-        }
+        // in the kernel window for the kernel's lifetime; a `TrampolineBios` is made only by the
+        // caller the mode set's state lets in (`STATE`, an atomic: one caller on any processor),
+        // so nothing else reads or writes the run. The blob is `size` bytes of the kernel image,
+        // copied into the run's first page.
+        unsafe { core::ptr::copy_nonoverlapping(vbe_blob as *const u8, page, size) };
+        // SAFETY: as above: the save area is in the run.
+        unsafe { save_area().write_volatile(area) };
+        // Run in the boot directory, whose low entries are free: the identity window must not
+        // clobber the calling process's user mappings. The framebuffer region's tables are
+        // shared, so the LFB mapping lands in every address space anyway.
+        let caller_dir = crate::mem::paging::current_directory_phys();
+        crate::mem::paging::activate_address_space(crate::mem::paging::boot_directory_phys());
+        crate::mem::paging::install_low_identity();
+        // SAFETY: the blob and its save area are in the run (just above), the identity window
+        // is installed, and the run is the trampoline's alone; `vbe_enter` writes only the run
+        // and returns with paging on, the identity window still installed, and the caller's
+        // interrupt flag.
+        PLATFORM.with_lines_masked(|| unsafe { vbe_enter() });
+        crate::mem::paging::remove_low_identity();
+        crate::mem::paging::activate_address_space(caller_dir);
     }
 
     /// The save area as the last run left it.
@@ -469,14 +473,11 @@ impl Bios for TrampolineBios {
         // itself, below 1 MiB either way.
         let far = self.answers().mode_list;
         let phys = ((far >> 16) << 4) + (far & 0xFFFF);
+        let entry = ((KERNEL_BASE + phys) as *const u16).wrapping_add(index);
         // SAFETY: the list is in conventional memory or the BIOS's, below 1 MiB, which the kernel
         // window maps; it is 0xFFFF-terminated, and the scan read it up to `index` already when
         // `index` is below the scan's count (and to its end otherwise).
-        let mode = unsafe {
-            ((KERNEL_BASE + phys) as *const u16)
-                .add(index)
-                .read_volatile()
-        };
+        let mode = unsafe { entry.read_volatile() };
         (mode != 0xFFFF).then_some(mode)
     }
 
@@ -507,26 +508,41 @@ impl Bios for TrampolineBios {
 }
 
 /// The framebuffer's pixel memory on target: the kernel's uncached mapping of the LFB, at `base`
-/// (the LFB's own virtual address).
+/// (the LFB's own virtual address), `bytes` long (the mode's pitch times its height).
 pub struct LfbMemory {
     base: u32,
+    bytes: usize,
+}
+
+impl LfbMemory {
+    /// The LFB the mode set mapped at `base` for `geometry`.
+    fn new(base: u32, geometry: &Geometry) -> Self {
+        let bytes = geometry.bytes() as usize;
+        LfbMemory { base, bytes }
+    }
+
+    /// The pixel at byte `offset`; the offset is checked against the mapping, as the
+    /// framebuffer's geometry, which clips the offsets, is public and may be changed.
+    fn pixel(&self, offset: usize) -> *mut u32 {
+        let inside = offset.checked_add(4).is_some_and(|end| end <= self.bytes);
+        let pixel = (self.base as usize).wrapping_add(offset) as *mut u32;
+        assert!(inside && pixel.is_aligned(), "a pixel outside the LFB");
+        pixel
+    }
 }
 
 impl PixelMemory for LfbMemory {
     fn store(&mut self, offset: usize, value: u32) {
-        // SAFETY: the LFB is mapped for the kernel's lifetime once the mode is set, and the
-        // framebuffer's clipping keeps the offset inside the mode's size. The store is device
-        // memory: volatile.
-        unsafe {
-            ((self.base + offset as u32) as *mut u32).write_volatile(value);
-        }
+        let pixel = self.pixel(offset);
+        // SAFETY: the LFB is mapped for the kernel's lifetime once the mode is set, `bytes`
+        // long, and `pixel` checked the offset inside it. The store is device memory: volatile.
+        unsafe { pixel.write_volatile(value) }
     }
 
     fn load(&mut self, offset: usize) -> u32 {
-        // SAFETY: as for a store: the LFB is mapped for the kernel's lifetime once the mode is
-        // set, and the framebuffer's clipping keeps the offset inside the mode's size. The load
-        // is device memory: volatile.
-        unsafe { ((self.base + offset as u32) as *const u32).read_volatile() }
+        let pixel = self.pixel(offset);
+        // SAFETY: as for a store. The load is device memory: volatile.
+        unsafe { pixel.read_volatile() }
     }
 }
 
@@ -594,7 +610,7 @@ fn do_set(request: &ModeRequest) -> Result<(Geometry, u32), ModeError> {
     let (geometry, lfb_va) = super::set_graphics_mode(&mut bios, request, &mut |base, bytes| {
         crate::mem::paging::map_framebuffer(base, bytes)
     })?;
-    Framebuffer::new(LfbMemory { base: lfb_va }, geometry).clear(super::DESKTOP_RGB);
+    Framebuffer::new(LfbMemory::new(lfb_va, &geometry), geometry).clear(super::DESKTOP_RGB);
     Ok((geometry, lfb_va))
 }
 
@@ -651,5 +667,8 @@ pub fn with_framebuffer<R>(f: impl FnOnce(&mut Framebuffer<LfbMemory>) -> R) -> 
         return None;
     }
     let &(geometry, base) = MODE.get();
-    Some(f(&mut Framebuffer::new(LfbMemory { base }, geometry)))
+    Some(f(&mut Framebuffer::new(
+        LfbMemory::new(base, &geometry),
+        geometry,
+    )))
 }

@@ -99,7 +99,7 @@ impl<IoT: Io> Channel<IoT> {
         buffer: &mut [u8],
     ) -> NtStatus {
         assert!(
-            !buffer.is_empty() && buffer.len() % SECTOR_SIZE == 0,
+            !buffer.is_empty() && buffer.len().is_multiple_of(SECTOR_SIZE),
             "a PIO transfer moves whole sectors"
         );
         assert!(block >= 1, "a DRQ block holds at least one sector");
@@ -167,7 +167,7 @@ impl<IoT: Io> Channel<IoT> {
         buffer: &[u8],
     ) -> NtStatus {
         assert!(
-            !buffer.is_empty() && buffer.len() % SECTOR_SIZE == 0,
+            !buffer.is_empty() && buffer.len().is_multiple_of(SECTOR_SIZE),
             "a PIO transfer moves whole sectors"
         );
         assert!(block >= 1, "a DRQ block holds at least one sector");
@@ -330,9 +330,9 @@ impl<IoT: Io> Channel<IoT> {
 
     /// Fill one block into the data port, 256 words per sector.
     fn fill(&mut self, block: &[u8]) {
-        for pair in block.chunks_exact(2) {
+        for pair in block.as_chunks::<2>().0 {
             self.io
-                .out_word(self.base + DATA, u16::from_le_bytes([pair[0], pair[1]]));
+                .out_word(self.base + DATA, u16::from_le_bytes(*pair));
         }
     }
 
@@ -346,9 +346,8 @@ impl<IoT: Io> Channel<IoT> {
 
     /// Drain one block from the data port, 256 words per sector.
     fn drain(&mut self, block: &mut [u8]) {
-        for pair in block.chunks_exact_mut(2) {
-            let word = self.io.read_word(self.base + DATA);
-            pair.copy_from_slice(&word.to_le_bytes());
+        for pair in block.as_chunks_mut::<2>().0 {
+            *pair = self.io.read_word(self.base + DATA).to_le_bytes();
         }
     }
 

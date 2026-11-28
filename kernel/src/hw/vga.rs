@@ -139,10 +139,11 @@ impl CellMemory for VgaMemory {
         if SHOWN[index].swap(shown, Relaxed) == shown {
             return;
         }
+        let cell = (VIRT_BASE as *mut u16).wrapping_add(index);
         // SAFETY: the text page is mapped in the kernel window for the kernel's lifetime; the
         // assertion above keeps the cell index inside mode 3's grid. The store is device memory:
         // volatile.
-        unsafe { (VIRT_BASE as *mut u16).add(index).write_volatile(word) }
+        unsafe { cell.write_volatile(word) }
     }
 }
 

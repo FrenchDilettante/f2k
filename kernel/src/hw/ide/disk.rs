@@ -40,8 +40,7 @@ pub fn complete(event: WaitableId, dispatcher: &mut Dispatcher) {
 
 #[cfg(target_arch = "x86")]
 mod target {
-    use core::cell::UnsafeCell;
-    use core::sync::atomic::{fence, Ordering};
+    use core::sync::atomic::{fence, AtomicU32, Ordering};
 
     use super::*;
     use crate::block::lock::DeviceLock;
@@ -67,7 +66,7 @@ mod target {
     use crate::level::{At, Dispatch, Ide};
     use crate::mem::dma::{scatter_gather, CommonBuffer, PlatformBus, ScatterGatherElement};
     use crate::pcr::pcr;
-    use crate::sched::event::{Event, EventKind};
+    use crate::sched::event::WorkEvent;
     use crate::sched::wait::WaitReason;
     use crate::status::{NtStatus, STATUS_SUCCESS};
     use crate::sync::InitOnce;
@@ -99,6 +98,13 @@ mod target {
     struct BusMaster {
         port: u16,
         table: CommonBuffer,
+    }
+
+    /// A DMA command's buffer, borrowed for the command: the engine writes it (a read) or reads
+    /// it (a write).
+    enum DmaBuffer<'a> {
+        ToMemory(&'a mut [u8]),
+        FromMemory(&'a [u8]),
     }
 
     /// The descriptor table's common buffer: one page.
@@ -277,11 +283,13 @@ mod target {
             channel: &mut Channel<Ports>,
             bus_master: &BusMaster,
             lba: u32,
-            buffer: *const u8,
-            len: usize,
-            to_memory: bool,
+            buffer: DmaBuffer<'_>,
         ) -> Option<NtStatus> {
-            let va = buffer as u32;
+            let (run, to_memory) = match &buffer {
+                DmaBuffer::ToMemory(run) => (&**run, true),
+                DmaBuffer::FromMemory(run) => (*run, false),
+            };
+            let (va, len) = (run.as_ptr() as u32, run.len());
             if va < crate::mem::paging::KERNEL_BASE {
                 return None;
             }
@@ -295,7 +303,8 @@ mod target {
                 pack_lba28(lba, (len / SECTOR_SIZE) as u32),
                 to_memory,
             );
-            // The engine wrote the buffer behind the compiler's back.
+            // The engine wrote the buffer behind the compiler's back: the borrow, `&mut` for a
+            // read, escapes here, so the compiler assumes it was written through.
             fence(Ordering::SeqCst);
             core::hint::black_box(buffer);
             Some(status)
@@ -380,9 +389,7 @@ mod target {
                             channel,
                             &bus_master,
                             at,
-                            run.as_ptr(),
-                            run.len(),
-                            true,
+                            DmaBuffer::ToMemory(&mut *run),
                         ) {
                             Some(status) => status,
                             None => read::read(
@@ -425,9 +432,7 @@ mod target {
                             channel,
                             &bus_master,
                             at,
-                            run.as_ptr(),
-                            run.len(),
-                            false,
+                            DmaBuffer::FromMemory(run),
                         ) {
                             Some(status) => status,
                             None => write::write(
@@ -474,49 +479,37 @@ mod target {
 
     /// The completion event: a synchronization event embedded in the extension, as a device
     /// extension embeds a KEVENT, and named in the dispatcher database by its address
-    /// ([`WaitableId::Embedded`]).
-    struct CompletionEvent(UnsafeCell<Event>);
-
-    // SAFETY: one processor. The event is reached only through `with`, which holds its reference
-    // with interrupts masked and ends it before returning, so neither the deferred completion nor
-    // the dispatcher (which reaches the header by its address, at the dispatch level or masked)
-    // runs while one is alive. The extension is a static, so the address the event is named by
-    // stays valid.
-    unsafe impl Sync for CompletionEvent {}
+    /// ([`WaitableId::Embedded`]). Past its naming, its signal state is reached only through the
+    /// dispatcher, under the dispatcher's lock: the deferred completion's set (on whichever
+    /// processor drains it) and the halting waiter's reset alike. Beside it, the signals sent so
+    /// far, which the halting waiter reads to see whether one landed while it looked.
+    struct CompletionEvent(WorkEvent, AtomicU32);
 
     impl CompletionEvent {
         /// A clear event, named once it is in place ([`CompletionEvent::init`]).
         const fn new() -> Self {
-            CompletionEvent(UnsafeCell::new(Event::new(
-                EventKind::Synchronization,
-                false,
-            )))
-        }
-
-        /// Run `f` on the event with interrupts masked.
-        fn with<R>(&self, f: impl FnOnce(&Event) -> R) -> R {
-            let _masked = pcr().mask_guard();
-            // SAFETY: see the `Sync` impl: interrupts stay masked until `_masked` drops, after
-            // `f`. The reference is shared, as every reference to an embedded header must be
-            // while something may wait on it (see `Waitable`).
-            f(unsafe { &*self.0.get() })
+            CompletionEvent(WorkEvent::new(), AtomicU32::new(0))
         }
 
         /// Name the event by its address; once, at bring-up, before the interrupt is connected.
-        fn init(&self) {
-            self.with(Event::init);
+        fn init(&'static self) {
+            self.0.init();
         }
 
-        /// Signal the event from the deferred completion: its waiter is readied. No reference to
-        /// the event is held while the dispatcher reaches its header.
+        /// Signal the event from the deferred completion: its waiter is readied.
         fn signal(&self, dispatch: &mut At<Dispatch>) {
-            let id = self.with(|event| event.waitable.id());
-            complete(id, &mut crate::sched::DISPATCHER.get(dispatch));
+            complete(self.0.id(), &mut crate::sched::DISPATCHER.get(dispatch));
+            self.1.fetch_add(1, Ordering::Release);
         }
 
         /// Take a pending signal: whether the event was signaled, leaving it clear.
         fn take_signal(&self) -> bool {
-            self.with(|event| event.reset() > 0)
+            crate::level::raised::<Dispatch, _>(|dispatch| {
+                crate::sched::DISPATCHER
+                    .get(dispatch)
+                    .reset_event(self.0.id())
+                    > 0
+            })
         }
 
         /// The idle thread's wait (the boot context, before any user thread exists): halt between
@@ -529,11 +522,18 @@ mod target {
             let _masked = pcr.mask_guard();
             loop {
                 pcr.mask_interrupts();
+                let signals = self.1.load(Ordering::Acquire);
                 if self.take_signal() {
                     return true;
                 }
                 if crate::interrupt::clock::ticks() >= deadline {
                     return false;
+                }
+                // The take runs raised to the dispatch level, interrupts open, and its lower
+                // drains what landed meanwhile: a completion signaled then is looked for again
+                // rather than halted past.
+                if self.1.load(Ordering::Acquire) != signals {
+                    continue;
                 }
                 // Enable and halt as one step: a completion landing after the check above still
                 // wakes this halt.
@@ -547,9 +547,11 @@ mod target {
         fn block_until_signaled(&self) -> bool {
             let timeout =
                 COMPLETION_TIMEOUT_TICKS as i64 * crate::interrupt::clock::INTERVAL_100NS as i64;
-            let event = self.with(|event| event.id());
-            let status =
-                crate::sched::wait::wait_current_for(event, WaitReason::Executive, Some(timeout));
+            let status = crate::sched::wait::wait_current_for(
+                self.0.id(),
+                WaitReason::Executive,
+                Some(timeout),
+            );
             status == STATUS_SUCCESS
         }
     }

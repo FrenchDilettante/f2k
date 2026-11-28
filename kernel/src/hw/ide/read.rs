@@ -22,7 +22,7 @@ pub fn read<IoT: Io, C: Completion<IoT>>(
     buffer: &mut [u8],
 ) -> NtStatus {
     assert!(
-        !buffer.is_empty() && buffer.len() % SECTOR_SIZE == 0,
+        !buffer.is_empty() && buffer.len().is_multiple_of(SECTOR_SIZE),
         "a disk read moves whole sectors"
     );
     if capacity == 0 {

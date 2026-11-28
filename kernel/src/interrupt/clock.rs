@@ -133,18 +133,14 @@ impl Clock {
         self.interrupt_time += self.time_increment as u64;
         self.tick_offset -= self.time_increment as i32;
 
-        let tick_low;
-        if self.tick_offset > 0 {
-            // Fractional: system time, the tick count, and runtime accounting are skipped.
-            tick_low = self.tick_count as u32;
-        } else {
+        // Fractional: system time, the tick count, and runtime accounting are skipped.
+        if self.tick_offset <= 0 {
             // System time slews by the adjustment, not the raw increment — the addend is
             // adjustable.
             self.system_time += self.time_adjustment as u64;
             self.tick_count += 1;
-            tick_low = self.tick_count as u32;
         }
-        self.tick_low = tick_low;
+        self.tick_low = self.tick_count as u32;
 
         if self.tick_offset > 0 {
             self.interrupt_count = self.interrupt_count.wrapping_add(1);
@@ -272,7 +268,7 @@ pub fn service(at_clock: &mut At<level::Clock>) {
     let user_mode = INTERRUPTED_USER_MODE.load(core::sync::atomic::Ordering::SeqCst);
     pcr().threads.charge_running_tick(at_clock, user_mode);
     // Once a second, the balance-set scan.
-    if tick_low % BALANCE_PERIOD_TICKS == 0 {
+    if tick_low.is_multiple_of(BALANCE_PERIOD_TICKS) {
         dpc::enqueue_at(at_clock, &BALANCE_DPC, 0, 0);
     }
 }

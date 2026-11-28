@@ -53,12 +53,15 @@ struct Slot {
 }
 
 impl Slot {
-    const EMPTY: Slot = Slot {
-        objects: [
-            AtomicPtr::new(core::ptr::null_mut()),
-            AtomicPtr::new(core::ptr::null_mut()),
-        ],
-    };
+    /// An unconnected slot.
+    const fn empty() -> Slot {
+        Slot {
+            objects: [
+                AtomicPtr::new(core::ptr::null_mut()),
+                AtomicPtr::new(core::ptr::null_mut()),
+            ],
+        }
+    }
 
     /// The object in position `at`, if any.
     fn object(&self, at: usize) -> Option<&'static InterruptObject> {
@@ -87,13 +90,13 @@ impl VectorTable {
     /// An empty table: every slot unconnected.
     pub const fn zeroed() -> Self {
         Self {
-            slots: [const { Slot::EMPTY }; VECTOR_COUNT],
+            slots: [const { Slot::empty() }; VECTOR_COUNT],
         }
     }
 
     /// The vector's slot index, or none outside the hardware band.
     fn index_of(vector: u8) -> Option<usize> {
-        if vector < FIRST_VECTOR || vector > LAST_VECTOR {
+        if !(FIRST_VECTOR..=LAST_VECTOR).contains(&vector) {
             None
         } else {
             Some((vector - FIRST_VECTOR) as usize)

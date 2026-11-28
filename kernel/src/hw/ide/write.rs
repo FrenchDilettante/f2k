@@ -22,7 +22,7 @@ pub fn write<IoT: Io, C: Completion<IoT>>(
     buffer: &[u8],
 ) -> NtStatus {
     assert!(
-        !buffer.is_empty() && buffer.len() % SECTOR_SIZE == 0,
+        !buffer.is_empty() && buffer.len().is_multiple_of(SECTOR_SIZE),
         "a disk write moves whole sectors"
     );
     if capacity == 0 {
