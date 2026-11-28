@@ -515,7 +515,7 @@ fn to_narrow(proc: u32, window: u32, message: u32, wparam: u32, lparam: i32) -> 
                         class,
                         ..create
                     };
-                    call(message, wparam, &mut narrow as *mut CreateStructW as i32)
+                    call(message, wparam, &raw mut narrow as i32)
                 })
             })
             .flatten()

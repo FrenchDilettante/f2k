@@ -24,7 +24,7 @@ fn answered<T>(answer: Result<T, NtStatus>) -> Option<T> {
 /// GetProcessWindowStation: the handle of the calling process's window station (the same handle
 /// every call); NULL with the last error when there is none.
 #[unsafe(export_name = "f2k_export_GetProcessWindowStation")]
-pub unsafe extern "system" fn get_process_window_station() -> usize {
+pub extern "system" fn get_process_window_station() -> usize {
     answered(imports::process_window_station()).map_or(0, |handle| handle as usize)
 }
 
@@ -41,7 +41,7 @@ pub extern "system" fn get_gui_resources(process: usize, flags: u32) -> u32 {
 /// GetThreadDesktop: the handle of the desktop of the calling process's thread `thread_id`; NULL
 /// with ERROR_INVALID_PARAMETER for an id no thread has.
 #[unsafe(export_name = "f2k_export_GetThreadDesktop")]
-pub unsafe extern "system" fn get_thread_desktop(thread_id: u32) -> usize {
+pub extern "system" fn get_thread_desktop(thread_id: u32) -> usize {
     answered(imports::thread_desktop(thread_id)).map_or(0, |handle| handle as usize)
 }
 
@@ -63,8 +63,9 @@ pub unsafe extern "system" fn get_user_object_information_w(
     needed: *mut u32,
 ) -> u32 {
     // SAFETY: the caller's buffer, handed to the kernel unread, and its length's place.
-    let (information, mut needed) =
-        unsafe { (UserBuffer::new(information, length), Out::optional(needed)) };
+    let information = unsafe { UserBuffer::new(information, length) };
+    // SAFETY: as above.
+    let mut needed = unsafe { Out::optional(needed) };
     information_w(object, index, information, needed.as_mut())
 }
 
@@ -121,18 +122,15 @@ pub unsafe extern "system" fn get_user_object_information_a(
     needed: *mut u32,
 ) -> u32 {
     if index as u32 != UOI_NAME && index as u32 != UOI_TYPE {
-        // SAFETY: the caller's buffer, handed to the kernel unread, and its length's place.
-        let (information, mut needed) =
-            unsafe { (UserBuffer::new(information, length), Out::optional(needed)) };
-        return information_w(object, index, information, needed.as_mut());
+        // SAFETY: the caller's arguments, as the W form's.
+        return unsafe {
+            get_user_object_information_w(object, index, information, length, needed)
+        };
     }
     // SAFETY: the caller's buffer, which the conversion writes, and its length's place.
-    let (information, mut needed) = unsafe {
-        (
-            caller_bytes_mut(information, length as usize),
-            Out::optional(needed),
-        )
-    };
+    let information = unsafe { caller_bytes_mut(information, length as usize) };
+    // SAFETY: as above.
+    let mut needed = unsafe { Out::optional(needed) };
     text_a(object, index, information, length, needed.as_mut())
 }
 
@@ -193,14 +191,11 @@ mod tests {
     #[test]
     fn the_handles_are_the_services() {
         LAST_ERROR.with(|error| error.set(UNSET));
-        // SAFETY: the exports, on the stand-ins.
-        unsafe {
-            assert_eq!(get_process_window_station(), 0x18);
-            assert_eq!(get_process_window_station(), 0x18);
-            assert_eq!(get_thread_desktop(0x10), 0x1C);
-            assert_eq!(last_error(), UNSET, "a success leaves the last error");
-            assert_eq!(get_thread_desktop(0x7FFF_FFFC), 0);
-        }
+        assert_eq!(get_process_window_station(), 0x18);
+        assert_eq!(get_process_window_station(), 0x18);
+        assert_eq!(get_thread_desktop(0x10), 0x1C);
+        assert_eq!(last_error(), UNSET, "a success leaves the last error");
+        assert_eq!(get_thread_desktop(0x7FFF_FFFC), 0);
         assert_eq!(last_error(), 87);
     }
 

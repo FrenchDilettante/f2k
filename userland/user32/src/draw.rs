@@ -781,15 +781,15 @@ pub unsafe extern "system" fn draw_text_w(
         u64::from(format),
     ];
     log_undrawn_formats(&crate::spec::DrawTextW, format, &args);
-    // SAFETY: the caller's string (counted, or NUL-terminated) and RECT.
-    let (units, place) = unsafe {
-        let units = if count < 0 {
-            InWStr::new(text).units()
-        } else {
-            InBuf::new(text, count as usize)
-        };
-        (units, Out::new(rect))
+    let units = if count < 0 {
+        // SAFETY: the caller's string, NUL-terminated.
+        unsafe { InWStr::new(text) }.units()
+    } else {
+        // SAFETY: the caller's string, `count` long.
+        unsafe { InBuf::new(text, count as usize) }
     };
+    // SAFETY: the caller's RECT.
+    let place = unsafe { Out::new(rect) };
     with_units(units, |units| draw_text(dc, units, place, format)).unwrap_or(0)
 }
 
@@ -815,15 +815,15 @@ pub unsafe extern "system" fn draw_text_a(
         u64::from(format),
     ];
     log_undrawn_formats(&crate::spec::DrawTextA, format, &args);
-    // SAFETY: the caller's string (counted, or NUL-terminated) and RECT.
-    let (bytes, place) = unsafe {
-        let bytes = if count < 0 {
-            InStr::new(text).bytes()
-        } else {
-            InBuf::new(text, count as usize).bytes()
-        };
-        (bytes, Out::new(rect))
+    let bytes = if count < 0 {
+        // SAFETY: the caller's string, NUL-terminated.
+        unsafe { InStr::new(text) }.bytes()
+    } else {
+        // SAFETY: the caller's string, `count` long.
+        unsafe { InBuf::new(text, count as usize) }.bytes()
     };
+    // SAFETY: the caller's RECT.
+    let place = unsafe { Out::new(rect) };
     crate::with_wide(bytes, |units| draw_text(dc, units, place, format)).unwrap_or(0)
 }
 

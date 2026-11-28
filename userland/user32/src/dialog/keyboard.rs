@@ -99,8 +99,7 @@ pub(super) fn get_dlg_ctrl_id_quiet(control: usize) -> u32 {
 /// notifies; a disabled button beeps instead.
 fn press(dialog: usize, id: u32, control: usize) {
     if control != 0 && focus::is_window_enabled(control) == 0 {
-        // SAFETY: no pointers.
-        unsafe { crate::sound::message_beep(0) };
+        crate::sound::message_beep(0);
         return;
     }
     let _ = message::send(

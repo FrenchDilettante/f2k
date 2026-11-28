@@ -707,11 +707,7 @@ fn msg_wait(count: u32, handles: *const u32, milliseconds: u32, wake_mask: u32, 
         wake_mask,
         flags,
     };
-    let answer = imports::call_two_param(
-        &wait as *const MsgWait as usize as u32,
-        0,
-        TWO_PARAM_MSG_WAIT,
-    );
+    let answer = imports::call_two_param(&raw const wait as usize as u32, 0, TWO_PARAM_MSG_WAIT);
     failed_with(answer, imports::dos_error).unwrap_or(WAIT_FAILED)
 }
 

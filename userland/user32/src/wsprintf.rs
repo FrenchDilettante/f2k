@@ -261,7 +261,9 @@ pub fn format<T: Unit>(format: impl Fn(usize) -> u16, args: &mut impl Args, out:
             }
             b's' | b'S' => {
                 let wide = spec.wide::<T>(kind);
-                text(args.next(), wide, &spec, out);
+                // SAFETY: `Args`' contract: a string conversion's argument is zero or a
+                // NUL-terminated string of its width, read up to its terminator or the precision.
+                unsafe { text(args.next(), wide, &spec, out) };
             }
             _ => out.put(kind),
         }
@@ -346,23 +348,26 @@ fn number<T: Unit>(
 /// `address` is a NUL-terminated string of that width the call may read, `index` at or before its
 /// terminator.
 unsafe fn unit_at(address: usize, index: usize, wide: bool) -> u16 {
-    // SAFETY: the function's contract.
-    unsafe {
-        if wide {
-            In::new((address as *const u16).wrapping_add(index)).read()
-        } else {
-            u16::from(In::new((address as *const u8).wrapping_add(index)).read())
-        }
+    if wide {
+        // SAFETY: the function's contract.
+        unsafe { In::new((address as *const u16).wrapping_add(index)) }.read()
+    } else {
+        // SAFETY: as above.
+        u16::from(unsafe { In::new((address as *const u8).wrapping_add(index)) }.read())
     }
 }
 
 /// A string argument: its units up to its terminator or the precision, to the width; nothing of
 /// its own for NULL.
-fn text<T: Unit>(address: usize, wide: bool, spec: &Spec, out: &mut Limited<T>) {
+///
+/// # Safety
+///
+/// `address` is zero or a NUL-terminated string of the `wide` width the call may read up to its
+/// terminator or the precision's last unit (what [`Args`] hands out for a string conversion).
+unsafe fn text<T: Unit>(address: usize, wide: bool, spec: &Spec, out: &mut Limited<T>) {
     let most = spec.precision.unwrap_or(usize::MAX);
     let mut length = 0;
-    // SAFETY: `Args`' contract: the conversion's argument is zero or a NUL-terminated string of
-    // its width, read up to its terminator or the precision's last unit.
+    // SAFETY: the function's contract.
     while address != 0 && length < most && unsafe { unit_at(address, length, wide) } != 0 {
         length += 1;
     }
@@ -390,13 +395,11 @@ pub unsafe extern "system" fn wvsprintf_a(
 ) -> i32 {
     // SAFETY: the caller's contract: the format, the arguments, and a buffer the output fits in
     // (it writes no more than LIMIT units and the terminator).
-    let (text, mut args, output) = unsafe {
-        (
-            InStr::new(text),
-            VaList::new(args),
-            OutBuf::new(output, LIMIT + 1),
-        )
-    };
+    let text = unsafe { InStr::new(text) };
+    // SAFETY: as above.
+    let mut args = unsafe { VaList::new(args) };
+    // SAFETY: as above.
+    let output = unsafe { OutBuf::new(output, LIMIT + 1) };
     let units = text.bytes();
     let mut out = Limited::new(output);
     format(
@@ -419,13 +422,11 @@ pub unsafe extern "system" fn wvsprintf_w(
     args: *const u8,
 ) -> i32 {
     // SAFETY: as wvsprintfA's.
-    let (text, mut args, output) = unsafe {
-        (
-            InWStr::new(text),
-            VaList::new(args),
-            OutBuf::new(output, LIMIT + 1),
-        )
-    };
+    let text = unsafe { InWStr::new(text) };
+    // SAFETY: as above.
+    let mut args = unsafe { VaList::new(args) };
+    // SAFETY: as above.
+    let output = unsafe { OutBuf::new(output, LIMIT + 1) };
     let units = text.units();
     let mut out = Limited::new(output);
     format(

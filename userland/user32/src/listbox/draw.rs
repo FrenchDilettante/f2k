@@ -45,7 +45,7 @@ pub(super) fn invalidate_from(window: usize, index: u32) {
     let area = client(window);
     let from = Rect::new(0, item_rect(window, &s, index).top, area.right, area.bottom);
     if !from.is_empty() {
-        let _ = imports::invalidate_rect(window, &from as *const Rect as usize, true);
+        let _ = imports::invalidate_rect(window, &raw const from as usize, true);
     }
 }
 

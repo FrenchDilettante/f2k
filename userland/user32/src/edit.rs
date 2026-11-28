@@ -2268,7 +2268,7 @@ fn edit_message(
             .unwrap_or((layout.left, layout.top));
             ((point.1 as u32 & 0xFFFF) << 16 | (point.0 as u32 & 0xFFFF)) as i32
         }
-        EM_FIRST..=EM_LAST => {
+        _ if (EM_FIRST..=EM_LAST).contains(&message) => {
             let mut line = [0u8; 80];
             let text = b"user32 Edit: EM_ message 0x00?? not yet implemented\n";
             line[..text.len()].copy_from_slice(text);

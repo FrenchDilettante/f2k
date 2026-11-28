@@ -64,11 +64,11 @@ pub fn valid(size: u32, mask: u32) -> bool {
 /// `at` is the caller's MENUITEMINFO, as for the platform's.
 unsafe fn read_info(at: *const u8) -> Option<(MenuItemInfoW, usize)> {
     // SAFETY: the caller's contract: the structure's cbSize, its first member.
-    let size = unsafe { In::new(at as *const u32) }.read();
+    let size = unsafe { In::new(at.cast::<u32>()) }.read();
     let mut info = MenuItemInfoW::default();
     let given = size.min(MII_SIZE) as usize;
     // SAFETY: as above, its first two members (cbSize and fMask).
-    let mask = unsafe { In::new(at.add(4) as *const u32) }.read();
+    let mask = unsafe { In::new(at.wrapping_add(4).cast::<u32>()) }.read();
     if !valid(size, mask) {
         return failed(ERROR_INVALID_PARAMETER);
     }
@@ -109,7 +109,11 @@ pub fn text_out(buffer: bool, cch: u32, length: usize) -> TextOut {
 }
 
 /// `text` given back in the caller's dwTypeData and cch, as [`text_out`] says.
-fn put_text<T: Copy + From<u8>>(info: &mut MenuItemInfoW, text: &[T]) {
+///
+/// # Safety
+///
+/// A dwTypeData that is not 0 is the caller's buffer of cch values, as GetMenuItemInfo's.
+unsafe fn put_text<T: Copy + From<u8>>(info: &mut MenuItemInfoW, text: &[T]) {
     match text_out(info.type_data != 0, info.cch, text.len()) {
         TextOut::Length(length) => info.cch = length,
         TextOut::Detach(length) => {
@@ -117,7 +121,7 @@ fn put_text<T: Copy + From<u8>>(info: &mut MenuItemInfoW, text: &[T]) {
             info.cch = length;
         }
         TextOut::Copy(count) => {
-            // SAFETY: GetMenuItemInfo's contract: dwTypeData a buffer of cch values.
+            // SAFETY: the function's contract: dwTypeData a buffer of cch values.
             let mut out =
                 unsafe { OutBuf::new(info.type_data as usize as *mut T, info.cch as usize) };
             out.put(&text[..count]);
@@ -194,9 +198,11 @@ unsafe fn get_info(menu: usize, item: u32, by_position: u32, at: *mut u8, ansi: 
         if ansi {
             let mut bytes = [0u8; 2 * MENU_ITEM_TEXT];
             let length = imports::unicode_to_multi_byte(&mut bytes, answer.text());
-            put_text(&mut info, &bytes[..length]);
+            // SAFETY: the caller's contract: its dwTypeData, when the text is asked for.
+            unsafe { put_text(&mut info, &bytes[..length]) };
         } else {
-            put_text(&mut info, answer.text());
+            // SAFETY: as above.
+            unsafe { put_text(&mut info, answer.text()) };
         }
     }
     // SAFETY: the caller's contract.

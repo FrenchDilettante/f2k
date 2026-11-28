@@ -69,16 +69,15 @@ pub extern "system" fn char_prev_a(start: *const u8, current: *const u8) -> *con
 #[unsafe(export_name = "f2k_export_CharNextW")]
 pub unsafe extern "system" fn char_next_w(at: *const u16) -> *const u16 {
     // SAFETY: the caller's string; the walk stops at its NUL, a unit past a mark that is not.
-    unsafe {
-        if unit_at(at) == 0 {
-            return at;
-        }
-        let mut next = at.wrapping_add(1);
-        while is_combining(unit_at(next)) {
-            next = next.wrapping_add(1);
-        }
-        next
+    if unsafe { unit_at(at) } == 0 {
+        return at;
     }
+    let mut next = at.wrapping_add(1);
+    // SAFETY: as above.
+    while is_combining(unsafe { unit_at(next) }) {
+        next = next.wrapping_add(1);
+    }
+    next
 }
 
 /// CharPrevW: the character before `current` in the string from `start`: back over the combining
@@ -94,17 +93,16 @@ pub unsafe extern "system" fn char_prev_w(start: *const u16, current: *const u16
     if current <= start {
         return start;
     }
+    let mut prev = current.wrapping_sub(1);
     // SAFETY: the caller's string; the walk stays between `start` and `current`.
-    unsafe {
-        let mut prev = current.wrapping_sub(1);
-        while prev > start && is_combining(unit_at(prev)) {
-            prev = prev.wrapping_sub(1);
-        }
-        if is_combining(unit_at(prev)) {
-            return current;
-        }
-        prev
+    while prev > start && is_combining(unsafe { unit_at(prev) }) {
+        prev = prev.wrapping_sub(1);
     }
+    // SAFETY: as above.
+    if is_combining(unsafe { unit_at(prev) }) {
+        return current;
+    }
+    prev
 }
 
 /// A narrow character's case changed: through UTF-16 and back, as the ANSI code page converts it

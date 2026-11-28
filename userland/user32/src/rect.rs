@@ -105,7 +105,7 @@ pub unsafe extern "system" fn is_rect_empty(rect: *const Rect) -> u32 {
 #[unsafe(export_name = "f2k_export_EqualRect")]
 pub unsafe extern "system" fn equal_rect(a: *const Rect, b: *const Rect) -> u32 {
     // SAFETY: the caller's RECTs, or null.
-    let (a, b) = unsafe { (read(a), read(b)) };
+    let [a, b] = [a, b].map(|at| unsafe { read(at) });
     matches!((a, b), (Some(a), Some(b)) if a == b) as u32
 }
 
@@ -123,6 +123,33 @@ pub unsafe extern "system" fn pt_in_rect(rect: *const Rect, x: i32, y: i32) -> u
     rect.is_some_and(|rect| rect.contains(x, y)) as u32
 }
 
+/// `combine` of the two sources into the destination (IntersectRect's, UnionRect's and
+/// SubtractRect's shape); TRUE when that is not empty, FALSE when it is. FALSE, nothing written,
+/// when any of the three is NULL.
+///
+/// # Safety
+///
+/// Each of the three is null or the address of a RECT the call may read (the sources) or write
+/// (the destination), as for the platform's.
+unsafe fn combined(
+    destination: *mut Rect,
+    a: *const Rect,
+    b: *const Rect,
+    combine: fn(&Rect, Rect) -> Rect,
+) -> u32 {
+    // SAFETY: the caller's RECTs, or null.
+    let [Some(a), Some(b)] = [a, b].map(|at| unsafe { read(at) }) else {
+        return 0;
+    };
+    // SAFETY: the caller's RECT, or null; the sources are read already.
+    let Some(mut destination) = (unsafe { Out::optional(destination) }) else {
+        return 0;
+    };
+    let rect = combine(&a, b);
+    destination.set(rect);
+    !rect.is_empty() as u32
+}
+
 /// IntersectRect: the rectangle both sources hold, into the destination; FALSE, the destination
 /// set empty, when they share no point. FALSE, nothing written, when any of the three is NULL.
 ///
@@ -135,17 +162,8 @@ pub unsafe extern "system" fn intersect_rect(
     a: *const Rect,
     b: *const Rect,
 ) -> u32 {
-    // SAFETY: the caller's RECTs, or null.
-    let (Some(a), Some(b)) = (unsafe { (read(a), read(b)) }) else {
-        return 0;
-    };
-    // SAFETY: the caller's RECT, or null; the sources are read already.
-    let Some(mut destination) = (unsafe { Out::optional(destination) }) else {
-        return 0;
-    };
-    let both = a.intersect(b);
-    destination.set(both);
-    !both.is_empty() as u32
+    // SAFETY: the caller's RECTs.
+    unsafe { combined(destination, a, b, Rect::intersect) }
 }
 
 /// UnionRect: the smallest rectangle holding both sources, into the destination, an empty or
@@ -161,17 +179,8 @@ pub unsafe extern "system" fn union_rect(
     a: *const Rect,
     b: *const Rect,
 ) -> u32 {
-    // SAFETY: the caller's RECTs, or null.
-    let (Some(a), Some(b)) = (unsafe { (read(a), read(b)) }) else {
-        return 0;
-    };
-    // SAFETY: the caller's RECT, or null; the sources are read already.
-    let Some(mut destination) = (unsafe { Out::optional(destination) }) else {
-        return 0;
-    };
-    let both = a.union(b);
-    destination.set(both);
-    !both.is_empty() as u32
+    // SAFETY: the caller's RECTs.
+    unsafe { combined(destination, a, b, Rect::union) }
 }
 
 /// SubtractRect: the first source less the second, into the destination, when what is left is a
@@ -187,17 +196,8 @@ pub unsafe extern "system" fn subtract_rect(
     from: *const Rect,
     less: *const Rect,
 ) -> u32 {
-    // SAFETY: the caller's RECTs, or null.
-    let (Some(from), Some(less)) = (unsafe { (read(from), read(less)) }) else {
-        return 0;
-    };
-    // SAFETY: the caller's RECT, or null; the sources are read already.
-    let Some(mut destination) = (unsafe { Out::optional(destination) }) else {
-        return 0;
-    };
-    let rest = from.subtract(less);
-    destination.set(rest);
-    !rest.is_empty() as u32
+    // SAFETY: the caller's RECTs.
+    unsafe { combined(destination, from, less, Rect::subtract) }
 }
 
 /// InflateRect: the caller's RECT grown by `dx` at its left and right and by `dy` at its top and

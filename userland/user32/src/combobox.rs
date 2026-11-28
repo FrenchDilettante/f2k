@@ -741,7 +741,7 @@ fn measure_field(window: usize, s: &State) -> i32 {
             parent,
             WM_MEASUREITEM,
             item.ctl_id,
-            &mut item as *mut MeasureItem as usize as i32,
+            &raw mut item as usize as i32,
         );
     }
     (item.item_height as i32).max(1)
@@ -888,13 +888,10 @@ fn owner_draw_to_parent(window: usize, message: u32, lparam: i32) -> i32 {
     // SAFETY: the structure the list handed over: its first two DWORDs the control's type and id.
     let ctl_type = unsafe { In::new(at as *const u32) }.read();
     if ctl_type == ODT_LISTBOX {
-        // SAFETY: as above, written in place for the parent.
-        unsafe {
-            Out::new(at as *mut u32).set(ODT_COMBOBOX);
-            Out::new((at + 4) as *mut u32).set(id);
-            if let Some(offset) = handle_at {
-                Out::new((at + offset) as *mut u32).set(window as u32);
-            }
+        let handle = handle_at.map(|offset| (offset, window as u32));
+        for (offset, value) in [(0, ODT_COMBOBOX), (4, id)].into_iter().chain(handle) {
+            // SAFETY: as above, written in place for the parent.
+            unsafe { Out::new((at + offset) as *mut u32) }.set(value);
         }
     }
     message::send(parent, message, id, lparam).unwrap_or(0)
@@ -1609,7 +1606,7 @@ fn draw_field(window: usize, s: &State, dc: usize, field: Rect, disabled: bool) 
                 parent,
                 WM_DRAWITEM,
                 drawn.ctl_id,
-                &mut drawn as *mut DrawItem as usize as i32,
+                &raw mut drawn as usize as i32,
             );
         }
     } else {
@@ -2362,7 +2359,7 @@ pub unsafe extern "system" fn get_combo_box_info(window: usize, info: *mut u8) -
         return 0;
     }
     // SAFETY: the caller's structure, whose first DWORD is its cbSize (the contract).
-    let given = unsafe { In::new(info as *const u32) }.read();
+    let given = unsafe { In::new(info.cast::<u32>()) }.read();
     if given as usize != size {
         imports::set_last_error(ERROR_INVALID_PARAMETER);
         return 0;
@@ -2388,7 +2385,7 @@ pub unsafe extern "system" fn get_combo_box_info(window: usize, info: *mut u8) -
         list: s.list as u32,
     };
     // SAFETY: as above, the whole structure written.
-    unsafe { Out::new(info as *mut ComboBoxInfo) }.set(answer);
+    unsafe { Out::new(info.cast::<ComboBoxInfo>()) }.set(answer);
     1
 }
 

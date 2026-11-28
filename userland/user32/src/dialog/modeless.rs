@@ -146,7 +146,7 @@ pub(super) unsafe fn create_indirect(
     show: bool,
 ) -> Option<usize> {
     // SAFETY: the caller's template, which the reader reads only as far as its own structure goes.
-    let read = |at: usize| Some(unsafe { template.add(at).read() });
+    let read = |at: usize| Some(unsafe { template.wrapping_add(at).read() });
     let mut reader = Reader::new(&read, template as usize);
     create(&mut reader, request, show)
 }

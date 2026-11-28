@@ -468,8 +468,9 @@ mod target {
         fn guarded_call(&mut self, request: SmokeRequest) -> Result<(u32, SmokeReply), u32> {
             let mut code = 0;
             // SAFETY: the routine and the code are this frame's; the registration is the call's.
-            let status =
-                unsafe { f2k_u32_guarded_call(raise_through_kernel, request.argument, &mut code) };
+            let status = unsafe {
+                f2k_u32_guarded_call(raise_through_kernel, request.argument, &raw mut code)
+            };
             if status == u32::MAX {
                 Err(code)
             } else {

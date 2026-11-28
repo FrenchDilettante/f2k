@@ -356,7 +356,7 @@ fn log_unhandled_styles(header: &Header, call: &Call) {
 fn client_origin(window: usize) -> Option<(i32, i32)> {
     let mut point = Point { x: 0, y: 0 };
     // SAFETY: a POINT of this function's own.
-    (unsafe { window::client_to_screen(window, &mut point) } != 0).then_some((point.x, point.y))
+    (unsafe { window::client_to_screen(window, &raw mut point) } != 0).then_some((point.x, point.y))
 }
 
 /// A dialog control made from its template item: its handle; or, with the creation's error, the

@@ -172,15 +172,10 @@ fn load_cursor(entry: &rtl::stub::Entry, instance: usize, raw: usize, id: Option
     match (instance, id) {
         (0, Some(id)) => stock(id, RT_CURSOR),
         _ => {
+            let reason = "cursors from a module's resources: no cursor resource is read yet";
             // SAFETY: the arguments as the export's kinds read them: a handle and an address,
             // neither read as memory.
-            unsafe {
-                crate::stub::stubbed(
-                    entry,
-                    "cursors from a module's resources: no cursor resource is read yet",
-                    &[instance as u64, raw as u64],
-                ) as usize
-            }
+            unsafe { crate::stub::stubbed(entry, reason, &[instance as u64, raw as u64]) as usize }
         }
     }
 }
@@ -265,8 +260,9 @@ fn menu_copies(units: &[u16]) -> Option<usize> {
     // A double-byte code page's narrow form takes at most two bytes a unit.
     let narrow = 2 * units.len() + 1;
     let block = imports::local_alloc(imports::LMEM_FIXED | imports::LMEM_ZEROINIT, wide + narrow)?;
-    // SAFETY: the fixed block just allocated: `wide + narrow` bytes, its address 8-aligned, ours.
-    let bytes = unsafe { core::slice::from_raw_parts_mut(block as *mut u8, wide + narrow) };
+    // SAFETY: the fixed block just allocated, zeroed, named by nothing else yet.
+    let mut fixed = unsafe { imports::LocalFixed::<u8>::new(block) }?;
+    let bytes = fixed.as_mut_slice();
     for (at, unit) in units.iter().enumerate() {
         bytes[2 * at..2 * at + 2].copy_from_slice(&unit.to_le_bytes());
     }
@@ -294,13 +290,9 @@ fn menu_for(value: usize, ansi: bool) -> usize {
 ///
 /// The class's names are integers or NUL-terminated strings, as for the platform's.
 unsafe fn register_a(mut class: WndClassEx) -> u16 {
+    let names = [class.class_name, class.menu_name].map(|name| name as *const u8);
     // SAFETY: the caller's contract.
-    let (name, menu) = unsafe {
-        (
-            NameA::new(class.class_name as *const u8),
-            NameA::new(class.menu_name as *const u8),
-        )
-    };
+    let [name, menu] = names.map(|name| unsafe { NameA::new(name) });
     name.with_wide(|name| {
         menu.with_wide(|menu| {
             class.menu_name = menu;
@@ -333,8 +325,10 @@ pub unsafe extern "system" fn register_class_w(class: *const WndClass) -> u16 {
 /// The caller's WNDCLASSA, as for the platform's.
 #[unsafe(export_name = "f2k_export_RegisterClassA")]
 pub unsafe extern "system" fn register_class_a(class: *const WndClass) -> u16 {
-    // SAFETY: the caller's structure, and its names.
-    unsafe { register_a(WndClassEx::of(&In::new(class).read())) }
+    // SAFETY: the caller's structure.
+    let class = unsafe { In::new(class) }.read();
+    // SAFETY: the caller's contract, for the class's names.
+    unsafe { register_a(WndClassEx::of(&class)) }
 }
 
 /// RegisterClassExW: RegisterClassW's, with the small icon; ERROR_INVALID_PARAMETER for a cbSize
@@ -894,7 +888,9 @@ pub unsafe extern "system" fn get_class_info_a(
     out: *mut WndClass,
 ) -> u32 {
     // SAFETY: the caller's contract.
-    let (wide, mut out) = unsafe { (NameA::new(name), Out::new(out)) };
+    let wide = unsafe { NameA::new(name) };
+    // SAFETY: as above.
+    let mut out = unsafe { Out::new(out) };
     wide.with_wide(|wide| class_info(instance, wide, name as usize, true, &mut out))
         .unwrap_or(0)
 }
@@ -931,7 +927,9 @@ pub unsafe extern "system" fn get_class_info_ex_a(
     out: *mut WndClassEx,
 ) -> u32 {
     // SAFETY: the caller's contract.
-    let (wide, mut out) = unsafe { (NameA::new(name), Out::new(out)) };
+    let wide = unsafe { NameA::new(name) };
+    // SAFETY: as above.
+    let mut out = unsafe { Out::new(out) };
     wide.with_wide(|wide| put_class_info_ex(instance, wide, name as usize, true, &mut out))
         .unwrap_or(0)
 }

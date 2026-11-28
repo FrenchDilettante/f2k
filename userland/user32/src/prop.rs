@@ -80,7 +80,7 @@ fn find_prop(window: usize, atom: u16) -> Option<Option<u32>> {
     // SAFETY: the heap's blocks are 8-aligned, the block holds `count` PROPSETs, and zeroed bytes
     // are a PROPSET (plain integers), which the slice borrows for no longer than the block lives.
     let list =
-        unsafe { core::slice::from_raw_parts_mut(bytes.as_mut_ptr() as *mut PropSet, count) };
+        unsafe { core::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<PropSet>(), count) };
     let written = answered(imports::build_prop_list(window, list))?;
     Some(find(&list[..written.min(count)]))
 }

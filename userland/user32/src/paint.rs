@@ -191,7 +191,7 @@ impl Painting {
 
 impl Drop for Painting {
     fn drop(&mut self) {
-        let _ = imports::end_paint(self.window, &self.paint as *const PaintStruct as usize);
+        let _ = imports::end_paint(self.window, &raw const self.paint as usize);
     }
 }
 
@@ -200,7 +200,7 @@ impl Drop for Painting {
 pub fn validate_by_painting(window: usize) {
     let mut paint = PaintStruct::default();
     if begin(window, Some(Out::from(&mut paint))) != 0 {
-        let _ = imports::end_paint(window, &paint as *const PaintStruct as usize);
+        let _ = imports::end_paint(window, &raw const paint as usize);
     }
 }
 

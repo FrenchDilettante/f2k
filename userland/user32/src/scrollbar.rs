@@ -88,7 +88,7 @@ const SCROLLBAR_PROC: rtl::stub::Entry = crate::stub::procedure("ScrollBarWndPro
 unsafe fn read_info(at: *const ScrollInfo, size: usize) -> ScrollInfo {
     let mut info = ScrollInfo::default();
     // SAFETY: the caller's contract.
-    unsafe { InBuf::new(at as *const u8, size) }.copy_to(&mut info.as_bytes_mut()[..size]);
+    unsafe { InBuf::new(at.cast::<u8>(), size) }.copy_to(&mut info.as_bytes_mut()[..size]);
     info
 }
 
@@ -99,7 +99,7 @@ unsafe fn read_info(at: *const ScrollInfo, size: usize) -> ScrollInfo {
 /// `at` is the caller's structure, `size` bytes of it writable.
 unsafe fn write_info(at: *mut ScrollInfo, info: &ScrollInfo, size: usize) {
     // SAFETY: the caller's contract.
-    unsafe { OutBuf::new(at as *mut u8, size) }.put(&info.as_bytes()[..size]);
+    unsafe { OutBuf::new(at.cast::<u8>(), size) }.put(&info.as_bytes()[..size]);
 }
 
 /// The size of the caller's SCROLLINFO its cbSize gives (24 or 28); none for another.
@@ -196,7 +196,7 @@ fn set_info(window: usize, bar: i32, mut info: ScrollInfo, redraw: bool) -> i32 
             window,
             SBM_SETSCROLLINFO,
             redraw as u32,
-            &mut info as *mut ScrollInfo as usize as i32,
+            &raw mut info as usize as i32,
         )
         .unwrap_or(0);
     }
@@ -261,6 +261,20 @@ pub extern "system" fn get_scroll_pos(window: usize, bar: i32) -> i32 {
     }
 }
 
+/// A range into the caller's two integers, either null.
+///
+/// # Safety
+///
+/// `min` and `max` are each null or the caller's integer to write.
+unsafe fn put_range(min: *mut i32, max: *mut i32, range: (i32, i32)) {
+    for (at, value) in [(min, range.0), (max, range.1)] {
+        // SAFETY: the caller's contract.
+        if let Some(mut place) = unsafe { Out::optional(at) } {
+            place.set(value);
+        }
+    }
+}
+
 /// GetScrollRange: the bar's range into the caller's two integers (a control's SBM_GETRANGE
 /// writes them); TRUE, a range of 0 to 0 and ERROR_NO_SCROLLBARS for a window with no bars.
 ///
@@ -294,14 +308,7 @@ pub unsafe extern "system" fn get_scroll_range(
         _ => return failed::<()>(ERROR_INVALID_PARAMETER).is_some() as u32,
     };
     // SAFETY: the caller's integers.
-    unsafe {
-        if let Some(mut min) = Out::optional(min) {
-            min.set(low);
-        }
-        if let Some(mut max) = Out::optional(max) {
-            max.set(high);
-        }
-    }
+    unsafe { put_range(min, max, (low, high)) };
     1
 }
 
@@ -723,15 +730,9 @@ pub fn scroll_bar(window: usize, message: u32, wparam: u32, lparam: i32, ansi: b
         SBM_GETPOS => read(window, POS) as i32,
         SBM_GETRANGE => {
             let data = control_data(window);
+            let [min, max] = [wparam as usize, lparam as usize].map(|at| at as *mut i32);
             // SAFETY: SBM_GETRANGE's parameters: the caller's two integers, either null.
-            unsafe {
-                if let Some(mut min) = Out::optional(wparam as usize as *mut i32) {
-                    min.set(data.min);
-                }
-                if let Some(mut max) = Out::optional(lparam as usize as *mut i32) {
-                    max.set(data.max);
-                }
-            }
+            unsafe { put_range(min, max, (data.min, data.max)) };
             ((data.max as u32) << 16 | (data.min as u32 & 0xFFFF)) as i32
         }
         SBM_SETPOS => {
@@ -757,14 +758,10 @@ pub fn scroll_bar(window: usize, message: u32, wparam: u32, lparam: i32, ansi: b
             if lparam == 0 {
                 return 0;
             }
+            let at = lparam as usize as *const ScrollInfo;
             // SAFETY: SBM_SETSCROLLINFO's lParam: the sender's SCROLLINFO, read without its
             // nTrackPos.
-            let info = unsafe {
-                read_info(
-                    lparam as usize as *const ScrollInfo,
-                    SCROLLINFO_SIZE_V1 as usize,
-                )
-            };
+            let info = unsafe { read_info(at, SCROLLINFO_SIZE_V1 as usize) };
             set_control(window, &info, wparam != 0)
         }
         SBM_GETSCROLLINFO => {
@@ -773,7 +770,7 @@ pub fn scroll_bar(window: usize, message: u32, wparam: u32, lparam: i32, ansi: b
             }
             let at = lparam as usize as *mut ScrollInfo;
             // SAFETY: SBM_GETSCROLLINFO's lParam: the sender's SCROLLINFO, its size read first.
-            let size = info_size(unsafe { In::new(at as *const u32) }.read())
+            let size = info_size(unsafe { In::new(at.cast::<u32>()) }.read())
                 .unwrap_or(SCROLLINFO_SIZE as usize);
             // SAFETY: as above, `size` bytes of it.
             let mut local = unsafe { read_info(at, size) };

@@ -179,7 +179,7 @@ fn read(window: usize, field: usize) -> u32 {
     match block(window) {
         0 => 0,
         // SAFETY: a block `write` made, FIELDS dwords, alive until the window's WM_NCDESTROY.
-        at => unsafe { (at as *const u32).add(field).read() },
+        at => unsafe { (at as *const u32).wrapping_add(field).read() },
     }
 }
 
@@ -196,7 +196,7 @@ fn write(window: usize, field: usize, value: u32) {
         at = made;
     }
     // SAFETY: the block made above or before, FIELDS dwords.
-    unsafe { (at as *mut u32).add(field).write(value) };
+    unsafe { (at as *mut u32).wrapping_add(field).write(value) };
 }
 
 fn style(window: usize) -> u32 {
@@ -601,7 +601,7 @@ fn draw_item(window: usize, dc: usize, action: u32) {
         parent_of(window),
         WM_DRAWITEM,
         item.ctl_id,
-        &item as *const DrawItemStruct as i32,
+        &raw const item as i32,
     );
 }
 

@@ -223,7 +223,7 @@ pub(super) fn update_scroll(window: usize) {
         track_pos: 0,
     };
     // SAFETY: the local structure, whole.
-    unsafe { crate::scrollbar::set_scroll_info(window, bar, &info, 1) };
+    unsafe { crate::scrollbar::set_scroll_info(window, bar, &raw const info, 1) };
 }
 
 /// The top index set to `top` (kept to the items; a column's first for LBS_MULTICOLUMN), the list

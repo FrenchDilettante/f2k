@@ -539,12 +539,7 @@ unsafe fn message_box_wide(
     call: Call,
 ) -> i32 {
     // SAFETY: the caller's strings, or null.
-    let (text, caption) = unsafe {
-        (
-            rtl::edge::InWStr::optional(text),
-            rtl::edge::InWStr::optional(caption),
-        )
-    };
+    let [text, caption] = [text, caption].map(|at| unsafe { rtl::edge::InWStr::optional(at) });
     let with_caption = |text: &[u16]| match caption {
         Some(caption) => with_wide(caption, |caption| {
             message_box(owner, text, caption, kind, user_icon, call)
@@ -579,7 +574,7 @@ unsafe fn message_box_narrow(
     call: Call,
 ) -> i32 {
     // SAFETY: the caller's strings, or null.
-    let (text, caption) = unsafe { (InStr::optional(text), InStr::optional(caption)) };
+    let [text, caption] = [text, caption].map(|at| unsafe { InStr::optional(at) });
     let text = text.map_or(&[][..], |text| text.bytes());
     crate::with_wide(text, |text| match caption {
         Some(caption) => crate::with_wide(caption.bytes(), |caption| {

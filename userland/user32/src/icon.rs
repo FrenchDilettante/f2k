@@ -107,8 +107,7 @@ unsafe fn load_icon(entry: &rtl::stub::Entry, instance: usize, name: ResourceNam
 fn display_bits() -> u32 {
     let mut mode = DevModeW::zeroed();
     mode.size = core::mem::size_of::<DevModeW>() as u16;
-    match imports::enum_display_settings(0, ENUM_CURRENT_SETTINGS, &mut mode as *mut _ as usize, 0)
-    {
+    match imports::enum_display_settings(0, ENUM_CURRENT_SETTINGS, &raw mut mode as usize, 0) {
         Ok(()) if mode.bits_per_pel != 0 => mode.bits_per_pel,
         _ => 8,
     }

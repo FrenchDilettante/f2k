@@ -241,7 +241,9 @@ pub unsafe extern "system" fn create_window_ex_a(
 ) -> usize {
     let (class_arg, name_arg) = (class as usize, name as usize);
     // SAFETY: the caller's contract.
-    let (class, name) = unsafe { (NameA::new(class), rtl::edge::InStr::optional(name)) };
+    let class = unsafe { NameA::new(class) };
+    // SAFETY: as above.
+    let name = unsafe { rtl::edge::InStr::optional(name) };
     let mut creation = Creation {
         ex_style: ex_style | ANSI_CREATOR,
         style,
@@ -704,13 +706,8 @@ pub extern "system" fn get_window(window: usize, command: u32) -> usize {
 /// when there is none.
 #[unsafe(export_name = "f2k_export_FindWindowW")]
 pub extern "system" fn find_window_w(class: *const u16, title: *const u16) -> usize {
-    answered(imports::find_window_ex(
-        0,
-        0,
-        class as usize,
-        title as usize,
-    ))
-    .unwrap_or(0) as usize
+    let found = imports::find_window_ex(0, 0, class as usize, title as usize);
+    answered(found).unwrap_or(0) as usize
 }
 
 /// FindWindowA: FindWindowW's, the class name and the title converted first.
@@ -722,10 +719,10 @@ pub extern "system" fn find_window_w(class: *const u16, title: *const u16) -> us
 #[unsafe(export_name = "f2k_export_FindWindowA")]
 pub unsafe extern "system" fn find_window_a(class: *const u8, title: *const u8) -> usize {
     // SAFETY: the caller's contract.
-    let (class, title) = unsafe { (NameA::new(class), rtl::edge::InStr::optional(title)) };
-    let find = |class: usize, title: usize| {
-        answered(imports::find_window_ex(0, 0, class, title)).unwrap_or(0) as usize
-    };
+    let class = unsafe { NameA::new(class) };
+    // SAFETY: as above.
+    let title = unsafe { rtl::edge::InStr::optional(title) };
+    let find = |class: usize, title: usize| find_window_w(class as _, title as _);
     class
         .with_wide(|class| match title {
             None => Some(find(class, 0)),

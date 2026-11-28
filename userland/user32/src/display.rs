@@ -100,16 +100,22 @@ pub unsafe extern "system" fn change_display_settings_ex_a(
 ) -> i32 {
     // SAFETY: the caller's string, or null.
     let device = unsafe { InStr::optional(device) };
-    // SAFETY: the caller's DEVMODEA, or null: its dmSize read first, then as much of it as that
-    // says (up to the structure's size).
-    let dev_mode = (!dev_mode.is_null()).then(|| unsafe {
-        let size = In::new(dev_mode.cast::<u8>().add(DEV_MODE_A_SIZE).cast::<u16>()).read();
-        InBuf::new(
-            dev_mode.cast::<u8>(),
-            (size as usize).min(size_of::<DevModeA>()),
-        )
-    });
+    // SAFETY: the caller's DEVMODEA, or null: as much of it as its dmSize says.
+    let length = (!dev_mode.is_null()).then(|| unsafe { dev_mode_a_length(dev_mode) });
+    // SAFETY: as above.
+    let dev_mode = length.map(|length| unsafe { InBuf::new(dev_mode.cast(), length) });
     change_ex_a(device, dev_mode, window, flags, param)
+}
+
+/// How much of a caller's DEVMODEA a call reaches: its dmSize, up to the structure's size.
+///
+/// # Safety
+///
+/// `at` is the caller's DEVMODEA, readable to its dmSize.
+unsafe fn dev_mode_a_length(at: *const DevModeA) -> usize {
+    let size = at.cast::<u8>().wrapping_add(DEV_MODE_A_SIZE).cast::<u16>();
+    // SAFETY: the caller's dmSize, as the contract says.
+    (unsafe { In::new(size) }.read() as usize).min(size_of::<DevModeA>())
 }
 
 /// ChangeDisplaySettingsExA's core, over the caller's name and the bytes of its DEVMODEA.
@@ -122,15 +128,8 @@ fn change_ex_a(
 ) -> i32 {
     // The name in UTF-16, NUL-terminated.
     let mut units = [0u16; CCHDEVICENAME];
-    let name = match device {
-        None => None,
-        Some(device) => {
-            let Some(bytes) = device.bytes_within(CCHDEVICENAME - 1) else {
-                return DISP_CHANGE_BADPARAM;
-            };
-            imports::multi_byte_to_unicode(&mut units[..CCHDEVICENAME - 1], bytes);
-            Some(&units)
-        }
+    let Some(name) = wide_name(device, &mut units) else {
+        return DISP_CHANGE_BADPARAM;
     };
     let wide = dev_mode.map(|bytes| {
         let mut narrow = DevModeA::zeroed();
@@ -144,7 +143,7 @@ fn change_ex_a(
     imports::change_display_settings(
         name.map_or(0, |name| name.as_ptr() as usize),
         wide.as_ref()
-            .map_or(0, |wide| wide as *const DevModeW as usize),
+            .map_or(0, |wide| core::ptr::from_ref(wide) as usize),
         window,
         flags,
         param,
@@ -208,17 +207,13 @@ pub unsafe extern "system" fn enum_display_settings_a(
     mode: u32,
     dev_mode: *mut DevModeA,
 ) -> u32 {
-    // SAFETY: the caller's name, or null; its DEVMODEA's dmSize, then as much of it as that says.
-    let (device, size) = unsafe {
-        (
-            InStr::optional(device),
-            In::new(dev_mode.cast::<u8>().add(DEV_MODE_A_SIZE).cast::<u16>()).read(),
-        )
-    };
-    let length = (size as usize).min(size_of::<DevModeA>());
+    // SAFETY: the caller's name, or null; its DEVMODEA, as much of it as its dmSize says.
+    let device = unsafe { InStr::optional(device) };
+    // SAFETY: as above.
+    let length = unsafe { dev_mode_a_length(dev_mode) };
     // SAFETY: as above.
     let out = unsafe { caller_bytes_mut(dev_mode.cast(), length) };
-    settings_a(device, mode, size, out)
+    settings_a(device, mode, length as u16, out)
 }
 
 /// EnumDisplaySettingsA's core: the mode into the caller's DEVMODEA bytes, `size` its dmSize.
@@ -231,7 +226,7 @@ fn settings_a(device: Option<InStr>, mode: u32, size: u16, out: Option<&mut [u8]
     wide.size = (size as usize + size_of::<DevModeW>() - size_of::<DevModeA>())
         .min(size_of::<DevModeW>()) as u16;
     let name = name.map_or(0, |name| name.as_ptr() as usize);
-    if imports::enum_display_settings(name, mode, &mut wide as *mut DevModeW as usize, 0).is_err() {
+    if imports::enum_display_settings(name, mode, &raw mut wide as usize, 0).is_err() {
         return 0;
     }
     let narrow = narrow_dev_mode(&wide);
@@ -312,7 +307,9 @@ pub unsafe extern "system" fn enum_display_devices_a(
     flags: u32,
 ) -> u32 {
     // SAFETY: the caller's name, or null; its structure's cb, then as much of it as that says.
-    let (device, cb) = unsafe { (InStr::optional(device), In::new(out.cast::<u32>()).read()) };
+    let device = unsafe { InStr::optional(device) };
+    // SAFETY: as above.
+    let cb = unsafe { In::new(out.cast::<u32>()) }.read();
     let length = (cb as usize).min(size_of::<DisplayDeviceA>());
     // SAFETY: as above.
     let out = unsafe { caller_bytes_mut(out.cast(), length) };
@@ -337,7 +334,7 @@ fn devices_a(
     let mut wide = DisplayDeviceW::zeroed();
     wide.cb = size_of::<DisplayDeviceW>() as u32;
     let name = name.map_or(0, |name| name.as_ptr() as usize);
-    let address = &mut wide as *mut DisplayDeviceW as usize;
+    let address = &raw mut wide as usize;
     if imports::enum_display_devices(name, number, address, flags).is_err() {
         return 0;
     }
@@ -398,10 +395,7 @@ fn monitors(clip: usize) -> ([(u32, Rect); MONITORS], usize) {
     let mut handles = [0u32; MONITORS];
     let mut rects = [Rect::default(); MONITORS];
     let found = imports::enum_display_monitors(0, clip, &mut handles, &mut rects).unwrap_or(0);
-    let mut both = [(0, Rect::default()); MONITORS];
-    for (slot, pair) in both.iter_mut().zip(handles.into_iter().zip(rects)) {
-        *slot = pair;
-    }
+    let both = core::array::from_fn(|at| (handles[at], rects[at]));
     (both, (found as usize).min(MONITORS))
 }
 
@@ -415,7 +409,7 @@ fn primary() -> Option<(u32, Rect)> {
 /// primary one).
 fn monitor_for(rect: Option<Rect>, flags: u32) -> usize {
     if let Some(rect) = rect {
-        let (found, count) = monitors(&rect as *const Rect as usize);
+        let (found, count) = monitors(&raw const rect as usize);
         if count != 0 {
             return found[0].0 as usize;
         }
@@ -443,12 +437,7 @@ pub unsafe extern "system" fn monitor_from_rect(rect: *const Rect, flags: u32) -
 /// MonitorFromPoint: the monitor the point is on; off every monitor, as the flags say.
 #[unsafe(export_name = "f2k_export_MonitorFromPoint")]
 pub extern "system" fn monitor_from_point(x: i32, y: i32, flags: u32) -> usize {
-    let rect = Rect {
-        left: x,
-        top: y,
-        right: x.saturating_add(1),
-        bottom: y.saturating_add(1),
-    };
+    let rect = Rect::new(x, y, x.saturating_add(1), y.saturating_add(1));
     monitor_for(Some(rect), flags)
 }
 
@@ -527,11 +516,8 @@ fn monitor_info_a(monitor: usize, size: u32, out: Option<&mut [u8]>) -> u32 {
         return crate::failed(ERROR_INVALID_MONITOR_HANDLE).unwrap_or(0);
     };
     let mut work = Rect::default();
-    if imports::system_parameters_info(SPI_GETWORKAREA, 0, &mut work as *mut Rect as usize, 0)
-        .is_err()
-    {
-        work = rect;
-    }
+    let work = imports::system_parameters_info(SPI_GETWORKAREA, 0, &raw mut work as usize, 0)
+        .map_or(rect, |()| work);
     let mut answer = MonitorInfoExA {
         cb_size: size,
         monitor: rect,
@@ -624,7 +610,7 @@ fn metric(index: i32) -> Option<i32> {
     let screen = || primary().map_or(Rect::default(), |(_, rect)| rect);
     let work = || {
         let mut work = Rect::default();
-        imports::system_parameters_info(SPI_GETWORKAREA, 0, &mut work as *mut Rect as usize, 0)
+        imports::system_parameters_info(SPI_GETWORKAREA, 0, &raw mut work as usize, 0)
             .map_or_else(|_| screen(), |()| work)
     };
     let width = |rect: Rect| rect.right - rect.left;
@@ -669,7 +655,12 @@ pub fn keyboard_cues() -> bool {
 /// SystemParametersInfo's core: SPI_GETWORKAREA from the kernel (TRUE, or FALSE with the last
 /// error); SPI_GETKEYBOARDCUES [`keyboard_cues`] into pvParam's BOOL (TRUE); another action to the
 /// stub routine.
-fn parameters(
+///
+/// # Safety
+///
+/// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES, the caller's
+/// BOOL or null.
+unsafe fn parameters(
     entry: &rtl::stub::Entry,
     action: u32,
     ui_param: u32,
@@ -700,37 +691,37 @@ fn parameters(
 }
 
 /// SystemParametersInfoW: SPI_GETWORKAREA, the primary monitor's work area into pvParam's RECT.
+///
+/// # Safety
+///
+/// `param` is the action's pvParam, as for the platform's.
 #[unsafe(export_name = "f2k_export_SystemParametersInfoW")]
-pub extern "system" fn system_parameters_info_w(
+pub unsafe extern "system" fn system_parameters_info_w(
     action: u32,
     ui_param: u32,
     param: usize,
     win_ini: u32,
 ) -> u32 {
-    parameters(
-        &crate::spec::SystemParametersInfoW,
-        action,
-        ui_param,
-        param,
-        win_ini,
-    )
+    let entry = &crate::spec::SystemParametersInfoW;
+    // SAFETY: the caller's contract.
+    unsafe { parameters(entry, action, ui_param, param, win_ini) }
 }
 
 /// SystemParametersInfoA: SystemParametersInfoW's (SPI_GETWORKAREA carries no text).
+///
+/// # Safety
+///
+/// As [`system_parameters_info_w`].
 #[unsafe(export_name = "f2k_export_SystemParametersInfoA")]
-pub extern "system" fn system_parameters_info_a(
+pub unsafe extern "system" fn system_parameters_info_a(
     action: u32,
     ui_param: u32,
     param: usize,
     win_ini: u32,
 ) -> u32 {
-    parameters(
-        &crate::spec::SystemParametersInfoA,
-        action,
-        ui_param,
-        param,
-        win_ini,
-    )
+    let entry = &crate::spec::SystemParametersInfoA;
+    // SAFETY: the caller's contract.
+    unsafe { parameters(entry, action, ui_param, param, win_ini) }
 }
 
 // --- The system colors ---------------------------------------------------------------------------
@@ -778,7 +769,7 @@ pub unsafe extern "system" fn set_sys_colors(
 ) -> u32 {
     let count = count.max(0) as usize;
     // SAFETY: the caller's arrays.
-    let (indexes, colors) = unsafe { (InBuf::new(indexes, count), InBuf::new(colors, count)) };
+    let [indexes, colors] = [indexes, colors].map(|at| unsafe { InBuf::new(at, count) });
     set_colors(indexes, colors)
 }
 
@@ -1106,18 +1097,21 @@ mod tests {
             rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED
         );
         let mut work = Rect::default();
-        let address = &mut work as *mut Rect as usize;
-        assert_eq!(system_parameters_info_a(SPI_GETWORKAREA, 0, address, 0), 1);
-        assert_eq!(work, crate::imports::host::SCREEN);
-        assert_eq!(system_parameters_info_w(SPI_GETWORKAREA, 0, address, 0), 1);
-        assert_eq!(system_parameters_info_w(0x1234, 0, address, 0), 0);
-        // SPI_GETKEYBOARDCUES: FALSE, the call TRUE (menus `cues`).
-        let mut cues = 7u32;
-        let address = &mut cues as *mut u32 as usize;
+        let address = &raw mut work as usize;
+        // SAFETY: the exports, on a local RECT, then a local BOOL.
+        let parameters =
+            |action, address| unsafe { system_parameters_info_w(action, 0, address, 0) };
+        // SAFETY: as above.
         assert_eq!(
-            system_parameters_info_w(SPI_GETKEYBOARDCUES, 0, address, 0),
+            unsafe { system_parameters_info_a(SPI_GETWORKAREA, 0, address, 0) },
             1
         );
+        assert_eq!(work, crate::imports::host::SCREEN);
+        assert_eq!(parameters(SPI_GETWORKAREA, address), 1);
+        assert_eq!(parameters(0x1234, address), 0);
+        // SPI_GETKEYBOARDCUES: FALSE, the call TRUE (menus `cues`).
+        let mut cues = 7u32;
+        assert_eq!(parameters(SPI_GETKEYBOARDCUES, &raw mut cues as usize), 1);
         assert_eq!(cues, 0);
     }
 
