@@ -75,8 +75,7 @@ mod raw {
 
     #[link(name = "ntdll", kind = "raw-dylib", import_name_type = "undecorated")]
     unsafe extern "C" {
-        /// DbgPrint: the text the format makes, to the debugger (F2K: COM1, as `F2K: debug:`
-        /// lines).
+        /// DbgPrint: the text the format makes, to the debugger (F2K: COM1, `F2K: debug:` lines).
         pub fn DbgPrint(format: *const u8, ...) -> u32;
     }
 
@@ -986,7 +985,7 @@ pub fn fill_rgn(dc: usize, region: usize, brush: usize) -> Result<bool, NtStatus
         .map(|painted: u32| painted != 0)
 }
 
-/// NtGdiFlush: nothing but the win32k service the dispatcher runs the GDI batch before.
+/// NtGdiFlush: no work; the dispatcher runs the GDI batch before any win32k service.
 pub fn flush() {
     // SAFETY: no memory changes hands.
     unsafe { raw::NtGdiFlush() };
@@ -1149,9 +1148,7 @@ pub fn heap_free(block: usize) {
 pub type UnicodeString = rtl::nt::UnicodeString<*mut u16>;
 pub type ObjectAttributes = rtl::nt::ObjectAttributes<u32, *const UnicodeString, *const u8>;
 
-// NtOpenFile's rights, sharing, options and attributes for reading a font file: FILE_READ_DATA
-// and SYNCHRONIZE, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT and FILE_NON_DIRECTORY_FILE,
-// OBJ_CASE_INSENSITIVE.
+// NtOpenFile's rights, sharing, options and attributes for reading a font file.
 use rtl::file::{FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_NONALERT};
 use rtl::nt::access::{FILE_READ_DATA, SYNCHRONIZE};
 use rtl::nt::OBJ_CASE_INSENSITIVE;
@@ -2336,10 +2333,9 @@ pub mod host {
     /// its uniqueness), as the kernel hands one out (rtl::gdi's `object_handle`).
     pub const FIRST_FONT: usize = object_handle(OBJ_FONT, 0x0100_0100) as usize;
 
-    /// The font calls' state: the names CreateFileW was given, how many opens are not closed,
-    /// the loads of the file (public and private), the font objects made (their LOGFONTs, by
-    /// handle less FIRST_FONT), the DC's selected font object, and the characters, glyph calls
-    /// and enumeration calls the services were asked about.
+    /// The font calls' state: the names searched for, the opens not closed, the file's loads
+    /// (public and private), the font objects made (their LOGFONTs, by handle less FIRST_FONT),
+    /// the DC's selected font object, and the characters, glyph and enumeration calls asked about.
     #[derive(Default)]
     pub struct HostFonts {
         pub opened: std::vec::Vec<std::string::String>,
@@ -2826,8 +2822,7 @@ pub mod host {
 mod tests {
     use super::*;
 
-    /// The conversion fakes take NULL with no length, as a caller may pass it, and convert
-    /// nothing.
+    /// The conversion fakes take NULL with no length, as a caller may pass it, converting nothing.
     #[test]
     fn conversions_take_null_with_no_length() {
         let mut written = 7u32;
