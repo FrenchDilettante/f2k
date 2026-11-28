@@ -1030,7 +1030,7 @@ pub fn deliver_pending() {
 /// again either way.
 #[cfg(target_arch = "x86")]
 fn switch_if_requested(dispatch: &mut At<Dispatch>) -> bool {
-    let dispatcher = super::DISPATCHER.get(dispatch);
+    let mut dispatcher = super::DISPATCHER.get(dispatch);
     let running = dispatcher.current();
     // The idle thread takes its own decisions, in its loop (Windows 2000's KiIdleLoop swaps to the
     // next thread itself): the drain, then the reap of an ended process, then the switch. Taken
@@ -1049,7 +1049,7 @@ fn switch_if_requested(dispatch: &mut At<Dispatch>) -> bool {
         return false;
     };
     let running = running.expect("a dispatch window runs on a thread");
-    super::switch::switch_to(dispatch, running, target);
+    super::switch::switch_to(dispatcher.release(), running, target);
     true
 }
 

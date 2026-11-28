@@ -12,7 +12,7 @@ use crate::slots::{Codec, Id, KernelId, Match, Record, Reuse, Slots};
 /// dispatcher (on the host, the test thread's). The directory holds no token: it raises to the
 /// dispatch level for the length of `f` (the level bridge), so it is never reached from there.
 pub(super) fn with_bodies<R>(f: impl FnOnce(&mut Dispatcher) -> R) -> R {
-    crate::level::raised::<Dispatch, _>(|dispatch| f(crate::sched::DISPATCHER.get(dispatch)))
+    crate::level::raised::<Dispatch, _>(|dispatch| f(&mut crate::sched::DISPATCHER.get(dispatch)))
 }
 
 /// Make the kernel's other records of the thread at object `index`, beside the directory's and the

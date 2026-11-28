@@ -108,7 +108,7 @@ fn take_head(
 )> {
     let current = crate::sched::current_thread();
     raised::<Dispatch, _>(|dispatch| {
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         if !dispatcher.thread(current).user_apc_pending {
             return None;
         }
@@ -173,7 +173,8 @@ pub fn deliver_exit() {
 pub fn test_alert() {
     let current = crate::sched::current_thread();
     raised::<Dispatch, _>(|dispatch| {
-        let thread = DISPATCHER.get(dispatch).thread_mut(current);
+        let mut dispatcher = DISPATCHER.get(dispatch);
+        let thread = dispatcher.thread_mut(current);
         if !thread.user_apcs.is_empty() {
             thread.user_apc_pending = true;
         }
@@ -188,7 +189,8 @@ pub fn deliver_at_startup() {
     let _masked = crate::pcr::pcr().mask_guard();
     let current = crate::sched::current_thread();
     let armed = raised::<Dispatch, _>(|dispatch| {
-        let thread = DISPATCHER.get(dispatch).thread_mut(current);
+        let mut dispatcher = DISPATCHER.get(dispatch);
+        let thread = dispatcher.thread_mut(current);
         if thread.user_apcs.is_empty() {
             return None;
         }

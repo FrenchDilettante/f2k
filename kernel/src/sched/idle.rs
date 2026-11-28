@@ -106,14 +106,14 @@ mod target {
     pub(crate) fn boot() {
         let stack_top = core::ptr::addr_of!(boot_stack_top) as u32;
         level::raised::<Dispatch, _>(|dispatch| {
-            let dispatcher = DISPATCHER.get(dispatch);
+            let mut dispatcher = DISPATCHER.get(dispatch);
             // The idle process owns the boot directory: a switch to the idle thread across a
             // process boundary loads it.
             IDLE_PROCESS
-                .get_mut(dispatcher)
+                .get_mut(&mut dispatcher)
                 .set_dir_phys(crate::mem::paging::boot_directory_phys());
             SYSTEM_PROCESS
-                .get_mut(dispatcher)
+                .get_mut(&mut dispatcher)
                 .set_dir_phys(crate::mem::paging::boot_directory_phys());
             // The system threads' records: the table's first, made here from the nonpaged pool,
             // where every thread object's are made with the object.
@@ -125,7 +125,7 @@ mod target {
                     )
                     .expect("a page for the system threads' records at boot");
             }
-            install(IDLE_THREAD, &IDLE_PROCESS, dispatcher, stack_top);
+            install(IDLE_THREAD, &IDLE_PROCESS, &mut dispatcher, stack_top);
         });
     }
 
@@ -176,13 +176,13 @@ mod target {
     fn switch_away_from_idle(dispatch: &mut At<Dispatch>) {
         // The step said something was schedulable; if the selection raced empty anyway, this pass
         // simply returns to the loop.
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         let idle = dispatcher.current().expect("the idle thread runs");
         let selected = dispatcher
             .select_next()
             .filter(|&selected| selected != IDLE_THREAD);
         if let Some(selected) = selected {
-            super::super::switch::switch_to(dispatch, idle, selected);
+            super::super::switch::switch_to(dispatcher.release(), idle, selected);
         }
     }
 
@@ -222,9 +222,9 @@ mod target {
         };
         let _masked = pcr().mask_guard();
         level::raised::<Dispatch, _>(|dispatch| {
-            let dispatcher = DISPATCHER.get(dispatch);
+            let mut dispatcher = DISPATCHER.get(dispatch);
             dispatcher.renew_thread(thread);
-            SYSTEM_PROCESS.attach(dispatcher, thread);
+            SYSTEM_PROCESS.attach(&mut dispatcher, thread);
             let record = dispatcher.thread_mut(thread);
             record.thread_id = thread_id;
             record.gate_stack = stack;

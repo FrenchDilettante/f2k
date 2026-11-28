@@ -1013,7 +1013,7 @@ static RECORDS: LevelCell<High, FileRecords> = LevelCell::new(FileRecords::empty
 /// again from inside its own borrow, or the caller holding other high-level state.
 #[cfg(target_arch = "x86")]
 pub fn with_records<R>(step: impl FnOnce(&mut FileRecords) -> R) -> R {
-    level::raised::<High, _>(|high| step(RECORDS.get(high)))
+    level::raised::<High, _>(|high| step(&mut RECORDS.get(high)))
 }
 
 #[cfg(test)]

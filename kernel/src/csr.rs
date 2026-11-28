@@ -179,7 +179,7 @@ pub fn name_console(image_path: &[u8]) {
     use crate::boot::cmdline::{kernel_command_line, kernel_option};
     let redirected = kernel_option(kernel_command_line(), REDIRECTED);
     crate::level::raised::<Dispatch, _>(|dispatch| {
-        let server = SERVER.get(dispatch);
+        let mut server = SERVER.get(dispatch);
         if !core::mem::replace(&mut server.named, true) {
             let console = &mut server.consoles.slot(BOOT).console;
             console.name(image_path);
@@ -269,7 +269,8 @@ fn serve(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut At<Pass
     // lock), and the call is served at the server's level, raised from the lock's.
     let (mut result, staged) = process.with_console(|handles| {
         crate::level::raised::<Dispatch, _>(|dispatch| {
-            let server = SERVER.get(dispatch);
+            let mut held = SERVER.get(dispatch);
+            let server = &mut *held;
             let Some(index) = server.consoles.console_of(caller.process) else {
                 // A process with no console: nothing of a console's is its to reach.
                 let result = serve_message(
@@ -306,10 +307,7 @@ fn serve(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut At<Pass
             }
             let input = server.input_state(index);
             let raised = server.ctrl.has_pending();
-            show_input(dispatch, input);
-            if raised {
-                ctrl::wake(crate::sched::DISPATCHER.get(dispatch));
-            }
+            show_input(held.release(), input, raised);
             (result, staged)
         })
     });
@@ -397,7 +395,7 @@ fn allocate_console(_api: u32, data: &mut [u8]) -> NtStatus {
     let (process, group) = (calling.object(), calling.process_group());
     calling.with_console(|handles| {
         crate::level::raised::<Dispatch, _>(|dispatch| {
-            let server = SERVER.get(dispatch);
+            let mut server = SERVER.get(dispatch);
             let index = match server.consoles.allocate(process, &making) {
                 Ok(index) => index,
                 Err(status) => return status,
@@ -427,7 +425,7 @@ fn free_console(_api: u32, _data: &mut [u8]) -> NtStatus {
     let process = calling.object();
     let (status, event) = calling.with_console(|handles| {
         crate::level::raised::<Dispatch, _>(|dispatch| {
-            let server = SERVER.get(dispatch);
+            let mut server = SERVER.get(dispatch);
             let index = match server.consoles.detach(process) {
                 Ok(index) => index,
                 Err(status) => return (status, None),
@@ -620,17 +618,20 @@ pub fn release_input_event() {
 }
 
 /// Set the input-wait event to show whether the console's input buffer holds records, as
-/// [`ConsoleServer::input_state`] read them; nothing when no event lives.
+/// [`ConsoleServer::input_state`] read them (nothing when no event lives), then wake the control
+/// thread when a control event is `raised`. The server's cell is freed first: one cell a level.
 #[cfg(target_arch = "x86")]
-fn show_input(dispatch: &mut At<Dispatch>, state: Option<(WaitableId, bool)>) {
-    let Some((event, waiting)) = state else {
-        return;
-    };
-    let dispatcher = crate::sched::DISPATCHER.get(dispatch);
-    if !waiting {
-        dispatcher.reset_event(event);
-    } else if dispatcher.waitable(event).signal_state() <= 0 {
-        dispatcher.set_event(event, crate::sched::event::EVENT_WAKE_INCREMENT);
+fn show_input(dispatch: &mut At<Dispatch>, state: Option<(WaitableId, bool)>, raised: bool) {
+    let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+    if let Some((event, waiting)) = state {
+        if !waiting {
+            dispatcher.reset_event(event);
+        } else if dispatcher.waitable(event).signal_state() <= 0 {
+            dispatcher.set_event(event, crate::sched::event::EVENT_WAKE_INCREMENT);
+        }
+    }
+    if raised {
+        ctrl::wake(&mut dispatcher);
     }
 }
 
@@ -646,7 +647,7 @@ pub fn key_byte(
 ) {
     #[cfg(feature = "kbd-smoke")]
     use rtl::console::input::Append;
-    let server = SERVER.get(dispatch);
+    let mut server = SERVER.get(dispatch);
     let foreground = server.consoles.foreground();
     let raised =
         server
@@ -687,10 +688,7 @@ pub fn key_byte(
     }
     let input = server.input_state(foreground);
     let raised = server.ctrl.has_pending();
-    show_input(dispatch, input);
-    if raised {
-        ctrl::wake(crate::sched::DISPATCHER.get(dispatch));
-    }
+    show_input(server.release(), input, raised);
 }
 
 /// Append one key event record to the console's input buffer, as a transport-independent
@@ -728,7 +726,7 @@ pub fn submit_key_event(
 #[cfg(target_arch = "x86")]
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn key_event(dispatch: &mut At<Dispatch>, record: rtl::console::input::KeyEventRecord) {
-    let server = SERVER.get(dispatch);
+    let mut server = SERVER.get(dispatch);
     let foreground = server.consoles.foreground();
     let (_, raised) = submit_key_event(&mut server.consoles.slot(foreground).console, record);
     // A control key's event goes to every process of the console, group 0.
@@ -743,10 +741,7 @@ pub fn key_event(dispatch: &mut At<Dispatch>, record: rtl::console::input::KeyEv
     }
     let input = server.input_state(foreground);
     let raised = server.ctrl.has_pending();
-    show_input(dispatch, input);
-    if raised {
-        ctrl::wake(crate::sched::DISPATCHER.get(dispatch));
-    }
+    show_input(server.release(), input, raised);
 }
 
 /// Start the console's control thread (see [`ctrl`]): once, at boot, before the first process.
@@ -764,7 +759,7 @@ pub fn start_control_thread() {
 #[cfg(target_arch = "x86")]
 pub fn disconnect(process: ObjectId) {
     let event = crate::level::raised::<Dispatch, _>(|dispatch| {
-        let server = SERVER.get(dispatch);
+        let mut server = SERVER.get(dispatch);
         server.ctrl.disconnect(process);
         let event = server
             .consoles
@@ -1075,11 +1070,12 @@ fn user_call_server(api: u32, data: &mut [u8]) -> NtStatus {
 #[cfg(target_arch = "x86")]
 fn request_session_end(request: ctrl::SessionRequest) {
     crate::level::raised::<Dispatch, _>(|dispatch| {
-        let control = &mut SERVER.get(dispatch).ctrl;
-        control.request_session_end(request);
-        let pending = control.has_pending();
+        let mut server = SERVER.get(dispatch);
+        server.ctrl.request_session_end(request);
+        let pending = server.ctrl.has_pending();
+        drop(server);
         if pending {
-            ctrl::wake(crate::sched::DISPATCHER.get(dispatch));
+            ctrl::wake(&mut crate::sched::DISPATCHER.get(dispatch));
         }
     });
 }

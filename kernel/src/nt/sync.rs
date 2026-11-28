@@ -304,7 +304,7 @@ fn with_event(
     previous.addr().probe(4)?;
     let reference = object_needing(event.raw(), ObjectType::Event, EVENT_MODIFY_STATE)?;
     let was = change(
-        DISPATCHER.get(&mut passive.raise::<Dispatch>()),
+        &mut DISPATCHER.get(&mut passive.raise::<Dispatch>()),
         reference.event(),
     );
     previous.write_optional(was)?;
@@ -446,7 +446,7 @@ pub fn release_semaphore(
         SEMAPHORE_MODIFY_STATE,
     )?;
     let was = rules::release_semaphore(
-        DISPATCHER.get(&mut call.passive().raise::<Dispatch>()),
+        &mut DISPATCHER.get(&mut call.passive().raise::<Dispatch>()),
         reference.semaphore(),
         count,
     )?;
@@ -535,7 +535,7 @@ pub fn set_timer(
             crate::time::boot_filetime_at(&mut dispatch.raise::<crate::level::Clock>())
                 + system_time;
         let due = wait::due_time(due, now, signal_time);
-        let dispatcher = DISPATCHER.get(&mut dispatch);
+        let mut dispatcher = DISPATCHER.get(&mut dispatch);
         // The cancel first: the APC record may still be queued from the previous set.
         let armed = dispatcher.cancel_waitable_timer(timer);
         let completion = !routine.is_null();
@@ -751,7 +751,7 @@ pub fn signal_and_wait_for_single_object(
         _ => Signal::Mutant(reference.mutex()),
     };
     rules::signal(
-        DISPATCHER.get(&mut call.passive().raise::<Dispatch>()),
+        &mut DISPATCHER.get(&mut call.passive().raise::<Dispatch>()),
         signal,
         crate::sched::current_thread(),
     )?;
@@ -947,7 +947,7 @@ pub fn queue_apc_thread(
     };
     let target = reference.thread();
     let mut dispatch = call.passive().raise::<Dispatch>();
-    let dispatcher = DISPATCHER.get(&mut dispatch);
+    let mut dispatcher = DISPATCHER.get(&mut dispatch);
     let apc = dispatcher
         .allocate_user_apc(&crate::slots::KERNEL_PAGES)
         .map_err(|_| STATUS_NO_MEMORY)?;

@@ -1374,7 +1374,7 @@ pub fn held_frames() -> u32 {
 /// again from inside its own borrow, or the caller holding other high-level state.
 #[cfg(target_arch = "x86")]
 pub fn with_registry<R>(step: impl FnOnce(&mut Registry) -> R) -> R {
-    level::raised::<High, _>(|high| step(REGISTRY.get(high)))
+    level::raised::<High, _>(|high| step(&mut REGISTRY.get(high)))
 }
 
 /// The registry's Win32PrioritySeparation (`PriorityControl`'s), read at boot as Windows 2000's

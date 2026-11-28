@@ -11,29 +11,47 @@
 //! and returns a guard that derefs to the higher one and lowers when dropped. Raises only go up,
 //! which the compiler checks ([`Above`]).
 //!
-//! State is kept in a [`LevelCell<L, T>`]. [`LevelCell::get`] hands out `&mut T` for as long as it
-//! borrows the caller's `At<L>` mutably. That borrow is the whole mechanism: while the state is
-//! borrowed, the token cannot be used for anything else, so the same cell cannot be borrowed
-//! twice, a raise cannot start with the borrow alive (its guard borrows the token too), and a call
-//! that takes the token cannot be made with the borrow alive. A token of another level opens
-//! nothing: access is at exactly the cell's level, never "at or above" it.
+//! State is kept in a [`LevelCell<L, T>`]. [`LevelCell::get`] takes the cell's spin lock and hands
+//! out a guard ([`Held`]) that derefs to the value, for as long as it borrows the caller's `At<L>`
+//! mutably. That borrow is the whole discipline: while the state is held, the token cannot be used
+//! for anything else, so the same cell cannot be held twice, a raise cannot start with the guard
+//! alive (its own guard borrows the token too), and a call that takes the token cannot be made
+//! with the guard alive. A token of another level opens nothing: access is at exactly the cell's
+//! level, never "at or above" it.
 //!
-//! # Why exact-level access is sound on one processor
+//! # Why exact-level access is sound: raise + lock
 //!
-//! F2K runs on one processor. Code at level L can be interrupted only by an interrupt above L, and
+//! Each processor runs its own levels, and a cell is shared by all of them, so two things exclude
+//! the other holders of a cell's value: the level excludes everything on the holder's processor,
+//! and the cell's spin lock excludes every other processor. [`raised`] then [`LevelCell::get`] is
+//! KeAcquireSpinLock (for a dispatch-level cell; an interrupt's synchronize level for the others):
+//! the raise first, then the lock, and the guard frees the lock before the raise's guard lowers.
+//!
+//! On the holder's processor: code at level L can be interrupted only by an interrupt above L, and
 //! an interrupt handler only ever holds tokens for its own level and the levels it raises to,
 //! which are above L as well. It cannot get an `At<L>`: the entries refuse to make one when the
 //! processor is already at or above their level, and raising never goes down. So while an `At<L>`
-//! is held, nothing else running on the processor can hold one, and the `&mut T` a cell hands out
-//! is the only reference to its value.
+//! is held, nothing else running on the processor can hold one, and nothing there can reach the
+//! cell's lock while the holder has it (which would spin forever).
 //!
-//! That argument needs one more thing: no thread switch while a cell is borrowed. At the dispatch
-//! level and above that holds by construction, because the clock cannot preempt a thread there and
-//! code at those levels does not wait. At the passive and APC levels it does not: a tick can end
-//! the quantum and the interrupt exit switches to another thread at the same level, which could
-//! then make its own token. So a cell exists only for the levels that implement [`NoPreempt`]
-//! (dispatch and above). The passive and APC tokens still exist: they prove "may block", and they
-//! are what code raises from. State at those levels needs a lock, not a level.
+//! That needs no thread switch while a cell is held. At the dispatch level and above that holds by
+//! construction, because the clock cannot preempt a thread there and code at those levels does not
+//! wait. At the passive and APC levels it does not: a tick can end the quantum and the interrupt
+//! exit switches to another thread at the same level, which could then make its own token and spin
+//! on the lock its own processor holds. So a cell exists only for the levels that implement
+//! [`NoPreempt`] (dispatch and above), as a spin lock is only ever held there. The passive and APC
+//! tokens still exist: they prove "may block", and they are what code raises from. State at those
+//! levels needs a lock that waits, not a level.
+//!
+//! Across processors: the lock grants the value to one processor at a time, with acquire ordering
+//! on the take and release ordering on the free, so the guard is the only reference to the value
+//! anywhere, and each holder sees the writes of the one before.
+//!
+//! Deadlock: one token holds one cell at a time (the guard borrows it), and a held cell's token
+//! cannot raise, so a processor takes cell locks only in rising level order, one per level, and an
+//! interrupt never takes a cell below its own level. Every processor takes them in the same order,
+//! the order of the levels, so no cycle of waiting processors can form: no lock-order table is
+//! needed.
 //!
 //! # Windows 2000's rules
 //!
@@ -56,7 +74,7 @@
 //!
 //! # What the compiler rejects
 //!
-//! A cell borrowed across a call that takes the same token:
+//! A cell held across a call that takes the same token:
 //!
 //! ```compile_fail,E0499
 //! use f2k_kernel::level::{At, Dispatch, LevelCell};
@@ -100,6 +118,7 @@ use core::ops::{Deref, DerefMut};
 
 use crate::interrupt::irql::{self, Irql, OldIrql};
 use crate::pcr::pcr;
+use crate::sync::spin::SpinLock;
 
 mod sealed {
     pub trait Sealed {}
@@ -336,30 +355,35 @@ impl Drop for Lower {
     }
 }
 
-/// State that belongs to level `L`: reached only with the `L` token.
+/// State that belongs to level `L`: reached only with the `L` token, under the cell's spin lock.
 ///
 /// A cell holds its value from the start ([`LevelCell::new`]), or builds it in place at the first
 /// borrow ([`LevelCell::in_place`]): the shape for state too large to pass through a stack by
 /// value, as a constructor's return would (the dispatcher database).
 pub struct LevelCell<L: NoPreempt, T> {
+    /// Taken by [`LevelCell::get`] at the cell's level, freed by its guard: the cell's KSPIN_LOCK
+    /// (for [`crate::sched::DISPATCHER`], KiDispatcherLock).
+    lock: SpinLock,
     value: UnsafeCell<MaybeUninit<T>>,
     /// What builds the value at the first borrow; none once it is built (from the start, for a
-    /// cell made with its value). Reached only inside a borrow, as the value is.
+    /// cell made with its value). Reached only under the lock, as the value is.
     build: UnsafeCell<Option<unsafe fn(*mut T)>>,
     _level: PhantomData<L>,
 }
 
-// SAFETY: one processor, and `get` needs an `At<L>`: only one of those is live at a time (see the
-// module's model), and the `&mut T` it hands out lives no longer than that token's borrow, so no
-// two references to the value are ever alive at once, whichever thread of the kernel makes them.
-// The build slot is reached only inside the same borrow. `T: Send`, as for a lock: the value is
-// reached from whichever thread holds the token.
+// SAFETY: the value and the build slot are reached only through `get`'s guard (or `get_mut`'s
+// exclusive borrow). The guard holds the cell's spin lock, which grants it to one processor at a
+// time; on that processor the `At<L>` it borrows is the only live one (see the module's model) and
+// the guard lives no longer than that borrow, so no two references to the value are ever alive at
+// once, whichever processor or thread makes them. `T: Send`, as for any lock: the value is reached
+// from whichever processor holds it.
 unsafe impl<L: NoPreempt, T: Send> Sync for LevelCell<L, T> {}
 
 impl<L: NoPreempt, T> LevelCell<L, T> {
     /// A cell holding `value`.
     pub const fn new(value: T) -> Self {
         LevelCell {
+            lock: SpinLock::new(),
             value: UnsafeCell::new(MaybeUninit::new(value)),
             build: UnsafeCell::new(None),
             _level: PhantomData,
@@ -372,32 +396,37 @@ impl<L: NoPreempt, T> LevelCell<L, T> {
     /// # Safety
     ///
     /// `build`, handed a pointer valid for writes and aligned for a `T`, leaves a valid `T` there,
-    /// and does not reach this cell itself (it runs inside the first borrow).
+    /// and does not reach this cell itself (it runs inside the first borrow, under the lock).
     pub const unsafe fn in_place(build: unsafe fn(*mut T)) -> Self {
         LevelCell {
+            lock: SpinLock::new(),
             value: UnsafeCell::new(MaybeUninit::uninit()),
             build: UnsafeCell::new(Some(build)),
             _level: PhantomData,
         }
     }
 
-    /// The value, for as long as the token is lent.
+    /// The value, for as long as the token is lent: takes the cell's spin lock at the token's level
+    /// (KeAcquireSpinLockAtDpcLevel), which the guard frees when dropped.
+    ///
+    /// # Panics
+    ///
+    /// The running processor holds the lock already: never, by the token discipline.
     #[inline]
-    pub fn get<'a>(&'a self, _at: &'a mut At<L>) -> &'a mut T {
-        // SAFETY: the caller holds the one live `At<L>` (see the `Sync` impl), lent mutably for
-        // `'a`, so this is the only reference to the value and its build slot for `'a`. A cell
-        // with no build pending holds a value (`new`'s, or an earlier build's); one with a build
-        // pending gets its value here, from the build `in_place`'s caller vouched for, before it
-        // is read.
+    pub fn get<'a>(&'a self, at: &'a mut At<L>) -> Held<'a, L, T> {
+        self.lock.acquire_at_dpc_level_raw();
+        // SAFETY: the lock is held by this processor, whose one live `At<L>` is lent for `'a` (see
+        // the `Sync` impl), so this is the only reference to the build slot. A cell with no build
+        // pending holds a value (`new`'s, or an earlier build's); one with a build pending gets
+        // its value here, from the build `in_place`'s caller vouched for, before it is read.
         unsafe {
-            let value = &mut *self.value.get();
             let build = &mut *self.build.get();
             if let Some(write) = *build {
-                write(value.as_mut_ptr());
+                write((*self.value.get()).as_mut_ptr());
                 *build = None;
             }
-            value.assume_init_mut()
         }
+        Held { cell: self, at }
     }
 
     /// The value, through exclusive ownership of the cell (no token needed).
@@ -425,9 +454,10 @@ impl<L: NoPreempt, T> LevelCell<L, T> {
         let mut cell = std::boxed::Box::<Self>::new_uninit();
         let at = cell.as_mut_ptr();
         // SAFETY: the box's storage is valid for writes and aligned. The value stays uninitialized
-        // (a `MaybeUninit`, valid so) with its build pending, and the marker takes no bytes, so
-        // the cell is whole once the slot is written.
+        // (a `MaybeUninit`, valid so) with its build pending, the lock is written free, and the
+        // marker takes no bytes, so the cell is whole once the two are written.
         unsafe {
+            core::ptr::addr_of_mut!((*at).lock).write(SpinLock::new());
             core::ptr::addr_of_mut!((*at).build).write(UnsafeCell::new(Some(build)));
             cell.assume_init()
         }
@@ -443,6 +473,59 @@ impl<L: NoPreempt, T> LevelCell<L, T> {
             self.get(at);
         });
         self.value.get().cast::<T>()
+    }
+}
+
+/// A held [`LevelCell`]: derefs to its value, and frees the cell's lock when dropped
+/// (KeReleaseSpinLockFromDpcLevel). Borrows the token it was taken with, so it stays on its
+/// processor (not `Send`) and nothing else at the level runs while it lives.
+#[must_use = "dropping the guard frees the cell at once"]
+pub struct Held<'a, L: NoPreempt, T> {
+    cell: &'a LevelCell<L, T>,
+    at: &'a mut At<L>,
+}
+
+impl<'a, L: NoPreempt, T> Held<'a, L, T> {
+    /// Free the cell's lock now and hand back the token the guard borrowed: for a call that takes
+    /// the token right after (a switch, another cell at the level).
+    #[inline]
+    pub fn release(self) -> &'a mut At<L> {
+        let this = core::mem::ManuallyDrop::new(self);
+        // SAFETY: `get` took the lock on this processor and no reference the guard handed out
+        // outlives it (they borrow the guard, consumed here). The token's borrow is moved out of
+        // the guard, which is not dropped, so it is the only copy.
+        unsafe {
+            this.cell.lock.release_from_dpc_level_raw();
+            core::ptr::read(&this.at)
+        }
+    }
+}
+
+impl<L: NoPreempt, T> Deref for Held<'_, L, T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        // SAFETY: the guard holds the cell's lock with its token (see `get`), and `get` left the
+        // value built; the reference lives no longer than the guard.
+        unsafe { (*self.cell.value.get()).assume_init_ref() }
+    }
+}
+
+impl<L: NoPreempt, T> DerefMut for Held<'_, L, T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as in `deref`, and the guard is borrowed mutably for the reference's life.
+        unsafe { (*self.cell.value.get()).assume_init_mut() }
+    }
+}
+
+impl<L: NoPreempt, T> Drop for Held<'_, L, T> {
+    #[inline]
+    fn drop(&mut self) {
+        // SAFETY: `get` took the lock on this processor (the guard cannot leave it), and no
+        // reference the guard handed out outlives it.
+        unsafe { self.cell.lock.release_from_dpc_level_raw() };
     }
 }
 
@@ -555,6 +638,50 @@ mod tests {
         });
         let mut high_cell = high_cell;
         assert_eq!(*high_cell.get_mut(), 10);
+    }
+
+    /// The guard holds the cell's lock on its processor, and its drop frees it.
+    #[test]
+    fn the_guard_holds_the_cells_lock() {
+        let cell: LevelCell<Dispatch, u32> = LevelCell::new(0);
+        raised::<Dispatch, _>(|dispatch| {
+            let held = cell.get(dispatch);
+            assert!(cell.lock.is_held_here(), "the guard holds the lock");
+            drop(held);
+            assert!(!cell.lock.is_held(), "the drop frees it");
+            let dispatch = cell.get(dispatch).release();
+            assert!(!cell.lock.is_held(), "the release frees it");
+            *cell.get(dispatch) += 1;
+        });
+    }
+
+    /// Processors (host threads) holding the same cell in turn exclude each other: a plain read,
+    /// a window, and a write lose no update; raise + lock, as KeAcquireSpinLock.
+    #[test]
+    fn processors_holding_a_cell_exclude_each_other() {
+        const PROCESSORS: usize = if cfg!(miri) { 3 } else { 8 };
+        const TAKES: u64 = if cfg!(miri) { 50 } else { 20_000 };
+        static CELL: LevelCell<Dispatch, u64> = LevelCell::new(0);
+        let threads: std::vec::Vec<_> = (0..PROCESSORS)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..TAKES {
+                        raised::<Dispatch, _>(|dispatch| {
+                            let mut held = CELL.get(dispatch);
+                            let seen = core::hint::black_box(*held);
+                            core::hint::spin_loop();
+                            *held = seen + 1;
+                        });
+                    }
+                    assert_eq!(pcr().current(), irql::PASSIVE, "each processor lowers back");
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("a processor panicked");
+        }
+        let total = raised::<Dispatch, _>(|dispatch| *CELL.get(dispatch));
+        assert_eq!(total, PROCESSORS as u64 * TAKES);
     }
 
     /// A cell built in place gets its value at its first borrow, once, and keeps it.

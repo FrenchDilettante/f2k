@@ -198,7 +198,7 @@ fn table() -> &'static LevelCell<Dispatch, ClientIds> {
 
 /// Run `f` on the table, at the dispatch level.
 fn with_table<R>(f: impl FnOnce(&mut ClientIds) -> R) -> R {
-    raised::<Dispatch, _>(|dispatch| f(table().get(dispatch)))
+    raised::<Dispatch, _>(|dispatch| f(&mut table().get(dispatch)))
 }
 
 /// A fresh id for a process or thread about to be made ([`ClientIds::reserve`]); none when the

@@ -553,7 +553,8 @@ mod target {
         use crate::level::Dispatch;
         let thread = crate::sched::current_thread();
         crate::level::raised::<Dispatch, _>(|dispatch| {
-            let record = crate::sched::DISPATCHER.get(dispatch).thread_mut(thread);
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let record = dispatcher.thread_mut(thread);
             crate::cpu::fpu::save(&mut record.fpu);
             dispatched_state(context, &record.fpu);
         });

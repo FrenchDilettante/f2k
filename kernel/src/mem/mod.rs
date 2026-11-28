@@ -138,7 +138,7 @@ static DATABASE: LevelCell<High, Database> = LevelCell::new(Database::new());
 /// again from inside its own borrow.
 #[cfg(target_arch = "x86")]
 fn with_database<R>(step: impl FnOnce(&mut Database) -> R) -> R {
-    level::raised::<High, _>(|high| step(DATABASE.get(high)))
+    level::raised::<High, _>(|high| step(&mut DATABASE.get(high)))
 }
 
 /// The system's commit limit and the total charged against it, in pages

@@ -325,8 +325,8 @@ impl ProcessorQueue {
     /// Run `f` on the queue, for as long as the high token is lent; the depth it leaves is
     /// published as the borrow ends.
     pub fn with<R>(&self, high: &mut At<High>, f: impl FnOnce(&mut DpcQueue) -> R) -> R {
-        let queue = self.queue.get(high);
-        let result = f(queue);
+        let mut queue = self.queue.get(high);
+        let result = f(&mut queue);
         self.depth.store(queue.depth(), Ordering::SeqCst);
         result
     }

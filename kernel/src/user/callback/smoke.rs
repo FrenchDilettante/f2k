@@ -99,9 +99,8 @@ pub fn service(frame: &mut TrapFrame, args: &[u32], passive: &mut At<Passive>) {
 fn at_own_level() -> bool {
     use crate::level::{raised, Dispatch};
     let (top, gate) = raised::<Dispatch, _>(|dispatch| {
-        let record = crate::sched::DISPATCHER
-            .get(dispatch)
-            .thread(crate::sched::current_thread());
+        let dispatcher = crate::sched::DISPATCHER.get(dispatch);
+        let record = dispatcher.thread(crate::sched::current_thread());
         (record.initial_stack, record.gate_stack)
     });
     outstanding() == 0 && top == gate.top()

@@ -255,7 +255,7 @@ pub fn create(
     };
     raised::<Dispatch, _>(|dispatch| {
         // The record, attached to the process (see `free_thread`), takes its stack and identity.
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         let record = dispatcher.thread_mut(thread);
         record.ordinal = ordinal;
         record.gate_stack = gate;
@@ -368,7 +368,7 @@ pub fn critical_region<R>(body: impl FnOnce() -> R) -> R {
 /// return; the return then runs the second stage ([`exit_apc_user`]) before anything else.
 fn exit_apc_normal(thread: ThreadId, status: usize, _argument1: usize, _argument2: usize) {
     raised::<Dispatch, _>(|dispatch| {
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         debug_assert!(
             !dispatcher.thread(thread).exiting,
             "an exiting thread takes no exit APC"
@@ -411,7 +411,7 @@ fn end_thread(end: ThreadEnd) -> ! {
     // supersedes), and no termination is requested for it again. Its exit time is the exit's
     // start (Windows 2000's PspExitThread records it there).
     raised::<Dispatch, _>(|dispatch| {
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         let record = dispatcher.thread_mut(current);
         assert!(
             !record.in_critical_region(),
@@ -464,8 +464,8 @@ fn end_thread(end: ThreadEnd) -> ! {
     // refused.
     let last = crate::ob::locked(|directory| {
         let last = raised::<Dispatch, _>(|dispatch| {
-            let dispatcher = DISPATCHER.get(dispatch);
-            let last = process.sched(dispatcher).stack_count() == 1;
+            let mut dispatcher = DISPATCHER.get(dispatch);
+            let last = process.sched(&dispatcher).stack_count() == 1;
             if !last {
                 dispatcher.retire_current();
             }
@@ -520,10 +520,10 @@ fn end_thread(end: ThreadEnd) -> ! {
         // the dispatcher database alone: the process's own reference keeps its object.
         crate::ob::locked(|directory| {
             raised::<Dispatch, _>(|dispatch| {
-                let dispatcher = DISPATCHER.get(dispatch);
+                let mut dispatcher = DISPATCHER.get(dispatch);
                 dispatcher.retire_current();
                 assert_eq!(
-                    process.sched(dispatcher).stack_count(),
+                    process.sched(&dispatcher).stack_count(),
                     0,
                     "the process ends with its last thread"
                 );
@@ -545,7 +545,7 @@ fn end_thread(end: ThreadEnd) -> ! {
     // current slot at the switch. The exiting thread's timeline ends at the swap, its raise never
     // lowered.
     raised::<Dispatch, _>(|dispatch| {
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         let record = dispatcher.thread(current);
         crate::mem::kstacks::park(record.gate_stack);
         // A process's last thread hands the processor to the idle thread, whatever else is ready:
@@ -562,7 +562,7 @@ fn end_thread(end: ThreadEnd) -> ! {
                 .select_next()
                 .expect("selection always yields the idle fallback"),
         };
-        crate::sched::switch::exit_to(dispatch, current, selected);
+        crate::sched::switch::exit_to(dispatcher.release(), current, selected);
     });
     unreachable!("a terminated thread never resumes")
 }
@@ -574,7 +574,7 @@ fn end_thread(end: ThreadEnd) -> ! {
 /// step: none of the threads runs before the last is requested.
 fn terminate_others(process: &Process, current: Option<ThreadId>, status: impl Fn(&Thread) -> u32) {
     raised::<Dispatch, _>(|dispatch| {
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         while let Some(other) = dispatcher.first_thread_except(process.sched_ptr(), current) {
             let status = status(dispatcher.thread(other));
             dispatcher.request_termination(other, exit_apc_normal, status);
@@ -623,7 +623,7 @@ pub fn terminate_process(process: &Process, status: u32) -> Result<(), Terminati
         let (threads, started) = raised::<Dispatch, _>(|dispatch| {
             let dispatcher = DISPATCHER.get(dispatch);
             (
-                !process.sched(dispatcher).has_no_threads(),
+                !process.sched(&dispatcher).has_no_threads(),
                 dispatcher.any_thread_of(process.sched_ptr(), |thread| thread.user_started),
             )
         });
@@ -701,7 +701,8 @@ pub enum TerminateError {
 /// last (the caller is alive). The calling thread ends through [`exit_thread`] instead.
 pub fn terminate_thread(target: ThreadId, status: u32) -> Result<(), TerminateError> {
     let owner = raised::<Dispatch, _>(|dispatch| {
-        let record = DISPATCHER.get(dispatch).thread(target);
+        let dispatcher = DISPATCHER.get(dispatch);
+        let record = dispatcher.thread(target);
         let ended = record.state() == ThreadState::Terminated || record.termination_pending();
         (!ended).then(|| record.process().pool_index())
     })
@@ -711,7 +712,7 @@ pub fn terminate_thread(target: ThreadId, status: u32) -> Result<(), TerminateEr
         return terminate_process(owner, status).map_err(|Terminating| TerminateError::Ended);
     }
     raised::<Dispatch, _>(|dispatch| {
-        let dispatcher = DISPATCHER.get(dispatch);
+        let mut dispatcher = DISPATCHER.get(dispatch);
         let status = if dispatcher.thread(target).user_started {
             status
         } else {
@@ -741,7 +742,8 @@ pub fn start_main_thread(process: &Process, user: crate::sched::startup::UserSta
         user: Some(user),
     };
     raised::<Dispatch, _>(|dispatch| {
-        let record = DISPATCHER.get(dispatch).thread_mut(thread);
+        let mut dispatcher = DISPATCHER.get(dispatch);
+        let record = dispatcher.thread_mut(thread);
         record.win32_start_address = user.eax;
         // SAFETY: the thread's `initial_stack` names its mapped, empty kernel-stack slot (nothing
         // has entered a gate on it yet), mapped in every directory.

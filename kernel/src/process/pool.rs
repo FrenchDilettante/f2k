@@ -264,7 +264,7 @@ pub fn teardowns_pending() -> usize {
 fn awaits_reap(process: &Process) -> bool {
     let retired = crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
         process
-            .sched(crate::sched::DISPATCHER.get(dispatch))
+            .sched(&crate::sched::DISPATCHER.get(dispatch))
             .has_no_threads()
     });
     process.awaits_teardown() && retired && process.attach_count() == 0

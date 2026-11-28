@@ -1094,7 +1094,7 @@ mod common {
             super::sets_own_event(event.is_some(), object.synchronous).then(|| object.completion());
         let body = event.as_ref().map(|event| event.event());
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            let dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
             if let Some(body) = body {
                 dispatcher.set_event(body, 0);
             }

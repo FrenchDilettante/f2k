@@ -921,8 +921,8 @@ mod target {
 
     fn with_io<R>(step: impl FnOnce(&mut IoManager) -> R) -> R {
         level::raised::<High, _>(|high| {
-            let io = IO.get(high);
-            let result = step(io);
+            let mut io = IO.get(high);
+            let result = step(&mut io);
             NAMED.store(io.names.len() as u32, Ordering::Release);
             result
         })

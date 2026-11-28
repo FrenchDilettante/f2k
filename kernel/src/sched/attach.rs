@@ -108,6 +108,6 @@ impl Drop for Attached {
 fn masked<R>(body: impl FnOnce(&mut super::dispatcher::Dispatcher) -> R) -> R {
     raised::<Dispatch, _>(|dispatch| {
         let _masked = crate::pcr::pcr().mask_guard();
-        body(super::DISPATCHER.get(dispatch))
+        body(&mut super::DISPATCHER.get(dispatch))
     })
 }

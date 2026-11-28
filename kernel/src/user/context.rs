@@ -32,7 +32,8 @@ fn with_own_image<R>(load: bool, f: impl FnOnce(&mut FxSaveArea) -> R) -> R {
     use crate::level::Dispatch;
     let current = crate::sched::current_thread();
     crate::level::raised::<Dispatch, _>(|dispatch| {
-        let record = crate::sched::DISPATCHER.get(dispatch).thread_mut(current);
+        let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+        let record = dispatcher.thread_mut(current);
         crate::cpu::fpu::save(&mut record.fpu);
         let answer = f(&mut record.fpu);
         if load {
@@ -65,7 +66,8 @@ pub fn get(thread: ThreadId, own_frame: &TrapFrame, context: &mut Context) -> Re
         return Ok(());
     }
     crate::level::raised::<Dispatch, _>(|dispatch| {
-        let record = crate::sched::DISPATCHER.get(dispatch).thread(thread);
+        let dispatcher = crate::sched::DISPATCHER.get(dispatch);
+        let record = dispatcher.thread(thread);
         if record.state() == ThreadState::Terminated {
             return Err(STATUS_UNSUCCESSFUL);
         }
@@ -102,7 +104,8 @@ pub fn set(thread: ThreadId, own_frame: &mut TrapFrame, context: &Context) -> Re
         return Ok(());
     }
     crate::level::raised::<Dispatch, _>(|dispatch| {
-        let record = crate::sched::DISPATCHER.get(dispatch).thread_mut(thread);
+        let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+        let record = dispatcher.thread_mut(thread);
         if record.state() == ThreadState::Terminated {
             return Err(STATUS_UNSUCCESSFUL);
         }

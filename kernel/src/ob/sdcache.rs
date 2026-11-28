@@ -237,7 +237,7 @@ static CACHE: LevelCell<Dispatch, Cache> = LevelCell::new(Cache::empty());
 /// does).
 #[cfg(target_arch = "x86")]
 fn with<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
-    crate::level::raised::<Dispatch, _>(|dispatch| f(CACHE.get(dispatch)))
+    crate::level::raised::<Dispatch, _>(|dispatch| f(&mut CACHE.get(dispatch)))
 }
 
 /// As the target's [`with`], on the host.

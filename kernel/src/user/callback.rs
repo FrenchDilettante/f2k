@@ -185,9 +185,8 @@ mod target {
 
     /// The running thread's stack words.
     fn stacks(dispatch: &mut At<Dispatch>) -> Stacks {
-        let record = DISPATCHER
-            .get(dispatch)
-            .thread(crate::sched::current_thread());
+        let dispatcher = DISPATCHER.get(dispatch);
+        let record = dispatcher.thread(crate::sched::current_thread());
         Stacks {
             initial_stack: record.initial_stack,
             callback_stack: record.callback_stack,
@@ -197,14 +196,13 @@ mod target {
     /// Install `stacks` as the running thread's: its record's words and the processor's ring-0
     /// stack.
     fn install(dispatch: &mut At<Dispatch>, stacks: Stacks) {
-        let record = DISPATCHER
-            .get(dispatch)
-            .thread_mut(crate::sched::current_thread());
+        let mut dispatcher = DISPATCHER.get(dispatch);
+        let record = dispatcher.thread_mut(crate::sched::current_thread());
         record.initial_stack = stacks.initial_stack;
         record.callback_stack = stacks.callback_stack;
         crate::pcr::pcr()
             .tables
-            .set_ring0_stack(stacks.initial_stack, dispatch);
+            .set_ring0_stack(stacks.initial_stack, dispatcher.release());
     }
 
     /// The assembly's call-out, on its way to user mode: `frame` becomes the innermost callback,
@@ -267,9 +265,8 @@ mod target {
         room: u32,
     ) -> Reply {
         let (words, gate, teb) = raised::<Dispatch, _>(|dispatch| {
-            let record = DISPATCHER
-                .get(dispatch)
-                .thread(crate::sched::current_thread());
+            let dispatcher = DISPATCHER.get(dispatch);
+            let record = dispatcher.thread(crate::sched::current_thread());
             (
                 Stacks {
                     initial_stack: record.initial_stack,

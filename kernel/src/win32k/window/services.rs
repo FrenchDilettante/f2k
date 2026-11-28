@@ -338,12 +338,13 @@ fn query_window_thread(call: &mut NtCall, window: Handle, information: UserAddr)
         },
         _ => {
             let mut dispatch = call.passive().raise::<Dispatch>();
+            let thread = DISPATCHER
+                .get(&mut dispatch)
+                .thread(crate::sched::database::RAW_INPUT_THREAD)
+                .thread_id();
             rtl::window::WindowThread {
                 process: crate::process::SYSTEM_PROCESS_ID,
-                thread: DISPATCHER
-                    .get(&mut dispatch)
-                    .thread(crate::sched::database::RAW_INPUT_THREAD)
-                    .thread_id(),
+                thread,
             }
         }
     };

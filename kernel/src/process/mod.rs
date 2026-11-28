@@ -445,7 +445,8 @@ impl Process {
         // nothing names it yet, so nothing else writes its identity.
         unsafe { self.identity.renew(identity) };
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            let sched = self.sched.get_mut(crate::sched::DISPATCHER.get(dispatch));
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let sched = self.sched.get_mut(&mut dispatcher);
             assert!(
                 sched.has_no_threads() && sched.attach_count() == 0,
                 "a free process record has no thread"
@@ -523,7 +524,7 @@ impl Process {
     /// sentinel reads as 0.
     pub fn stack_count(&self) -> u16 {
         let count = crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            self.sched(crate::sched::DISPATCHER.get(dispatch))
+            self.sched(&crate::sched::DISPATCHER.get(dispatch))
                 .stack_count()
         });
         if count == crate::sched::process::NO_THREADS {
@@ -536,7 +537,7 @@ impl Process {
     /// The process's base priority (KPROCESS's BasePriority).
     pub fn base_priority(&self) -> i8 {
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            self.sched(crate::sched::DISPATCHER.get(dispatch))
+            self.sched(&crate::sched::DISPATCHER.get(dispatch))
                 .base_priority()
         })
     }
@@ -544,7 +545,7 @@ impl Process {
     /// How many threads of other processes run attached to the process's address space.
     pub fn attach_count(&self) -> u16 {
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            self.sched(crate::sched::DISPATCHER.get(dispatch))
+            self.sched(&crate::sched::DISPATCHER.get(dispatch))
                 .attach_count()
         })
     }
@@ -675,8 +676,8 @@ impl Process {
             state.priority_class
         });
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            let dispatcher = crate::sched::DISPATCHER.get(dispatch);
-            let sched = self.sched.get_mut(dispatcher);
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let sched = self.sched.get_mut(&mut dispatcher);
             foreground::apply(&foreground::table(), sched, foreground, class);
             let base = base.unwrap_or(sched.base_priority());
             dispatcher.set_process_priority(self.sched_ptr(), base);
@@ -693,8 +694,8 @@ impl Process {
             (state.foreground, state.priority_class)
         });
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            let dispatcher = crate::sched::DISPATCHER.get(dispatch);
-            foreground::apply(table, self.sched.get_mut(dispatcher), foreground, class);
+            let mut held = crate::sched::DISPATCHER.get(dispatch);
+            foreground::apply(table, self.sched.get_mut(&mut held), foreground, class);
         });
     }
 
@@ -1076,7 +1077,7 @@ impl Process {
         };
         let created = crate::time::system_filetime();
         crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-            let dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
             let record = dispatcher.thread_mut(thread);
             record.gate_stack = stack;
             record.initial_stack = stack.top();
@@ -1399,9 +1400,8 @@ fn teardown(process: &'static Process, quiescent: bool) {
     let object = crate::ob::locked(|directory| directory.process(process.object()))
         .expect("an ended process's object outlives its teardown");
     let signaled = crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
-        let object = crate::sched::DISPATCHER
-            .get(dispatch)
-            .process_object_mut(object);
+        let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+        let object = dispatcher.process_object_mut(object);
         object.waitable.signal_state() > 0 && object.exit_status == end.exit_status()
     });
     assert!(

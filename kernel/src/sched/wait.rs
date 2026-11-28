@@ -1142,7 +1142,7 @@ pub(crate) fn wait_with_replay(
             let disposition = {
                 let _masked = crate::pcr::pcr().mask_guard();
                 let stamp = stamp_of(dispatch);
-                start(super::DISPATCHER.get(dispatch), thread, stamp, replay)
+                start(&mut super::DISPATCHER.get(dispatch), thread, stamp, replay)
             };
             if matches!(disposition, WaitDisposition::Yield) {
                 park(dispatch);
@@ -1224,14 +1224,14 @@ pub fn wait_current_with(
 /// wake's completion status is the thread's wait-status field.
 #[cfg(target_arch = "x86")]
 pub fn park_and_switch(dispatch: &mut At<Dispatch>) {
-    let dispatcher = super::DISPATCHER.get(dispatch);
+    let mut dispatcher = super::DISPATCHER.get(dispatch);
     let parked = dispatcher
         .current()
         .expect("a parked thread is the running one");
     let selected = dispatcher
         .select_next()
         .expect("selection always yields the idle fallback");
-    super::switch::switch_to(dispatch, parked, selected);
+    super::switch::switch_to(dispatcher.release(), parked, selected);
 }
 
 /// Run `deliver` on the running thread's timeline with its wait status preserved: whatever waits
@@ -2674,7 +2674,7 @@ mod tests {
                 )
             },
             |dispatch| {
-                let d = crate::sched::DISPATCHER.get(dispatch);
+                let d = &mut *crate::sched::DISPATCHER.get(dispatch);
                 parks += 1;
                 // The hand-driven wake: the first park breaks for a kernel APC; the second is the
                 // timer's expiry (the model of whatever would wake the thread).
@@ -2774,7 +2774,7 @@ mod tests {
                 )
             },
             |dispatch| {
-                let d = crate::sched::DISPATCHER.get(dispatch);
+                let d = &mut *crate::sched::DISPATCHER.get(dispatch);
                 parks += 1;
                 let current = d.current().expect("the parked thread");
                 if parks == 1 {
@@ -2834,7 +2834,7 @@ mod tests {
                 )
             },
             |dispatch| {
-                let d = crate::sched::DISPATCHER.get(dispatch);
+                let d = &mut *crate::sched::DISPATCHER.get(dispatch);
                 // The park breaks for a kernel APC, and the event signals before the replay.
                 let current = d.current().expect("the parked thread");
                 d.unwait(current, STATUS_KERNEL_APC, 0);
@@ -2885,7 +2885,7 @@ mod tests {
                 )
             },
             |dispatch| {
-                let d = crate::sched::DISPATCHER.get(dispatch);
+                let d = &mut *crate::sched::DISPATCHER.get(dispatch);
                 parks += 1;
                 let current = d.current().expect("the parked thread");
                 d.unwait(current, STATUS_KERNEL_APC, 0);
@@ -2926,7 +2926,7 @@ mod tests {
                 d.delay(t, WaitMode::User, false, interval, stamp)
             },
             |dispatch| {
-                let d = crate::sched::DISPATCHER.get(dispatch);
+                let d = &mut *crate::sched::DISPATCHER.get(dispatch);
                 parks += 1;
                 let current = d.current().expect("the parked thread");
                 if parks == 1 {
@@ -2984,7 +2984,7 @@ mod tests {
                 )
             },
             |dispatch| {
-                let d = crate::sched::DISPATCHER.get(dispatch);
+                let d = &mut *crate::sched::DISPATCHER.get(dispatch);
                 parks += 1;
                 let current = d.current().expect("the parked thread");
                 if parks == 1 {

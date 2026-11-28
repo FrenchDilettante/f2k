@@ -487,9 +487,8 @@ fn convert_to_gui_stack(frame: &TrapFrame) -> u32 {
     use crate::level::{raised, Dispatch};
     use crate::sched::DISPATCHER;
     let (ordinary, callbacks, top) = raised::<Dispatch, _>(|dispatch| {
-        let record = DISPATCHER
-            .get(dispatch)
-            .thread(crate::sched::current_thread());
+        let dispatcher = DISPATCHER.get(dispatch);
+        let record = dispatcher.thread(crate::sched::current_thread());
         (
             record.gate_stack,
             record.callback_stack,
@@ -506,14 +505,13 @@ fn convert_to_gui_stack(frame: &TrapFrame) -> u32 {
         return 0;
     };
     raised::<Dispatch, _>(|dispatch| {
-        let record = DISPATCHER
-            .get(dispatch)
-            .thread_mut(crate::sched::current_thread());
+        let mut dispatcher = DISPATCHER.get(dispatch);
+        let record = dispatcher.thread_mut(crate::sched::current_thread());
         record.gate_stack = large;
         record.initial_stack = large.top();
         crate::pcr::pcr()
             .tables
-            .set_ring0_stack(large.top(), dispatch);
+            .set_ring0_stack(large.top(), dispatcher.release());
     });
     // Interrupts stay masked to the move (the gate masked them): nothing runs on this processor
     // before the stub leaves the stack, and nothing releases a parked stack but the stub's call.

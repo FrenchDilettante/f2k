@@ -384,7 +384,7 @@ pub fn create_thread(
         // resume it): woken by the server's reply with the LPC release increment, its quantum
         // fresh, so the thread it made, at its own priority, does not run before it waits.
         let mut dispatch = call.passive().raise::<Dispatch>();
-        let dispatcher = DISPATCHER.get(&mut dispatch);
+        let mut dispatcher = DISPATCHER.get(&mut dispatch);
         dispatcher.make_ready(thread);
         dispatcher.wake_boost(crate::sched::current_thread(), LPC_RELEASE_WAIT_INCREMENT);
         Ok(STATUS_SUCCESS)
@@ -526,7 +526,7 @@ fn change_suspend_count(
         let thread = thread_of(thread, THREAD_SUSPEND_RESUME)?;
         let count = {
             let mut dispatch = call.passive().raise::<Dispatch>();
-            let dispatcher = DISPATCHER.get(&mut dispatch);
+            let mut dispatcher = DISPATCHER.get(&mut dispatch);
             let ended = dispatcher.thread(thread.id).state()
                 == crate::sched::thread::ThreadState::Terminated;
             match (suspend, ended) {
@@ -640,7 +640,8 @@ pub fn query_information_thread(
                 let thread = thread_of(thread, THREAD_QUERY_INFORMATION)?;
                 let times = {
                     let mut dispatch = call.passive().raise::<Dispatch>();
-                    let record = DISPATCHER.get(&mut dispatch).thread(thread.id);
+                    let dispatcher = DISPATCHER.get(&mut dispatch);
+                    let record = dispatcher.thread(thread.id);
                     kernel_user_times(record.create_time, record.exit_time, record.run_ticks())
                 };
                 information.cast().write(times)?;

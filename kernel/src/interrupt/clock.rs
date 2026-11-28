@@ -241,10 +241,12 @@ pub fn note_interrupted_mode(user_mode: bool) {
 pub fn service(at_clock: &mut At<level::Clock>) {
     // The clock's own update, inside its cell's borrow. Everything after works from the readings,
     // with the borrow over and the token free for the raises below.
-    let clock = CLOCK.get(at_clock);
-    let tick = clock.tick();
-    let interrupt_time = clock.interrupt_time();
-    let full = matches!(tick, Tick::Full).then(|| (clock.system_time(), clock.tick_count()));
+    let (interrupt_time, full) = {
+        let mut clock = CLOCK.get(at_clock);
+        let tick = clock.tick();
+        let full = matches!(tick, Tick::Full).then(|| (clock.system_time(), clock.tick_count()));
+        (clock.interrupt_time(), full)
+    };
     crate::user::shared::update(at_clock, interrupt_time, full);
     let Some((_, tick_count)) = full else {
         return;
@@ -301,20 +303,20 @@ pub fn read_at<L: Level, T>(at: &mut At<L>, read: impl FnOnce(&Clock) -> T) -> T
 where
     level::Clock: Above<L>,
 {
-    read(CLOCK.get(&mut at.raise::<level::Clock>()))
+    read(&CLOCK.get(&mut at.raise::<level::Clock>()))
 }
 
 /// Read the kernel clock at the clock level itself.
 #[cfg(all(target_arch = "x86", feature = "perf-trace"))]
 pub fn read_in<T>(at_clock: &mut At<level::Clock>, read: impl FnOnce(&Clock) -> T) -> T {
-    read(CLOCK.get(at_clock))
+    read(&CLOCK.get(at_clock))
 }
 
 /// Read the kernel clock from code that holds no level token yet: [`read_at`], through the bridge
 /// to the clock level.
 #[cfg(target_arch = "x86")]
 fn read_clock<T>(read: impl FnOnce(&Clock) -> T) -> T {
-    level::raised::<level::Clock, _>(|at_clock| read(CLOCK.get(at_clock)))
+    level::raised::<level::Clock, _>(|at_clock| read(&CLOCK.get(at_clock)))
 }
 
 /// The kernel clock's tick count (diagnostic and smoke reads).

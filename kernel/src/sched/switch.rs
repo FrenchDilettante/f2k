@@ -137,7 +137,7 @@ fn install(
         crate::pcr::pcr().interrupts_enabled(),
         "a switch at the dispatch level runs enabled"
     );
-    let dispatcher = super::DISPATCHER.get(dispatch);
+    let mut dispatcher = super::DISPATCHER.get(dispatch);
     debug_assert_eq!(
         dispatcher.current(),
         Some(from),

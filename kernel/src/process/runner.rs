@@ -74,7 +74,7 @@ static SUITE: LevelCell<High, Suite> = LevelCell::new(Suite::new());
 
 /// Run `step` on the runner's account (see [`SUITE`]), through the bridge to the high level.
 fn with_suite<R>(step: impl FnOnce(&mut Suite) -> R) -> R {
-    level::raised::<High, _>(|high| step(SUITE.get(high)))
+    level::raised::<High, _>(|high| step(&mut SUITE.get(high)))
 }
 
 /// Run the boot's programs: record the allocator baseline, ready the first program's main thread

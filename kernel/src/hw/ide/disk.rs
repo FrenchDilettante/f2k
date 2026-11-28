@@ -511,7 +511,7 @@ mod target {
         /// the event is held while the dispatcher reaches its header.
         fn signal(&self, dispatch: &mut At<Dispatch>) {
             let id = self.with(|event| event.waitable.id());
-            complete(id, crate::sched::DISPATCHER.get(dispatch));
+            complete(id, &mut crate::sched::DISPATCHER.get(dispatch));
         }
 
         /// Take a pending signal: whether the event was signaled, leaving it clear.

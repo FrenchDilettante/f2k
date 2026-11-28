@@ -288,7 +288,7 @@ mod target {
             pipes.named[index] = true;
         }
         crate::level::raised::<Dispatch, _>(|dispatch| {
-            let dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
             for role in 0..ROLES {
                 dispatcher.reset_event(signal(instance, Waiter(role)));
             }
@@ -319,7 +319,7 @@ mod target {
             return;
         }
         crate::level::raised::<Dispatch, _>(|dispatch| {
-            let dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
             for waiter in wake.iter() {
                 dispatcher.set_event(signal(instance, waiter), WAKE_INCREMENT);
             }

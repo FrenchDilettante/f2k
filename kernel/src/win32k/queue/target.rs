@@ -134,7 +134,7 @@ impl Signals {
             return;
         }
         let mut dispatch = passive.raise::<Dispatch>();
-        let dispatcher = crate::sched::DISPATCHER.get(&mut dispatch);
+        let mut dispatcher = crate::sched::DISPATCHER.get(&mut dispatch);
         for index in wakes.each(made) {
             dispatcher.set_event(event_id(index.into()), GUI_WAKE_INCREMENT);
         }

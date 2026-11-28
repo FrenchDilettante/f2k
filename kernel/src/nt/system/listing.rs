@@ -257,10 +257,10 @@ mod target {
         listing.open();
         let base_priority = raised::<Dispatch, _>(|dispatch| {
             let dispatcher = DISPATCHER.get(dispatch);
-            for thread in crate::sched::census::threads_of(dispatcher, record.as_ptr()) {
+            for thread in crate::sched::census::threads_of(&dispatcher, record.as_ptr()) {
                 listing.thread(facts.id, thread_facts(thread));
             }
-            record.get(dispatcher).base_priority()
+            record.get(&dispatcher).base_priority()
         });
         listing.close(&ProcessFacts {
             base_priority,
@@ -283,10 +283,10 @@ mod target {
         listing.open();
         let base_priority = raised::<Dispatch, _>(|dispatch| {
             let dispatcher = DISPATCHER.get(dispatch);
-            for thread in crate::sched::census::threads_of(dispatcher, process.sched_ptr()) {
+            for thread in crate::sched::census::threads_of(&dispatcher, process.sched_ptr()) {
                 listing.thread(id, thread_facts(thread));
             }
-            process.sched(dispatcher).base_priority()
+            process.sched(&dispatcher).base_priority()
         });
         listing.close(&ProcessFacts {
             id,
