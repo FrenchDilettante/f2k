@@ -1,41 +1,35 @@
-//! The console server, as kernel32 reaches it through ntdll's CsrClientCallServer: the message
-//! format both sides share, and the server's rules over a process's console handles.
+//! The console server kernel32 reaches through ntdll's CsrClientCallServer: the message format
+//! both sides share, and the server's rules over a console and a process's console handles.
 //!
-//! Windows 2000's kernel32 sends its console work to the client-server runtime (csrss, whose
-//! console server owns the console and its handle tables) over an LPC port. F2K has no csrss:
-//! ntdll's CsrClientCallServer raises one internal system service, and the kernel's stand-in serves
-//! the message with these rules over the console's state ([`Console`]: its input buffer — the
-//! records the keyboard's producer appends and the ones clients write, [`input`] — and its mode,
-//! the line a line-mode read is building, its screen buffers, [`screen`] — its own and those
-//! CreateConsoleScreenBuffer makes, one of them active — and its title). Console
-//! handles stay outside the kernel's handle table, as on Windows 2000: they are the console
-//! server's own, per process — (index << 2) | 3, the low two bits kernel32's CONSOLE_HANDLE test,
-//! the standard handles a fresh process starts with indexes 0 to 2 (stdin 3, stdout 7, stderr 0xB).
+//! Windows 2000's kernel32 sends console work over an LPC port to csrss, whose console server owns
+//! the console and its handle tables. F2K has no csrss: CsrClientCallServer raises one internal
+//! system service, and the kernel's stand-in serves the message with these rules over the
+//! console's state ([`Console`]: its input buffer ([`input`]), its mode, the line a line-mode read
+//! is building, its screen buffers ([`screen`]: its own and those CreateConsoleScreenBuffer
+//! makes, one active) and its title). Console handles stay outside the kernel's handle table, as
+//! on Windows 2000: per process, (index << 2) | 3, the low two bits kernel32's CONSOLE_HANDLE test;
+//! a fresh process's standard handles are indexes 0 to 2 (stdin 3, stdout 7, stderr 0xB).
 //!
-//! What mirrors Windows 2000: CsrClientCallServer's signature and answer (the message, an optional
-//! capture buffer, the API number, the API data's length; the message's ReturnValue), and the
-//! message header's layout ([`header`]: the LPC message header, then the capture buffer pointer,
-//! the API number, the return value, a reserved word — the API's data after them), the API's data
-//! one structure per API ([`api`]: Windows 2000's CSR_API_MSG holds them in a union). The API
-//! numbers are made as Windows 2000's are: the console server's index, 2, in the high word, but the
-//! indexes and the structures' layouts are F2K's own: Windows 2000's are internal to its kernel32
-//! and csrss. The client's buffers are read where they are (the server is the kernel), never
-//! captured: the capture buffer is carried, not used. The structures a console call fills are the
-//! public ABI's ([`Coord`], [`SmallRect`], [`ConsoleScreenBufferInfo`]): the server answers them
-//! as their bytes, in dwords.
+//! Windows 2000's: CsrClientCallServer's signature and answer (the message, an optional capture
+//! buffer, the API number, the data's length; the message's ReturnValue); the header's layout
+//! ([`header`]: the LPC header, the capture buffer pointer, the API number, the return value, a
+//! reserved word, then the API's data, one structure per API ([`api`]), a union in Windows 2000's
+//! CSR_API_MSG); the API numbers' high word, the console server's index, 2. F2K's own: the API
+//! indexes and the structures' layouts (Windows 2000's are internal to kernel32 and csrss). The
+//! server, being the kernel, reads the client's buffers in place: the capture buffer is carried,
+//! not used. The public structures a call fills ([`Coord`], [`SmallRect`],
+//! [`ConsoleScreenBufferInfo`]) are answered as their bytes, in dwords.
 //!
-//! The server never blocks. Windows 2000's csrss holds a read's reply until its input arrives; a
-//! read F2K's server cannot complete yet (a line without its Enter, an empty input buffer) answers
-//! STATUS_PENDING instead, having kept what it took (a line's characters stay in the line being
-//! built), and kernel32 waits on the console's input-wait handle — signaled while the input buffer
-//! holds records — then asks again.
+//! The server never blocks. Where csrss holds a read's reply until its input arrives, F2K's
+//! answers STATUS_PENDING (a line without its Enter, an empty input buffer), keeping what it took
+//! (a line's characters stay in the line being built); kernel32 waits on the console's input-wait
+//! handle, signaled while the input buffer holds records, and asks again.
 //!
-//! The console takes two keys for itself: Ctrl+C, when its input mode processes input, and the
-//! Break key (Ctrl+Pause) always. Neither becomes a record ([`input::take_control_keys`]): each
-//! raises a control event ([`Console::key_byte`]'s answer) for the server to deliver to the
-//! console's processes, and ends the line-mode read that waits for its line, if one does — its
-//! next ask is answered STATUS_ALERTED with no characters, what it had typed dropped and left
-//! echoed as it was, no ^C shown (Windows 2000's capture: success, 0 characters,
+//! The console takes Ctrl+C for itself when its input mode processes input, and the Break key
+//! (Ctrl+Pause) always. Neither becomes a record ([`input::take_control_keys`]): each raises a
+//! control event ([`Console::key_byte`]'s answer) for the server to deliver, and ends a line-mode
+//! read waiting for its line: its next ask is answered STATUS_ALERTED with no characters, what it
+//! had typed dropped and left echoed, no ^C shown (Windows 2000's capture: success, 0 characters,
 //! ERROR_OPERATION_ABORTED).
 
 pub mod api;
@@ -75,8 +69,7 @@ use crate::status::{
     STATUS_SUCCESS,
 };
 
-/// The message header's fields, by offset into the message: Windows 2000's layout ([`CsrApiMsg`]
-/// is the same layout as a structure).
+/// The message header's fields, by offset: Windows 2000's layout ([`CsrApiMsg`] as a structure).
 pub mod header {
     /// The PORT_MESSAGE that leads every LPC message (unused here: no port carries the message).
     pub const PORT_MESSAGE: usize = 0x00;
@@ -97,10 +90,10 @@ pub const DATA_WORDS: usize = 9;
 /// A whole message's size: the header and the largest API data.
 pub const MESSAGE_BYTES: usize = header::DATA + 4 * DATA_WORDS;
 
-/// A PORT_MESSAGE, the header that leads every LPC message, in its 32-bit form: the data's and the
-/// whole message's lengths, the message's type and the offset of its data information, the client
-/// that sent it, its id, and the client's view size (or the callback's id). No port carries F2K's
-/// console messages, so the server neither reads nor writes it.
+/// A PORT_MESSAGE, the header leading every LPC message, in its 32-bit form: the data's and the
+/// message's lengths, its type, its data information's offset, the sending client, its id, and the
+/// client's view size (or the callback's id). No port carries F2K's console messages: the server
+/// neither reads nor writes it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PortMessage {
@@ -113,10 +106,9 @@ pub struct PortMessage {
     pub client_view_size: u32,
 }
 
-/// A CSR_API_MSG as the server reads it from a 32-bit caller: the LPC header, the capture buffer
-/// the call names, the API number, the server's answer (an NTSTATUS), a reserved word, then the
-/// API's data, as many dwords as the call's length names (the server neither reads nor writes the
-/// rest, as Windows 2000's port copies only the message's own length).
+/// A CSR_API_MSG from a 32-bit caller: the LPC header, the capture buffer, the API number, the
+/// answer (an NTSTATUS), a reserved word, then the API's data, as many dwords as the call's length
+/// names (the rest untouched, as Windows 2000's port copies only the message's own length).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CsrApiMsg {
@@ -156,12 +148,11 @@ pub const CONSOLE_SERVER: u32 = 2;
 /// The console's code pages (input and output): the OEM one, 437, as a US Windows 2000 console's.
 pub const CONSOLE_CP: u32 = 437;
 
-/// The keyboard layout the console's producer walks: the one switch for a compiled-in change.
+/// The keyboard layout the console's producer walks: the one place to change it.
 pub const LAYOUT: &layout::Layout = &layout::US;
 
-/// The input mode's bits: processed, line-buffered and echoed input, window and mouse events, and
-/// the three later systems name ENABLE_INSERT_MODE, ENABLE_QUICK_EDIT_MODE and
-/// ENABLE_EXTENDED_FLAGS.
+/// The input mode's bits: processed, line-buffered and echoed input, and the three later systems
+/// name ENABLE_INSERT_MODE, ENABLE_QUICK_EDIT_MODE and ENABLE_EXTENDED_FLAGS.
 const ENABLE_PROCESSED_INPUT: u32 = 0x1;
 const ENABLE_LINE_INPUT: u32 = 0x2;
 const ENABLE_ECHO_INPUT: u32 = 0x4;
@@ -170,31 +161,27 @@ const EXTENDED_FLAGS: u32 = 0x80;
 /// Every input mode bit SetConsoleMode takes.
 const INPUT_MODE_MASK: u32 = 0xFF;
 
-/// The modes a fresh console has, as Windows 2000's console capture reports them: processed,
-/// line-buffered, echoed input with the insert, quick-edit and extended-flags bits (0xE7);
-/// processed output that wraps at the line's end (ENABLE_PROCESSED_OUTPUT |
-/// ENABLE_WRAP_AT_EOL_OUTPUT).
+/// A fresh console's modes, as Windows 2000's capture reports them: processed, line-buffered,
+/// echoed input with the insert, quick-edit and extended-flags bits (0xE7); processed output that
+/// wraps at the line's end (ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT).
 pub const INPUT_MODE: u32 = 0xE7;
 pub const OUTPUT_MODE: u32 = 0x1 | 0x2;
 
-/// The attribute bits a cell holds: the foreground and background colours, and the COMMON_LVB_
-/// bits the public headers name (the leading and trailing byte, the grid lines, reverse video and
-/// underscore: every bit of the high byte but 0x2000). Windows 2000's capture refuses 0xFFFF and
-/// keeps 0x0100 and 0x8000.
+/// The attribute bits a cell holds: the colours, and the COMMON_LVB_ bits (every bit of the high
+/// byte but 0x2000). Windows 2000's capture refuses 0xFFFF and keeps 0x0100 and 0x8000.
 const VALID_ATTRIBUTES: u32 = 0xDFFF;
 
-/// The control events the console raises (HandlerRoutine's dwCtrlType): Ctrl+C's and Ctrl+Break's,
-/// the two a key or GenerateConsoleCtrlEvent raises.
+/// The control events (HandlerRoutine's dwCtrlType) a key or GenerateConsoleCtrlEvent raises.
 pub const CTRL_C_EVENT: u32 = 0;
 pub const CTRL_BREAK_EVENT: u32 = 1;
 
-/// The control events the session's end sends each console process (see `user`): the logoff's
-/// (EWX_LOGOFF) and every other action's. No program generates them.
+/// The control events the session's end sends each console process (see `user`): EWX_LOGOFF's and
+/// every other action's. No program generates them.
 pub const CTRL_LOGOFF_EVENT: u32 = 5;
 pub const CTRL_SHUTDOWN_EVENT: u32 = 6;
 
-/// The filter the input buffer takes for an input mode: whether it processes input decides which
-/// control keys the console takes for itself.
+/// The input buffer's filter for an input mode: processing input decides which control keys the
+/// console takes.
 const fn filter_for(mode: u32) -> Filter {
     if mode & ENABLE_PROCESSED_INPUT != 0 {
         take_control_keys
@@ -203,7 +190,7 @@ const fn filter_for(mode: u32) -> Filter {
     }
 }
 
-/// The most title characters the console keeps (a longer title keeps its first ones).
+/// The most title characters the console keeps (a longer title its first ones).
 pub const TITLE_UNITS: usize = 1024;
 
 /// COORD: a cell's column (X) and row (Y). As a dword, X is the low word.
@@ -265,8 +252,7 @@ pub struct ConsoleScreenBufferInfo {
 const _: () = assert!(core::mem::size_of::<ConsoleScreenBufferInfo>() == 22);
 
 impl ConsoleScreenBufferInfo {
-    /// The structure's bytes as dwords (the last one's high half zero), the form the server
-    /// answers it in.
+    /// The structure's bytes as dwords (the last one's high half zero), as the server answers it.
     pub const fn words(&self) -> [u32; 6] {
         let halves = [
             self.size.x as u16,
@@ -312,14 +298,14 @@ impl ConsoleScreenBufferInfo {
     }
 }
 
-/// The console: its input buffer, the producer that fills it, the input buffer's mode, the line a
-/// line-mode read builds ([`line`]) and the command histories it recalls from, its screen buffers
-/// and its title. Each mode is its buffer's, shared by every handle on that buffer.
+/// The console: its input buffer, the producer filling it, the input mode, the line a line-mode
+/// read builds ([`line`]) and the command histories it recalls from, its screen buffers and its
+/// title. Each mode is its buffer's, shared by every handle on it.
 ///
-/// The console has its own screen buffer, and those CreateConsoleScreenBuffer makes beside it
-/// ([`MadeBuffers`]); one of them is active: the one the screen shows, CONOUT$ opens and a line
-/// read echoes to. The active one is always in [`Console::screen`]: SetConsoleActiveScreenBuffer
-/// exchanges buffers' places, so whoever shows the screen looks at that field alone.
+/// Of the console's own screen buffer and those CreateConsoleScreenBuffer makes ([`MadeBuffers`]),
+/// one is active: the one the screen shows, CONOUT$ opens and a line read echoes to. It is always
+/// in [`Console::screen`]: SetConsoleActiveScreenBuffer exchanges buffers' places, so whoever
+/// shows the screen looks at that field alone.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Console {
     /// The active screen buffer.
@@ -331,25 +317,24 @@ pub struct Console {
     pub producer: Producer,
     input_mode: u32,
     line: Line,
-    /// Whether a line-mode read waits for its line: its last ask was answered STATUS_PENDING.
+    /// Whether a line-mode read waits for its line (its last ask answered STATUS_PENDING).
     line_read_waiting: bool,
-    /// Whether a control key ended the line-mode read that waited: its next ask is answered
-    /// STATUS_ALERTED.
+    /// Whether a control key ended the waiting line-mode read (its next ask answered
+    /// STATUS_ALERTED).
     line_read_aborted: bool,
     /// The programs' command histories, by program name.
     pub histories: Histories,
     title: [u16; TITLE_UNITS],
     title_length: usize,
-    /// Whether the standard handles stand for a file: their writes reach the serial line alone,
-    /// never the screen (see [`Console::redirect`]).
+    /// Whether the standard handles stand for a file, their writes reaching the serial line alone
+    /// ([`Console::redirect`]).
     redirected: bool,
 }
 
 impl Console {
-    /// A fresh console: the default modes, a blank screen buffer, an empty input buffer and an
-    /// empty title, until its first program names it ([`Console::name`]). Its screen buffers make
-    /// it large: it is evaluated where it is kept, at compile time (the kernel's server is a
-    /// static), never on a kernel stack.
+    /// A fresh console: the default modes, a blank screen buffer, empty input and an empty title
+    /// until its first program names it ([`Console::name`]). Too large for a kernel stack, it is
+    /// evaluated at compile time, where it is kept (the kernel's server is a static).
     #[allow(clippy::large_unopt_stack_frames)]
     pub const fn new() -> Self {
         Console {
@@ -368,18 +353,16 @@ impl Console {
         }
     }
 
-    /// Make the standard handles stand for a file, as a capture's command line redirects a
-    /// program's standard output and error (`>> output.txt 2>&1`): what they write reaches the
-    /// serial line, the file's stand-in, and leaves the screen buffer as it was — its cursor
-    /// included. The screen buffer then holds what the program writes to it by name (CONOUT$), and
-    /// a line read's echo, as the real machine's console holds them during its capture.
+    /// Make the standard handles stand for a file, as a capture's `>> output.txt 2>&1` does: their
+    /// writes reach the serial line, the file's stand-in, and leave the screen buffer (its cursor
+    /// too) as it was. The screen buffer then holds what the program writes by name (CONOUT$) and
+    /// a line read's echo, as the real machine's console does during its capture.
     pub fn redirect(&mut self) {
         self.redirected = true;
     }
 
-    /// The input buffer's mode, as GetConsoleMode reads it: a mode holding the insert or the
-    /// quick-edit bit reads with the extended-flags bit too (Windows 2000's capture: 0x20 set reads
-    /// back 0xA0).
+    /// The input mode as GetConsoleMode reads it: the insert or quick-edit bit reads with the
+    /// extended-flags bit too (Windows 2000's capture: 0x20 set reads back 0xA0).
     pub fn input_mode(&self) -> u32 {
         let mode = self.input_mode;
         if mode & INSERT_AND_QUICK_EDIT != 0 {
@@ -394,18 +377,17 @@ impl Console {
         &self.line
     }
 
-    /// Whether input waits for a reader: what the console's input-wait event shows. A line-mode
-    /// read a control key ended counts: its waiter must ask again, to be answered.
+    /// Whether input waits for a reader, as the input-wait event shows. A line-mode read a control
+    /// key ended counts: its waiter must ask again to be answered.
     pub fn input_waiting(&self) -> bool {
         self.input.count() != 0 || self.line_read_aborted
     }
 
     /// Take one keyboard byte: each record the producer completes is appended to the input buffer,
-    /// and `appended` hears what became of it with the record as it now stands (a kept record as
-    /// the input buffer holds it, its repeat count included; any other as the producer made it).
-    /// The answer is the control event the byte's key raised, if it raised one (see the module
-    /// notes): CTRL_C_EVENT for Ctrl+C's keydown the input mode left to the console,
-    /// CTRL_BREAK_EVENT for the Break key's keydown.
+    /// and `appended` hears the outcome and the record as it now stands (a kept one as the buffer
+    /// holds it, repeat count included; any other as the producer made it). The answer is the
+    /// control event the key raised, if any (see the module notes): CTRL_C_EVENT for a Ctrl+C
+    /// keydown the input mode leaves to the console, CTRL_BREAK_EVENT for a Break keydown.
     pub fn key_byte(
         &mut self,
         byte: u8,
@@ -437,11 +419,10 @@ impl Console {
         raised
     }
 
-    /// A control key's work on the line-mode read that waits for its line, if one does: the read
-    /// ends, its next ask answered STATUS_ALERTED, and the line it was building is dropped (what it
-    /// echoed stays on the screen). The records that arrived since its last ask go with it: Windows
-    /// 2000's waiting read takes each key as it arrives, before the next (a Ctrl key's keydown
-    /// before the C its control key raises), where F2K's takes them at its next ask.
+    /// A control key's work on a waiting line-mode read: it ends, its next ask answered
+    /// STATUS_ALERTED, its line dropped (its echo stays). The records since its last ask go too:
+    /// Windows 2000's waiting read takes each key as it arrives (a Ctrl keydown before the C that
+    /// raises the event), where F2K's takes them at its next ask.
     fn end_line_read(&mut self) {
         if core::mem::take(&mut self.line_read_waiting) {
             self.line_read_aborted = true;
@@ -455,10 +436,9 @@ impl Console {
         &self.title[..self.title_length]
     }
 
-    /// The title a new console takes from the program it is made for: the program's image path,
-    /// as Windows 2000's CreateProcess names a new console when STARTUPINFO gives no title (MSDN,
-    /// STARTUPINFO's lpTitle). `path` is in the console's code page; a longer one keeps its first
-    /// characters.
+    /// Name a new console after its program's image path, as Windows 2000's CreateProcess does
+    /// when STARTUPINFO gives no lpTitle (MSDN). `path` is in the console's code page; a longer one
+    /// keeps its first characters.
     pub fn name(&mut self, path: &[u8]) {
         let length = path.len().min(TITLE_UNITS);
         for (unit, &byte) in self.title.iter_mut().zip(&path[..length]) {
@@ -467,13 +447,12 @@ impl Console {
         self.title_length = length;
     }
 
-    /// Make the console over again, in place (it is too large to be made anywhere else and
-    /// moved), for the program a new console is made for, as Windows 2000's console server makes
-    /// one (AllocConsole, CreateProcess's CREATE_NEW_CONSOLE): its screen buffer `width` x
-    /// `height` cells (the default size for one that does not fit: see [`ScreenBuffer::reset`])
-    /// blank in `attribute`, the attribute written cells take; the default modes; empty input,
-    /// line and histories; the title `title`'s first [`TITLE_UNITS`] characters. Its standard
-    /// handles' writes reach the screen (see [`Console::redirect`]).
+    /// Make the console over in place (too large to be made elsewhere and moved), as Windows
+    /// 2000's console server makes a new one (AllocConsole, CREATE_NEW_CONSOLE): its screen buffer
+    /// `width` x `height` cells (the default size for one that does not fit:
+    /// [`ScreenBuffer::reset`]) blank in `attribute`, which written cells take; the default modes;
+    /// empty input, line and histories; `title`'s first [`TITLE_UNITS`] characters; standard
+    /// handles writing to the screen (see [`Console::redirect`]).
     pub fn make_fresh(&mut self, title: &[u16], width: usize, height: usize, attribute: u16) {
         self.screen.reset(width, height, attribute);
         self.input.flush();
@@ -491,14 +470,12 @@ impl Console {
         self.made.forget_all();
     }
 
-    /// What GetConsoleScreenBufferInfo reports of the active screen buffer (see
-    /// [`buffer_info`]).
+    /// [`buffer_info`] of the active screen buffer.
     pub fn screen_buffer_info(&self) -> ConsoleScreenBufferInfo {
         buffer_info(&self.screen)
     }
 
-    /// The screen buffer `id` names (see [`Handles::buffer`]): the console's own, or a made one
-    /// still there; none for a made one gone.
+    /// The screen buffer `id` names ([`Handles::buffer`]); none for a made one gone.
     pub fn buffer(&mut self, id: u8) -> Option<&mut ScreenBuffer> {
         let slot = self.made.slot(id)?;
         Some(if slot == self.made.active {
@@ -517,10 +494,9 @@ impl Console {
             .map_or(OWN_BUFFER, |slot| self.made.id(slot))
     }
 
-    /// Make a screen buffer beside the console's own, as CreateConsoleScreenBuffer makes one
-    /// (see [`ScreenBuffer::remake`]: the window's size, the active buffer's attribute): its id,
-    /// no handle counted on it yet ([`Console::reference`] counts the first);
-    /// STATUS_NO_MEMORY when [`MADE_BUFFERS`] are made already.
+    /// Make a screen buffer as CreateConsoleScreenBuffer does ([`ScreenBuffer::remake`]: the
+    /// window's size, the active buffer's attribute): its id, no handle counted yet
+    /// ([`Console::reference`] counts the first); STATUS_NO_MEMORY when [`MADE_BUFFERS`] exist.
     pub fn make_buffer(&mut self) -> Result<u8, u32> {
         let slot = self
             .made
@@ -549,8 +525,8 @@ impl Console {
         }
     }
 
-    /// One handle fewer on screen buffer `id`: a made one goes with its last counted handle,
-    /// unless it is active (it goes when another is made active then).
+    /// One handle fewer on screen buffer `id`: a made one goes with its last counted handle, or,
+    /// if active, when another is made active.
     pub fn release(&mut self, id: u8) {
         if let Some(Some(slot)) = self.made.slot(id) {
             if let Some(made) = &mut self.made.live[slot] {
@@ -560,9 +536,8 @@ impl Console {
         }
     }
 
-    /// Make screen buffer `id` the active one: the screen shows it whole from then on, CONOUT$
-    /// opens it. False, nothing changed, for a made one gone. The made buffer it replaces goes
-    /// when no counted handle is left on it.
+    /// Make screen buffer `id` active: the screen shows it whole, CONOUT$ opens it. False, nothing
+    /// changed, for a made one gone. The made buffer it replaces goes if no counted handle is left.
     pub fn set_active_buffer(&mut self, id: u8) -> bool {
         let Some(target) = self.made.slot(id) else {
             return false;
@@ -587,23 +562,20 @@ impl Console {
 /// The id of the console's own screen buffer (see [`Handles::buffer`]).
 pub const OWN_BUFFER: u8 = 0;
 
-/// The most screen buffers CreateConsoleScreenBuffer keeps at once beside the console's own.
-/// Each is a whole grid in the console's state, so F2K keeps few, where Windows 2000's console
-/// makes them while memory lasts.
+/// The most screen buffers CreateConsoleScreenBuffer keeps at once. Each is a whole grid in the
+/// console's state, so F2K keeps few, where Windows 2000's console makes them while memory lasts.
 pub const MADE_BUFFERS: usize = 2;
 
-/// A made screen buffer's record: its id, and the handles on it the server counted (those it
-/// opened, duplicated and closed; not a child's inherited copies, nor a process's handles left
-/// open at its end).
+/// A made screen buffer's id, and the handles on it the server counted (opened, duplicated and
+/// closed; not a child's inherited copies, nor those a process leaves open at its end).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Made {
     id: u8,
     handles: u32,
 }
 
-/// The screen buffers made beside the console's own, a slot each. A slot's place holds its buffer
-/// while it is inactive; while it is active (in [`Console::screen`]), its place holds the console's
-/// own.
+/// The made screen buffers, a slot each. A slot's place holds its buffer while inactive, and the
+/// console's own while its buffer is active (in [`Console::screen`]).
 #[derive(Debug, PartialEq, Eq)]
 struct MadeBuffers {
     parked: [ScreenBuffer; MADE_BUFFERS],
@@ -611,8 +583,8 @@ struct MadeBuffers {
     live: [Option<Made>; MADE_BUFFERS],
     /// The active made buffer's slot; none while the console's own is active.
     active: Option<usize>,
-    /// The id the next made buffer takes: a made buffer gone leaves its id unused for a while,
-    /// so a handle left on it names nothing rather than its slot's next buffer.
+    /// The next made buffer's id: a gone buffer's id stays unused a while, so a handle left on it
+    /// names nothing rather than its slot's next buffer.
     next_id: u8,
 }
 
@@ -626,8 +598,8 @@ impl MadeBuffers {
         }
     }
 
-    /// Where buffer `id` is kept: none inside for the console's own, its slot for a made one;
-    /// none at all for a made one gone.
+    /// Where buffer `id` is kept: `Some(None)` for the console's own, its slot for a made one; none
+    /// for a made one gone.
     fn slot(&self, id: u8) -> Option<Option<usize>> {
         if id == OWN_BUFFER {
             return Some(None);
@@ -638,8 +610,8 @@ impl MadeBuffers {
             .map(Some)
     }
 
-    /// Every made buffer gone, the console's own active: a console made over. Their grids stay as
-    /// they were, each blanked when its slot is made again.
+    /// Every made buffer gone, the console's own active: a console made over. The grids are left
+    /// as they are, each blanked when its slot is made again.
     fn forget_all(&mut self) {
         self.live = [None; MADE_BUFFERS];
         self.active = None;
@@ -658,9 +630,9 @@ impl MadeBuffers {
     }
 }
 
-/// What GetConsoleScreenBufferInfo reports of `screen`: its size, the cursor, the attribute
-/// written cells take, the window onto the buffer, and the largest window: the buffer's width by
-/// the rows the screen shows, or its own rows when fewer.
+/// GetConsoleScreenBufferInfo of `screen`: its size, the cursor, the attribute written cells take,
+/// the window, and the largest window (the buffer's width by the rows the screen shows, or by its
+/// own rows when fewer).
 pub fn buffer_info(screen: &ScreenBuffer) -> ConsoleScreenBufferInfo {
     let (row, column) = screen.cursor();
     let window = screen.window();
@@ -695,8 +667,7 @@ impl Default for Console {
     }
 }
 
-/// SetHandleInformation's flag a console handle carries: whether a child process created with
-/// inheritance inherits it.
+/// SetHandleInformation's one flag a console handle carries: whether a child inherits it.
 pub const HANDLE_FLAG_INHERIT: u32 = 1;
 
 /// DuplicateHandle's options and the access a console handle carries.
@@ -704,8 +675,7 @@ const DUPLICATE_CLOSE_SOURCE: u32 = 1;
 const DUPLICATE_SAME_ACCESS: u32 = 2;
 use crate::nt::access::{GENERIC_READ, GENERIC_WRITE};
 
-/// CreateConsoleScreenBuffer's one kind of buffer F2K makes (CONSOLE_GRAPHICS_BUFFER's bitmaps
-/// it does not).
+/// The one kind of buffer CreateConsoleScreenBuffer makes in F2K (no CONSOLE_GRAPHICS_BUFFER).
 pub const CONSOLE_TEXTMODE_BUFFER: u32 = 1;
 
 /// What a console handle names: the console's input buffer or its screen buffer.
@@ -720,15 +690,14 @@ pub const STANDARD_HANDLES: [u32; 3] = [3, 7, 0xB];
 
 /// A process's console handles: 32 slots, handle (index << 2) | 3 for slot `index`.
 ///
-/// The handles a process starts with, and their duplicates, are its standard output: what they
-/// write reaches the serial line too ([`Client::show`]'s `logged`), the stand-in for the file the
-/// real machine's capture redirects standard output to. A screen buffer opened by name (CONOUT$)
-/// shows on the screen alone, as on the real machine, where the capture leaves CONOUT$ on the
-/// console.
+/// The handles a process starts with, and their duplicates, are its standard output: their writes
+/// reach the serial line too ([`Client::show`]'s `logged`), the stand-in for the file the real
+/// machine's capture redirects to. CONOUT$ opened by name shows on the screen alone, as on the
+/// real machine.
 ///
-/// Each handle carries its inheritance, as a kernel handle does: a child process created with
-/// inheritance takes the inheritable ones, at their values ([`Handles::inherited`]). An output
-/// handle names one screen buffer of the console's ([`Handles::buffer`]).
+/// Each handle carries its inheritance, as a kernel handle does: a child created with inheritance
+/// takes the inheritable ones at their values ([`Handles::inherited`]). An output handle names one
+/// of the console's screen buffers ([`Handles::buffer`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handles {
     /// The open slots.
@@ -755,9 +724,8 @@ impl Handles {
         }
     }
 
-    /// A fresh process's: stdin on the input buffer, stdout and stderr on the screen buffer, opened
-    /// in that order, inheritable (a console's standard handles reach the children that inherit,
-    /// as a command interpreter's children share its console's).
+    /// A fresh process's: stdin on the input buffer, stdout and stderr on the screen buffer, in
+    /// that order, inheritable (a command interpreter's children share its console's).
     pub const fn standard() -> Self {
         let mut handles = Self::empty();
         let kinds = [Kind::Input, Kind::Output, Kind::Output];
@@ -773,15 +741,14 @@ impl Handles {
         handles
     }
 
-    /// The same handles, none of them standard: a console's own besides the boot's, whose writes
-    /// the serial line does not carry (see [`Handles`]).
+    /// The same handles, none standard: a console's other than the boot's, whose writes the serial
+    /// line does not carry (see [`Handles`]).
     pub const fn unlogged(self) -> Self {
         Handles { logged: 0, ..self }
     }
 
-    /// Open a handle on `kind`'s buffer in the lowest free slot, inheritable as `inherit` says
-    /// (an output handle on the console's own screen buffer); STATUS_NO_MEMORY when every slot is
-    /// taken.
+    /// Open a handle on `kind`'s buffer (the console's own screen buffer for output) in the lowest
+    /// free slot, inheritable as `inherit` says; STATUS_NO_MEMORY when every slot is taken.
     pub const fn open(&mut self, kind: Kind, inherit: bool) -> Result<u32, u32> {
         self.open_on(kind, OWN_BUFFER, inherit)
     }
@@ -821,8 +788,8 @@ impl Handles {
         }
     }
 
-    /// The screen buffer an open output handle names: [`OWN_BUFFER`], or the id of one
-    /// CreateConsoleScreenBuffer made; none for any other value.
+    /// The screen buffer an open output handle names: [`OWN_BUFFER`] or a made one's id; none for
+    /// any other value.
     pub fn buffer(&self, handle: u32) -> Option<u8> {
         match self.kind(handle)? {
             Kind::Output => Some(self.buffers[(handle >> 2) as usize]),
@@ -865,8 +832,8 @@ impl Handles {
         Ok(())
     }
 
-    /// What a child process created with inheritance takes: the inheritable handles, each at its
-    /// own value, naming what it names, a standard one still standard; the others are not there.
+    /// What a child created with inheritance takes: the inheritable handles alone, each at its
+    /// value, naming what it names, a standard one still standard.
     pub fn inherited(&self) -> Handles {
         let taken = self.inheritable & self.open;
         let mut buffers = [OWN_BUFFER; 32];
@@ -885,9 +852,8 @@ impl Handles {
     }
 
     /// A new handle on what `handle` names, in the lowest free slot, inheritable as `inherit` says
-    /// (the source closed for DUPLICATE_CLOSE_SOURCE). A console handle carries read and write
-    /// access at most: anything else asked for (without DUPLICATE_SAME_ACCESS) is
-    /// STATUS_INVALID_PARAMETER; a full table STATUS_NO_MEMORY.
+    /// (the source closed for DUPLICATE_CLOSE_SOURCE). Access beyond read and write (without
+    /// DUPLICATE_SAME_ACCESS) is STATUS_INVALID_PARAMETER; a full table STATUS_NO_MEMORY.
     pub fn duplicate(
         &mut self,
         handle: u32,
@@ -913,11 +879,10 @@ impl Handles {
 
 /// The calling client, as the server reaches it: the bytes it shows, and its memory.
 pub trait Client {
-    /// Show `count` bytes of the client's memory at `buffer` on `screen` (none: a redirected
-    /// standard handle's write, see [`Console::redirect`]), each piece read handed to
-    /// [`ScreenBuffer::render`] in order, and, `logged`, to the serial line before it (a standard
-    /// handle's write: see [`Handles`]); the status that refuses them (an address the client
-    /// cannot name, a buffer that cannot be read: what was read before it shown).
+    /// Show `count` bytes of the client's memory at `buffer` on `screen` (none for a redirected
+    /// standard handle's write, [`Console::redirect`]), each piece handed to
+    /// [`ScreenBuffer::render`] in order, and, `logged` (a standard handle's: [`Handles`]), to the
+    /// serial line before it; the status refusing them (what was read before it shown).
     fn show(
         &mut self,
         screen: Option<&mut ScreenBuffer>,
@@ -925,8 +890,8 @@ pub trait Client {
         count: usize,
         logged: bool,
     ) -> Result<(), u32>;
-    /// Show `bytes` the server made (a Unicode write's, a read's echo, in the console's code page)
-    /// on `screen`, as [`Client::show`] shows the client's own.
+    /// Show `bytes` the server made (a Unicode write's, a read's echo; in the console's code page)
+    /// as [`Client::show`] shows the client's.
     fn print(&mut self, screen: Option<&mut ScreenBuffer>, bytes: &[u8], _logged: bool) {
         if let Some(screen) = screen {
             screen.render(bytes);
@@ -936,35 +901,33 @@ pub trait Client {
     fn read(&mut self, buffer: usize, into: &mut [u8]) -> Result<(), u32>;
     /// Write `bytes` to the client's memory at `buffer`; the status that refuses it.
     fn write(&mut self, buffer: usize, bytes: &[u8]) -> Result<(), u32>;
-    /// The client process's handle to the console's input-wait event (made or opened for it); the
-    /// status that refuses one.
+    /// The client's handle to the console's input-wait event (made or opened for it); the status
+    /// that refuses one.
     fn input_wait_handle(&mut self) -> Result<u32, u32>;
-    /// Connect the client process to the console's control events: `routine`, the routine a
-    /// thread of the process starts at for each control event it receives, the event its
-    /// argument (kernel32's CtrlRoutine). The status that refuses it.
+    /// Connect the client to the console's control events: for each, a thread of the process
+    /// starts at `routine` (kernel32's CtrlRoutine), the event its argument. The status refusing
+    /// it.
     fn connect_ctrl(&mut self, _routine: usize) -> Result<(), u32> {
         Ok(())
     }
-    /// Raise control event `event` for the console's processes in process group `group` (every
-    /// one for group 0): STATUS_INVALID_PARAMETER, nothing raised, when no process of the console
-    /// is in the group.
+    /// Raise `event` for the console's processes in process group `group` (all for group 0):
+    /// STATUS_INVALID_PARAMETER, nothing raised, when none is in the group.
     fn generate_ctrl_event(&mut self, _event: u32, _group: u32) -> Result<(), u32> {
         Ok(())
     }
 
-    /// The client process's program name, in the console's code page: the key of the command
-    /// history its line-mode reads recall from, as Windows 2000's console keys a history buffer
-    /// by the program name the process gives when it connects. Empty when the client has none.
+    /// The client's program name, in the console's code page: the key of the command history its
+    /// line-mode reads recall from, as Windows 2000's console keys one by the name a process gives
+    /// when it connects. Empty when the client has none.
     fn program(&self) -> &[u8] {
         &[]
     }
 }
 
-/// Serve one API call over the console and a process's handles: the message's data (the words
-/// after the header, `length` bytes of them the call's) decoded as the message of the API `number`
-/// names, answered, and written back as the server left it; the status, the message's ReturnValue.
-/// A number no API has is STATUS_ILLEGAL_FUNCTION, a length short of its API's message
-/// STATUS_INVALID_PARAMETER.
+/// Serve one API call over the console and a process's handles: the data after the header
+/// (`length` bytes of it the call's) decoded as API `number`'s message, answered, and written back
+/// as left; the status, the message's ReturnValue. An unknown number is STATUS_ILLEGAL_FUNCTION, a
+/// length short of its message STATUS_INVALID_PARAMETER.
 pub fn serve<W: Word>(
     console: &mut Console,
     handles: &mut Handles,
@@ -1014,8 +977,8 @@ pub fn serve<W: Word>(
         Api::GenerateCtrlEvent => message.serve(&mut call, Call::generate_ctrl_event),
         Api::CreateScreenBuffer => message.serve(&mut call, Call::create_screen_buffer),
         Api::SetActiveScreenBuffer => message.serve(&mut call, Call::set_active_screen_buffer),
-        // The server's own, over its consoles and the processes attached to them, not one
-        // console's rules: the kernel serves them before a console is looked at.
+        // The server's own, over its consoles and their processes: the kernel serves them before
+        // a console is looked at.
         Api::AllocConsole | Api::FreeConsole | Api::GetConsoleWindow => {
             Err(STATUS_ILLEGAL_FUNCTION)
         }
@@ -1033,10 +996,9 @@ struct Exchange<'a, W> {
 }
 
 impl<W: Word> Exchange<'_, W> {
-    /// The message decoded from the data, served by `serve` for `call`, and written back as it
-    /// was left (on a refusal too: a read refused STATUS_PENDING answers its count of 0);
-    /// STATUS_INVALID_PARAMETER, nothing served, when the call's data is shorter than the
-    /// message.
+    /// The message decoded from the data, served by `serve` for `call` and written back as left
+    /// (on a refusal too: a read refused STATUS_PENDING answers its count of 0);
+    /// STATUS_INVALID_PARAMETER, nothing served, when the data is shorter than the message.
     fn serve<C, M: Message<Word = W>>(
         self,
         call: &mut C,
@@ -1060,9 +1022,8 @@ fn oem_byte(unit: u16) -> u8 {
     codepage::encode_unit(CodePage::Oem, unit, true).unwrap_or(b'?')
 }
 
-/// A Unicode write: `count` UTF-16 units of the client's memory at `buffer`, read a piece at a
-/// time, each unit shown as the console's code page holds it; the status that refuses the client's
-/// memory, what was read before it shown.
+/// A Unicode write: `count` UTF-16 units at `buffer`, read a piece at a time, each shown as its
+/// code-page byte; the status refusing the client's memory, what was read before it shown.
 fn show_unicode(
     mut screen: Option<&mut ScreenBuffer>,
     client: &mut impl Client,
@@ -1086,8 +1047,8 @@ fn show_unicode(
     Ok(())
 }
 
-/// Characters to the client's buffer at `buffer`: UTF-16 units, or (not `unicode`) each one's
-/// byte in the console's code page; written a piece at a time.
+/// Characters to the client's `buffer`, a piece at a time: UTF-16 units, or (not `unicode`)
+/// code-page bytes.
 fn put_text(
     client: &mut impl Client,
     buffer: usize,
@@ -1113,8 +1074,8 @@ fn put_text(
     Ok(())
 }
 
-/// Characters from the client's buffer at `buffer`, `count` of them (UTF-16 units, or bytes in the
-/// console's code page), into `into`: at most its room, the rest not read.
+/// `count` characters (UTF-16 units, or code-page bytes) from the client's `buffer` into `into`,
+/// as many as it has room for.
 fn get_text(
     client: &mut impl Client,
     buffer: usize,
@@ -1145,11 +1106,10 @@ fn get_text(
     Ok(count)
 }
 
-/// The Enter's echo of a line-mode read's line: the line shown once more from its first cell, as
-/// the edits left it, then CR LF, in one write, always on the screen. Through the client, so a
-/// read on a standard handle shows the line entered on the serial line too (what was typed shows
-/// in the boot's log) — unless the console is redirected: a capture's file never holds the echo.
-/// The edits before it reach the screen alone ([`Line::key`]).
+/// The Enter's echo of a line-mode read's line: the line as edited, shown again from its first
+/// cell, then CR LF, in one write to the screen. Through the client, so a read on a standard
+/// handle logs the line on the serial line too, unless the console is redirected (a capture's file
+/// never holds the echo). The edits before it reach the screen alone ([`Line::key`]).
 fn echo(console: &mut Console, client: &mut impl Client, logged: bool) {
     let logged = logged && !console.redirected;
     let Console { screen, line, .. } = console;
@@ -1158,13 +1118,11 @@ fn echo(console: &mut Console, client: &mut impl Client, logged: bool) {
     });
 }
 
-/// A line-mode read's work: the line built from the input buffer's key records — each keydown as
-/// many times as it repeats, edited as [`line`] has it, the records that are no keydown dropped —
-/// up to and including the Enter's keydown, which ends the line with CR LF (the records after it
-/// stay). Echoed and recorded into the program's command history when the mode asks for echo.
-/// Then up to `count` characters of the line to the client, the rest kept for the next read;
-/// STATUS_PENDING while the line has no Enter yet (what was typed kept in the line, which the
-/// next read goes on with).
+/// A line-mode read: the line built from the input buffer's keydowns (each as often as it
+/// repeats, edited as [`line`] has it, other records dropped) up to the Enter's, which ends it
+/// with CR LF (the records after it stay); echoed and recorded in the program's history when the
+/// mode echoes. Then up to `count` characters to the client, the rest kept for the next read;
+/// STATUS_PENDING while the line has no Enter (what was typed kept for the next read).
 fn read_line(
     console: &mut Console,
     client: &mut impl Client,
@@ -1216,12 +1174,11 @@ const CELL_PIECE: usize = 128;
 /// The most characters a raw read answers at once.
 const RAW_UNITS: usize = 128;
 
-/// A raw read's work (no line input): the first keydown carrying a character, the records before
-/// it dropped; STATUS_PENDING (every record dropped) when there is none. With room for more, the
-/// characters of the keydowns after it, the records between dropped, until the input buffer is
-/// empty or the room is used. What Windows 2000's console answers, as its capture shows (xyz and
-/// Enter queued: 4 characters, x, a NUL, y, z): the first character, a NUL, then the following
-/// ones, the count the first and the following ones — the last following one past the count.
+/// A raw read (no line input): the first keydown carrying a character, the records before it
+/// dropped; STATUS_PENDING (every record dropped) when there is none. With room, the following
+/// keydowns' characters, other records dropped, until the input buffer is empty or the room used.
+/// As Windows 2000's capture shows (xyz and Enter queued: 4 characters, x, a NUL, y, z): the first
+/// character, a NUL, the following ones; the count leaves out the NUL, so the last one is past it.
 fn read_raw(
     console: &mut Console,
     client: &mut impl Client,
@@ -1268,8 +1225,8 @@ fn read_raw(
     Ok(answered)
 }
 
-/// One call being served: the console, the calling process's handles, and the client. Each API's
-/// work is a method over its message, the fields it answers written in place.
+/// One call being served: the console, the caller's handles, and the client. Each API is a method
+/// over its message, answering in place.
 struct Call<'a, C> {
     console: &'a mut Console,
     handles: &'a mut Handles,
@@ -1284,8 +1241,8 @@ impl<C: Client> Call<'_, C> {
             .ok_or(STATUS_INVALID_HANDLE)
     }
 
-    /// The screen buffer the handle names; STATUS_INVALID_HANDLE when it names none (an input
-    /// handle, a made buffer gone).
+    /// The screen buffer the handle names; STATUS_INVALID_HANDLE for none (an input handle, a made
+    /// buffer gone).
     fn screen(&mut self, handle: impl Word) -> Result<&mut ScreenBuffer, u32> {
         let id = self
             .handles
@@ -1430,8 +1387,8 @@ impl<C: Client> Call<'_, C> {
         self.copy_input(&mut message.0, true)
     }
 
-    /// PeekConsoleInput's work, and ReadConsoleInput's (`remove`: the records copied taken out of
-    /// the input buffer, STATUS_PENDING while it is empty).
+    /// PeekConsoleInput, and ReadConsoleInput (`remove`: the records copied are taken out,
+    /// STATUS_PENDING while the buffer is empty).
     fn copy_input<W: Word>(
         &mut self,
         message: &mut api::InputRecords<W>,
@@ -1444,8 +1401,7 @@ impl<C: Client> Call<'_, C> {
             message.count = W::default();
             return Err(STATUS_PENDING);
         }
-        // Every record is copied before any is removed: a buffer that refuses one leaves the
-        // input buffer as it was.
+        // Copied before any is removed: a buffer refusing one leaves the input buffer as it was.
         let copied = message.length.get().min(input.count());
         for index in 0..copied {
             let Some(record) = input.get(index) else {
@@ -1648,9 +1604,8 @@ impl<C: Client> Call<'_, C> {
             oem_byte(char_info as u16)
         } else {
             // An A call's character goes through the code page twice, as Windows 2000's capture
-            // shows (0x82, e-acute, fills with 0xE9, theta): once into its UTF-16 unit, then that
-            // unit's low byte (the CHAR_INFO's AsciiChar over its UnicodeChar) as a character of
-            // the code page again.
+            // shows (0x82, e-acute, fills with 0xE9, theta): into its UTF-16 unit, then that unit's
+            // low byte (AsciiChar over UnicodeChar) as a code-page character again.
             codepage::decode_byte(CodePage::Oem, char_info as u8) as u8
         };
         let fill = Cell {
@@ -1668,9 +1623,9 @@ impl<C: Client> Call<'_, C> {
         Ok(())
     }
 
-    /// The characters from `origin`, a piece at a time: UTF-16 units, or, not `unicode`, the
-    /// cells' own bytes of the console's code page. A start outside the buffer reads nothing and
-    /// succeeds, as does a count of 0 (Windows 2000's capture).
+    /// The characters from `origin`, a piece at a time: UTF-16 units, or (not `unicode`) the
+    /// cells' code-page bytes. A start outside the buffer, or a count of 0, reads nothing and
+    /// succeeds (Windows 2000's capture).
     fn read_output_character<W: Word>(
         &mut self,
         message: &mut api::ReadOutputCharacter<W>,
@@ -1728,10 +1683,9 @@ impl<C: Client> Call<'_, C> {
         Ok(())
     }
 
-    /// GetConsoleTitleW: as much of the title as fits with its terminator, the characters copied
-    /// the answer; GetConsoleTitleA: the whole title and its terminator, or nothing at all (0)
-    /// when they do not fit. An empty title, or a buffer of no characters, is 0 with nothing
-    /// written — Windows 2000's console capture.
+    /// GetConsoleTitleW: as much of the title as fits with its terminator, answering the count
+    /// copied; GetConsoleTitleA: the whole title and terminator, or nothing (0) when they do not
+    /// fit. An empty title, or an empty buffer, is 0, nothing written (Windows 2000's capture).
     fn get_title<W: Word>(&mut self, message: &mut api::GetTitle<W>) -> Result<(), u32> {
         let (buffer, size) = (message.buffer.get(), message.size.get());
         let unicode = message.unicode.is_set();
@@ -1767,7 +1721,7 @@ impl<C: Client> Call<'_, C> {
             .generate_ctrl_event(message.event.dword(), message.group.dword())
     }
 
-    /// CreateConsoleScreenBuffer: CONSOLE_TEXTMODE_BUFFER alone is taken (anything else
+    /// CreateConsoleScreenBuffer: CONSOLE_TEXTMODE_BUFFER alone (anything else
     /// STATUS_INVALID_PARAMETER); the new buffer goes again when no handle can be had on it.
     fn create_screen_buffer<W: Word>(
         &mut self,
@@ -1833,8 +1787,8 @@ mod tests {
     use super::*;
     use crate::testing::wide;
 
-    /// A fresh console on the heap, copied there from a fresh one in the image: its screen
-    /// buffers are too large for a test thread's stack to hold a few of them as values pass.
+    /// A fresh console on the heap, copied from one in the image: a test thread's stack cannot hold
+    /// a few as values pass.
     fn fresh() -> Box<Console> {
         static FRESH: Console = Console::new();
         copied(&FRESH)
@@ -1851,12 +1805,12 @@ mod tests {
         }
     }
 
-    /// The client's memory: `MEMORY` bytes from 0x40_0000. An address at or above 0x8000_0000 is
-    /// refused as the kernel's probe refuses it, 0x1000 as an unmapped page.
     /// The grid's size, as COORD values.
     const W: i16 = WIDTH as i16;
     const H: i16 = HEIGHT as i16;
 
+    /// The client's memory: `MEMORY` bytes from `BASE`. An address at or above 0x8000_0000 is
+    /// refused as the kernel's probe refuses it, 0x1000 as an unmapped page.
     const BASE: usize = 0x40_0000;
     const MEMORY: usize = 0x1000;
 
@@ -1942,8 +1896,7 @@ mod tests {
     }
 
     impl<C: Client> Server<C> {
-        /// The call's answer: its status and data words, the message sent `data` and zeros after
-        /// it, as long as the message area.
+        /// The call's status and data words, sent `data` then zeros, the whole message area long.
         fn call(&mut self, api: impl Into<u32>, data: &[usize]) -> (u32, [usize; DATA_WORDS]) {
             let mut words = [0; DATA_WORDS];
             words[..data.len()].copy_from_slice(data);
@@ -2142,8 +2095,8 @@ mod tests {
     }
 
     /// Each handle carries its inheritance: the standard ones inheritable, an open or a duplicate
-    /// as asked, changed through the server; a child created with inheritance takes the
-    /// inheritable ones alone, at their values, each naming what it names.
+    /// as asked, changed through the server; a child takes the inheritable ones alone, at their
+    /// values, each naming what it names.
     #[test]
     fn handles_carry_their_inheritance() {
         let mut server = Server::new();
@@ -2488,10 +2441,10 @@ mod tests {
         assert_eq!(server.console.screen.cell(0, 1).attribute, 0x8F1F);
     }
 
-    /// Reading the screen back, as Windows 2000's capture shows it: `count` cells on across the
-    /// row's end, as far as the buffer's end, the count read; nothing (and success) from a start
-    /// outside the buffer or for a count of 0, the client's memory past the count untouched; the
-    /// characters as UTF-16 units or the code page's bytes, the attributes as words.
+    /// Reading the screen back, as Windows 2000's capture shows: `count` cells across rows' ends,
+    /// up to the buffer's end, the count read; nothing (and success) from a start outside the
+    /// buffer or for a count of 0; memory past the count untouched; characters as UTF-16 units or
+    /// code-page bytes, attributes as words.
     #[test]
     fn reads_of_the_screen_buffer() {
         let mut server = Server::new();
@@ -2575,9 +2528,8 @@ mod tests {
         );
     }
 
-    /// A redirected console: the standard handles' writes (A and W, and a duplicate's) reach the
-    /// client's log alone, the screen buffer and its cursor as they were; a handle opened by name
-    /// (CONOUT$) still writes to the screen.
+    /// A redirected console: the standard handles' writes (A, W, a duplicate's) reach the client's
+    /// log alone, the screen buffer and cursor untouched; CONOUT$ still writes to the screen.
     #[test]
     fn redirected_standard_handles_leave_the_screen_alone() {
         let mut server = Server::new();
@@ -2727,8 +2679,8 @@ mod tests {
             self.poke(at, &bytes);
         }
 
-        /// GET_TITLE into a buffer of `size` characters at BASE + 0x800 filled with '#' first: the
-        /// answer, and the buffer's first `size` + 2 characters' bytes.
+        /// GET_TITLE into a '#'-filled buffer of `size` characters at BASE + 0x800: the answer,
+        /// and the bytes of its first `size` + 2 characters.
         fn title(&mut self, size: usize, unicode: bool) -> (usize, Vec<u8>) {
             let width = if unicode { 2 } else { 1 };
             self.poke(0x800, &std::vec![b'#'; (size + 2) * width]);
@@ -2744,9 +2696,9 @@ mod tests {
         }
     }
 
-    /// The title, set and read back as Windows 2000's console capture shows: GetConsoleTitleW
-    /// truncates to the buffer with its terminator; GetConsoleTitleA answers the whole title or
-    /// nothing; an empty title, or a buffer of no characters, is 0 with nothing written.
+    /// The title, set and read back as Windows 2000's capture shows: W truncates to the buffer with
+    /// its terminator; A answers the whole title or nothing; an empty title or buffer is 0, nothing
+    /// written.
     #[test]
     fn the_title_round_trips() {
         let mut server = Server::new();
@@ -2897,8 +2849,8 @@ mod tests {
         assert_eq!(server.console.input.count(), 3);
     }
 
-    /// The count, a peek that leaves the records, a read that takes them, and a flush — on the
-    /// input buffer's handles only.
+    /// The count, a peek that leaves the records, a read that takes them, and a flush, on input
+    /// handles only.
     #[test]
     fn the_input_apis_serve_the_input_buffer() {
         let mut server = Server::new();
@@ -3007,9 +2959,8 @@ mod tests {
     ];
 
     impl Server {
-        /// Queue `text` as typed through WRITE_INPUT (W, or A with `unicode` false): a keydown and
-        /// a keyup per character, as the console fixture's queue makes them; the count
-        /// written.
+        /// Queue `text` through WRITE_INPUT (A when not `unicode`), a keydown and keyup per
+        /// character as the console fixture's queue makes them; the count written.
         fn queue(&mut self, text: &str, unicode: bool) -> usize {
             let mut bytes = Vec::new();
             for character in text.bytes() {
@@ -3086,9 +3037,9 @@ mod tests {
         bytes
     }
 
-    /// Line-mode reads over queued input, echo off, as Windows 2000's console capture shows them:
-    /// a line and its CR LF, the Enter's keyup left; a buffer shorter than the line, the rest on
-    /// the next read before any new input.
+    /// Line-mode reads over queued input, echo off, as Windows 2000's capture shows: a line and its
+    /// CR LF, the Enter's keyup left; a short buffer gets the rest on the next read, before any new
+    /// input.
     #[test]
     fn a_line_mode_read_takes_a_line() {
         for unicode in [true, false] {
@@ -3154,10 +3105,9 @@ mod tests {
         }
     }
 
-    /// The console takes Ctrl+C's keydown for itself while its mode processes input, and the
-    /// Break key always: each raises its control event and leaves no record (the Ctrl key's own
-    /// records, and C's keyup, stay); with the mode not processing input, Ctrl+C is a key like any
-    /// other.
+    /// The console takes Ctrl+C's keydown while its mode processes input, and the Break key
+    /// always: each raises its event and leaves no record (the Ctrl key's records and C's keyup
+    /// stay); unprocessed, Ctrl+C is a key like any other.
     #[test]
     fn control_keys_raise_events_instead_of_records() {
         let mut server = Server::new();
@@ -3187,10 +3137,9 @@ mod tests {
         assert_eq!(vks(&server), [(1, 0x11), (0, 0x11)]);
     }
 
-    /// A control key ends the line-mode read waiting for its line: its next ask is answered
-    /// STATUS_ALERTED with no characters, the line it was building dropped and its echo left on
-    /// the screen as it was, no ^C shown; the input-wait event shows input until then. With no
-    /// read waiting, a control key ends nothing.
+    /// A control key ends a waiting line-mode read: its next ask is answered STATUS_ALERTED with
+    /// no characters, its line dropped and its echo left, no ^C shown; the input-wait event shows
+    /// input until then. With no read waiting, a control key ends nothing.
     #[test]
     fn a_control_key_ends_the_waiting_line_read() {
         // Each key's bytes up to its event's, the Ctrl key's alone before them.
@@ -3231,8 +3180,8 @@ mod tests {
         assert_eq!(server.read(64, true), (0, wide("e\r\n")));
     }
 
-    /// A raw read, as Windows 2000's console capture shows it: the first character, a NUL, then
-    /// the following ones, counted without the last; a one-character read leaves the rest.
+    /// A raw read, as Windows 2000's capture shows: the first character, a NUL, the following ones,
+    /// counted without the last; a one-character read leaves the rest.
     #[test]
     fn a_raw_read_takes_what_was_typed() {
         for unicode in [true, false] {
@@ -3366,10 +3315,10 @@ mod tests {
         server.client.memory[256..256 + data[4]].to_vec()
     }
 
-    /// CreateConsoleScreenBuffer and SetConsoleActiveScreenBuffer, as the newcon capture shows
-    /// them: a made buffer is the window's size, home, in the active buffer's attribute; writes
-    /// to it while inactive stay in it; made active, the screen shows it and CONOUT$ opens it; the
-    /// console's own comes back as it was; a made buffer goes with its last handle.
+    /// CreateConsoleScreenBuffer and SetConsoleActiveScreenBuffer, as the newcon capture shows: a
+    /// made buffer is the window's size, home, in the active attribute; writes to it while inactive
+    /// stay in it; made active, the screen shows it and CONOUT$ opens it; the console's own comes
+    /// back as it was; a made buffer goes with its last handle.
     #[test]
     fn made_screen_buffers_and_the_active_one() {
         let mut server = Server::new();
@@ -3548,9 +3497,9 @@ mod tests {
             .collect()
     }
 
-    /// The line-mode read over the line editor: the keys edit the line; the history is the
-    /// calling program's; the Enter's echo shows the line entered on the serial line when the
-    /// read's handle is a standard one, once, however many reads take the line.
+    /// Line-mode reads through the line editor: keys edit the line; the history is the calling
+    /// program's; on a standard handle the Enter's echo logs the line once, however many reads
+    /// take it.
     #[test]
     fn a_line_mode_read_edits_and_recalls_by_program() {
         let enter = || press(0x0D, 0x1C, 0x0D);
