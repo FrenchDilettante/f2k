@@ -48,15 +48,7 @@ impl Entries {
 
     /// The entries.
     fn as_mut_slice(&mut self) -> &mut [Accel] {
-        // SAFETY: the block holds `count` ACCELs' bytes, zeroed or written as ACCELs, and is the
-        // buffer's alone while the borrow lasts; the heap's blocks are 8-aligned (its granularity),
-        // enough for an ACCEL's words, and any bits make an ACCEL (its fields are integers).
-        unsafe {
-            core::slice::from_raw_parts_mut(
-                self.block.bytes_mut().as_mut_ptr().cast::<Accel>(),
-                self.count,
-            )
-        }
+        &mut self.block.values_mut()[..self.count]
     }
 }
 

@@ -5,7 +5,7 @@
 //! in a buffer of MAX_PATH units, as src/sys.rs hands one.
 
 use crate::output::Error;
-use crate::sys::MAX_PATH;
+use crate::sys::{written, MAX_PATH};
 // ERROR_FILENAME_EXCED_RANGE: a path longer than a buffer of MAX_PATH units holds.
 use crate::winerror::ERROR_FILENAME_EXCED_RANGE;
 use crate::SystemTime;
@@ -115,14 +115,6 @@ unsafe extern "system" {
         attributes: u32,
         template: usize,
     ) -> usize;
-    /// Bytes to a file.
-    fn WriteFile(
-        file: usize,
-        buffer: *const u8,
-        count: u32,
-        written: *mut u32,
-        overlapped: usize,
-    ) -> i32;
     /// A file's written bytes, and its directory entry, sent to the medium.
     fn FlushFileBuffers(file: usize) -> i32;
     /// A file's position moved: the new position's low dword, INVALID_SET_FILE_POINTER on failure.
@@ -185,7 +177,7 @@ pub fn full_path<'a>(path: &[u16], buffer: &'a mut [u16; MAX_PATH]) -> Result<&'
             path.as_ptr(),
             MAX_PATH as u32,
             buffer.as_mut_ptr(),
-            &mut file_part,
+            &raw mut file_part,
         )
     } as usize;
     match length {
@@ -369,7 +361,7 @@ impl Iterator for Find {
         let mut data = FindData::empty();
         // SAFETY: the handle is this search's, open while `self` lives; the call writes a
         // WIN32_FIND_DATAW into `data`.
-        if unsafe { FindNextFileW(self.search, &mut data) } != 0 {
+        if unsafe { FindNextFileW(self.search, &raw mut data) } != 0 {
             self.next = Some(Find::found(&data));
         }
         Some(found)
@@ -393,7 +385,7 @@ pub fn find(pattern: &[u16]) -> Result<Find, Error> {
     let mut data = FindData::empty();
     // SAFETY: the pattern ends with a NUL within `pattern`; the call writes a WIN32_FIND_DATAW
     // into `data`.
-    let search = unsafe { FindFirstFileW(pattern.as_ptr(), &mut data) };
+    let search = unsafe { FindFirstFileW(pattern.as_ptr(), &raw mut data) };
     if search == INVALID_HANDLE_VALUE {
         return Err(last_error());
     }
@@ -408,23 +400,8 @@ pub struct OutputFile(usize);
 
 impl OutputFile {
     /// All of `bytes` written at the file's position.
-    pub fn write(&self, mut bytes: &[u8]) -> Result<(), Error> {
-        while !bytes.is_empty() {
-            let mut written = 0u32;
-            // SAFETY: the call reads `bytes.len()` bytes of `bytes` and writes a dword; no
-            // OVERLAPPED.
-            let done =
-                unsafe { WriteFile(self.0, bytes.as_ptr(), bytes.len() as u32, &mut written, 0) };
-            if done == 0 {
-                return Err(last_error());
-            }
-            if written == 0 {
-                // ERROR_WRITE_FAULT: nothing taken.
-                return Err(Error(29));
-            }
-            bytes = &bytes[(written as usize).min(bytes.len())..];
-        }
-        Ok(())
+    pub fn write(&self, bytes: &[u8]) -> Result<(), Error> {
+        crate::sys::write_all(self.0, bytes)
     }
 
     /// What was written sent to the medium (FlushFileBuffers): the bytes, then the directory
@@ -470,10 +447,8 @@ pub fn create_file(path: &[u16], append: bool) -> Result<OutputFile, Error> {
     let file = OutputFile(handle);
     // Without a high dword, the answer all ones is a failure: a FAT file is shorter than 4 GiB.
     // SAFETY: the handle is the file's; no high dword.
-    if append
-        && unsafe { SetFilePointer(file.0, 0, core::ptr::null_mut(), FILE_END) }
-            == INVALID_SET_FILE_POINTER
-    {
+    let end = || unsafe { SetFilePointer(file.0, 0, core::ptr::null_mut(), FILE_END) };
+    if append && end() == INVALID_SET_FILE_POINTER {
         return Err(last_error());
     }
     Ok(file)
@@ -522,9 +497,9 @@ pub fn volume(root: &[u16]) -> Result<Volume, Error> {
             root.as_ptr(),
             volume.label.as_mut_ptr(),
             volume.label.len() as u32,
-            &mut volume.serial,
-            &mut component,
-            &mut flags,
+            &raw mut volume.serial,
+            &raw mut component,
+            &raw mut flags,
             file_system.as_mut_ptr(),
             file_system.len() as u32,
         )
@@ -546,8 +521,14 @@ pub fn free_bytes(directory: &[u16]) -> Result<u64, Error> {
     let directory = terminated(directory)?;
     let (mut available, mut total, mut free) = (0, 0, 0);
     // SAFETY: the directory ends with a NUL within `directory`; the call writes three qwords.
-    if unsafe { GetDiskFreeSpaceExW(directory.as_ptr(), &mut available, &mut total, &mut free) }
-        == 0
+    if unsafe {
+        GetDiskFreeSpaceExW(
+            directory.as_ptr(),
+            &raw mut available,
+            &raw mut total,
+            &raw mut free,
+        )
+    } == 0
     {
         return Err(last_error());
     }
@@ -557,13 +538,8 @@ pub fn free_bytes(directory: &[u16]) -> Result<u64, Error> {
 /// A FILETIME ([`Found`]'s) as the local date and time.
 pub fn local_file_time(time: u64) -> Result<SystemTime, Error> {
     let time = [time as u32, (time >> 32) as u32];
-    let mut local = [0; 2];
-    let mut system = SystemTime::default();
-    // SAFETY: each call reads its first argument and writes its second, each its own type.
-    if unsafe { FileTimeToLocalFileTime(&time, &mut local) } == 0
-        || unsafe { FileTimeToSystemTime(&local, &mut system) } == 0
-    {
-        return Err(last_error());
-    }
-    Ok(system)
+    // SAFETY: the call reads a FILETIME and writes one.
+    let local = written(|local| unsafe { FileTimeToLocalFileTime(&raw const time, local) })?;
+    // SAFETY: the call reads a FILETIME and writes a SYSTEMTIME.
+    written(|system| unsafe { FileTimeToSystemTime(&raw const local, system) })
 }

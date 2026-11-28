@@ -29,8 +29,8 @@ pub trait Sink {
 /// each.
 pub fn little_endian<'a>(units: &[u16], bytes: &'a mut [u8]) -> &'a [u8] {
     let count = units.len().min(bytes.len() / 2);
-    for (pair, unit) in bytes.chunks_exact_mut(2).zip(&units[..count]) {
-        pair.copy_from_slice(&unit.to_le_bytes());
+    for (pair, unit) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(&units[..count]) {
+        *pair = unit.to_le_bytes();
     }
     &bytes[..2 * count]
 }

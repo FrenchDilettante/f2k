@@ -3,6 +3,7 @@
 //! once, safely.
 
 use crate::output::Error;
+use crate::sys::written;
 
 /// GetStdHandle's selectors: the standard input and output handles.
 const STD_INPUT_HANDLE: u32 = -10i32 as u32;
@@ -49,8 +50,18 @@ unsafe extern "system" {
     fn GetConsoleScreenBufferInfo(console: usize, info: *mut ScreenBufferInfo) -> i32;
     /// The attribute the characters written from now on take.
     fn SetConsoleTextAttribute(console: usize, attribute: u16) -> i32;
-    /// `count` cells from a position (a COORD: X in the low word, Y in the high) set to an
-    /// attribute.
+    /// `count` cells from a position (a COORD: X in the low word, Y in the high) set to a
+    /// character.
+    fn FillConsoleOutputCharacterW(
+        console: usize,
+        character: u16,
+        count: u32,
+        at: u32,
+        written: *mut u32,
+    ) -> i32;
+    /// A console's cursor moved to a position.
+    fn SetConsoleCursorPosition(console: usize, at: u32) -> i32;
+    /// `count` cells from a position set to an attribute.
     fn FillConsoleOutputAttribute(
         console: usize,
         attribute: u16,
@@ -84,7 +95,7 @@ fn standard(which: u32) -> (usize, Option<u32>) {
     let handle = unsafe { GetStdHandle(which) };
     let mut mode = 0;
     // SAFETY: `mode` is a dword the call writes.
-    let console = unsafe { GetConsoleMode(handle, &mut mode) } != 0;
+    let console = unsafe { GetConsoleMode(handle, &raw mut mode) } != 0;
     (handle, console.then_some(mode))
 }
 
@@ -111,7 +122,7 @@ fn screen() -> Result<Option<(usize, ScreenBufferInfo)>, Error> {
     };
     let mut info = ScreenBufferInfo::default();
     // SAFETY: the call writes a CONSOLE_SCREEN_BUFFER_INFO into `info`.
-    if unsafe { GetConsoleScreenBufferInfo(console, &mut info) } == 0 {
+    if unsafe { GetConsoleScreenBufferInfo(console, &raw mut info) } == 0 {
         return Err(last_error());
     }
     Ok(Some((console, info)))
@@ -142,13 +153,30 @@ pub fn colour_screen(attribute: u16) -> Result<bool, Error> {
         return Ok(false);
     };
     let cells = (info.size_x.max(0) as u32) * (info.size_y.max(0) as u32);
-    let mut written = 0;
-    // SAFETY: the fill writes a dword into `written`; the position 0 is the COORD (0, 0).
-    let done = unsafe {
-        FillConsoleOutputAttribute(console, attribute, cells, 0, &mut written) != 0
-            && SetConsoleTextAttribute(console, attribute) != 0
+    // SAFETY: the fill writes a dword; the position 0 is the COORD (0, 0).
+    written(|at| unsafe { FillConsoleOutputAttribute(console, attribute, cells, 0, at) })?;
+    // SAFETY: no pointers.
+    if unsafe { SetConsoleTextAttribute(console, attribute) } == 0 {
+        return Err(last_error());
+    }
+    Ok(true)
+}
+
+/// The standard output's screen cleared, as `cls` clears it: every cell a blank in the current
+/// attribute, the cursor at the top left. Ok(false), nothing done, when the standard output is no
+/// console.
+pub fn clear_screen() -> Result<bool, Error> {
+    let Some((console, info)) = screen()? else {
+        return Ok(false);
     };
-    if !done {
+    let cells = (info.size_x.max(0) as u32) * (info.size_y.max(0) as u32);
+    let (blank, attribute) = (u16::from(b' '), info.attributes);
+    // SAFETY: each fill writes a dword; the position 0 is the COORD (0, 0).
+    written(|at| unsafe { FillConsoleOutputCharacterW(console, blank, cells, 0, at) })?;
+    // SAFETY: as above.
+    written(|at| unsafe { FillConsoleOutputAttribute(console, attribute, cells, 0, at) })?;
+    // SAFETY: no pointers.
+    if unsafe { SetConsoleCursorPosition(console, 0) } == 0 {
         return Err(last_error());
     }
     Ok(true)
@@ -165,7 +193,7 @@ pub fn read_key() -> Result<Option<u16>, Error> {
         let mut read = 0u32;
         // SAFETY: the call writes at most one byte into `byte` and a dword into `read`; no
         // OVERLAPPED.
-        if unsafe { ReadFile(input, &mut byte, 1, &mut read, 0) } == 0 {
+        if unsafe { ReadFile(input, &raw mut byte, 1, &raw mut read, 0) } == 0 {
             return Err(last_error());
         }
         return Ok((read != 0).then_some(u16::from(byte)));
@@ -178,7 +206,7 @@ pub fn read_key() -> Result<Option<u16>, Error> {
     let mut read = 0u32;
     // SAFETY: the call writes at most one unit into `unit` and a dword into `read`; no control
     // structure.
-    let done = unsafe { ReadConsoleW(input, &mut unit, 1, &mut read, 0) } != 0;
+    let done = unsafe { ReadConsoleW(input, &raw mut unit, 1, &raw mut read, 0) } != 0;
     let error = last_error();
     // SAFETY: no pointers.
     unsafe { SetConsoleMode(input, mode) };

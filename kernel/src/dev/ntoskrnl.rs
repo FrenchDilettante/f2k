@@ -240,7 +240,9 @@ mod target {
             }
         }
         struct Kernel;
-        impl rtl::stub::Memory for Kernel {
+        // SAFETY: the driver's own arguments, which it vouches for: a bad pointer faults the
+        // driver, as on Windows, whose _vsnprintf reads them unchecked.
+        unsafe impl rtl::stub::Memory for Kernel {
             fn readable(&self, address: usize) -> bool {
                 address >= rtl::stub::LOWEST_MAPPED
             }

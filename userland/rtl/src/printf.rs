@@ -188,12 +188,9 @@ pub fn format(
                     pad(b"(null)", &spec, out);
                 } else {
                     // SAFETY: the structure's pages can be read (the memory says so).
-                    let (length, buffer) = unsafe {
-                        (
-                            (address as *const u16).read_unaligned(),
-                            ((address + size / 2) as *const usize).read_unaligned(),
-                        )
-                    };
+                    let length = unsafe { (address as *const u16).read_unaligned() };
+                    // SAFETY: as above.
+                    let buffer = unsafe { ((address + size / 2) as *const usize).read_unaligned() };
                     let units = usize::from(length) / if spec.wide { 2 } else { 1 };
                     text(
                         buffer,
@@ -322,18 +319,9 @@ fn text(
     let mut length = 0;
     let mut unreadable = false;
     while length < limit && length < shown.len() {
-        let at = address + length * unit_bytes;
-        if !memory.readable(at) || !memory.readable(at + unit_bytes - 1) {
+        let Some(unit) = memory.unit(address + length * unit_bytes, wide) else {
             unreadable = true;
             break;
-        }
-        // SAFETY: the unit's page can be read (the memory says so).
-        let unit = unsafe {
-            if wide {
-                (at as *const u16).read_unaligned()
-            } else {
-                u16::from((at as *const u8).read())
-            }
         };
         if unit == 0 && count.is_none() {
             break;
@@ -352,7 +340,8 @@ mod tests {
     use super::*;
 
     struct All;
-    impl Memory for All {
+    // SAFETY: the tests hand over only their own addresses.
+    unsafe impl Memory for All {
         fn readable(&self, address: usize) -> bool {
             address >= 0x1000
         }

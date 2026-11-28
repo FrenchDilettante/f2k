@@ -283,7 +283,7 @@ fn precomposed(wide: u16) -> bool {
 /// Case mapping for one wide character (the LCMapStringW core); `upper` selects LCMAP_UPPERCASE.
 /// Quirk: sharp s has no single-character uppercase and maps to itself.
 pub fn map_case(wide: u16, upper: bool) -> u16 {
-    let mapped = match wide {
+    match wide {
         0x61..=0x7A if upper => wide - 0x20,                // a-z -> A-Z
         0x41..=0x5A if !upper => wide + 0x20,               // A-Z -> a-z
         0xE0..=0xF6 | 0xF8..=0xFE if upper => wide - 0x20,  // à-þ -> À-Þ
@@ -297,8 +297,7 @@ pub fn map_case(wide: u16, upper: bool) -> u16 {
         0x17E if upper => 0x17D, // ž -> Ž
         0x17D if !upper => 0x17E,
         _ => beyond_case(wide, upper),
-    };
-    mapped
+    }
 }
 
 /// The case mapping of a letter beyond the code page's (see [`beyond_flags`]): Latin Extended-A's

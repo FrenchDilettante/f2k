@@ -166,7 +166,7 @@ impl<'a, T: Copy> OutBuf<'a, T> {
     pub fn set(&mut self, index: usize, value: T) {
         assert!(index < self.len, "a write past the caller's buffer");
         // SAFETY: `new`'s contract: one of the buffer's values, written unaligned.
-        unsafe { self.at.add(index).write_unaligned(value) }
+        unsafe { self.at.wrapping_add(index).write_unaligned(value) }
     }
 
     /// Write `values` from `index` on.
@@ -181,7 +181,7 @@ impl<'a, T: Copy> OutBuf<'a, T> {
         );
         for (at, &value) in values.iter().enumerate() {
             // SAFETY: `new`'s contract: inside the buffer (checked above), written unaligned.
-            unsafe { self.at.add(index + at).write_unaligned(value) }
+            unsafe { self.at.wrapping_add(index + at).write_unaligned(value) }
         }
     }
 
@@ -365,7 +365,7 @@ impl<'a, T: Copy> InBuf<'a, T> {
     pub fn get(&self, index: usize) -> T {
         assert!(index < self.len, "a read past the caller's buffer");
         // SAFETY: `new`'s contract: one of the buffer's values, read unaligned.
-        unsafe { self.at.add(index).read_unaligned() }
+        unsafe { self.at.wrapping_add(index).read_unaligned() }
     }
 
     /// The values, in order.
@@ -453,7 +453,7 @@ impl<'a> InStr<'a> {
     pub fn bytes_within(&self, most: usize) -> Option<&'a [u8]> {
         // SAFETY: `new`'s contract: a NUL-terminated string, read a byte at a time up to its
         // terminator (or the bound before it).
-        let length = (0..=most).find(|&at| unsafe { self.at.add(at).read() } == 0)?;
+        let length = (0..=most).find(|&at| unsafe { self.at.wrapping_add(at).read() } == 0)?;
         // SAFETY: the `length` bytes before the terminator, read above, unchanged for 'a.
         Some(unsafe { core::slice::from_raw_parts(self.at, length) })
     }

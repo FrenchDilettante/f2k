@@ -191,14 +191,15 @@ pub unsafe extern "system" fn rtl_format_message(
     }
     // SAFETY: as above.
     let text = unsafe { core::slice::from_raw_parts(format, units) };
-    let arguments = (!arguments.is_null()).then(|| Arguments {
-        slots: if array as u8 != 0 {
+    let arguments = (!arguments.is_null()).then(|| {
+        let slots = if array as u8 != 0 {
             arguments
         } else {
             // SAFETY: a va_list's address: the list is a pointer to the first argument.
             unsafe { arguments.cast::<*const usize>().read_unaligned() }
-        },
-        ansi: ansi as u8 != 0,
+        };
+        // SAFETY: the caller's contract: the values hold every one the inserts name.
+        unsafe { Arguments::new(slots, ansi as u8 != 0) }
     });
     let out: &mut [u16] = if length < 2 {
         &mut []

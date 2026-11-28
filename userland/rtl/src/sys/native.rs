@@ -18,16 +18,14 @@ pub struct Native;
 /// OSCSDVersion, its major number in the high byte), and the shared data page's suite mask and
 /// product type.
 pub fn system_version() -> crate::version::VersionInfo {
-    let page =
-        crate::shared_data::USER_ADDRESS as usize as *const crate::shared_data::KUserSharedData;
+    use crate::shared_data::{KUserSharedData as Page, USER_ADDRESS};
+    let field = |offset| (USER_ADDRESS as usize + offset) as *const u32;
     // SAFETY: the shared data page is mapped read-only in every process for its whole life; its
     // fields are read in place, one at a time.
-    let (suite_mask, product_type) = unsafe {
-        (
-            (&raw const (*page).suite_mask).read_volatile(),
-            (&raw const (*page).nt_product_type).read_volatile(),
-        )
-    };
+    let suite_mask = unsafe { field(core::mem::offset_of!(Page, suite_mask)).read_volatile() };
+    // SAFETY: as above.
+    let product_type =
+        unsafe { field(core::mem::offset_of!(Page, nt_product_type)).read_volatile() };
     let version = super::peb_version();
     crate::version::VersionInfo {
         major: version.major,
@@ -62,9 +60,9 @@ pub fn allocate_virtual_memory(
     let (mut base, mut size) = (base as u32, size as u32);
     let args = [
         CURRENT_PROCESS,
-        &mut base as *mut u32 as u32,
+        &raw mut base as u32,
         0,
-        &mut size as *mut u32 as u32,
+        &raw mut size as u32,
         kind,
         protect,
     ];
@@ -81,8 +79,8 @@ pub fn release_virtual_memory(base: usize) -> u32 {
     let (mut base, mut size) = (base as u32, 0u32);
     let args = [
         CURRENT_PROCESS,
-        &mut base as *mut u32 as u32,
-        &mut size as *mut u32 as u32,
+        &raw mut base as u32,
+        &raw mut size as u32,
         MEM_RELEASE,
     ];
     // SAFETY: NtFreeVirtualMemory's arguments: the calling process, then the base and size it reads
@@ -176,6 +174,11 @@ macro_rules! capture_context {
 /// chance (the kernel enters KiUserExceptionDispatcher with both copied below the context's stack
 /// pointer). A continued exception returns here, and to the caller. Only a failed service
 /// returns from the gate: its status is raised instead (RtlRaiseStatus), as on Windows 2000.
+///
+/// # Safety
+///
+/// `record` is a writable EXCEPTION_RECORD (its address field is written), and the handlers the
+/// dispatch reaches may unwind the caller's frames.
 #[unsafe(naked)]
 #[unsafe(export_name = "f2k_rtl_raise_exception")]
 pub unsafe extern "system" fn raise_exception(_record: *mut crate::seh::ExceptionRecord) {
@@ -208,6 +211,10 @@ pub unsafe extern "system" fn raise_exception(_record: *mut crate::seh::Exceptio
 /// RtlRaiseStatus: `status` as a noncontinuable exception without parameters, raised from the
 /// caller as [`raise_exception`] raises a record (its address the caller's return address). It
 /// never returns: a noncontinuable exception does not resume its raiser.
+///
+/// # Safety
+///
+/// The handlers the dispatch reaches may unwind the caller's frames.
 #[unsafe(naked)]
 #[unsafe(export_name = "f2k_rtl_raise_status")]
 pub unsafe extern "system" fn raise_status(_status: u32) -> ! {
@@ -257,7 +264,7 @@ impl System for Native {
     fn create_event(&self) -> u32 {
         let mut handle = 0u32;
         let args = [
-            &mut handle as *mut u32 as u32,
+            &raw mut handle as u32,
             EVENT_ALL_ACCESS,
             0,
             SYNCHRONIZATION_EVENT,

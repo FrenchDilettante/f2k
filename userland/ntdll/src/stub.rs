@@ -14,7 +14,8 @@ use crate::service;
 /// is committed and accessible. The lowest 64 KiB are never mapped.
 pub struct Mapped;
 
-impl Memory for Mapped {
+// SAFETY: true only for a committed, accessible page, as NtQueryVirtualMemory describes it.
+unsafe impl Memory for Mapped {
     fn readable(&self, address: usize) -> bool {
         if address < rtl::stub::LOWEST_MAPPED {
             return false;

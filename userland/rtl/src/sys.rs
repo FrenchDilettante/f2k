@@ -349,14 +349,14 @@ pub fn set_loader_lock(lock: &'static CriticalSection) {
 /// The PEB's TLS bitmaps' bits: TlsBitmapBits (indexes 0..64) and TlsExpansionBitmapBits
 /// (64..1088).
 pub fn tls_bitmap_bits() -> (*mut u32, *mut u32) {
-    let peb = peb();
-    // SAFETY: places in the PEB, mapped for the process's whole life (no reference is made).
-    unsafe {
-        (
-            (&raw mut (*peb).tls_bitmap_bits).cast::<u32>(),
-            (&raw mut (*peb).tls_expansion_bitmap_bits).cast::<u32>(),
-        )
-    }
+    // Places in the PEB, mapped for the process's whole life (no reference is made).
+    let field = |offset| peb().wrapping_byte_add(offset).cast::<u32>();
+    use core::mem::offset_of;
+    let slots = field(offset_of!(Peb<usize>, tls_bitmap_bits));
+    (
+        slots,
+        field(offset_of!(Peb<usize>, tls_expansion_bitmap_bits)),
+    )
 }
 
 /// The TLS bitmaps' headers (the PEB's TlsBitmap and TlsExpansionBitmap, ntdll's RTL_BITMAPs).

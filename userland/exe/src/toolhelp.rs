@@ -136,14 +136,13 @@ impl Iterator for Processes<'_> {
             exe_file: [0; MAX_PATH],
         };
         let handle = self.snapshot.0;
-        // SAFETY: the snapshot's handle, and the local entry with its dwSize set.
-        let walked = unsafe {
-            if self.first {
-                Process32FirstW(handle, &mut entry)
-            } else {
-                Process32NextW(handle, &mut entry)
-            }
+        let walk = if self.first {
+            Process32FirstW
+        } else {
+            Process32NextW
         };
+        // SAFETY: the snapshot's handle, and the local entry with its dwSize set.
+        let walked = unsafe { walk(handle, &raw mut entry) };
         self.first = false;
         if walked == 0 {
             self.done = true;

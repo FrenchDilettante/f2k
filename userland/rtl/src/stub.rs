@@ -70,8 +70,28 @@ pub struct Entry {
 }
 
 /// The caller's memory, as the line reads it: whether the page holding an address can be read.
-pub trait Memory {
+///
+/// # Safety
+///
+/// `readable` answers true only for an address whose byte can be read when it answers (the
+/// callers then read it, as on the platform, where a page freed meanwhile faults the caller).
+pub unsafe trait Memory {
     fn readable(&self, address: usize) -> bool;
+
+    /// The unit at `at` (a UTF-16 unit, at any alignment, when `wide`; a byte otherwise), when its
+    /// pages can be read: a unit straddling a page boundary needs both.
+    fn unit(&self, at: usize, wide: bool) -> Option<u16> {
+        let last = at.checked_add(usize::from(wide))?;
+        if !self.readable(at) || !self.readable(last) {
+            return None;
+        }
+        if wide {
+            // SAFETY: both of the unit's bytes can be read (the trait's contract).
+            return Some(unsafe { (at as *const u16).read_unaligned() });
+        }
+        // SAFETY: the byte can be read (the trait's contract).
+        Some(u16::from(unsafe { (at as *const u8).read() }))
+    }
 }
 
 /// The lowest address a process maps: below it, 64 KiB no call reads (Windows keeps them free).
@@ -202,21 +222,7 @@ fn pointer(address: usize, out: &mut impl Write) -> fmt::Result {
 /// A string at `address`, quoted, read unit by unit while its pages can be read.
 fn string(address: usize, wide: bool, memory: &impl Memory, out: &mut impl Write) -> fmt::Result {
     let unit_bytes = if wide { 2 } else { 1 };
-    let unit = |index: usize| -> Option<u16> {
-        let at = address.checked_add(index * unit_bytes)?;
-        // A unit straddling a page boundary needs both pages.
-        if !memory.readable(at) || !memory.readable(at + unit_bytes - 1) {
-            return None;
-        }
-        // SAFETY: the page holding the unit can be read (the memory says so).
-        Some(unsafe {
-            if wide {
-                (at as *const u16).read_unaligned()
-            } else {
-                u16::from((at as *const u8).read())
-            }
-        })
-    };
+    let unit = |index: usize| memory.unit(address.checked_add(index * unit_bytes)?, wide);
     let Some(first) = unit(0) else {
         pointer(address, out)?;
         return out.write_str(" (unreadable)");
@@ -366,7 +372,8 @@ mod tests {
     /// Every address but the null page can be read, or none past a limit.
     struct Host(usize);
 
-    impl Memory for Host {
+    // SAFETY: the tests hand over only their own addresses below the limit.
+    unsafe impl Memory for Host {
         fn readable(&self, address: usize) -> bool {
             address >= 0x1000 && address < self.0
         }

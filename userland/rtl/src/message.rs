@@ -51,15 +51,26 @@ const BANG: u16 = b'!' as u16;
 /// are ANSI.
 #[derive(Clone, Copy)]
 pub struct Arguments {
-    pub slots: *const usize,
-    pub ansi: bool,
+    slots: *const usize,
+    ansi: bool,
 }
 
 impl Arguments {
+    /// The slots from `slots` on, the call's strings ANSI for `ansi`.
+    ///
+    /// # Safety
+    ///
+    /// While the value is used, `slots` holds every slot the message's inserts name, read
+    /// unaligned, and a string insert's slot is the address of a string readable to its NUL, or 0
+    /// (a bad one faults the caller, as on the platform).
+    pub unsafe fn new(slots: *const usize, ansi: bool) -> Arguments {
+        Arguments { slots, ansi }
+    }
+
     /// The slot at `index` (zero: `%1`'s).
     fn slot(self, index: usize) -> usize {
-        // SAFETY: the caller's arguments hold every slot the message's inserts name.
-        unsafe { self.slots.add(index).read_unaligned() }
+        // SAFETY: `new`'s contract: the arguments hold every slot the message's inserts name.
+        unsafe { self.slots.wrapping_add(index).read_unaligned() }
     }
 }
 
@@ -351,7 +362,8 @@ impl Args for Slots {
 /// No memory: the numeric conversions read none.
 struct NoMemory;
 
-impl crate::stub::Memory for NoMemory {
+// SAFETY: it answers true for no address.
+unsafe impl crate::stub::Memory for NoMemory {
     fn readable(&self, _: usize) -> bool {
         false
     }
@@ -454,15 +466,16 @@ impl Text {
         if self.address == 0 {
             return NULL_TEXT.get(index).map_or(0, |&byte| u16::from(byte));
         }
-        // SAFETY: the caller's string, read up to its NUL (a bad pointer faults the caller, as on
-        // the platform).
-        unsafe {
-            if self.wide {
-                (self.address as *const u16).add(index).read_unaligned()
-            } else {
-                crate::cp1252::MB_TO_WC[usize::from((self.address as *const u8).add(index).read())]
-            }
+        // A string insert's address, under [`Arguments::new`]'s contract: the caller's string, read
+        // up to its NUL (a bad pointer faults the caller, as on the platform).
+        if self.wide {
+            let at = (self.address as *const u16).wrapping_add(index);
+            // SAFETY: as above.
+            return unsafe { at.read_unaligned() };
         }
+        let at = (self.address as *const u8).wrapping_add(index);
+        // SAFETY: as above.
+        crate::cp1252::MB_TO_WC[usize::from(unsafe { at.read() })]
     }
 
     fn length(&self) -> usize {
@@ -500,10 +513,8 @@ mod tests {
     /// `text` formatted with `slots` as the arguments (ANSI strings or not).
     fn with(text: &str, slots: &[usize], ansi: bool) -> Result<std::string::String, u32> {
         let mut out = [0u16; 256];
-        let arguments = Arguments {
-            slots: slots.as_ptr(),
-            ansi,
-        };
+        // SAFETY: the test's slots, and the strings they name, outlive the call.
+        let arguments = unsafe { Arguments::new(slots.as_ptr(), ansi) };
         let length = format(&wide_z(text), 0, false, Some(arguments), &mut out)?;
         Ok(std::string::String::from_utf16(&out[..length]).unwrap())
     }
@@ -661,10 +672,8 @@ mod tests {
         let name = wide_z("C:\\TEMP\\A.TXT");
         let slots = [name.as_ptr() as usize];
         let mut out = [0u16; 64];
-        let arguments = Arguments {
-            slots: slots.as_ptr(),
-            ansi: false,
-        };
+        // SAFETY: the test's slots, and the string they name, outlive the call.
+        let arguments = unsafe { Arguments::new(slots.as_ptr(), false) };
         let text = wide_z("Cannot open %1 now.\r\n");
         let length = format(&text, 12, false, Some(arguments), &mut out).unwrap();
         assert_eq!(

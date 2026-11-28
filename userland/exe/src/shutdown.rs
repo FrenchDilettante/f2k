@@ -113,7 +113,7 @@ fn last_error() -> Error {
 pub fn computer_name(buffer: &mut [u16; MAX_COMPUTERNAME_LENGTH + 1]) -> Result<&[u16], Error> {
     let mut size = buffer.len() as u32;
     // SAFETY: the buffer holds the `size` units the call is told of; `size` is a live dword.
-    if unsafe { GetComputerNameW(buffer.as_mut_ptr(), &mut size) } == 0 {
+    if unsafe { GetComputerNameW(buffer.as_mut_ptr(), &raw mut size) } == 0 {
         return Err(last_error());
     }
     Ok(&buffer[..(size as usize).min(MAX_COMPUTERNAME_LENGTH)])
@@ -129,7 +129,7 @@ pub fn lookup_privilege(name: &str) -> Result<Luid, Error> {
     let mut luid = Luid::default();
     // SAFETY: the name ends with a NUL within `wide`; no system name (the local computer); the
     // call writes a LUID into `luid`.
-    if unsafe { LookupPrivilegeValueW(core::ptr::null(), wide.as_ptr(), &mut luid) } == 0 {
+    if unsafe { LookupPrivilegeValueW(core::ptr::null(), wide.as_ptr(), &raw mut luid) } == 0 {
         return Err(last_error());
     }
     Ok(luid)
@@ -143,7 +143,7 @@ impl Token {
     pub fn open_own(access: u32) -> Result<Token, Error> {
         let mut token = 0usize;
         // SAFETY: the pseudo-handle names the process; the call writes a handle into `token`.
-        if unsafe { OpenProcessToken(CURRENT_PROCESS, access, &mut token) } == 0 {
+        if unsafe { OpenProcessToken(CURRENT_PROCESS, access, &raw mut token) } == 0 {
             return Err(last_error());
         }
         Ok(Token(token))
@@ -163,7 +163,9 @@ impl Token {
         unsafe { SetLastError(0) };
         // SAFETY: the call reads the TOKEN_PRIVILEGES `state`; no previous state is asked for, so
         // it writes nothing.
-        let done = unsafe { AdjustTokenPrivileges(self.0, 0, &state, 0, 0, core::ptr::null_mut()) };
+        let done = unsafe {
+            AdjustTokenPrivileges(self.0, 0, &raw const state, 0, 0, core::ptr::null_mut())
+        };
         let error = last_error();
         if done == 0 {
             return Err(error);

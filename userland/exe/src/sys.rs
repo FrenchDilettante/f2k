@@ -189,27 +189,6 @@ unsafe extern "system" {
     fn FreeEnvironmentStringsW(block: *mut u16) -> i32;
     /// The local date and time.
     fn GetLocalTime(time: *mut SystemTime);
-    /// A console screen buffer's size, cursor, attributes and window.
-    fn GetConsoleScreenBufferInfo(console: usize, info: *mut ScreenBufferInfo) -> i32;
-    /// `count` cells from a position (a COORD: X in the low word, Y in the high) set to a
-    /// character.
-    fn FillConsoleOutputCharacterW(
-        console: usize,
-        character: u16,
-        count: u32,
-        at: u32,
-        written: *mut u32,
-    ) -> i32;
-    /// `count` cells from a position set to an attribute.
-    fn FillConsoleOutputAttribute(
-        console: usize,
-        attribute: u16,
-        count: u32,
-        at: u32,
-        written: *mut u32,
-    ) -> i32;
-    /// A console's cursor moved to a position.
-    fn SetConsoleCursorPosition(console: usize, at: u32) -> i32;
     /// Bytes to a console's screen, in its output code page.
     fn WriteConsoleA(
         console: usize,
@@ -305,6 +284,63 @@ fn last_error() -> Error {
     Error(unsafe { GetLastError() })
 }
 
+/// The value `call` writes through the place it is handed (a call's out parameter): the last
+/// error when the call answers FALSE.
+pub(crate) fn written<T: Default>(call: impl FnOnce(*mut T) -> i32) -> Result<T, Error> {
+    let mut value = T::default();
+    if call(&raw mut value) == 0 {
+        return Err(last_error());
+    }
+    Ok(value)
+}
+
+/// All of `items` written by `call`, which writes those it is handed from their start and the
+/// count it took through the place it is handed.
+fn write_all_by<T>(
+    mut items: &[T],
+    mut call: impl FnMut(&[T], *mut u32) -> i32,
+) -> Result<(), Error> {
+    while !items.is_empty() {
+        match written(|at| call(items, at))? {
+            // ERROR_WRITE_FAULT: nothing taken.
+            0 => return Err(Error(29)),
+            taken => items = &items[(taken as usize).min(items.len())..],
+        }
+    }
+    Ok(())
+}
+
+/// The run of values at `at` before its first zero, which ends it.
+///
+/// # Safety
+///
+/// `at` points to values of `T`, readable and unchanged for `'a`, up to and including a zero.
+unsafe fn terminated_at<'a, T: Copy + Default + PartialEq>(at: *const T) -> &'a [T] {
+    let mut length = 0;
+    // SAFETY: the values up to the zero are readable (the caller's contract).
+    while unsafe { at.wrapping_add(length).read() } != T::default() {
+        length += 1;
+    }
+    // SAFETY: as above: the `length` values before the zero.
+    unsafe { core::slice::from_raw_parts(at, length) }
+}
+
+/// A handle closed.
+fn close(handle: usize) {
+    // SAFETY: no pointers.
+    unsafe { CloseHandle(handle) };
+}
+
+/// Wait for the process `process` to end: its exit code.
+fn exit_code(process: usize) -> Result<u32, Error> {
+    // SAFETY: no pointers.
+    if unsafe { WaitForSingleObject(process, INFINITE) } != WAIT_OBJECT_0 {
+        return Err(last_error());
+    }
+    // SAFETY: the call writes a dword.
+    written(|code| unsafe { GetExitCodeProcess(process, code) })
+}
+
 /// Suspend the calling thread for `milliseconds`.
 pub fn sleep(milliseconds: u32) {
     // SAFETY: no pointers.
@@ -364,15 +400,13 @@ pub fn read_line(buffer: &mut [u16]) -> Result<Input<'_>, Error> {
     // SAFETY: no pointers.
     let console = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
     let count = buffer.len().min(u32::MAX as usize) as u32;
-    let mut read = 0u32;
     // The last error tells an abandoned read from the input's end: the read succeeds either way.
     // SAFETY: no pointers.
     unsafe { SetLastError(0) };
-    // SAFETY: the call writes at most `count` units into `buffer` and a dword into `read`; no
-    // control structure.
-    if unsafe { ReadConsoleW(console, buffer.as_mut_ptr(), count, &mut read, 0) } == 0 {
-        return Err(last_error());
-    }
+    let units = buffer.as_mut_ptr();
+    // SAFETY: the call writes at most `count` units into `buffer` and a dword; no control
+    // structure.
+    let read = written(|read| unsafe { ReadConsoleW(console, units, count, read, 0) })?;
     if read == 0 {
         return Ok(if last_error() == Error(ERROR_OPERATION_ABORTED) {
             Input::Aborted
@@ -411,15 +445,9 @@ pub fn command_line() -> &'static [u16] {
     if line.is_null() {
         return &[];
     }
-    let mut length = 0;
-    // SAFETY: the command line is NUL-terminated; each read is within it, up to that NUL. It lives
-    // in the process's parameters, as long as the process, unchanged.
-    unsafe {
-        while *line.add(length) != 0 {
-            length += 1;
-        }
-        core::slice::from_raw_parts(line, length)
-    }
+    // SAFETY: the command line is NUL-terminated; it lives in the process's parameters, as long as
+    // the process, unchanged.
+    unsafe { terminated_at(line) }
 }
 
 /// Whether a file (not a directory) goes by `path` (MAX_PATH - 1 units at most).
@@ -561,17 +589,15 @@ pub fn environment() -> Result<Environment, Error> {
     }
     // The block ends with an empty entry: two NULs in a row (or one, for an empty block).
     let mut length = 0;
-    // SAFETY: the block is a run of NUL-terminated entries ended by an empty one; each read is
-    // within it, up to that final NUL.
-    unsafe {
-        while *block.add(length) != 0 {
-            while *block.add(length) != 0 {
-                length += 1;
-            }
-            length += 1;
+    loop {
+        // SAFETY: the block is a run of NUL-terminated entries ended by an empty one, ours until
+        // it is freed; `length` is where an entry starts within it.
+        let entry = unsafe { terminated_at(block.wrapping_add(length)) };
+        if entry.is_empty() {
+            return Ok(Environment { block, length });
         }
+        length += entry.len() + 1;
     }
-    Ok(Environment { block, length })
 }
 
 /// SYSTEMTIME: a date and time, as GetLocalTime gives it.
@@ -593,48 +619,8 @@ pub struct SystemTime {
 pub fn local_time() -> SystemTime {
     let mut time = SystemTime::default();
     // SAFETY: the call writes a SYSTEMTIME into `time`.
-    unsafe { GetLocalTime(&mut time) };
+    unsafe { GetLocalTime(&raw mut time) };
     time
-}
-
-/// CONSOLE_SCREEN_BUFFER_INFO: a screen buffer's size, cursor and attributes, its window's
-/// rectangle and largest size.
-#[repr(C)]
-#[derive(Default)]
-struct ScreenBufferInfo {
-    size_x: i16,
-    size_y: i16,
-    cursor_x: i16,
-    cursor_y: i16,
-    attributes: u16,
-    window: [i16; 4],
-    maximum_window: [i16; 2],
-}
-
-/// The standard output's screen cleared, as `cls` clears it: every cell a blank in the current
-/// attribute, the cursor at the top left. Ok(false), nothing done, when the standard output is no
-/// console.
-pub fn clear_screen() -> Result<bool, Error> {
-    let Stream::Console(console) = Stream::standard(STD_OUTPUT_HANDLE) else {
-        return Ok(false);
-    };
-    let mut info = ScreenBufferInfo::default();
-    // SAFETY: the call writes a CONSOLE_SCREEN_BUFFER_INFO into `info`.
-    if unsafe { GetConsoleScreenBufferInfo(console, &mut info) } == 0 {
-        return Err(last_error());
-    }
-    let cells = (info.size_x.max(0) as u32) * (info.size_y.max(0) as u32);
-    let mut written = 0;
-    // SAFETY: each call writes a dword into `written`; the position 0 is the COORD (0, 0).
-    let done = unsafe {
-        FillConsoleOutputCharacterW(console, u16::from(b' '), cells, 0, &mut written) != 0
-            && FillConsoleOutputAttribute(console, info.attributes, cells, 0, &mut written) != 0
-            && SetConsoleCursorPosition(console, 0) != 0
-    };
-    if !done {
-        return Err(last_error());
-    }
-    Ok(true)
 }
 
 /// A file [`open_file`] opened for reading, closed when the value is dropped.
@@ -643,21 +629,24 @@ pub struct File(usize);
 impl File {
     /// The file's next bytes, into `buffer`: how many, zero at its end.
     pub fn read(&self, buffer: &mut [u8]) -> Result<usize, Error> {
-        let count = buffer.len().min(u32::MAX as usize) as u32;
-        let mut read = 0u32;
-        // SAFETY: the call writes at most `count` bytes into `buffer` and a dword into `read`; no
-        // OVERLAPPED.
-        if unsafe { ReadFile(self.0, buffer.as_mut_ptr(), count, &mut read, 0) } == 0 {
-            return Err(last_error());
-        }
-        Ok((read as usize).min(buffer.len()))
+        read_file(self.0, buffer)
     }
+}
+
+/// `file`'s next bytes, into `buffer`: how many, zero at its end.
+fn read_file(file: usize, buffer: &mut [u8]) -> Result<usize, Error> {
+    let (at, count) = (
+        buffer.as_mut_ptr(),
+        buffer.len().min(u32::MAX as usize) as u32,
+    );
+    // SAFETY: the call writes at most `count` bytes into `buffer` and a dword; no OVERLAPPED.
+    let read = written(|read| unsafe { ReadFile(file, at, count, read, 0) })?;
+    Ok((read as usize).min(buffer.len()))
 }
 
 impl Drop for File {
     fn drop(&mut self) {
-        // SAFETY: no pointers; the handle is this value's own, closed once.
-        unsafe { CloseHandle(self.0) };
+        close(self.0);
     }
 }
 
@@ -707,25 +696,10 @@ pub fn write_stdout_bytes(bytes: &[u8]) -> Result<(), Error> {
         }
     }
     match Stream::standard(STD_OUTPUT_HANDLE) {
-        Stream::Console(console) => {
-            let mut rest = bytes;
-            while !rest.is_empty() {
-                let mut written = 0u32;
-                // SAFETY: the call reads `rest.len()` bytes of `rest` and writes a dword.
-                let done = unsafe {
-                    WriteConsoleA(console, rest.as_ptr(), rest.len() as u32, &mut written, 0)
-                };
-                if done == 0 {
-                    return Err(last_error());
-                }
-                if written == 0 {
-                    // ERROR_WRITE_FAULT: nothing taken.
-                    return Err(Error(29));
-                }
-                rest = &rest[(written as usize).min(rest.len())..];
-            }
-            Ok(())
-        }
+        Stream::Console(console) => write_all_by(bytes, |rest, at| {
+            // SAFETY: the call reads `rest.len()` bytes of `rest` and writes a dword.
+            unsafe { WriteConsoleA(console, rest.as_ptr(), rest.len() as u32, at, 0) }
+        }),
         Stream::File(file) => write_all(file, bytes),
     }
 }
@@ -740,26 +714,14 @@ pub struct Process {
 impl Process {
     /// Wait for the process to end: its exit code.
     pub fn wait(&self) -> Result<u32, Error> {
-        // SAFETY: no pointers; the handle is the process's, open while `self` lives.
-        if unsafe { WaitForSingleObject(self.process, INFINITE) } != WAIT_OBJECT_0 {
-            return Err(last_error());
-        }
-        let mut code = 0;
-        // SAFETY: `code` is a dword the call writes.
-        if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
-            return Err(last_error());
-        }
-        Ok(code)
+        exit_code(self.process)
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        // SAFETY: no pointers; the handles are this value's own, closed once.
-        unsafe {
-            CloseHandle(self.thread);
-            CloseHandle(self.process);
-        }
+        close(self.thread);
+        close(self.process);
     }
 }
 
@@ -849,8 +811,8 @@ fn start(
             flags,
             0,
             directory.map_or(core::ptr::null(), <[u16]>::as_ptr),
-            &startup,
-            &mut information,
+            &raw const startup,
+            &raw mut information,
         )
     };
     if done == 0 {
@@ -907,20 +869,10 @@ pub fn standard_input_is_console() -> bool {
 /// Bytes from the standard input, a file or a pipe, into `buffer`: how many, zero at its end (a
 /// pipe whose writer has closed included).
 pub fn read_standard_input(buffer: &mut [u8]) -> Result<usize, Error> {
-    let input = standard_handle(Standard::Input);
-    let count = buffer.len().min(u32::MAX as usize) as u32;
-    let mut read = 0u32;
-    // SAFETY: the call writes at most `count` bytes into `buffer` and a dword into `read`; no
-    // OVERLAPPED.
-    if unsafe { ReadFile(input, buffer.as_mut_ptr(), count, &mut read, 0) } == 0 {
-        let error = last_error();
-        return if error == Error(ERROR_BROKEN_PIPE) {
-            Ok(0)
-        } else {
-            Err(error)
-        };
+    match read_file(standard_handle(Standard::Input), buffer) {
+        Err(Error(ERROR_BROKEN_PIPE)) => Ok(0),
+        read => read,
     }
-    Ok((read as usize).min(buffer.len()))
 }
 
 /// A handle the program owns, closed when the value is dropped: a redirection's file, a duplicate,
@@ -936,8 +888,7 @@ impl Handle {
 
 impl Drop for Handle {
     fn drop(&mut self) {
-        // SAFETY: no pointers; the handle is this value's own, closed once.
-        unsafe { CloseHandle(self.0) };
+        close(self.0);
     }
 }
 
@@ -975,7 +926,7 @@ pub fn open_redirection(path: &[u16], redirect: Redirect) -> Result<Handle, Erro
             terminated.as_ptr(),
             access,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
-            &inheritable as *const SecurityAttributes as usize,
+            &raw const inheritable as usize,
             disposition,
             FILE_ATTRIBUTE_NORMAL,
             0,
@@ -998,23 +949,10 @@ pub fn open_redirection(path: &[u16], redirect: Redirect) -> Result<Handle, Erro
 /// An inheritable duplicate of `handle` (a console's included), with its access: it shares the
 /// original's file object, and its position with it.
 pub fn duplicate(handle: usize) -> Result<Handle, Error> {
-    let mut copy = 0;
-    // SAFETY: `copy` is the handle the call writes; both processes are the current one.
-    let done = unsafe {
-        DuplicateHandle(
-            CURRENT_PROCESS,
-            handle,
-            CURRENT_PROCESS,
-            &mut copy,
-            0,
-            1,
-            DUPLICATE_SAME_ACCESS,
-        )
-    };
-    if done == 0 {
-        return Err(last_error());
-    }
-    Ok(Handle(copy))
+    let (process, options) = (CURRENT_PROCESS, DUPLICATE_SAME_ACCESS);
+    // SAFETY: the call writes the copy's handle; both processes are the current one.
+    written(|copy| unsafe { DuplicateHandle(process, handle, process, copy, 0, 1, options) })
+        .map(Handle)
 }
 
 /// An anonymous pipe, its reading end then its writing end, neither inheritable: a program started
@@ -1022,7 +960,7 @@ pub fn duplicate(handle: usize) -> Result<Handle, Error> {
 pub fn create_pipe() -> Result<(Handle, Handle), Error> {
     let (mut read, mut write) = (0, 0);
     // SAFETY: the call writes the two handles; no attributes; the default size.
-    if unsafe { CreatePipe(&mut read, &mut write, core::ptr::null(), 0) } == 0 {
+    if unsafe { CreatePipe(&raw mut read, &raw mut write, core::ptr::null(), 0) } == 0 {
         return Err(last_error());
     }
     Ok((Handle(read), Handle(write)))
@@ -1064,9 +1002,8 @@ impl Stream {
     fn standard(which: u32) -> Stream {
         // SAFETY: no pointers.
         let handle = unsafe { GetStdHandle(which) };
-        let mut mode = 0;
-        // SAFETY: `mode` is a dword the call writes.
-        if unsafe { GetConsoleMode(handle, &mut mode) } != 0 {
+        // SAFETY: the call writes a dword.
+        if written(|mode: *mut u32| unsafe { GetConsoleMode(handle, mode) }).is_ok() {
             Stream::Console(handle)
         } else {
             Stream::File(handle)
@@ -1078,15 +1015,9 @@ impl Sink for Stream {
     fn write(&mut self, units: &[u16]) -> Result<(), Error> {
         match *self {
             Stream::Console(console) => {
-                let mut written = 0;
-                // SAFETY: the call reads `units.len()` units of `units` and writes a dword.
-                let done = unsafe {
-                    WriteConsoleW(console, units.as_ptr(), units.len() as u32, &mut written, 0)
-                };
-                if done == 0 {
-                    return Err(last_error());
-                }
-                Ok(())
+                let (at, count) = (units.as_ptr(), units.len() as u32);
+                // SAFETY: the call reads `count` units of `units` and writes a dword.
+                written(|done| unsafe { WriteConsoleW(console, at, count, done, 0) }).map(drop)
             }
             Stream::File(file) => {
                 // Two bytes a unit at most, in a double-byte code page, and two a unit in
@@ -1119,21 +1050,11 @@ impl Sink for Stream {
 }
 
 /// Write all of `bytes` to `file`.
-fn write_all(file: usize, mut bytes: &[u8]) -> Result<(), Error> {
-    while !bytes.is_empty() {
-        let mut written = 0u32;
-        // SAFETY: the call reads `bytes.len()` bytes of `bytes` and writes a dword; no OVERLAPPED.
-        let done = unsafe { WriteFile(file, bytes.as_ptr(), bytes.len() as u32, &mut written, 0) };
-        if done == 0 {
-            return Err(last_error());
-        }
-        if written == 0 {
-            // ERROR_WRITE_FAULT: nothing taken.
-            return Err(Error(29));
-        }
-        bytes = &bytes[(written as usize).min(bytes.len())..];
-    }
-    Ok(())
+pub(crate) fn write_all(file: usize, bytes: &[u8]) -> Result<(), Error> {
+    write_all_by(bytes, |rest, at| {
+        // SAFETY: the call reads `rest.len()` bytes of `rest` and writes a dword; no OVERLAPPED.
+        unsafe { WriteFile(file, rest.as_ptr(), rest.len() as u32, at, 0) }
+    })
 }
 
 /// The standard output's writer.
@@ -1208,7 +1129,7 @@ pub fn change_display_mode(width: u32, height: u32, bits_per_pixel: u32) -> Resu
         icm_and_panning: [0; 8],
     };
     // SAFETY: the call reads the DEVMODEA, as long as its dmSize says.
-    match unsafe { ChangeDisplaySettingsA(&mode, 0) } {
+    match unsafe { ChangeDisplaySettingsA(&raw const mode, 0) } {
         0 => Ok(()),
         code => Err(code),
     }
@@ -1278,14 +1199,8 @@ pub fn command_line_a() -> &'static [u8] {
     if pointer.is_null() {
         return &[];
     }
-    // SAFETY: the pointer is the command line's, NUL-terminated.
-    let mut length = 0;
-    unsafe {
-        while *pointer.add(length) != 0 {
-            length += 1;
-        }
-        core::slice::from_raw_parts(pointer, length)
-    }
+    // SAFETY: the pointer is the command line's, NUL-terminated, unchanged for the process's life.
+    unsafe { terminated_at(pointer) }
 }
 
 /// A child process: its process and thread handles, closed when it is dropped.
@@ -1325,8 +1240,8 @@ pub fn create_child(command_line: &mut CommandLine) -> Result<Child, Error> {
             0,
             core::ptr::null(),
             core::ptr::null(),
-            &startup,
-            &mut information,
+            &raw const startup,
+            &raw mut information,
         )
     };
     if ok == 0 {
@@ -1342,25 +1257,13 @@ impl Child {
     /// Wait for the child to end, then its exit code. The wait's or the query's last error on
     /// failure. The handles are closed either way.
     pub fn wait_exit_code(self) -> Result<u32, Error> {
-        // SAFETY: the process handle is open; INFINITE waits for its end.
-        if unsafe { WaitForSingleObject(self.process, INFINITE) } != 0 {
-            return Err(last_error());
-        }
-        let mut code = 0;
-        // SAFETY: `code` is a dword the call writes.
-        if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
-            return Err(last_error());
-        }
-        Ok(code)
+        exit_code(self.process)
     }
 }
 
 impl Drop for Child {
     fn drop(&mut self) {
-        // SAFETY: both handles are the child's, open until now, closed once.
-        unsafe {
-            CloseHandle(self.process);
-            CloseHandle(self.thread);
-        }
+        close(self.process);
+        close(self.thread);
     }
 }

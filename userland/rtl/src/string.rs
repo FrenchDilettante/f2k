@@ -87,7 +87,7 @@ pub unsafe fn multi_byte_to_unicode_with(
         call(
             destination.as_mut_ptr(),
             2 * destination.len() as u32,
-            &mut written,
+            &raw mut written,
             source.as_ptr(),
             source.len() as u32,
         )
@@ -114,7 +114,7 @@ pub unsafe fn unicode_to_multi_byte_with(
         call(
             destination.as_mut_ptr(),
             destination.len() as u32,
-            &mut written,
+            &raw mut written,
             source.as_ptr(),
             2 * source.len() as u32,
         )
@@ -156,7 +156,7 @@ pub unsafe fn init_ansi_string(source: *const u8) -> AnsiString {
     AnsiString {
         length: length as u16,
         maximum_length: length as u16 + 1,
-        buffer: source as *mut u8,
+        buffer: source.cast_mut(),
     }
 }
 
@@ -182,7 +182,7 @@ pub unsafe fn init_unicode_string(source: *const u16) -> UnicodeString {
     UnicodeString {
         length: bytes as u16,
         maximum_length: bytes.wrapping_add(2) as u16,
-        buffer: source as *mut u16,
+        buffer: source.cast_mut(),
     }
 }
 
@@ -207,7 +207,7 @@ pub unsafe fn ansi_string_to_unicode_string(
     }
     let length = size - 2;
     if allocate {
-        let buffer = heap(size) as *mut u16;
+        let buffer = heap(size).cast::<u16>();
         if buffer.is_null() {
             return STATUS_NO_MEMORY;
         }
@@ -218,14 +218,12 @@ pub unsafe fn ansi_string_to_unicode_string(
     }
     destination.length = length as u16;
     let room = destination.maximum_length as usize / 2;
-    // SAFETY: the caller's source; the destination's buffer holds the string, and its terminator
-    // when its room does.
-    unsafe {
-        let out = core::slice::from_raw_parts_mut(destination.buffer, room);
-        let count = multi_byte_to_unicode(&mut out[..length / 2], source.bytes());
-        if count < room {
-            out[count] = 0;
-        }
+    // SAFETY: the destination's buffer holds the string, and its terminator when its room does.
+    let out = unsafe { core::slice::from_raw_parts_mut(destination.buffer, room) };
+    // SAFETY: the caller's source holds its length.
+    let count = multi_byte_to_unicode(&mut out[..length / 2], unsafe { source.bytes() });
+    if count < room {
+        out[count] = 0;
     }
     STATUS_SUCCESS
 }
@@ -268,12 +266,11 @@ pub unsafe fn unicode_string_to_ansi_string(
         );
     }
     destination.length = length as u16;
-    // SAFETY: the caller's source; the destination's buffer holds `length` bytes and a terminator.
-    unsafe {
-        let out = core::slice::from_raw_parts_mut(destination.buffer, length + 1);
-        let count = unicode_to_multi_byte(&mut out[..length], source.units());
-        out[count] = 0;
-    }
+    // SAFETY: the destination's buffer holds `length` bytes and a terminator.
+    let out = unsafe { core::slice::from_raw_parts_mut(destination.buffer, length + 1) };
+    // SAFETY: the caller's source holds its length.
+    let count = unicode_to_multi_byte(&mut out[..length], unsafe { source.units() });
+    out[count] = 0;
     status
 }
 
@@ -281,7 +278,7 @@ pub unsafe fn unicode_string_to_ansi_string(
 /// empty one) and the string emptied.
 pub fn free_unicode_string(string: &mut UnicodeString, free: impl FnOnce(*mut u8)) {
     if !string.buffer.is_null() {
-        free(string.buffer as *mut u8);
+        free(string.buffer.cast());
     }
     *string = UnicodeString {
         length: 0,
@@ -307,7 +304,7 @@ pub unsafe fn upcase_unicode_string(
 ) -> u32 {
     let length = source.length & !1;
     if allocate {
-        let buffer = heap(usize::from(length)) as *mut u16;
+        let buffer = heap(usize::from(length)).cast::<u16>();
         if buffer.is_null() {
             return STATUS_NO_MEMORY;
         }
@@ -318,15 +315,15 @@ pub unsafe fn upcase_unicode_string(
     }
     destination.length = length;
     for index in 0..usize::from(length) / 2 {
+        let (from, to) = (
+            source.buffer.wrapping_add(index),
+            destination.buffer.wrapping_add(index),
+        );
         // SAFETY: the caller's source holds `length` bytes and the destination's buffer as many;
         // each unit is read before its place is written, the two buffers being one in place.
-        unsafe {
-            let unit = source.buffer.add(index).read();
-            destination
-                .buffer
-                .add(index)
-                .write(crate::text::upcase(unit));
-        }
+        let unit = unsafe { from.read() };
+        // SAFETY: as above.
+        unsafe { to.write(crate::text::upcase(unit)) };
     }
     STATUS_SUCCESS
 }

@@ -237,7 +237,8 @@ pub unsafe extern "system" fn RtlUnicodeToMultiByteSize(
 /// The host process's memory: every address the tests hand over is their own.
 pub struct Probed;
 
-impl crate::stub::Memory for Probed {
+// SAFETY: the host tests hand over only their own addresses.
+unsafe impl crate::stub::Memory for Probed {
     fn readable(&self, _address: usize) -> bool {
         true
     }

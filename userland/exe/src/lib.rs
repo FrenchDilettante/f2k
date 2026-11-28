@@ -67,7 +67,14 @@ pub mod winuser;
 
 pub use command::CommandLine;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
-pub use console::{colour_screen, read_key, screen_attribute, set_title, window_size};
+pub use console::{
+    clear_screen,
+    colour_screen,
+    read_key,
+    screen_attribute,
+    set_title,
+    window_size,
+};
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use files::{
     attributes,
@@ -111,7 +118,6 @@ pub use shutdown::{
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use sys::{
     change_display_mode,
-    clear_screen,
     command_line,
     command_line_a,
     create_child,

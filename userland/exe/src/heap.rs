@@ -42,13 +42,13 @@ impl<T: Copy> Buffer<T> {
             .checked_mul(size_of::<T>().max(1))
             .ok_or(Error(ERROR_NOT_ENOUGH_MEMORY))?;
         // SAFETY: no pointers; the process heap's handle is valid while the process lives.
-        let block = unsafe { HeapAlloc(GetProcessHeap(), 0, bytes) };
+        let block = unsafe { HeapAlloc(process_heap(), 0, bytes) };
         let block = NonNull::new(block.cast::<T>()).ok_or(Error(ERROR_NOT_ENOUGH_MEMORY))?;
         for at in 0..length {
             // SAFETY: the block holds `length` values of T, aligned for T (the heap aligns every
             // block to 8 bytes, which T's alignment divides); each is written once, before any
             // read.
-            unsafe { block.add(at).write(fill) };
+            unsafe { block.as_ptr().wrapping_add(at).write(fill) };
         }
         Ok(Buffer { block, length })
     }
@@ -75,6 +75,12 @@ impl<T: Copy> Drop for Buffer<T> {
     fn drop(&mut self) {
         // SAFETY: the block is HeapAlloc's, from the process heap, and freed once, here; T is Copy,
         // so its values need no drop.
-        unsafe { HeapFree(GetProcessHeap(), 0, self.block.as_ptr().cast()) };
+        unsafe { HeapFree(process_heap(), 0, self.block.as_ptr().cast()) };
     }
+}
+
+/// The process's default heap.
+fn process_heap() -> usize {
+    // SAFETY: no arguments.
+    unsafe { GetProcessHeap() }
 }

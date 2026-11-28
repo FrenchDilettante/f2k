@@ -17,7 +17,7 @@
 pub unsafe fn bytes_until_nul<'a>(string: *const u8) -> &'a [u8] {
     let mut length = 0;
     // SAFETY: the caller's string, read up to its terminator.
-    while unsafe { string.add(length).read() } != 0 {
+    while unsafe { string.wrapping_add(length).read() } != 0 {
         length += 1;
     }
     // SAFETY: the `length` bytes before the terminator, read above.
@@ -34,7 +34,7 @@ pub unsafe fn bytes_until_nul<'a>(string: *const u8) -> &'a [u8] {
 pub unsafe fn units_until_nul<'a>(string: *const u16) -> &'a [u16] {
     let mut length = 0;
     // SAFETY: the caller's aligned string, read up to its terminator.
-    while unsafe { string.add(length).read() } != 0 {
+    while unsafe { string.wrapping_add(length).read() } != 0 {
         length += 1;
     }
     // SAFETY: the `length` units before the terminator, read above.
@@ -52,7 +52,7 @@ pub unsafe fn len_until_nul<U: Copy + Default + PartialEq>(string: *const U) -> 
     let nul = U::default();
     let mut length = 0;
     // SAFETY: the caller's string, read up to its terminator; an unaligned read takes any address.
-    while unsafe { string.add(length).read_unaligned() } != nul {
+    while unsafe { string.wrapping_add(length).read_unaligned() } != nul {
         length += 1;
     }
     length

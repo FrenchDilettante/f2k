@@ -75,7 +75,8 @@ unsafe extern "C" fn probe_handler() -> u32 {
 /// not fault. The lowest 64 KiB are never mapped.
 pub struct Probed;
 
-impl Memory for Probed {
+// SAFETY: true only when the probe read the byte without a fault.
+unsafe impl Memory for Probed {
     fn readable(&self, address: usize) -> bool {
         // SAFETY: the read is the probe's, under its own exception frame.
         address >= LOWEST_MAPPED && unsafe { probe_read(address) } != 0

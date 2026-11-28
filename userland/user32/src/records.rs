@@ -231,15 +231,10 @@ impl WindowList {
 
     /// The windows, in the order added.
     pub fn as_slice(&self) -> &[usize] {
-        match self.block.as_ref() {
-            // SAFETY: the process heap's blocks are 8-aligned (its granularity), enough for a word;
-            // the first `count` words were written whole by `push`, any bits a valid `usize`; the
-            // borrow is the list's, which no one writes meanwhile.
-            Some(block) => unsafe {
-                core::slice::from_raw_parts(block.bytes().as_ptr().cast(), self.count)
-            },
-            None => &[],
-        }
+        // The first `count` words were written whole by `push`.
+        self.block
+            .as_ref()
+            .map_or(&[], |block| &block.values()[..self.count])
     }
 
     /// How many windows there are.

@@ -209,14 +209,15 @@ pub unsafe extern "system" fn RtlFormatMessage(
     while let unit @ 1.. = unsafe { (format as *const u16).add(units.len()).read_unaligned() } {
         units.push(unit);
     }
-    let arguments = (!arguments.is_null()).then(|| rtl::message::Arguments {
-        slots: if array as u8 != 0 {
+    let arguments = (!arguments.is_null()).then(|| {
+        let slots = if array as u8 != 0 {
             arguments as *const usize
         } else {
             // SAFETY: a va_list's address.
             unsafe { (arguments as *const *const usize).read_unaligned() }
-        },
-        ansi: ansi as u8 != 0,
+        };
+        // SAFETY: the caller's contract: the values hold every one the inserts name.
+        unsafe { rtl::message::Arguments::new(slots, ansi as u8 != 0) }
     });
     // SAFETY: the caller's buffer, `length` bytes.
     let out = unsafe { core::slice::from_raw_parts_mut(buffer, length as usize / 2) };

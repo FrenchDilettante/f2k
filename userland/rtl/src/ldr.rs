@@ -36,12 +36,10 @@ pub fn thread_block(
         heap.free(system, 0, block);
         return None;
     };
-    // SAFETY: the image's template (mapped, `size` readable bytes) into the fresh block, and the
-    // block's address into the fresh array.
-    unsafe {
-        core::ptr::copy_nonoverlapping(template as *const u8, block as *mut u8, size);
-        (array as *mut usize).write(block);
-    }
+    // SAFETY: the image's template (mapped, `size` readable bytes) into the fresh block.
+    unsafe { core::ptr::copy_nonoverlapping(template as *const u8, block as *mut u8, size) };
+    // SAFETY: the block's address into the fresh array, a pointer's size.
+    unsafe { (array as *mut usize).write(block) };
     Some(array)
 }
 
