@@ -9,9 +9,9 @@ use super::*;
 /// the object manager's reach, finished once the directory's lock is released ([`finish`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Followup {
-    /// A section or an image segment was deleted: its frames (taken out of its record) and the
-    /// file object a file's section or a segment held are the caller's to release. A cached
-    /// segment's frames are parked: `parked` is then its image's page count.
+    /// A section or a segment was deleted: its frames (taken out of its record) and the file
+    /// object a segment held are the caller's to release. A cached segment's frames are parked:
+    /// `parked` is then its page count.
     Section {
         frames: crate::mem::vm::SectionFrames,
         file_object: Option<ObjectId>,

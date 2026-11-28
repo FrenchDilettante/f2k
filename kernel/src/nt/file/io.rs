@@ -287,6 +287,8 @@ fn write_disk(
                 failure = Some(error);
                 break;
             }
+            // The file's data segment's resident pages take the bytes too: its views see them.
+            crate::nt::section::data_written(record, position, &chunk[..take]);
             done += take as u32;
         }
         if object.synchronous {

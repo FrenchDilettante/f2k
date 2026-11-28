@@ -3,16 +3,17 @@
 //! MapViewOfFile and UnmapViewOfFile are Win32 code over these, as on Windows 2000, and its
 //! CreateProcess asks NtQuerySection for an image's entry point and stack sizes.
 //!
-//! A section is of a file opened for reading, or of the paging file (no file handle). It owns its
-//! frames (`mem::vm::SectionFrames`), made as views first need them — a file's pages filled from
-//! the file then (a copy as of that moment: later writes to the file are not seen), the
-//! paging file's zeroed — and every view maps them, so a write through one view shows in all of
-//! them; a PAGE_WRITECOPY view maps them copy-on-write, its writes its own. A view is a reservation
-//! of its own in the process's address space (MEM_MAPPED), on the 64 KiB allocation granularity. A
-//! section is an object (see [`crate::ob`]), named in `\BaseNamedObjects` through the shared create
-//! and open (`nt::sync`): it lives while a handle or a view references it, its frames while it or a
-//! view holds them. A file's section holds the file object it was made from, so the file stays
-//! open — and cannot be truncated or deleted — while it is mapped.
+//! A section is of a file opened for reading, or of the paging file (no file handle). A paging
+//! file's section owns its frames (`mem::vm::SectionFrames`), zeroed as views first need them; a
+//! file's data section is a section of its file's one data segment (`ob::Segment`, NT's data
+//! control area: see [`data`]), whose frames are the file's pages, read as views first need them
+//! and following the file's later writes. Every view maps the frames, so a write through one view
+//! shows in all of them, of every section of the file; a PAGE_WRITECOPY view maps them
+//! copy-on-write, its writes its own. A view is a reservation of its own in the process's address
+//! space (MEM_MAPPED), on the 64 KiB allocation granularity. A section is an object (see
+//! [`crate::ob`]), named in `\BaseNamedObjects` through the shared create and open (`nt::sync`): it
+//! lives while a handle or a view references it. A file's segment holds the file object it was
+//! made from, so the file stays open — and cannot be truncated or deleted — while it is mapped.
 //!
 //! A view's protection needs the section handle's access, as Windows 2000 checks it when it
 //! references the handle (SECTION_MAP_WRITE for a read-write view, SECTION_MAP_READ for the others:
@@ -26,7 +27,7 @@
 //! is the image as mapped, its size the image's. A file the parse refuses is refused as Windows
 //! 2000 tells such files apart (see [`image_layout`]): no MZ signature, a DOS, Windows 3.x, OS/2 or
 //! LE program, or a PE file that is broken or foreign (STATUS_INVALID_IMAGE_FORMAT). As on Windows
-//! 2000, the image itself is the file's one image segment ([`ob::ImageSegment`], NT's image control
+//! 2000, the image itself is the file's one image segment ([`ob::Segment`], NT's image control
 //! area), reached from the file's record: the first image section of a file makes it (and parses
 //! the image then), every later one shares it, so every process's view of a DLL maps the same
 //! frames. The segment holds the file object, so the file stays open — and cannot be truncated or
@@ -54,6 +55,10 @@
 use rtl::pod::Pod;
 
 use crate::status::*;
+
+mod data;
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
+pub use data::*;
 
 /// The page protections a section and a view take.
 const PAGE_NOACCESS: u32 = 0x01;
@@ -403,12 +408,12 @@ pub fn view_arguments(
 
 // --- A file-backed view's pages -----------------------------------------------------------------
 //
-// A file-backed data view faults its pages in from the file: mapping writes a prototype entry per
-// page (its section page index in the payload bits, the view's protection in the index bits), and
-// the fault path ([`crate::mem::backing`]'s Section arm) reads the page from the file at that
-// index's offset. A paging-file-backed view's pages are made zeroed as the view maps, as they
-// have no file to read. A write-maximum view of a file-backed section writes its touched pages back
-// to the file when the view unmaps.
+// A file-backed data view faults its pages in from its file's data segment: mapping writes a
+// prototype entry per page (its page index in the payload bits, the view's protection in the index
+// bits), and the fault path ([`segment_in`]) maps the segment's frame for that index, read from
+// the file at its offset when no view needed it yet. A paging-file-backed view's pages are made
+// zeroed as the view maps, as they have no file to read. A write-maximum view of a file-backed
+// section writes the pages it wrote back to the file when the view unmaps.
 
 /// The file byte offset of a section's page `index`.
 pub fn page_file_offset(index: u32) -> u32 {
@@ -457,40 +462,6 @@ pub fn read_section_page(file: &[u8], index: u32, buf: &mut [u8]) {
     if len > 0 {
         buf[..len].copy_from_slice(&file[offset..offset + len]);
     }
-}
-
-/// Write a view's present pages back to its backing: for each page of `[base, end)` whose entry is
-/// present, the frame's page is read (`read_frame`) and written at the page's file offset
-/// (`write_file`, clamped to `section_size`). False when a read or a write failed.
-pub fn write_back_pages(
-    pages: &impl crate::mem::vm::Pages,
-    base: u32,
-    end: u32,
-    view_offset: u32,
-    section_size: u32,
-    read_frame: &mut impl FnMut(crate::mem::phys::PhysAddr, &mut [u8]) -> bool,
-    write_file: &mut impl FnMut(u32, &[u8]) -> bool,
-) -> bool {
-    use crate::mem::pte::{frame_of, PRESENT};
-    use crate::mem::vm::PAGE;
-    let mut buf = [0u8; PAGE as usize];
-    let mut va = base;
-    while va < end {
-        let entry = pages.entry(va);
-        if entry & PRESENT != 0 {
-            let frame = frame_of(entry);
-            if !read_frame(frame, &mut buf) {
-                return false;
-            }
-            if let Some((offset, len)) = write_back_span(view_offset, base, va, section_size) {
-                if !write_file(offset, &buf[..len]) {
-                    return false;
-                }
-            }
-        }
-        va += PAGE;
-    }
-    true
 }
 
 // --- NtQuerySection
@@ -705,7 +676,7 @@ mod target {
     /// An image segment's last reference went ([`ob::Followup::Park`]): while it is still cached
     /// (not referenced again meanwhile, nor purged), its frames go to Standby, linked to their
     /// slots, so the allocator may take them and the file's next image section takes back the
-    /// ones still its own (see [`ob::ImageSegment`]).
+    /// ones still its own (see [`ob::Segment`]).
     pub fn park_segment(segment: ob::SegmentId) {
         ob::locked(|directory| {
             if !directory.segment_cached(segment) {
@@ -718,59 +689,6 @@ mod target {
                 record.parked = true;
             }
         });
-    }
-
-    /// The file `record`'s image segment, when it is cached, is purged: the file is about to be
-    /// cut, overwritten or deleted (Windows 2000's MmFlushImageSection, which FastFat asks before
-    /// each). An active one stays: the file is mapped, and the change is refused.
-    pub fn purge_cached_image(record: crate::fs::file::FileRecordId) {
-        flush_image(record, false);
-    }
-
-    /// The file `record` is about to be opened for writing (Windows 2000's
-    /// MmFlushImageSection(MmFlushForWrite), which FastFat asks before an open for FILE_WRITE_DATA
-    /// or delete-on-close): false while its image segment is active (an image section or a view
-    /// holds it), the open to be refused; a cached one is purged first.
-    pub fn flush_image_for_write(record: crate::fs::file::FileRecordId) -> bool {
-        purge_cached_image(record);
-        let Some(segment) = crate::fs::file::with_records(|records| records.get(record).image)
-        else {
-            return true;
-        };
-        ob::locked(|directory| directory.segment(segment).is_none())
-    }
-
-    /// The file `record` is written: its image segment is no longer its image. A cached one is
-    /// purged; an active one — only when the write's handle was opened before the image was
-    /// mapped: an open for writing is refused while it is in use (see
-    /// [`flush_image_for_write`]) — detached, so the file's next image section reads the file
-    /// again, and the segment is deleted, not cached, with its last reference.
-    pub fn forget_image(record: crate::fs::file::FileRecordId) {
-        flush_image(record, true);
-    }
-
-    fn flush_image(record: crate::fs::file::FileRecordId, detach: bool) {
-        let Some(segment) = crate::fs::file::with_records(|records| records.get(record).image)
-        else {
-            return;
-        };
-        let purged = ob::locked(|directory| {
-            let cached = directory.segment_cached(segment);
-            (cached || detach).then(|| directory.purge_segment(segment))
-        });
-        let Some(followup) = purged else {
-            return;
-        };
-        // The file's next image section makes a segment of its own.
-        crate::fs::file::with_records(|records| {
-            let record = records.get_mut(record);
-            if record.image == Some(segment) {
-                record.image = None;
-            }
-        });
-        if let Some(followup) = followup {
-            ob::finish(followup);
-        }
     }
 
     /// At quiescence, before the leak sweep: the cached image segments stay for the next process,
@@ -844,11 +762,11 @@ mod target {
     }
 
     /// NtCreateSection (see [`plan`]): a section of the file the handle names, or of the paging
-    /// file (no handle), named or not (see `sync`'s create). A file's data section holds its file
-    /// object, and the file counts it as mapped: the file stays open while the section lives,
-    /// and cannot be truncated nor deleted meanwhile. The section's deletion gives both back.
-    /// Its frames are made as views need them. An image section holds its file's image segment
-    /// instead (see [`create_image_section`]).
+    /// file (no handle), named or not (see `sync`'s create). A file's data section holds its
+    /// file's data segment (see [`create_data_section`]), an image section its image segment (see
+    /// [`create_image_section`]): the segment holds the file object, and the file counts it as
+    /// mapped, so it stays open, and cannot be truncated nor deleted, while either lives. A paging
+    /// file's section's frames are its own, made as views need them.
     #[allow(clippy::too_many_arguments)]
     pub fn create_section(
         call: &mut NtCall,
@@ -895,17 +813,16 @@ mod target {
                     file,
                 );
             }
-            Some((held, file, _)) => ob::SectionObject {
-                file: *file,
-                paging_file: false,
-                reserve: false,
-                frames: crate::mem::vm::SectionFrames::empty(),
-                size: plan.size,
-                writable: plan.writable,
-                file_object: Some(held.id()),
-                image_base: 0,
-                segment: None,
-            },
+            Some((held, _, _)) => {
+                return create_data_section(
+                    call.passive(),
+                    slot,
+                    access,
+                    attributes,
+                    held.id(),
+                    plan,
+                );
+            }
         };
         sync::create(
             call.passive(),
@@ -913,19 +830,7 @@ mod target {
             access,
             attributes,
             ObjectType::Section,
-            |directory| {
-                let id = directory.create_section(section)?;
-                if let Some(file_object) = section.file_object {
-                    let held = directory.reference(file_object);
-                    debug_assert!(held, "the handle's file object lives");
-                    let record = mapped_record(directory.file(file_object).expect("held"));
-                    crate::fs::file::with_records(|records| {
-                        records.get_mut(record).user_mapped += 1
-                    });
-                }
-                // A failed publication deletes the object, which gives the file back.
-                Some(id)
-            },
+            |directory| directory.create_section(section),
         )
     }
 
@@ -964,85 +869,35 @@ mod target {
                 (layout, Some(page))
             }
         };
-        // What a section refused leaves (its new segment's frames and file), and the cached
-        // segment purged to make room for a new one, finished once the directory is released.
-        let mut left = None;
-        let mut evicted = None;
-        let result = sync::create(
+        let (image_base, size) = layout;
+        create_segment_section(
             passive,
             slot,
             access,
             attributes,
-            ObjectType::Section,
-            |directory| {
-                let segment = match segment_of(directory) {
-                    Some((id, _, _)) => {
-                        // A cached segment revives: the frames it parked and still owns come
-                        // back off Standby, no page read again.
-                        let cached = directory.segment_cached(id);
-                        let held = directory.reference_segment(id);
-                        debug_assert!(held, "the file's segment lives");
-                        let record = directory.segment(id).expect("held");
-                        if cached && record.parked {
-                            let pages = record.pages();
-                            record.frames.revive(&mut CurrentPages, pages);
-                            record.parked = false;
-                        }
-                        id
-                    }
-                    None => {
-                        let (image_base, size) = layout;
-                        evicted = directory.make_room_for_segment();
-                        let id = directory.create_segment(ob::ImageSegment::new(
-                            file_object,
-                            image_base,
-                            size,
-                        ))?;
-                        // The header page is the segment's page 0 from the start, as Windows
-                        // 2000's image control area's first prototype PTE is the page its
-                        // creation read: every view and query takes the headers from it. Without
-                        // a frame for it now, the first view builds it.
-                        if let Some(page) = &header_page {
-                            let _ = segment_frames(directory, id).image_frame(
-                                &mut CurrentPages,
-                                0,
-                                |frame| {
-                                    crate::mem::paging::write_frame(frame, 0, page);
-                                },
-                            );
-                        }
-                        let held = directory.reference(file_object);
-                        debug_assert!(held, "the handle's file object lives");
-                        crate::fs::file::with_records(|records| {
-                            let record = records.get_mut(record);
-                            record.user_mapped += 1;
-                            record.image = Some(id);
+            record,
+            SegmentKind::Image,
+            ob::Segment::new(file_object, image_base, size),
+            |directory, id| {
+                // The header page is the segment's page 0 from the start, as Windows 2000's image
+                // control area's first prototype PTE is the page its creation read: every view and
+                // query takes the headers from it. Without a frame for it now, the first view
+                // builds it.
+                if let Some(page) = &header_page {
+                    let _ =
+                        segment_frames(directory, id).image_frame(&mut CurrentPages, 0, |frame| {
+                            crate::mem::paging::write_frame(frame, 0, page);
                         });
-                        id
-                    }
-                };
-                let segment_record = *directory.segment(segment).expect("held");
-                let section = directory.create_section(ob::SectionObject {
-                    file: *file,
-                    paging_file: false,
-                    size: segment_record.size,
-                    image_base: segment_record.image_base,
-                    segment: Some(segment),
-                    ..ob::SectionObject::none()
-                });
-                if section.is_none() {
-                    // No section record: the segment's reference goes back (and a new segment with
-                    // it).
-                    left = directory.dereference_segment(segment);
                 }
-                // A failed publication deletes the section, which drops its hold on the segment.
-                section
             },
-        );
-        for followup in [evicted, left].into_iter().flatten() {
-            ob::finish(followup);
-        }
-        result
+            |segment, id| ob::SectionObject {
+                paging_file: false,
+                size: segment.size,
+                image_base: segment.image_base,
+                segment: Some(id),
+                ..ob::SectionObject::none()
+            },
+        )
     }
 
     /// A page's buffer from the pool, for the image paths' pages: kept off the kernel stack, which
@@ -1255,8 +1110,8 @@ mod target {
     /// `requested`, or where `placement` puts it) in `process`'s address space, the live one, its
     /// allocation protection `protect` and its maximum `maximum` (see [`view_maximum`]). A
     /// file-backed section's pages are not read now: each page gets a prototype entry naming its
-    /// section page index, and the fault path reads it from the file (see
-    /// [`crate::mem::backing`]'s Section arm). A paging-file section's pages are made zeroed now,
+    /// section page index, and the fault path maps its file's data segment's frame for it (see
+    /// [`segment_in`]). A paging-file section's pages are made zeroed now,
     /// as the view maps, and shared through the section's frames. The address space is locked a
     /// step at a time: the reservation, each page's entry, the view's record.
     #[allow(clippy::too_many_arguments)]
@@ -1502,8 +1357,8 @@ mod target {
 
     /// NtUnmapViewOfSection: unmap the view holding the address — any address inside it names it,
     /// as on Windows 2000 — (a section, or an image segment, nothing names any more goes with its
-    /// last view). A write-maximum view of a file-backed section writes its touched pages back to
-    /// the file first (see [`write_back_pages`]). STATUS_NOT_MAPPED_VIEW for an address no view
+    /// last view). A write-maximum view of a file's section writes the pages it wrote back to the
+    /// file first (see [`write_back_view`]). STATUS_NOT_MAPPED_VIEW for an address no view
     /// holds.
     pub fn unmap_view_of_section(
         call: &mut NtCall,
@@ -1533,83 +1388,6 @@ mod target {
         Ok(STATUS_SUCCESS)
     }
 
-    /// Write a view's present pages back to its section's file, when the view may write its
-    /// section (a [`crate::mem::vm::Maximum::Write`] view of a file-backed data section): each
-    /// present page of the view's region is read from its frame and written at the page's file
-    /// offset. Nothing for a paging-file section (its pages live in the store), a read or
-    /// copy-on-write view (their writes never reached the section's frames), or an image.
-    fn write_back_view(
-        view: &crate::mem::vm::View,
-        region: &crate::mem::vm::Region,
-    ) -> Result<(), NtStatus> {
-        use crate::mem::vm::Maximum;
-        if !matches!(region.kind, Kind::Mapped(Maximum::Write)) {
-            return Ok(());
-        }
-        let crate::ob::Mapping::Section(object) = view.mapping else {
-            return Ok(());
-        };
-        let (paging_file, file, size, file_object) = ob::locked(|directory| {
-            let section = directory
-                .section(object)
-                .expect("the caller holds the section");
-            (
-                section.paging_file,
-                section.file,
-                section.size,
-                section.file_object,
-            )
-        });
-        if paging_file {
-            return Ok(());
-        }
-        let record = file_object.and_then(|object| {
-            ob::locked(|directory| directory.file(object).and_then(|file| file.disk()))
-        });
-        let mut file = match record {
-            Some(record) => {
-                // The file is written: its image, cached or mapped, is no longer what it holds.
-                forget_image(record);
-                crate::fs::io::file_at(record)
-            }
-            None => file,
-        };
-        let ok = write_back_pages(
-            &CurrentPages,
-            region.base,
-            region.base + region.size,
-            view.offset,
-            size,
-            &mut |frame, out| {
-                if out.len() != PAGE as usize {
-                    return false;
-                }
-                crate::mem::paging::read_frame(frame, 0, out);
-                true
-            },
-            &mut |offset, bytes| {
-                crate::fs::fat32::volume::with_boot_volume(|volume| {
-                    crate::fs::fat32::write::write_at(volume, &mut file, offset, bytes)
-                })
-                .map(|result| result.is_ok())
-                .unwrap_or(false)
-            },
-        );
-        if !ok {
-            return Err(STATUS_IO_DEVICE_ERROR);
-        }
-        // The file as the writes left it goes back to its record and the section's copy.
-        if let Some(record) = record {
-            crate::fs::io::store_file(record, file);
-        }
-        ob::locked(|directory| {
-            if let Some(section) = directory.section(object) {
-                section.file = file;
-            }
-        });
-        Ok(())
-    }
-
     /// NtQuerySection(SectionHandle, Class, Information, Length, ResultLength): a section's basic
     /// information (see [`SectionBasicInformation::of`]), or an image section's image information,
     /// read from its image's headers (see [`image_information`]): the segment's header page (see
@@ -1636,7 +1414,7 @@ mod target {
             SectionClass::Basic => {
                 let kind = if record.segment.is_some() {
                     SectionKind::Image
-                } else if record.file_object.is_some() {
+                } else if record.data.is_some() {
                     SectionKind::File
                 } else {
                     SectionKind::PagingFile {
@@ -1700,7 +1478,6 @@ mod host {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mem::testkit::FakePages;
 
     fn error<T: core::fmt::Debug>(result: Result<T, NtStatus>) -> u32 {
         rtl::status::dos_error(result.expect_err("the call fails").0)
@@ -2402,98 +2179,5 @@ mod tests {
             buf.iter().all(|&byte| byte == 0),
             "a page past the file entirely"
         );
-    }
-
-    /// The write-back pass over a view: every present page of the region is read from its frame
-    /// and written at its file offset (clamped to the section's size), pages without a present
-    /// entry are skipped, and a failed read or write fails the pass.
-    #[test]
-    fn the_write_back_pass_writes_each_present_page_at_its_offset() {
-        use crate::mem::phys::PhysAddr;
-        use crate::mem::vm::{encode, PAGE, PAGE_READWRITE};
-        let base = 0x40_0000;
-        let section_size = 0x2800; // two pages and a half
-        let mut pages = FakePages::default();
-        // Page 0 present on frame 0x10_0000, page 1 not present, page 2 present on 0x12_0000.
-        pages
-            .entries
-            .insert(base, encode(PhysAddr::new(0x10_0000), PAGE_READWRITE));
-        pages.entries.insert(
-            base + 2 * PAGE,
-            encode(PhysAddr::new(0x12_0000), PAGE_READWRITE),
-        );
-
-        // Each frame's page holds its frame number as the first byte; the writes record the
-        // offset, the length and the first byte.
-        let mut reads = Vec::new();
-        let mut writes: Vec<(u32, usize, u8)> = Vec::new();
-        let ok = write_back_pages(
-            &pages,
-            base,
-            base + 3 * PAGE,
-            0,
-            section_size,
-            &mut |frame, out| {
-                reads.push(frame);
-                out.fill(0);
-                out[0] = (frame.get() >> 16) as u8;
-                true
-            },
-            &mut |offset, bytes| {
-                writes.push((offset, bytes.len(), bytes[0]));
-                true
-            },
-        );
-        assert!(ok);
-        assert_eq!(
-            reads,
-            vec![PhysAddr::new(0x10_0000), PhysAddr::new(0x12_0000)],
-            "only the present pages, in order"
-        );
-        assert_eq!(
-            writes,
-            vec![(0, PAGE as usize, 0x10), (2 * PAGE, 0x800, 0x12)],
-            "page 2 writes only the section's remaining 0x800 bytes"
-        );
-
-        // A view offset shifts the file offsets; a read or write failure fails the pass.
-        let mut writes = Vec::new();
-        assert!(write_back_pages(
-            &pages,
-            base,
-            base + PAGE,
-            0x4000,
-            0x10_0000,
-            &mut |_, out| {
-                out.fill(7);
-                true
-            },
-            &mut |offset, bytes| {
-                writes.push((offset, bytes.len()));
-                true
-            },
-        ));
-        assert_eq!(writes, vec![(0x4000, PAGE as usize)]);
-        assert!(!write_back_pages(
-            &pages,
-            base,
-            base + PAGE,
-            0,
-            0x10_0000,
-            &mut |_, _| false,
-            &mut |_, _| true,
-        ));
-        assert!(!write_back_pages(
-            &pages,
-            base,
-            base + PAGE,
-            0,
-            0x10_0000,
-            &mut |_, out| {
-                out.fill(0);
-                true
-            },
-            &mut |_, _| false,
-        ));
     }
 }

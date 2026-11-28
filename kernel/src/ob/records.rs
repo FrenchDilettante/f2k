@@ -62,7 +62,7 @@ pub(super) fn slot_id<B>(id: ObjectId) -> Id<B> {
 }
 
 /// The slot id a segment id names in the segments' pool.
-pub(super) fn segment_slot(id: SegmentId) -> Id<ImageSegment> {
+pub(super) fn segment_slot(id: SegmentId) -> Id<Segment> {
     Id::new(id.index, id.generation)
 }
 

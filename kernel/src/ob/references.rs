@@ -87,8 +87,8 @@ impl Directory {
     }
 
     /// Delete the object `id` names: its kind's teardown, then the record is dead and its id stale.
-    /// A section leaves its frames (and a file's section its file object; an image section its
-    /// segment's, when it held the segment's last reference) to the caller, a file object its
+    /// A section leaves its frames (a file's section its segment's, and its file object, when it
+    /// held the segment's last reference) to the caller, a file object its
     /// close; an owned mutex leaves its owner's list. No other kind needs more than the record
     /// going: nothing waits on a waitable whose last reference went; a thread's record stays as it
     /// ended (its pages go when the record is reused); a process's record serves the next process.
@@ -109,12 +109,12 @@ impl Directory {
                     self.section(id).expect("deleting a live section"),
                     SectionObject::none(),
                 );
-                match section.segment {
-                    // An image section's frames and file are its segment's.
+                match section.segment.or(section.data) {
+                    // A file's section's frames and file are its segment's.
                     Some(segment) => self.dereference_segment(segment),
                     None => Some(Followup::Section {
                         frames: section.frames,
-                        file_object: section.file_object,
+                        file_object: None,
                         parked: None,
                     }),
                 }

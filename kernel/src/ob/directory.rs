@@ -80,7 +80,7 @@ macro_rules! pools {
                 pools!(@codec $sbody $(, $codec)?),
                 { per_page::<ObRecord<$sbody>>() },
             >,)*
-            pub(super) segments: ObSlots<ImageSegment, { per_page::<ObRecord<ImageSegment>>() }>,
+            pub(super) segments: ObSlots<Segment, { per_page::<ObRecord<Segment>>() }>,
             pub(super) names: Names,
             pub(super) key_sds: KeySds,
             /// Each process's thread ordinals, at its process object's index, made with the
@@ -191,14 +191,14 @@ pools! {
 }
 
 // SAFETY: writes a whole record.
-unsafe impl Record for ObRecord<ImageSegment> {
+unsafe impl Record for ObRecord<Segment> {
     unsafe fn write_fresh(at: *mut Self, _: u32) {
         // SAFETY: the caller's contract.
         unsafe {
             at.write(ObRecord {
                 counts: Counts::none(),
                 sd: SdRef::NONE,
-                body: ImageSegment::none(),
+                body: Segment::none(),
             })
         };
     }

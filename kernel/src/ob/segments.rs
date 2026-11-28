@@ -7,7 +7,7 @@ use super::*;
 impl Directory {
     /// An image segment holding `segment`, with one reference: its creator's (the image section
     /// made with it). None when no page is left for the pool to grow.
-    pub fn create_segment(&mut self, segment: ImageSegment) -> Option<SegmentId> {
+    pub fn create_segment(&mut self, segment: Segment) -> Option<SegmentId> {
         let (id, record) = self.segments.allocate_or_grow(0, pages()).ok()?;
         record.counts = Counts::created();
         // A segment is no object a handle names: no captured descriptor, the default.
@@ -20,7 +20,7 @@ impl Directory {
     }
 
     /// The live image segment `id` names.
-    pub fn segment(&mut self, id: SegmentId) -> Option<&mut ImageSegment> {
+    pub fn segment(&mut self, id: SegmentId) -> Option<&mut Segment> {
         self.segments
             .get_mut(segment_slot(id))
             .map(|record| &mut record.body)
@@ -82,7 +82,7 @@ impl Directory {
     /// Purge the image segment `id` because its file changes (Windows 2000's
     /// MmFlushImageSection): a cached one is deleted, its frames and file left to the caller; an
     /// active one is detached from its file, deleted with its last reference (see
-    /// [`ImageSegment`]).
+    /// [`Segment`]).
     pub fn purge_segment(&mut self, id: SegmentId) -> Option<Followup> {
         if self.segment_header(id)?.unreferenced() {
             return Some(self.delete_segment(id));
@@ -159,7 +159,7 @@ impl Directory {
             .segments
             .get_mut(segment_slot(id))
             .expect("deleting a live segment");
-        let segment = core::mem::replace(&mut record.body, ImageSegment::none());
+        let segment = core::mem::replace(&mut record.body, Segment::none());
         record.counts = Counts::none();
         // The freed record is overwritten, not dropped, so its descriptor's reference goes here.
         record.sd = SdRef::NONE;
@@ -197,7 +197,7 @@ mod tests {
     fn the_segment_table_fills_and_reuses() {
         let directory = directory();
         let segment = |index: u16| {
-            ImageSegment::new(
+            Segment::new(
                 ObjectId {
                     kind: ObjectType::File,
                     index,
@@ -264,7 +264,7 @@ mod tests {
     fn the_segment_table_grows_past_the_cache_bound() {
         let directory = directory();
         let segment = |index: u16| {
-            ImageSegment::new(
+            Segment::new(
                 ObjectId {
                     kind: ObjectType::File,
                     index,
@@ -298,21 +298,13 @@ mod tests {
         );
     }
 
-    /// A section is no waitable; its deletion hands its frames (and a file's section its file
-    /// object) back to the caller, a view's reference keeping it past its last handle, and its
-    /// record starts over.
+    /// A section is no waitable; a paging-file section's deletion hands its frames back to the
+    /// caller, a view's reference keeping it past its last handle, and its record starts over.
     #[test]
     fn a_deleted_section_hands_back_its_frames() {
         let directory = directory();
-        let file_object = ObjectId {
-            kind: ObjectType::File,
-            index: 2,
-            generation: 5,
-        };
         let section = SectionObject {
             size: 3,
-            paging_file: false,
-            file_object: Some(file_object),
             ..SectionObject::none()
         };
         let id = directory.create_section(section).unwrap();
@@ -326,7 +318,7 @@ mod tests {
             directory.dereference(id),
             Some(Followup::Section {
                 frames: crate::mem::vm::SectionFrames::empty(),
-                file_object: Some(file_object),
+                file_object: None,
                 parked: None,
             })
         );
@@ -362,7 +354,7 @@ mod tests {
             generation: 2,
         };
         let segment = directory
-            .create_segment(ImageSegment::new(file_object, 0x1000_0000, 0x3000))
+            .create_segment(Segment::new(file_object, 0x1000_0000, 0x3000))
             .unwrap();
         // The first process's loader: its section made the segment (the creator's reference is
         // the section's), its view holds the segment, and its handle closes.
@@ -413,7 +405,7 @@ mod tests {
         assert_eq!(directory.release_mapping(view), None);
         // A section that outlives the views is the last holder in its turn.
         let again = directory
-            .create_segment(ImageSegment::new(file_object, 0x1000_0000, 0x3000))
+            .create_segment(Segment::new(file_object, 0x1000_0000, 0x3000))
             .unwrap();
         assert_eq!(again.index, segment.index, "the record is reused");
         assert_ne!(again, segment, "under a new generation");
@@ -447,7 +439,7 @@ mod tests {
         let directory = directory();
         let segment = |directory: &mut Directory, index| {
             directory
-                .create_segment(ImageSegment::new(
+                .create_segment(Segment::new(
                     ObjectId {
                         kind: ObjectType::File,
                         index,
@@ -489,7 +481,7 @@ mod tests {
         let context = Context::Disk(FileRecordId::at(record));
         let file = directory.create_file(context, 1, 0x8000_0000, 1).unwrap();
         let segment = directory
-            .create_segment(ImageSegment::new(file, 0x1000_0000, 0x1000))
+            .create_segment(Segment::new(file, 0x1000_0000, 0x1000))
             .unwrap();
         assert!(directory.reference(file), "the segment's");
         assert_eq!(directory.dereference(file), None, "the open's, gone");
@@ -542,7 +534,7 @@ mod tests {
             generation: 1,
         };
         let id = directory
-            .create_segment(ImageSegment::new(file, 0x1000_0000, 0x1000))
+            .create_segment(Segment::new(file, 0x1000_0000, 0x1000))
             .unwrap();
         assert!(directory.segment_header(id).unwrap().release());
         assert!(directory.reference_segment(id), "taken back");

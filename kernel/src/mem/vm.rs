@@ -1037,7 +1037,7 @@ impl AddressSpace {
                     }
                     Some((_, frame, _)) => {
                         let protect = settle(region.kind, pages, frame, protect);
-                        pages.set_entry(va, encode(frame, protect));
+                        pages.set_entry(va, encode(frame, protect) | entry & pte::DIRTY);
                     }
                     None => unreachable!("committed above"),
                 }
@@ -1167,7 +1167,7 @@ impl AddressSpace {
                     }
                     Some((_, frame, _)) => {
                         let protect = settle(region.kind, pages, frame, protect);
-                        pages.set_entry(va, encode(frame, protect));
+                        pages.set_entry(va, encode(frame, protect) | entry & pte::DIRTY);
                     }
                     None => unreachable!("checked above"),
                 }

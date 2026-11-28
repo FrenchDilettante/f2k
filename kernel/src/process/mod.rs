@@ -1232,23 +1232,23 @@ impl Process {
         crate::sched::attach::attach(self.sched_ptr())
     }
 
-    /// Unmap every view of the process's address space, the live one: its pages go, and the
-    /// reference each held on its section or image segment is dropped (one nothing else
-    /// references goes with it, an image segment closing its file). Windows 2000's
-    /// MmCleanProcessAddressSpace: the process's end runs it before its object signals, so a waiter
-    /// finds the files its views mapped closed. The rest of the address space goes at the
-    /// teardown.
+    /// Unmap every view of the process's address space, the live one: a write view's written pages
+    /// go back to its file, its pages go, and the reference each held on its section or segment
+    /// is dropped (one nothing else references goes with it, a segment closing its file). Windows
+    /// 2000's MmCleanProcessAddressSpace: the process's end runs it before its object signals, so
+    /// a waiter finds the files its views mapped written and closed. The rest of the address
+    /// space goes at the teardown.
     pub fn unmap_views(&self) {
         use crate::mem::vm::CurrentPages;
-        // One view a hold of the space, lowest first: its region and pages go under the lock, its
-        // reference outside it.
+        // One view a hold of the space, lowest first; its write-back and its reference outside it.
         let mut from = 0;
-        while let Some(view) = self.with_space(|space| {
+        while let Some((view, region)) = self.with_space(|space| {
             let view = space.take_view_from(from)?;
-            let _ = space.release(&mut CurrentPages, view.base);
-            Some(view)
+            Some((view, space.region_at(view.base)))
         }) {
             from = view.base + 1;
+            let _ = region.map(|region| crate::nt::section::write_back_view(&view, &region));
+            self.with_space(|space| space.release(&mut CurrentPages, view.base).ok());
             crate::ob::release_mapping(view.mapping);
         }
     }

@@ -19,6 +19,7 @@ pub mod phys;
 pub mod pool;
 pub mod pte;
 pub mod quota;
+pub mod segment;
 #[cfg(test)]
 pub mod testkit;
 pub mod vm;

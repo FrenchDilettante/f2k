@@ -8,9 +8,10 @@
 //! list (mapped back by [`super::demand`], no I/O).
 //!
 //! [`apply`] applies the two I/O arms: [`page_file_in`] decodes the slot from the entry and reads
-//! it back into a fresh frame through [`pageout::page_in`], [`section_in`] reads the section's
-//! page from its backing; each maps the page present with the entry's protection. When no frame
-//! is left, the relief hook runs once and the allocation is retried once. On the target a
+//! it back into a fresh frame through [`pageout::page_in`], mapping it present with the entry's
+//! protection; the Section arm maps the view's file's data segment's frame for the page, shared
+//! with every other view of the file (`nt::section::segment_in`, over [`super::segment`]). When no
+//! frame is left, the relief hook runs once and the allocation is retried once. On the target a
 //! paging-file fault reads a cluster: the neighbours whose entries name the slots next to the
 //! faulting page's ([`page_file_cluster`]) come in with it in one transfer.
 //!
@@ -74,13 +75,6 @@ pub fn section_index_of(entry: EntryWord) -> u32 {
     pte::payload_slot(entry)
 }
 
-/// Where a section's page comes from on a fault: its bytes, a page at a time.
-pub trait SectionPages {
-    /// Section page `index` into `buf` (a whole page; bytes past the backing's end read as zero).
-    /// False on an I/O failure.
-    fn read_page(&mut self, index: u32, buf: &mut [u8; PAGE_SIZE]) -> bool;
-}
-
 /// The PageFile arm: decode the slot from the entry, read it back from the store into a fresh
 /// frame ([`pageout::page_in`], which releases the slot), and map the page present with the
 /// entry's protection. When no frame is left, `relieve` runs once and the allocation is retried
@@ -106,33 +100,6 @@ pub fn page_file_in<H: FrameHooks, Io: PagingIo, Mem: FrameMemory>(
         pages.free_frame(frame);
         return false;
     }
-    vm::map_named_frame(pages, page, frame, protect);
-    true
-}
-
-/// The Section arm: read the section's page `index` from `source` into a fresh frame and map the
-/// page present with the entry's protection (a copy-on-write protection maps held back, so the
-/// first write severs it through [`super::demand`]). Same relief-and-retry for the frame; false
-/// when the read failed (the frame is given back, the entry as it was).
-pub fn section_in<S: SectionPages>(
-    pages: &mut impl Pages,
-    source: &mut S,
-    page: u32,
-    entry: EntryWord,
-    relieve: &mut impl FnMut() -> bool,
-) -> bool {
-    let index = section_index_of(entry);
-    let protect = pte::soft_protect(entry);
-    let frame = match fresh_frame(pages, relieve) {
-        Some(frame) => frame,
-        None => return false,
-    };
-    let mut buf = [0u8; PAGE_SIZE];
-    if !source.read_page(index, &mut buf) {
-        pages.free_frame(frame);
-        return false;
-    }
-    pages.fill_frame(frame, &buf);
     vm::map_named_frame(pages, page, frame, protect);
     true
 }
@@ -266,14 +233,14 @@ pub fn apply(
 
 #[cfg(target_arch = "x86")]
 pub mod target {
-    use super::{page_file_cluster, section_index_of, slot_of, PAGE_FILE_CLUSTER};
+    use super::{page_file_cluster, slot_of, PAGE_FILE_CLUSTER};
     use crate::mem::demand::target::{PageAligned, PageBuf};
     use crate::mem::fault::{self, Resolution};
     use crate::mem::pageout::PAGE_SIZE;
     use crate::mem::pagingfile::{with_paging_file, PagingFileIo};
     use crate::mem::phys::PhysAddr;
     use crate::mem::pte::{self, EntryWord};
-    use crate::mem::vm::{self, Kind, Pages, PAGE, USER_HIGH};
+    use crate::mem::vm::{self, Pages, PAGE, USER_HIGH};
     use crate::sync::ClaimBuf;
 
     /// A fresh zeroed frame, or none: when the allocator finds none, `relieve` runs once and the
@@ -430,105 +397,6 @@ pub mod target {
         (start, end)
     }
 
-    /// What a section's page is read from on a fault: the section of the view holding `page`.
-    struct SectionInfo {
-        paging_file: bool,
-        file: crate::fs::fat32::lookup::File,
-        record: Option<crate::fs::file::FileRecordId>,
-    }
-
-    impl SectionInfo {
-        /// The section of the view whose region holds `page`; none for an address no data view
-        /// holds (an image's view is mapped eagerly).
-        fn of_page(page: u32) -> Option<SectionInfo> {
-            let process = crate::process::pool::address_space();
-            let mapping = process.with_space(|space| {
-                let region = space.region_at(page)?;
-                if !matches!(region.kind, Kind::Mapped(_)) {
-                    return None;
-                }
-                space.view_at(region.base)
-            })?;
-            let crate::ob::Mapping::Section(id) = mapping else {
-                return None;
-            };
-            let (paging_file, file, file_object) = crate::ob::locked(|directory| {
-                directory
-                    .section(id)
-                    .map(|section| (section.paging_file, section.file, section.file_object))
-            })?;
-            let record = file_object.and_then(|object| {
-                crate::ob::locked(|directory| directory.file(object).and_then(|file| file.disk()))
-            });
-            Some(SectionInfo {
-                paging_file,
-                file,
-                record,
-            })
-        }
-
-        /// Section page `index` into `buf`: a paging-file section's page comes from the store (a
-        /// fresh slot reads as zeros); a file's from the file at the page's offset, the rest of
-        /// the page zero.
-        fn read_page(&self, index: u32, buf: &mut [u8; PAGE_SIZE]) -> bool {
-            if self.paging_file {
-                with_paging_file(|file| {
-                    let Some(slot) = file.allocate_slot() else {
-                        return false;
-                    };
-                    let read = file.read_page(slot, buf);
-                    if file.is_allocated(slot) {
-                        file.free_slot(slot);
-                    }
-                    read.is_ok()
-                })
-                .unwrap_or(false)
-            } else {
-                let file = match self.record {
-                    Some(record) => crate::fs::io::file_at(record),
-                    None => self.file,
-                };
-                let offset = index * PAGE;
-                let len = file.size.saturating_sub(offset).min(PAGE) as usize;
-                len > 0 && crate::fs::io::read_file_at(&file, offset, &mut buf[..len]).is_some()
-            }
-        }
-    }
-
-    /// The Section arm on the target: the section's page `index` read from its backing (staged
-    /// like the PageFile arm's), copied into a fresh frame, mapped present with the entry's
-    /// protection.
-    fn section_in(
-        pages: &mut impl Pages,
-        page: u32,
-        entry: EntryWord,
-        relieve: &mut impl FnMut() -> bool,
-    ) -> bool {
-        let index = section_index_of(entry);
-        let protect = pte::soft_protect(entry);
-        let Some(section) = SectionInfo::of_page(page) else {
-            return false;
-        };
-        let Some(frame) = fresh_frame(pages, relieve) else {
-            return false;
-        };
-        let mut buf = match PageBuf::claim() {
-            Some(buf) => buf,
-            None => {
-                pages.free_frame(frame);
-                return false;
-            }
-        };
-        buf.as_mut().fill(0);
-        if !section.read_page(index, buf.as_mut()) {
-            pages.free_frame(frame);
-            return false;
-        }
-        pages.fill_frame(frame, buf.as_ref());
-        vm::map_named_frame(pages, page, frame, protect);
-        true
-    }
-
     /// Apply a faulting access at `va` whose resolution needs backing-store I/O (see the module
     /// notes): the PageFile and Section arms. True when the page is mapped present now; the
     /// neighbours a paging-file read mapped too are passed to `resident`.
@@ -547,7 +415,7 @@ pub mod target {
         let entry = pages.entry(page);
         match fault::resolve(entry, write, user) {
             Resolution::PageFile => page_file_in(pages, page, entry, relieve, resident),
-            Resolution::Section => section_in(pages, page, entry, relieve),
+            Resolution::Section => crate::nt::section::segment_in(pages, page, entry, relieve),
             _ => false,
         }
     }
@@ -567,7 +435,7 @@ mod tests {
     use crate::mem::frame::{ColorTables, FrameEntry, NoHooks, PRIMARY_COLOR};
     use crate::mem::pageout::{PageIoError, WriterPolicy};
     use crate::mem::phys::Pfn;
-    use crate::mem::vm::{PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, USER_LOW};
+    use crate::mem::vm::{PAGE_READONLY, PAGE_READWRITE, USER_LOW};
 
     /// The frame table's size: frame ids 1..TABLE.
     const TABLE: usize = 64;
@@ -758,28 +626,6 @@ mod tests {
         }
     }
 
-    /// A fake section: a byte "file" whose page `index` is read at `index * PAGE`, zero past its
-    /// end.
-    struct FakeSection {
-        file: Vec<u8>,
-        fail: bool,
-    }
-
-    impl SectionPages for FakeSection {
-        fn read_page(&mut self, index: u32, buf: &mut [u8; PAGE_SIZE]) -> bool {
-            if self.fail {
-                return false;
-            }
-            buf.fill(0);
-            let offset = index as usize * PAGE as usize;
-            let len = self.file.len().saturating_sub(offset).min(PAGE_SIZE);
-            if len > 0 {
-                buf[..len].copy_from_slice(&self.file[offset..offset + len]);
-            }
-            true
-        }
-    }
-
     fn new_writer() -> PageWriter {
         let queue: &'static mut [Pfn] = Box::leak(vec![Pfn::ZERO; 64].into_boxed_slice());
         PageWriter::new(queue, WriterPolicy::new(1000, 64, 0, 64))
@@ -967,101 +813,6 @@ mod tests {
             io.freed.contains(&5) == false,
             "the slot was not released on a failed read"
         );
-    }
-
-    /// The Section arm: the section's page is read from its backing at the page's index into a
-    /// fresh frame and mapped present with the entry's protection; a copy-on-write protection
-    /// maps held back; a failed read gives the frame back.
-    #[test]
-    fn a_section_page_is_read_from_its_backing_and_mapped() {
-        let mut pages = Fake::default();
-        let mut source = FakeSection {
-            file: (0..0x2800u32).map(|i| (i % 251) as u8).collect(),
-            fail: false,
-        };
-        let page = 0x0040_0000;
-
-        // Section page 2: file offset 0x2000, 0x800 bytes of file there, the rest zero.
-        pages
-            .entries
-            .insert(page, prototype_entry(2, PAGE_READONLY));
-        let entry = pages.entry(page);
-        assert!(section_in(
-            &mut pages,
-            &mut source,
-            page,
-            entry,
-            &mut || false,
-        ));
-        let entry = pages.entry(page);
-        let (frame, protect) = vm::decode(entry).unwrap();
-        assert_eq!(protect, PAGE_READONLY);
-        let filled = pages
-            .filled
-            .get(&frame.get())
-            .expect("the frame was filled");
-        assert_eq!(&filled[..0x800], &source.file[0x2000..0x2800]);
-        assert!(
-            filled[0x800..].iter().all(|&b| b == 0),
-            "zero past the file's end"
-        );
-
-        // A copy-on-write page maps held back: present, but not hardware-writable.
-        let page = 0x0041_0000;
-        pages
-            .entries
-            .insert(page, prototype_entry(1, PAGE_WRITECOPY));
-        let entry = pages.entry(page);
-        assert!(section_in(
-            &mut pages,
-            &mut source,
-            page,
-            entry,
-            &mut || false,
-        ));
-        let entry = pages.entry(page);
-        assert_eq!(vm::decode(entry).unwrap().1, PAGE_WRITECOPY);
-        assert_eq!(entry & pte::PRESENT != 0, true);
-        assert_eq!(entry & 0b10 != 0, false, "read-only to the hardware");
-
-        // A failed read gives the frame back and leaves the entry as it was.
-        source.fail = true;
-        let page = 0x0042_0000;
-        pages
-            .entries
-            .insert(page, prototype_entry(0, PAGE_READWRITE));
-        let before = pages.entry(page);
-        let taken = pages.next + 1;
-        assert!(!section_in(
-            &mut pages,
-            &mut source,
-            page,
-            before,
-            &mut || false,
-        ));
-        assert_eq!(pages.entry(page), before);
-        assert_eq!(pages.freed, vec![taken * PAGE]);
-
-        // No frame left: the relief frees one and the retry maps the page.
-        source.fail = false;
-        pages.budget = Some(0);
-        let grants = pages.grants.clone();
-        let page = 0x0043_0000;
-        pages
-            .entries
-            .insert(page, prototype_entry(0, PAGE_READWRITE));
-        let entry = pages.entry(page);
-        assert!(section_in(
-            &mut pages,
-            &mut source,
-            page,
-            entry,
-            &mut || {
-                grants.set(1);
-                true
-            },
-        ));
-        assert!(pte::PRESENT & pages.entry(page) != 0);
     }
 
     /// A relief pass under pressure: present private pages are evicted — entries softened to

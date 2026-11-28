@@ -589,12 +589,12 @@ pub struct FileRecord {
     references: u16,
     /// Whether the file goes with its last cleanup.
     delete_pending: bool,
-    /// How many mappings of the file exist (a data section, or the file's image segment, holds
-    /// its file object).
+    /// How many mappings of the file exist (each of its segments holds its file object).
     pub user_mapped: u16,
-    /// The file's image segment, which every image section of the file shares (NT's section
-    /// object pointers): none, or a stale id, until an image section of the file makes one.
+    /// The file's image and data segments, which its image and its data sections share (NT's
+    /// section object pointers): none, or a stale id, until a section of the kind makes one.
     pub image: Option<crate::ob::SegmentId>,
+    pub data: Option<crate::ob::SegmentId>,
     /// Whether the system holds the file open for itself (the paging file; FastFat's
     /// FCB_STATE_SYSTEM_FILE): every other open is refused, and the record outlives every process.
     system: bool,
@@ -858,6 +858,7 @@ impl FileRecords {
                     delete_pending: false,
                     user_mapped: 0,
                     image: None,
+                    data: None,
                     system: false,
                 });
                 index
@@ -954,9 +955,8 @@ impl FileRecords {
         }
     }
 
-    /// Forget every record (at quiescence, once every process's opens were closed) but the
-    /// system's own and those `cached` names (the image cache's: a cached image holds its file
-    /// open), returning how many others were still taken.
+    /// Forget every record (at quiescence) but the system's own and those `cached` names (the
+    /// segment cache's: a cached segment holds its file open), returning how many others were.
     pub fn clear(&mut self, mut cached: impl FnMut(FileRecordId) -> bool) -> usize {
         let mut leaked = 0;
         for (index, record) in self.records.iter_mut().enumerate() {
