@@ -30,7 +30,8 @@ pub fn create(
     let resolved = core::mem::ManuallyDrop::new(referenced).0;
     let device = resolved.device;
     let Some((file, context)) = open_file_object(&resolved, request) else {
-        dereference_device(device);
+        // SAFETY: the device `referenced` held, its reference given back here once.
+        unsafe { dereference_device(device) };
         return Err(STATUS_INSUFFICIENT_RESOURCES);
     };
     let create = Request {
@@ -46,30 +47,45 @@ pub fn create(
             0,
         ],
     };
-    let outcome = on_driver_stack(|| send(device, &create, None, None))
+    // SAFETY: the referenced device, kept by the reference until the open is recorded or
+    // refused.
+    let outcome = on_driver_stack(|| unsafe { send(device, &create, None, None) })
         .and_then(|sent| finish(sent, WaitMode::Kernel));
     // SAFETY: the create's security context, which the request, now over, alone named.
     unsafe { release(context) };
-    let information = match outcome {
-        Ok((outcome, _)) if !nt_error(outcome.status) => outcome.information,
-        Ok((outcome, _)) => return Err(refuse_open(file, device, outcome.status)),
-        Err(status) => return Err(refuse_open(file, device, status)),
-    };
-    match record_open(file, device) {
-        Ok(handle) => Ok((handle, information)),
-        Err(status) => {
-            send_close(device, file, crate::dev::irp::IRP_MJ_CLEANUP);
-            send_close(device, file, crate::dev::irp::IRP_MJ_CLOSE);
-            Err(refuse_open(file, device, status))
+    let status = match outcome {
+        Ok((outcome, _)) if !nt_error(outcome.status) => {
+            // SAFETY: the file object just made, of the referenced device, whose reference the
+            // record takes over.
+            match unsafe { record_open(file, device) } {
+                Ok(handle) => return Ok((handle, outcome.information)),
+                Err(status) => {
+                    // SAFETY: as above: the open's device and file object, still alive.
+                    unsafe { send_close(device, file, crate::dev::irp::IRP_MJ_CLEANUP) };
+                    // SAFETY: as above.
+                    unsafe { send_close(device, file, crate::dev::irp::IRP_MJ_CLOSE) };
+                    status
+                }
+            }
         }
-    }
+        Ok((outcome, _)) => outcome.status,
+        Err(status) => status,
+    };
+    // SAFETY: the file object just made, named by no record, and the device's reference
+    // `referenced` held, both given back here once.
+    Err(unsafe { refuse_open(file, device, status) })
 }
 
 /// Record an open of `device` through the FILE_OBJECT `file`: its id. A needed chunk is made
 /// outside the I/O manager's state (where taking pages is legal) and adopted inside, or given
 /// back if another open adopted one first. STATUS_TOO_MANY_OPENED_FILES past the u16 index,
 /// STATUS_INSUFFICIENT_RESOURCES when the pool is full.
-fn record_open(file: u32, device: u32) -> Result<DeviceFile, NtStatus> {
+///
+/// # Safety
+///
+/// `file` is a FILE_OBJECT of `device`'s and `device` a device the caller holds a reference on:
+/// the record, read by every later request on the open, takes both over.
+unsafe fn record_open(file: u32, device: u32) -> Result<DeviceFile, NtStatus> {
     loop {
         let recorded = with_io(|io| {
             if io.files.needs_chunk(0) {
@@ -97,9 +113,15 @@ fn record_open(file: u32, device: u32) -> Result<DeviceFile, NtStatus> {
 }
 
 /// An open refused with `status`: its file object and its reference on the device gone.
-fn refuse_open(file: u32, device: u32, status: NtStatus) -> NtStatus {
-    free_file_object(file);
-    dereference_device(device);
+///
+/// # Safety
+///
+/// As [`free_file_object`]'s for `file`, and [`dereference_device`]'s for `device`.
+unsafe fn refuse_open(file: u32, device: u32, status: NtStatus) -> NtStatus {
+    // SAFETY: the caller's contract.
+    unsafe { free_file_object(file) };
+    // SAFETY: the caller's contract.
+    unsafe { dereference_device(device) };
     status
 }
 
@@ -125,12 +147,10 @@ fn open_file_object(resolved: &Resolved, request: &OpenRequest) -> Option<(u32, 
     };
     if !rest.is_empty() {
         let names = file + size_of::<FileObject>() as u32;
-        place_string(
-            file + core::mem::offset_of!(FileObject, file_name) as u32,
-            names,
-            rest,
-            rest.len() * 2,
-        );
+        let file_name = file + core::mem::offset_of!(FileObject, file_name) as u32;
+        // SAFETY: the file object's block, just made: its FileName, and the name's units past
+        // the object.
+        unsafe { place_string(file_name, names, rest, rest.len() * 2) };
     }
     // SAFETY: the security context's block.
     let security = unsafe { at::<IoSecurityContext>(context) };
@@ -139,8 +159,14 @@ fn open_file_object(resolved: &Resolved, request: &OpenRequest) -> Option<(u32, 
     Some((file, context))
 }
 
-fn free_file_object(file: u32) {
-    // SAFETY: the open's FILE_OBJECT, which its close retires: nothing names it any more.
+/// An open's FILE_OBJECT given back.
+///
+/// # Safety
+///
+/// `file` is a FILE_OBJECT [`open_file_object`] made, which nothing names any more (its close
+/// retires it, or its create refused it).
+unsafe fn free_file_object(file: u32) {
+    // SAFETY: the caller's contract.
     unsafe { release(file) };
 }
 
@@ -155,7 +181,12 @@ pub(super) fn open_of(file: DeviceFile) -> Option<(u32, u32)> {
 /// IRP_MJ_CLEANUP or IRP_MJ_CLOSE for `file`, the kernel's own request (whatever the driver
 /// answers: a cleanup or a close cannot fail), waited for in kernel mode when the driver
 /// leaves it pending, as Windows 2000's IopCloseFile and IopDeleteFile wait.
-fn send_close(device: u32, file: u32, major: u8) {
+///
+/// # Safety
+///
+/// `device` is a device the open holds a reference on, and `file` the open's FILE_OBJECT, both
+/// alive for the request.
+unsafe fn send_close(device: u32, file: u32, major: u8) {
     let close = Request {
         major,
         flags: IRP_CLOSE_OPERATION | IRP_SYNCHRONOUS_API,
@@ -164,7 +195,8 @@ fn send_close(device: u32, file: u32, major: u8) {
         file_object: file,
         parameters: [0; 4],
     };
-    if let Ok(sent) = on_driver_stack(|| send(device, &close, None, None)) {
+    // SAFETY: the caller's contract: the open's referenced device.
+    if let Ok(sent) = on_driver_stack(|| unsafe { send(device, &close, None, None) }) {
         let _ = finish(sent, WaitMode::Kernel);
     }
 }
@@ -173,7 +205,9 @@ fn send_close(device: u32, file: u32, major: u8) {
 /// cancels, the requests it holds pending for the open).
 pub fn cleanup(file: DeviceFile) {
     if let Some((object, device)) = open_of(file) {
-        send_close(device, object, crate::dev::irp::IRP_MJ_CLEANUP);
+        // SAFETY: the open's record: its referenced device and its file object, which go only
+        // at its close.
+        unsafe { send_close(device, object, crate::dev::irp::IRP_MJ_CLEANUP) };
     }
 }
 
@@ -198,8 +232,13 @@ pub(super) fn close_now(file: DeviceFile) {
     let Some((object, device)) = open_of(file) else {
         return;
     };
-    send_close(device, object, crate::dev::irp::IRP_MJ_CLOSE);
+    // SAFETY: the open's record: its referenced device and its file object, alive until just
+    // below.
+    unsafe { send_close(device, object, crate::dev::irp::IRP_MJ_CLOSE) };
     with_io(|io| io.files.free(file));
-    free_file_object(object);
-    dereference_device(device);
+    // SAFETY: the record that named it just freed, and the close runs once (`close` or the last
+    // request's `give_back`): the file object goes once.
+    unsafe { free_file_object(object) };
+    // SAFETY: as above: the record's reference on its device, given back once.
+    unsafe { dereference_device(device) };
 }

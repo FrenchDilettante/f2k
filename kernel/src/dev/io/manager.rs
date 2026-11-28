@@ -172,46 +172,71 @@ pub(super) unsafe fn at<T>(address: u32) -> &'static mut T {
 }
 
 /// The units at `address`, `count` of them: a driver's string or one of the I/O manager's.
-fn units_at(address: u32, count: usize) -> &'static [u16] {
+///
+/// # Safety
+///
+/// Unless null or empty, `address` holds `count` units of kernel memory (see [`at`]) that stay
+/// unchanged while the slice is used.
+unsafe fn units_at(address: u32, count: usize) -> &'static [u16] {
     if address == 0 || count == 0 {
         return &[];
     }
-    // SAFETY: kernel memory a driver or the arena holds (see `at`), `count` units long.
+    // SAFETY: the caller's contract.
     unsafe { core::slice::from_raw_parts(address as usize as *const u16, count) }
 }
 
 /// A driver's UNICODE_STRING at `address`: its units.
-pub fn counted(address: u32) -> &'static [u16] {
+///
+/// # Safety
+///
+/// Unless null, `address` holds a UNICODE_STRING of kernel memory (see [`at`]) whose Buffer
+/// holds its Length's bytes, both unchanged while the slice is used. An address from a driver is
+/// unchecked, as on Windows: a bad one faults the kernel on the driver's behalf.
+pub unsafe fn counted(address: u32) -> &'static [u16] {
     if address == 0 {
         return &[];
     }
-    // SAFETY: a driver's UNICODE_STRING (see `at`).
+    // SAFETY: the caller's contract: a UNICODE_STRING.
     let string = *unsafe { at::<UnicodeString>(address) };
-    units_at(string.buffer, usize::from(string.length) / 2)
+    // SAFETY: the caller's contract: its Buffer holds Length bytes.
+    unsafe { units_at(string.buffer, usize::from(string.length) / 2) }
 }
 
 /// A driver's NUL-terminated wide string at `address` (a PCWSTR): its units, at most 32767.
-pub fn terminated(address: u32) -> &'static [u16] {
+///
+/// # Safety
+///
+/// Unless null, `address` holds units of kernel memory (see [`at`]) up to a NUL or 32767 of
+/// them, unchanged while the slice is used. As [`counted`]'s, an address from a driver is
+/// unchecked, as on Windows.
+pub unsafe fn terminated(address: u32) -> &'static [u16] {
     if address == 0 {
         return &[];
     }
     let mut count = 0;
     let units = address as usize as *const u16;
-    // SAFETY: a driver's string (see `at`), read up to its NUL.
+    // SAFETY: the caller's contract: the string's units, read up to its NUL.
     while count < 0x7FFF && unsafe { units.wrapping_add(count).read() } != 0 {
         count += 1;
     }
-    units_at(address, count)
+    // SAFETY: the caller's contract: the units just read.
+    unsafe { units_at(address, count) }
 }
 
 /// A driver's NUL-terminated byte string at `address`: its bytes, at most 4095.
-pub fn bytes_terminated(address: u32) -> &'static [u8] {
+///
+/// # Safety
+///
+/// Unless null, `address` holds bytes of kernel memory (see [`at`]) up to a NUL or 4095 of
+/// them, unchanged while the slice is used. As [`counted`]'s, an address from a driver is
+/// unchecked, as on Windows.
+pub unsafe fn bytes_terminated(address: u32) -> &'static [u8] {
     if address == 0 {
         return &[];
     }
     let mut count = 0;
     let bytes = address as usize as *const u8;
-    // SAFETY: a driver's string (see `at`), read up to its NUL.
+    // SAFETY: the caller's contract: the string's bytes, read up to its NUL.
     while count < 0xFFF && unsafe { bytes.wrapping_add(count).read() } != 0 {
         count += 1;
     }
@@ -221,12 +246,17 @@ pub fn bytes_terminated(address: u32) -> &'static [u8] {
 
 /// Copy `units` to `address`, and make the UNICODE_STRING at `string` count them (`room`
 /// bytes of room).
-pub(super) fn place_string(string: u32, address: u32, units: &[u16], room: usize) {
-    // SAFETY: both are the caller's block (see `at`), the units' room inside it.
+///
+/// # Safety
+///
+/// `string` holds a UNICODE_STRING and `address` room for `units`, both in a block of the
+/// arena the caller may change (see [`at`]).
+pub(super) unsafe fn place_string(string: u32, address: u32, units: &[u16], room: usize) {
+    // SAFETY: the caller's contract: the units' room in the caller's block.
     unsafe {
         core::ptr::copy_nonoverlapping(units.as_ptr(), address as usize as *mut u16, units.len())
     };
-    // SAFETY: as above.
+    // SAFETY: the caller's contract: the string in the caller's block.
     *unsafe { at::<UnicodeString>(string) } = UnicodeString {
         length: (units.len() * 2) as u16,
         maximum_length: room as u16,

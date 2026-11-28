@@ -422,7 +422,10 @@ impl TrampolineBios {
         // clobber the calling process's user mappings. The framebuffer region's tables are
         // shared, so the LFB mapping lands in every address space anyway.
         let caller_dir = crate::mem::paging::current_directory_phys();
-        crate::mem::paging::activate_address_space(crate::mem::paging::boot_directory_phys());
+        // SAFETY: the boot directory, live for the kernel's lifetime.
+        unsafe {
+            crate::mem::paging::activate_address_space(crate::mem::paging::boot_directory_phys())
+        };
         crate::mem::paging::install_low_identity();
         // SAFETY: the blob and its save area are in the run (just above), the identity window
         // is installed, and the run is the trampoline's alone; `vbe_enter` writes only the run
@@ -430,7 +433,9 @@ impl TrampolineBios {
         // interrupt flag.
         PLATFORM.with_lines_masked(|| unsafe { vbe_enter() });
         crate::mem::paging::remove_low_identity();
-        crate::mem::paging::activate_address_space(caller_dir);
+        // SAFETY: the directory loaded on entry (CR3): the boot directory, or the running
+        // thread's address space, kept alive while the thread runs on it.
+        unsafe { crate::mem::paging::activate_address_space(caller_dir) };
     }
 
     /// The save area as the last run left it.

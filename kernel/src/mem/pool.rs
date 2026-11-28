@@ -430,11 +430,15 @@ mod target {
             let at = block.virtual_address() as *const u32;
             raised::<High, _>(|_| {
                 let home = paging::current_directory_phys();
-                paging::activate_address_space(early);
+                // SAFETY: the directory this smoke made (`create_address_space`), retired and
+                // given back only after this load is undone below.
+                unsafe { paging::activate_address_space(early) };
                 // SAFETY: the block is live and mapped in every directory (the check above), the
                 // early one (this processor's own CR3 now) too.
                 let word = unsafe { at.read_volatile() };
-                paging::activate_address_space(home);
+                // SAFETY: the directory loaded before the switch (CR3): the running thread's
+                // address space, kept alive while the thread runs on it.
+                unsafe { paging::activate_address_space(home) };
                 word
             })
         });

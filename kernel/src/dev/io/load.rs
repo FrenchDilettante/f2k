@@ -234,7 +234,9 @@ fn make_driver_object(
     let block = allocate(STRINGS_AT as usize + room)?;
     let mut at_string = block + STRINGS_AT;
     let mut place = |string: u32, units: &[u16], room: usize| {
-        place_string(string, at_string, units, room);
+        // SAFETY: the block just made: each string's UNICODE_STRING at its part's offset, and
+        // every string's units, NUL's room too, in the room past STRINGS_AT counted above.
+        unsafe { place_string(string, at_string, units, room) };
         at_string += (units.len() * 2 + 2) as u32;
     };
     // SAFETY: the block just made (see `at`): the DRIVER_OBJECT at its start, its parts at
@@ -315,14 +317,14 @@ fn unload(units: &[u16]) -> Result<(), NtStatus> {
     let now = with_io(|_| {
         // SAFETY: the driver's object (see `at`).
         let driver = unsafe { at::<DriverObject>(object) };
-        check_unload(
-            &mut driver.flags,
-            driver.driver_unload != 0,
-            weights(driver.device_object),
-        )
+        // SAFETY: its device list, read inside this step of the I/O manager's.
+        let devices = unsafe { weights(driver.device_object) };
+        check_unload(&mut driver.flags, driver.driver_unload != 0, devices)
     })?;
     if now {
-        run_unload(object);
+        // SAFETY: the loaded driver's object, its DriverUnload set (`check_unload`), unloaded
+        // once under the load lock.
+        unsafe { run_unload(object) };
     }
     Ok(())
 }
@@ -330,11 +332,14 @@ fn unload(units: &[u16]) -> Result<(), NtStatus> {
 /// The unload itself, DRVO_UNLOAD_INVOKED set (by [`check_unload`] or [`unload_due`]):
 /// DriverUnload run as the System process's worker, then the driver's name gone (a second
 /// NtUnloadDriver's STATUS_OBJECT_NAME_NOT_FOUND) and its block and image with it.
-pub(super) fn run_unload(object: u32) {
-    // SAFETY: the driver's object (see `at`) and its DriverUnload(DriverObject), which
-    // `check_unload` found set.
+///
+/// # Safety
+///
+/// `object` is a loaded driver's DRIVER_OBJECT whose DriverUnload is set, unloaded once.
+pub(super) unsafe fn run_unload(object: u32) {
+    // SAFETY: the caller's contract: the driver's object (see `at`).
     let address = unsafe { at::<DriverObject>(object) }.driver_unload;
-    // SAFETY: as above.
+    // SAFETY: the caller's contract: its DriverUnload(DriverObject), set.
     let unload = unsafe { routine::<UnloadRoutine>(address) };
     as_worker(|| unload(object));
     let slot = with_io(|io| {

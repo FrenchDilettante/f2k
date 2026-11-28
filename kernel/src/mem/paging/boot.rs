@@ -86,7 +86,9 @@ pub fn install_boot_directory() {
         tables
     });
     BOOT_DIRECTORY.set(tables);
-    activate_address_space(tables.directory);
+    // SAFETY: the boot directory, just filled with the kernel half and the identity window; its
+    // frame is the image window's, never given back.
+    unsafe { activate_address_space(tables.directory) };
 }
 
 /// The frame database's tables, set once by [`map_frame_database`].

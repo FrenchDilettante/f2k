@@ -109,11 +109,18 @@ pub fn create_address_space() -> PhysAddr {
 /// Make the directory at `dir_phys` the current address space: one CR3 load. The load itself
 /// invalidates every non-global TLB entry (no F2K mapping is global), so the switch is also the
 /// flush — no other TLB action belongs here.
+///
+/// # Safety
+///
+/// `dir_phys` is a live page directory this kernel built: the boot directory, or one
+/// [`create_address_space`] made and [`retire_address_space`] has not retired. It maps the kernel
+/// half as every directory does, so execution continues on a mapped kernel window, and the caller
+/// keeps it alive (its frame not given back) while it is loaded.
 #[cfg(target_arch = "x86")]
-pub fn activate_address_space(dir_phys: PhysAddr) {
+pub unsafe fn activate_address_space(dir_phys: PhysAddr) {
     let cr3 = directory_cr3(dir_phys);
-    // SAFETY: `dir_phys` is a frame this kernel built (page-aligned CR3 value); the kernel half is
-    // present in it, so execution continues on a mapped kernel window.
+    // SAFETY: the caller's contract: a live directory mapping the kernel half (`directory_cr3`
+    // keeps only the address bits).
     unsafe {
         asm!("mov cr3, {cr3}", cr3 = in(reg) cr3, options(nostack, preserves_flags));
     }

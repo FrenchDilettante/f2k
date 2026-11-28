@@ -47,15 +47,19 @@ mod target {
         exclusive: u8,
         device: *mut u32,
     ) -> i32 {
-        let named = (name != 0).then(|| io::counted(name));
-        let made = io::create_device(&io::DeviceRequest {
+        // SAFETY: the export's contract: the driver's UNICODE_STRING, unchecked, as Windows takes
+        // it: a bad one faults the kernel on the driver's behalf.
+        let named = (name != 0).then(|| unsafe { io::counted(name) });
+        let request = io::DeviceRequest {
             driver,
             extension,
             name: named,
             device_type,
             characteristics,
             exclusive: exclusive != 0,
-        });
+        };
+        // SAFETY: the export's contract: the driver's own DRIVER_OBJECT, unchecked as above.
+        let made = unsafe { io::create_device(&request) };
         // SAFETY: the driver's out parameter.
         unsafe { *device = *made.as_ref().unwrap_or(&0) };
         status(made.map(|_| ()))
@@ -64,26 +68,37 @@ mod target {
     /// IoDeleteDevice(DeviceObject).
     #[no_mangle]
     pub extern "stdcall" fn f2k_export_IoDeleteDevice(device: u32) {
-        io::delete_device(device);
+        // SAFETY: the export's contract: a device of the driver's, unchecked, as Windows takes it:
+        // a bad one faults the kernel on the driver's behalf.
+        unsafe { io::delete_device(device) };
     }
 
     /// IoCreateSymbolicLink(SymbolicLinkName, DeviceName).
     #[no_mangle]
     pub extern "stdcall" fn f2k_export_IoCreateSymbolicLink(link: u32, target: u32) -> i32 {
-        status(io::create_link(io::counted(link), io::counted(target)))
+        // SAFETY: the export's contract: the driver's UNICODE_STRINGs, unchecked, as Windows takes
+        // it: a bad one faults the kernel on the driver's behalf.
+        let link = unsafe { io::counted(link) };
+        // SAFETY: as above.
+        let target = unsafe { io::counted(target) };
+        status(io::create_link(link, target))
     }
 
     /// IoDeleteSymbolicLink(SymbolicLinkName).
     #[no_mangle]
     pub extern "stdcall" fn f2k_export_IoDeleteSymbolicLink(link: u32) -> i32 {
-        status(io::delete_link(io::counted(link)))
+        // SAFETY: the export's contract: the driver's UNICODE_STRING, unchecked, as Windows takes
+        // it: a bad one faults the kernel on the driver's behalf.
+        status(io::delete_link(unsafe { io::counted(link) }))
     }
 
     /// IofCompleteRequest(Irp, PriorityBoost), fastcall: the IRP completed up its stack, its
     /// waiting sender woken with the PriorityBoost as its wake's increment.
     #[no_mangle]
     pub extern "fastcall" fn f2k_export_IofCompleteRequest(irp: u32, boost: i8) {
-        io::complete_irp(irp, boost);
+        // SAFETY: the export's contract: an IRP the driver was sent, unchecked, as Windows takes
+        // it: a bad one faults the kernel on the driver's behalf.
+        unsafe { io::complete_irp(irp, boost) };
     }
 
     /// IoGetCurrentProcess: the current process's stand-in (PsGetCurrentProcess is the DDK's
@@ -146,7 +161,10 @@ mod target {
         destination: *mut UnicodeString,
         source: u32,
     ) {
-        let (length, maximum_length) = super::unicode_lengths(io::terminated(source).len());
+        // SAFETY: the export's contract: the driver's string, unchecked, as Windows takes it: a bad
+        // one faults the kernel on the driver's behalf.
+        let units = unsafe { io::terminated(source) };
+        let (length, maximum_length) = super::unicode_lengths(units.len());
         // SAFETY: the driver's string to fill.
         unsafe {
             *destination = UnicodeString {
@@ -187,11 +205,13 @@ mod target {
             // SAFETY: the driver's data, `length` bytes of kernel memory.
             unsafe { core::slice::from_raw_parts(data, length as usize) }
         };
+        // SAFETY: the export's contract: the driver's strings, unchecked, as Windows takes it: a
+        // bad one faults the kernel on the driver's behalf.
+        let path = unsafe { io::terminated(path) };
+        // SAFETY: as above.
+        let value_name = unsafe { io::terminated(value_name) };
         status(io::write_registry_value(
-            io::terminated(path),
-            io::terminated(value_name),
-            value_type,
-            bytes,
+            path, value_name, value_type, bytes,
         ))
     }
 
@@ -247,7 +267,9 @@ mod target {
                 address >= rtl::stub::LOWEST_MAPPED
             }
         }
-        let format_text = io::bytes_terminated(format as u32);
+        // SAFETY: the export's contract: the driver's format string, unchecked, as Windows takes
+        // it: a bad one faults the kernel on the driver's behalf.
+        let format_text = unsafe { io::bytes_terminated(format as u32) };
         let mut text = Text {
             bytes: [0; ROOM],
             length: 0,

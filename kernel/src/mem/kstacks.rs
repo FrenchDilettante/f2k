@@ -503,14 +503,18 @@ pub fn smoke() {
         // SAFETY: as above.
         unsafe { high.write_volatile(0xF2C5_FFFF) };
         let home = paging::current_directory_phys();
-        paging::activate_address_space(early);
+        // SAFETY: the directory this smoke made (`create_address_space`), retired and given back
+        // only after this load is undone below.
+        unsafe { paging::activate_address_space(early) };
         // SAFETY: as above.
         let words = (unsafe { low.read_volatile() }, unsafe {
             high.read_volatile()
         });
         // SAFETY: as above.
         unsafe { high.write_volatile(0xF2C5_1111) };
-        paging::activate_address_space(home);
+        // SAFETY: the directory loaded before the switch (CR3): the running thread's address
+        // space, kept alive while the thread runs on it.
+        unsafe { paging::activate_address_space(home) };
         // SAFETY: as above.
         (words, unsafe { high.read_volatile() })
     });

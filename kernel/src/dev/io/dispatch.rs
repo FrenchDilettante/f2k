@@ -29,11 +29,13 @@ pub(super) unsafe fn routine<F: Copy>(address: u32) -> F {
 /// The I/O manager's answer for a major function the driver did not set
 /// (IopInvalidDeviceRequest): STATUS_INVALID_DEVICE_REQUEST, completed.
 pub(super) extern "stdcall" fn invalid_device_request(_device: u32, irp: u32) -> i32 {
-    // SAFETY: the IRP the I/O manager sent (see `at`).
+    // SAFETY: the routine's contract, unchecked as Windows': a dispatch routine is handed the
+    // IRP the I/O manager sent its device, live and not completed yet (see `at`).
     let packet = unsafe { at::<Irp>(irp) };
     packet.io_status_status = STATUS_INVALID_DEVICE_REQUEST.0 as i32;
     packet.io_status_information = 0;
-    complete_irp(irp, IO_NO_INCREMENT);
+    // SAFETY: as above: the IRP sent, completed once, here.
+    unsafe { complete_irp(irp, IO_NO_INCREMENT) };
     STATUS_INVALID_DEVICE_REQUEST.0 as i32
 }
 
@@ -56,17 +58,38 @@ fn tail(irp: u32) -> *mut Tail {
 }
 
 /// The event the sender of the IRP at `irp` waits on.
-fn completion_event(irp: u32) -> WaitableId {
-    // SAFETY: the record's event, named at its block's making and alive with the IRP.
+///
+/// # Safety
+///
+/// `irp` is an IRP [`send`] made and not given back yet.
+unsafe fn completion_event(irp: u32) -> WaitableId {
+    // SAFETY: the caller's contract: the record's event, named at its block's making and alive
+    // with the IRP.
     unsafe { (*tail(irp)).event.id() }
 }
 
-/// The requests' lives over the kernel's memory and the drivers' routines.
-pub(super) struct Kernel;
+/// The requests' lives over the kernel's memory and the drivers' routines: made only by
+/// [`Kernel::new`], whose contract its methods rely on.
+struct Kernel(());
+
+impl Kernel {
+    /// The kernel's side of the requests.
+    ///
+    /// # Safety
+    ///
+    /// Every IRP address its methods are handed (through [`call`], [`complete_request`] and the
+    /// rest of the requests' lives) is an IRP [`send`] made and not given back yet: the I/O
+    /// manager's own, or one a driver hands back as the one it was sent (unchecked, as on
+    /// Windows).
+    unsafe fn new() -> Self {
+        Self(())
+    }
+}
 
 impl Packets for Kernel {
     fn irp(&mut self, irp: u32) -> &mut Irp {
-        // SAFETY: an IRP of the I/O manager's, alive while its request is (see `at`).
+        // SAFETY: an IRP of the I/O manager's, alive while its request is (`Kernel::new`'s
+        // contract; see `at`).
         unsafe { at::<Irp>(irp) }
     }
 
@@ -75,14 +98,15 @@ impl Packets for Kernel {
         let index = (i32::from(number) - 1) as u32;
         let address = (irp + size_of::<Irp>() as u32)
             .wrapping_add(index.wrapping_mul(size_of::<IoStackLocation>() as u32));
-        // SAFETY: a location of the IRP's, inside its block (see `at`).
+        // SAFETY: a location of the IRP's (`Kernel::new`'s contract), inside its block (see
+        // `at`).
         unsafe { at::<IoStackLocation>(address) }
     }
 
     fn transition(&mut self, irp: u32, change: fn(Progress) -> Progress) -> Progress {
         with_io(|_| {
-            // SAFETY: the IRP's record (see `tail`); the I/O manager's level holds every other
-            // transition off.
+            // SAFETY: the IRP's record (`Kernel::new`'s contract; see `tail`); the I/O manager's
+            // level holds every other transition off.
             let progress = unsafe { &mut (*tail(irp)).progress };
             let before = *progress;
             *progress = change(before);
@@ -103,21 +127,32 @@ impl Packets for Kernel {
     }
 
     fn wake(&mut self, irp: u32, boost: i8) {
+        // SAFETY: an IRP `send` made, not given back (`Kernel::new`'s contract).
+        let event = unsafe { completion_event(irp) };
         level::raised::<crate::level::Dispatch, _>(|dispatch| {
             crate::sched::DISPATCHER
                 .get(dispatch)
-                .set_event(completion_event(irp), boost)
+                .set_event(event, boost)
         });
     }
 
     fn retire(&mut self, irp: u32) {
-        drop(give_back(irp));
+        // SAFETY: an IRP `send` made (`Kernel::new`'s contract), retired once: its completion
+        // passed the top with its sender gone, so nothing reaches it any more.
+        drop(unsafe { give_back(irp) });
     }
 }
 
 /// IofCompleteRequest(Irp, PriorityBoost) (see [`complete_request`]).
-pub fn complete_irp(irp: u32, boost: i8) {
-    complete_request(&mut Kernel, irp, boost);
+///
+/// # Safety
+///
+/// `irp` is an IRP the I/O manager sent ([`send`]) and not given back yet: a driver's own, as
+/// Windows takes it, unchecked.
+pub unsafe fn complete_irp(irp: u32, boost: i8) {
+    // SAFETY: the caller's contract: an IRP `send` made, not given back.
+    let mut kernel = unsafe { Kernel::new() };
+    complete_request(&mut kernel, irp, boost);
 }
 
 /// A request for a device: the IRP's fields its builder sets.
@@ -139,21 +174,22 @@ pub(super) struct Sent {
 /// The IRP for `request` built and sent down to `device` (IoCallDriver), on the drivers'
 /// stack. `file` is the open it counts on (its close waits for the IRP), `system` the
 /// SystemBuffer, the IRP's until its sender takes it back ([`finish`]).
-pub(super) fn send(
+///
+/// # Safety
+///
+/// `device` is a DEVICE_OBJECT of a loaded driver's, which the caller keeps alive for the
+/// request (an open's reference on it, or the open's create).
+pub(super) unsafe fn send(
     device: u32,
     request: &Request,
     file: Option<DeviceFile>,
     system: Option<Block>,
 ) -> Result<Sent, NtStatus> {
-    // SAFETY: a device of a loaded driver, referenced by the caller (see `at`).
-    let (stack_count, driver) = unsafe {
-        let device = at::<DeviceObject>(device);
-        // StackSize is a CCHAR: a driver's larger one cannot be counted in the IRP.
-        (
-            device.stack_size.clamp(1, i8::MAX as u8 - 1),
-            device.driver_object,
-        )
-    };
+    // SAFETY: the caller's contract: a device of a loaded driver (see `at`).
+    let object = unsafe { at::<DeviceObject>(device) };
+    // StackSize is a CCHAR: a driver's larger one cannot be counted in the IRP.
+    let stack_count = object.stack_size.clamp(1, i8::MAX as u8 - 1);
+    let driver = object.driver_object;
     let size = irp_size(stack_count);
     let block = allocate(TAIL as usize + size).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
     let irp = block + TAIL;
@@ -177,6 +213,8 @@ pub(super) fn send(
         });
     }
     let first_location = irp + size_of::<Irp>() as u32;
+    // SAFETY: the IRP just made, given back only once its request is over ([`finish`]).
+    let mut kernel = unsafe { Kernel::new() };
     {
         // SAFETY: the IRP's block, just made (see `at`).
         let packet = unsafe { at::<Irp>(irp) };
@@ -193,7 +231,6 @@ pub(super) fn send(
         packet.thread = current_thread();
         packet.original_file_object = request.file_object;
         // The location the driver is sent: the last.
-        let mut kernel = Kernel;
         let location = kernel.location(irp, stack_count as i8);
         location.major_function = request.major;
         location.parameters = request.parameters;
@@ -206,7 +243,7 @@ pub(super) fn send(
     } else {
         entry
     };
-    let dispatched = call(&mut Kernel, irp, device, entry);
+    let dispatched = call(&mut kernel, irp, device, entry);
     Ok(Sent { irp, dispatched })
 }
 
@@ -216,8 +253,12 @@ pub(super) fn send(
 /// ends with the wait's status (STATUS_USER_APC).
 pub(super) fn finish(sent: Sent, mode: WaitMode) -> Result<(Outcome, Option<Block>), NtStatus> {
     let irp = sent.irp;
-    if !sent.dispatched.completed && !await_completion(&mut Kernel, irp) {
-        let event = completion_event(irp);
+    // SAFETY: the IRP `send` made (a `Sent` is made there alone, and taken here once), given
+    // back below or by its completion, after the last use of this `Kernel`.
+    let mut kernel = unsafe { Kernel::new() };
+    if !sent.dispatched.completed && !await_completion(&mut kernel, irp) {
+        // SAFETY: as above: the IRP, not given back yet.
+        let event = unsafe { completion_event(irp) };
         let status = crate::sched::wait::wait_current_with(|dispatcher, thread, stamp, _| {
             dispatcher.wait_for(
                 thread,
@@ -229,18 +270,24 @@ pub(super) fn finish(sent: Sent, mode: WaitMode) -> Result<(Outcome, Option<Bloc
                 stamp,
             )
         });
-        if status != STATUS_SUCCESS && abandon(&mut Kernel, irp) {
+        if status != STATUS_SUCCESS && abandon(&mut kernel, irp) {
             return Err(status);
         }
     }
-    let outcome = outcome(&mut Kernel, irp, sent.dispatched);
-    Ok((outcome, give_back(irp)))
+    let outcome = outcome(&mut kernel, irp, sent.dispatched);
+    // SAFETY: as above: the request completed and its outcome taken, nothing reaches the IRP.
+    Ok((outcome, unsafe { give_back(irp) }))
 }
 
 /// A request's IRP given back with its record: its system buffer, and its count on its open,
 /// whose close, put off for the request, runs once the open's last request goes.
-pub(super) fn give_back(irp: u32) -> Option<Block> {
-    // SAFETY: the IRP's record (see `tail`), read out once: nothing reaches it any more.
+///
+/// # Safety
+///
+/// `irp` is an IRP [`send`] made whose request is over (completed past its top, its outcome
+/// taken or its sender gone), given back once: nothing reaches it any more.
+pub(super) unsafe fn give_back(irp: u32) -> Option<Block> {
+    // SAFETY: the caller's contract: the IRP's record (see `tail`), read out once.
     let (file, system) = unsafe {
         let record = &mut *tail(irp);
         (record.file.take(), record.system.take())

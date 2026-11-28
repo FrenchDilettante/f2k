@@ -29,7 +29,12 @@ fn has_volume(device_type: u32) -> bool {
 /// IoCreateDevice: the DEVICE_OBJECT made (its extension after it, zeroed; its
 /// DEVOBJ_EXTENSION; a VPB for a volume's type), named (a name's errors before anything is
 /// made), and put first on its driver's list, DO_DEVICE_INITIALIZING set.
-pub fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
+///
+/// # Safety
+///
+/// `request.driver` is a loaded driver's DRIVER_OBJECT (see [`at`]): the caller's own, unchecked,
+/// as Windows takes it.
+pub unsafe fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
     let name = request.name.map(normalize).transpose()?;
     if let Some(name) = &name {
         // The name's refusals first: the same checks the insert below makes.
@@ -99,7 +104,7 @@ pub fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
         }
     }
     with_io(|_| {
-        // SAFETY: the driver's object (see `at`).
+        // SAFETY: the caller's contract: the driver's object.
         let driver = unsafe { at::<DriverObject>(request.driver) };
         device.next_device = driver.device_object;
         driver.device_object = block;
@@ -108,12 +113,16 @@ pub fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
 }
 
 /// The device off its driver's list, and its block given back, its VPB with it.
-fn free_device(device: u32) {
+///
+/// # Safety
+///
+/// `device` is a DEVICE_OBJECT [`create_device`] made, on its driver's list, under no name and
+/// referenced by no open, which nothing uses again.
+unsafe fn free_device(device: u32) {
     with_io(|_| {
-        // SAFETY: a device of the driver's (see `at`), and its driver's object, which its
-        // devices keep (see `forget_driver`).
+        // SAFETY: the caller's contract: a device of the driver's.
         let object = unsafe { at::<DeviceObject>(device) };
-        // SAFETY: as above.
+        // SAFETY: its driver's object, which its devices keep (see `forget_driver`).
         let driver = unsafe { at::<DriverObject>(object.driver_object) };
         let mut link = &mut driver.device_object;
         let mut hops = 0;
@@ -127,8 +136,8 @@ fn free_device(device: u32) {
             hops += 1;
         }
     });
-    // SAFETY: the device's block, off every list now (its name went before it) and named by
-    // nothing more.
+    // SAFETY: the device's block, off every list now (its name went before it, the caller's
+    // contract) and named by nothing more.
     unsafe { release(device) };
 }
 
@@ -136,13 +145,18 @@ fn free_device(device: u32) {
 /// holds it, at its last close instead (DOE_DELETE_PENDING), staying listed meanwhile so it
 /// holds the driver's unload, object and image, as IopCompleteUnloadOrDelete keeps it. The
 /// check and mark are one step with [`dereference_device`]'s drop.
-pub fn delete_device(device: u32) {
+///
+/// # Safety
+///
+/// `device` is a DEVICE_OBJECT [`create_device`] made and not deleted since: the driver's own,
+/// unchecked, as Windows takes it.
+pub unsafe fn delete_device(device: u32) {
     let now = with_io(|io| {
         io.names.remove_device(device);
-        // SAFETY: a device of the driver's (see `at`), and its DEVOBJ_EXTENSION.
+        // SAFETY: the caller's contract: a device of the driver's.
         let object = unsafe { at::<DeviceObject>(device) };
         if object.reference_count > 0 {
-            // SAFETY: as above.
+            // SAFETY: its DEVOBJ_EXTENSION, in the device's block.
             let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
             dope.extension_flags |= DOE_DELETE_PENDING;
             return false;
@@ -150,7 +164,8 @@ pub fn delete_device(device: u32) {
         true
     });
     if now {
-        free_device(device);
+        // SAFETY: the caller's device, its name just removed and no open referencing it.
+        unsafe { free_device(device) };
     }
 }
 
@@ -180,7 +195,8 @@ pub struct Referenced(pub(super) Resolved);
 
 impl Drop for Referenced {
     fn drop(&mut self) {
-        dereference_device(self.0.device);
+        // SAFETY: the device `reference` referenced for this open, the reference given back once.
+        unsafe { dereference_device(self.0.device) };
     }
 }
 
@@ -233,9 +249,14 @@ pub fn device_type(file: DeviceFile) -> u32 {
 /// device deleted meanwhile goes, and a pending unload of its driver runs once none of the
 /// driver's devices is referenced any more ([`unload_due`]; on the drivers' stack, as the
 /// System process's worker, as Windows 2000 runs it from the last close).
-pub fn dereference_device(device: u32) {
+///
+/// # Safety
+///
+/// `device` is a DEVICE_OBJECT an open referenced ([`reference_device`]), the reference this
+/// drops given back once.
+pub unsafe fn dereference_device(device: u32) {
     let (driver, last, flags) = with_io(|_| {
-        // SAFETY: a referenced device (see `at`).
+        // SAFETY: the caller's contract: a referenced device.
         let object = unsafe { at::<DeviceObject>(device) };
         object.reference_count -= 1;
         // SAFETY: its DEVOBJ_EXTENSION.
@@ -250,7 +271,9 @@ pub fn dereference_device(device: u32) {
         return;
     }
     if flags & DOE_DELETE_PENDING != 0 {
-        free_device(device);
+        // SAFETY: a device deleted while open (its name gone, still listed), its last reference
+        // just dropped.
+        unsafe { free_device(device) };
     }
     if flags & DOE_UNLOAD_PENDING != 0 {
         serialized(|| {
@@ -266,11 +289,16 @@ pub fn dereference_device(device: u32) {
                     loaded && {
                         // SAFETY: the driver's object, loaded (see `at`).
                         let object = unsafe { at::<DriverObject>(driver) };
-                        unload_due(&mut object.flags, weights(object.device_object))
+                        // SAFETY: its device list, read inside this step of the I/O manager's.
+                        let devices = unsafe { weights(object.device_object) };
+                        unload_due(&mut object.flags, devices)
                     }
                 });
                 if due {
-                    run_unload(driver);
+                    // SAFETY: the driver's object, loaded (checked in the step above), its
+                    // DriverUnload set (`unload_due`) and its unload due once, under the load
+                    // lock.
+                    unsafe { run_unload(driver) };
                 }
             })
         });
@@ -278,7 +306,12 @@ pub fn dereference_device(device: u32) {
 }
 
 /// The devices on a driver's list from `first` (NextDevice), as an unload weighs each.
-pub(super) fn weights(first: u32) -> impl Iterator<Item = UnloadWeight<'static>> {
+///
+/// # Safety
+///
+/// `first` is 0 or the first DEVICE_OBJECT on a driver's list, and the list's devices stay
+/// alive and listed while the iterator and its weights are used.
+pub(super) unsafe fn weights(first: u32) -> impl Iterator<Item = UnloadWeight<'static>> {
     let mut device = first;
     let mut hops = 0;
     core::iter::from_fn(move || {
@@ -286,9 +319,9 @@ pub(super) fn weights(first: u32) -> impl Iterator<Item = UnloadWeight<'static>>
             return None;
         }
         hops += 1;
-        // SAFETY: a device on its driver's list (see `at`), and its DEVOBJ_EXTENSION.
+        // SAFETY: the caller's contract: a device on its driver's list.
         let object = unsafe { at::<DeviceObject>(device) };
-        // SAFETY: as above.
+        // SAFETY: its DEVOBJ_EXTENSION, in the device's block.
         let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
         device = object.next_device;
         Some(UnloadWeight {

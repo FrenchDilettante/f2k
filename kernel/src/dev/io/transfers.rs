@@ -38,7 +38,9 @@ pub fn device_control(
         file_object: object,
         parameters: [output_length, input_length, code, 0],
     };
-    let sent = on_driver_stack(|| send(device, &control, Some(file), system))?;
+    // SAFETY: the open's referenced device, from its record (`open_of`), kept until its close,
+    // which waits for this request.
+    let sent = on_driver_stack(|| unsafe { send(device, &control, Some(file), system) })?;
     finish(sent, WaitMode::User)
 }
 
@@ -95,7 +97,9 @@ pub fn read_write(
         file_object: object,
         parameters: [transfer.length, 0, offset as u32, (offset >> 32) as u32],
     };
-    let sent = on_driver_stack(|| send(device, &request, Some(file), transfer.system))?;
+    // SAFETY: the open's referenced device, from its record (`open_of`), kept until its close,
+    // which waits for this request.
+    let sent = on_driver_stack(|| unsafe { send(device, &request, Some(file), transfer.system) })?;
     let (outcome, system) = finish(sent, WaitMode::User)?;
     if file_object.flags & FO_SYNCHRONOUS_IO != 0 && !nt_error(outcome.status) {
         file_object.current_byte_offset = position_after(offset, outcome.information);
@@ -114,6 +118,8 @@ pub fn flush(file: DeviceFile) -> Result<Outcome, NtStatus> {
         file_object: object,
         parameters: [0; 4],
     };
-    let sent = on_driver_stack(|| send(device, &request, Some(file), None))?;
+    // SAFETY: the open's referenced device, from its record (`open_of`), kept until its close,
+    // which waits for this request.
+    let sent = on_driver_stack(|| unsafe { send(device, &request, Some(file), None) })?;
     finish(sent, WaitMode::User).map(|(outcome, _)| outcome)
 }
