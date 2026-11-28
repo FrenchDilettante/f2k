@@ -1,46 +1,42 @@
 //! The named-pipe file system's rules (NPFS, `\Device\NamedPipe`): a pipe instance's two ends, its
 //! two data queues and their quotas, and what each read, write, peek, flush and close does to them,
-//! as Windows 2000's driver answers them. Byte mode only: the read mode and the type are always
-//! FILE_PIPE_BYTE_STREAM_*, so a read takes whatever bytes are queued, across the writes that
-//! queued them.
+//! as Windows 2000's driver answers them. Byte mode only (FILE_PIPE_BYTE_STREAM_*): a read takes
+//! whatever bytes are queued, across the writes that queued them.
 //!
-//! The module decides, the services wait and copy. A pipe's state sits under the services'
-//! lock, and every call here runs under it: none waits, none touches user memory. A call that
-//! cannot finish registers its caller as the queue's waiter and says so ([`ReadOutcome::Wait`],
-//! [`WriteStep::Wait`], [`FlushOutcome::Wait`]); a call that lets a waiter go on names it in its
-//! [`Wake`]; the service waits and wakes outside the lock, and a woken caller calls again. User
-//! bytes pass through the service's own kernel buffer a chunk at a time, copied at passive level
-//! with the lock dropped: a read moves queued bytes into the buffer it is given, and a write is fed
-//! its caller's bytes chunk by chunk as the queue has room for them ([`WriteStep::Feed`]). Windows
-//! queues the read and write IRPs themselves on the data queue and completes them from whichever
-//! call satisfies them; here the waiter's own thread finishes its call once woken.
+//! The module decides, the services wait and copy. Every call here runs under the services' lock
+//! and neither waits nor touches user memory. A call that cannot finish registers its caller as the
+//! queue's waiter and says so ([`ReadOutcome::Wait`], [`WriteStep::Wait`], [`FlushOutcome::Wait`]);
+//! a call that lets a waiter go on names it in its [`Wake`]; the service waits and wakes outside
+//! the lock, and a woken caller calls again. User bytes pass through the service's kernel buffer a
+//! chunk at a time, copied at passive level with the lock dropped: a read moves queued bytes into
+//! the buffer it is given, a write is fed its caller's bytes as the queue has room
+//! ([`WriteStep::Feed`]). Windows queues the read and write IRPs on the data queue and completes
+//! them from whichever call satisfies them; here the woken waiter's own thread finishes its call.
 //!
-//! One call at a time through an end. An end is one file object (a duplicated or inherited
-//! handle shares it), opened for synchronous I/O, and the I/O manager serializes a synchronous file
-//! object's calls behind its lock, so each queue has at most one write in progress, one read and
-//! one flush waiting. A second waiter through the same end is refused ([`PipeError::Busy`]): it
-//! cannot come through a synchronous file object.
+//! One call at a time through an end. An end is one file object (a duplicated or inherited handle
+//! shares it), opened for synchronous I/O, whose calls the I/O manager serializes behind its lock:
+//! each queue has at most one write in progress, one read and one flush waiting. A second waiter
+//! through the same end is refused ([`PipeError::Busy`]).
 //!
-//! Quotas. Each queue has its quota: the create's InboundQuota for the inbound queue (the
-//! client writes, the server reads) and its OutboundQuota for the outbound one; 0 asks for the
-//! default, 4096 bytes. Each write queued is charged its bytes plus [`ENTRY_OVERHEAD`], the size
-//! of the data entry Windows queues it in: the pipe fixture's capture fits 163 1-byte writes in
-//! 4096 bytes and 2621 in 65536, 25 bytes each. A write whose charge fits the quota left completes
-//! at once. One that does not is queued all the same, pending: its bytes count in what a peek
-//! reports and a read takes them, and it completes once all its bytes are in the queue and the
+//! Quotas. The inbound queue (client writes, server reads) has the create's InboundQuota, the
+//! outbound one its OutboundQuota; 0 asks for the default, 4096 bytes. Each queued write is charged
+//! its bytes plus [`ENTRY_OVERHEAD`], the size of Windows's data entry: the pipe fixture's capture
+//! fits 163 1-byte writes in 4096 bytes and 2621 in 65536, 25 bytes each. A write whose charge fits
+//! the quota left completes at once. One that does not is queued all the same, pending: a peek
+//! counts its bytes and a read takes them, and it completes once all its bytes are queued and the
 //! charges of everything still queued, its own included, fit the quota (or everything has been
-//! read), as MSDN puts it: "the write operation will be completed when a read operation makes more
-//! system buffer space available for the pipe". The capture's 10000-byte write into a 4096-byte
-//! pipe shows each part of the rule: it waits, PeekNamedPipe counts its 10000 bytes, a 1000-byte
-//! read gets 1000 of them while it still waits, and it completes once more is read.
+//! read); MSDN: "the write operation will be completed when a read operation makes more system
+//! buffer space available for the pipe". The capture's 10000-byte write into a 4096-byte pipe shows
+//! each part: it waits, PeekNamedPipe counts its 10000 bytes, a 1000-byte read gets 1000 of them
+//! while it still waits, and it completes once more is read.
 //!
-//! Storage. No table bounds the entries: 2621 of them fit a 65536-byte quota. Each queue's
-//! bytes live in a ring the service lends ([`Queue::new`], at least [`ring_size`] bytes, from
-//! wherever it chooses), each write an entry there: a 4-byte header (its length), then its bytes,
-//! as Windows keeps its data entries in pool memory charged to the quota. An entry's header takes
-//! less room than it is charged, so the entries the quota admits always fit the ring, and the
-//! ring's extra header's worth leaves room for a pending write to begin. A pending write's bytes
-//! beyond the ring's room stay with its writer, which feeds them as reads free room.
+//! Storage. No table bounds the entries (2621 fit a 65536-byte quota). Each queue's bytes live in a
+//! ring the service lends ([`Queue::new`], at least [`ring_size`] bytes), each write an entry
+//! there: a 4-byte length header, then its bytes, as Windows keeps its data entries in pool memory
+//! charged to the quota. A header takes less room than an entry is charged, so the entries the
+//! quota admits always fit the ring, and the ring's extra header leaves room for a pending write to
+//! begin. A pending write's bytes beyond the ring's room stay with its writer, which feeds them as
+//! reads free room.
 
 pub use rtl::nt::FilePipePeekBuffer;
 
@@ -393,10 +389,9 @@ pub struct Queue<S> {
 }
 
 impl<S: AsRef<[u8]> + AsMut<[u8]>> Queue<S> {
-    /// An empty queue of `quota` (as the create passes it, 0 for the default) over `ring`; the
-    /// ring back when it is shorter than [`ring_size`] asks. A direction the pipe does not
-    /// have (an anonymous pipe's outbound queue) can take the smallest ring, of quota 1: no call
-    /// reaches it.
+    /// An empty queue of `quota` (0 for the default) over `ring`; the ring back when it is shorter
+    /// than [`ring_size`] asks. A direction the pipe lacks (an anonymous pipe's outbound queue) can
+    /// take the smallest ring, of quota 1: no call reaches it.
     pub fn new(ring: S, quota: u32) -> Result<Queue<S>, S> {
         match ring_size(quota) {
             Some(needed) if ring.as_ref().len() >= needed => Ok(Queue {
@@ -877,14 +872,13 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>> Pipe<S> {
         self.end_state(end.peer()) == EndState::Closed
     }
 
-    /// A read through `end` into `dst` (a chunk of the caller's buffer). The first chunk of a read
-    /// names its `waiter`: the read takes what is queued, at least a byte, or waits for some, or
-    /// fails STATUS_PIPE_BROKEN once the writing end is closed and the queue drained (the capture:
-    /// the data left, then 109, and a waiting read 109 when the write end closes). A zero-length
-    /// read completes at once while anything is queued, and otherwise waits as any read does (the
-    /// capture's zero-byte read on the empty pipe, woken by a write and moving nothing). Later
-    /// chunks of the same read pass no waiter: they take what more is there, never waiting or
-    /// failing.
+    /// A read through `end` into `dst` (a chunk of the caller's buffer). The first chunk names its
+    /// `waiter`: it takes what is queued, at least a byte, or waits for some, or fails
+    /// STATUS_PIPE_BROKEN once the writing end is closed and the queue drained (the capture: the
+    /// data left, then 109, and a waiting read 109 when the write end closes). A zero-length read
+    /// completes at once while anything is queued, else waits (the capture's zero-byte read on the
+    /// empty pipe, woken by a write, moving nothing). Later chunks pass no waiter: they take what
+    /// more is there, never waiting or failing.
     pub fn read(
         &mut self,
         end: End,
@@ -957,11 +951,10 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>> Pipe<S> {
         }
     }
 
-    /// A write of `len` bytes through `end`, by `waiter`. Through a pipe whose reading end is
-    /// closed it fails STATUS_PIPE_CLOSING, even for zero bytes (the capture's 232); otherwise a
-    /// zero-length write completes at once and queues nothing (the capture's peek after it shows
-    /// nothing, and a zero-byte read still waits), and any other is queued, its first step
-    /// returned.
+    /// A write of `len` bytes through `end`, by `waiter`. With the reading end closed it fails
+    /// STATUS_PIPE_CLOSING, even for zero bytes (the capture's 232); otherwise a zero-length write
+    /// completes at once, queueing nothing (the capture's peek after it shows nothing, and a
+    /// zero-byte read still waits), and any other is queued, its first step returned.
     pub fn write(&mut self, end: End, len: u32, waiter: Waiter) -> Answer<WriteStep> {
         if let Err(error) = self.usable(end) {
             return Answer::alone(WriteStep::Failed(error));
@@ -997,9 +990,9 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>> Pipe<S> {
     }
 
     /// A flush through `end`: done once nothing it wrote is left unread (at once with nothing
-    /// queued, as the capture's flush with nothing buffered), or once the reading end is closed
-    /// (what it held is gone: the capture's flush after the read end's close succeeds); otherwise
-    /// it waits for the reader to drain the queue, as MSDN's FlushFileBuffers does on a pipe.
+    /// queued, as the capture shows), or once the reading end is closed (the capture's flush after
+    /// the read end's close succeeds); otherwise it waits for the reader to drain the queue, as
+    /// MSDN's FlushFileBuffers does on a pipe.
     pub fn flush(&mut self, end: End, waiter: Waiter) -> Answer<FlushOutcome> {
         if let Err(error) = self.usable(end) {
             self.cancel_flush(end, waiter);
@@ -1033,15 +1026,14 @@ impl<S: AsRef<[u8]> + AsMut<[u8]>> Pipe<S> {
     }
 
     /// FSCTL_PIPE_PEEK through `end`: the header for the queue it reads, and the unread bytes from
-    /// `skip` in copied into `dst` without consuming them (the capture's read after a peek gets
-    /// the same bytes). A service copying through a small buffer peeks chunk after chunk, `skip`
-    /// the bytes already copied: only this end reads the queue, and its calls are serialized, so
-    /// what it peeked stays put. The header counts every queued byte, a pending write's included
-    /// (the capture's 10000 while the writer waits), and reports the pipe connected, or closing
-    /// once the other end is closed; once that end is closed and the queue drained, the peek fails
+    /// `skip` in copied into `dst` unconsumed (the capture's read after a peek gets the same
+    /// bytes). A service copying through a small buffer peeks chunk by chunk, `skip` the bytes
+    /// already copied: only this end reads the queue and its calls are serialized, so what it
+    /// peeked stays put. The header counts every queued byte, a pending write's included (the
+    /// capture's 10000 while the writer waits), and reports the pipe connected, or closing once the
+    /// other end is closed; with that end closed and the queue drained the peek fails
     /// STATUS_PIPE_BROKEN (the capture's 109). FILE_READ_DATA on the handle is the service's check
-    /// (the capture's write end gets 0xC0000022), as is the buffer's length
-    /// ([`peek_data_room`]).
+    /// (the capture's write end gets 0xC0000022), as is the buffer's length ([`peek_data_room`]).
     pub fn peek(&self, end: End, skip: u32, dst: &mut [u8]) -> Result<Peeked, PipeError> {
         self.usable(end).map_err(|error| match error {
             PipeError::Listening => PipeError::InvalidState,
