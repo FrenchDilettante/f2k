@@ -128,7 +128,11 @@ impl Dispatcher {
     /// past-due verdict is settled at the entry, not after linking: the waits and the timer sets
     /// read the clock and link with interrupts masked, so no tick moves the clock between the
     /// reading and the link (the dispatch level alone would not hold the clock off), and the entry
-    /// check is exact.
+    /// check is exact. That holds while the clock ticks on this processor only (the uniprocessor
+    /// HAL's). Phase 4: with the tick on another processor the mask no longer holds the clock
+    /// still, and a timer linked after the hand passed its bucket would wait a whole turn of the
+    /// table; the check moves after the link, against a fresh interrupt time read without the
+    /// clock's cell (KiInsertTimerTable's re-check against the shared page's InterruptTime).
     pub fn insert_timer(&mut self, timer: TimerId, due: u64, now: u64) -> bool {
         self.timer_mut(timer).waitable.get_mut().signal_state = 0;
         self.link_timer(timer, due, now)

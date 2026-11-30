@@ -478,7 +478,11 @@ fn end_thread(end: ThreadEnd) -> ! {
         } else {
             // Its own reference goes in the same hold: a retired thread waits for nothing, and
             // its record is renewed by a create only once nothing holds its object — never before
-            // its switch away, as no other thread runs until then.
+            // its switch away, as no other thread runs on this processor until then. Phase 4: a
+            // create on another processor could renew the record (the switch's save area) before
+            // this one has switched away; the renewal (and the reap's, see `pool::awaits_reap`)
+            // must wait for the switch, as Windows 2000's reaper does by taking the dispatcher
+            // lock the exiting thread holds across its swap.
             directory.end_thread_references(current);
         }
         last
@@ -691,15 +695,17 @@ pub enum TerminateError {
 /// as it leaves the region, holding nothing), and its handle signals, its waiters wake and its exit
 /// code is recorded then. Until it has run, GetExitCodeThread reports STILL_ACTIVE and a wait on it
 /// times out, as the threads fixture's lateexit block shows Windows 2000's does on one processor,
-/// the caller above the target. A thread that has not reached user mode yet (never run, or parked
-/// in its startup's suspend) ends with STATUS_THREAD_IS_TERMINATING, not `status`, as the threads
-/// fixture's suspterm and open blocks show; [`terminate_process`] applies the same rule. The last
-/// thread of another process ends that process with it, as any last thread's end does: the
-/// process is terminated with `status` ([`terminate_process`]'s rule, so a thread that never
-/// reached user mode ends with STATUS_THREAD_IS_TERMINATING and its process with 0, as the spawn
-/// fixture's capture shows). A thread already ending, or whose process's end is decided or under
-/// way meanwhile, is refused as one that has ended. A thread of the current process is never its
-/// last (the caller is alive). The calling thread ends through [`exit_thread`] instead.
+/// the caller above the target (a fixture fact: the capture's machine has one processor; on more,
+/// the target may run its exit at once on another). A thread that has not reached user mode yet
+/// (never run, or parked in its startup's suspend) ends with STATUS_THREAD_IS_TERMINATING, not
+/// `status`, as the threads fixture's suspterm and open blocks show; [`terminate_process`] applies
+/// the same rule. The last thread of another process ends that process with it, as any last
+/// thread's end does: the process is terminated with `status` ([`terminate_process`]'s rule, so a
+/// thread that never reached user mode ends with STATUS_THREAD_IS_TERMINATING and its process with
+/// 0, as the spawn fixture's capture shows). A thread already ending, or whose process's end is
+/// decided or under way meanwhile, is refused as one that has ended. A thread of the current
+/// process is never its last (the caller is alive). The calling thread ends through [`exit_thread`]
+/// instead.
 pub fn terminate_thread(target: ThreadId, status: u32) -> Result<(), TerminateError> {
     let owner = raised::<Dispatch, _>(|dispatch| {
         let dispatcher = DISPATCHER.get(dispatch);

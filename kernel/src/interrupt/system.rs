@@ -96,7 +96,9 @@ pub unsafe fn init() {
     #[cfg(feature = "perf-trace")]
     crate::perf::init();
 
-    // The interval clock.
+    // The interval clock. Connected without the dispatcher lock [`connect`] takes: the boot runs
+    // alone here, before any other processor starts (Windows 2000's KiInitializeKernel connects
+    // each processor's clock on that processor in the same way).
     let connected = TABLE.connect(&CLOCK_OBJECT, &mut chip());
     assert!(connected, "connecting the interval clock failed");
 
@@ -107,8 +109,16 @@ pub unsafe fn init() {
 /// Connect a driver's interrupt object to its vector in the kernel table: wire the slot and
 /// enable the line (see [`VectorTable::connect`]). The object is a static: the table keeps its
 /// address for the kernel's lifetime.
+///
+/// Under the dispatcher lock, as Windows 2000's KeConnectInterrupt takes it
+/// (KiLockDispatcherDatabase): the table's check-then-store of a vector's slots is one step across
+/// processors, so two connecting the same vector cannot both find it free. The table's own raise
+/// to the synchronize level keeps this processor's claims off a half-made change.
 pub fn connect(object: &'static InterruptObject) -> bool {
-    TABLE.connect(object, &mut chip())
+    crate::level::raised::<crate::level::Dispatch, _>(|dispatch| {
+        let _dispatcher = crate::sched::DISPATCHER.get(dispatch);
+        TABLE.connect(object, &mut chip())
+    })
 }
 
 /// The kernel's vector table, read-only to its callers outside connect and disconnect: what

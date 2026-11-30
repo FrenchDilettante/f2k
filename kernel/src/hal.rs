@@ -225,6 +225,14 @@ mod target {
         /// The real-mode BIOS calls' guard: the BIOS's vector table sends the remapped hardware
         /// vectors to its default handlers, which end no interrupt, so no line may be taken while
         /// it runs.
+        ///
+        /// A HAL fact: the 8259 pair is the uniprocessor HAL's, and the save and restore lean on
+        /// its one processor (a line another processor enabled or disabled during the BIOS run
+        /// would be undone by the restore, or taken by the BIOS meanwhile). Not locked here, since
+        /// no lock makes a global mask right on more processors: what the guard needs there is
+        /// only that no interrupt reaches the processor in real mode, which the MP HAL's I/O APIC
+        /// routing gives without touching the other processors' lines. Phase 4 (multicore.md),
+        /// with the VBE trampoline's low identity window in the shared boot directory.
         fn with_lines_masked<R>(&self, f: impl FnOnce() -> R) -> R {
             let saved = PIC.line_masks();
             PIC.mask_all();

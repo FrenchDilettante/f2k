@@ -73,12 +73,13 @@ pub(crate) fn replay_timeout(
 ///
 /// Each attempt is one window at the dispatch level, as Windows 2000's waits hold the dispatcher
 /// from the test to the switch: the clock's reading (`stamp_of`) and `start` run with interrupts
-/// masked, so no tick moves the clock under the start's due-time verdict (see
-/// [`Dispatcher::insert_timer`]); then `park` switches away, in the same window, so nothing wakes
-/// the thread between its park and its switch. No borrow lives across the switch: other threads
-/// change the dispatcher before it returns, so the status is read afresh. `resumed` runs once the
-/// window has lowered back to the wait's level, on the resumed thread: the wait-exit APC delivery,
-/// before the replay test, so a replay re-enters `start` with the delivery's work done.
+/// masked, so no tick on this processor moves the clock under the start's due-time verdict (see
+/// [`Dispatcher::insert_timer`], and its phase-4 note); then `park` switches away, in the same
+/// window, so nothing wakes the thread between its park and its switch. No borrow lives across the
+/// switch: other threads change the dispatcher before it returns, so the status is read afresh.
+/// `resumed` runs once the window has lowered back to the wait's level, on the resumed thread: the
+/// wait-exit APC delivery, before the replay test, so a replay re-enters `start` with the
+/// delivery's work done.
 pub(crate) fn wait_with_replay(
     mut stamp_of: impl FnMut(&mut At<Dispatch>) -> ClockStamp,
     mut start: impl FnMut(&mut Dispatcher, ThreadId, ClockStamp, bool) -> WaitDisposition,

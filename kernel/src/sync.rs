@@ -29,7 +29,8 @@
 //! The one thread that cannot wait for a short lock is the idle thread, which reaps an ended
 //! process on its stack. It runs on its own only when no other thread is ready, and so when no
 //! thread holds a short lock; a process's last thread hands it the processor directly only while
-//! none is held (see [`short_locks_free`]).
+//! none is held (see [`short_locks_free`]). Both hold on one processor only; phase 4 moves the
+//! reap to a worker thread that can wait (Windows 2000's PspReaper; see `process::pool`).
 //!
 //! ```compile_fail,E0499
 //! use f2k_kernel::level::{At, Passive};

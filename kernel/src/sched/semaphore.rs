@@ -226,4 +226,84 @@ mod tests {
         );
         assert_eq!(count(d, semaphore), 1);
     }
+
+    /// Processors (host threads) sharing one dispatcher under its lock, KiDispatcherLock: one
+    /// releases a semaphore count at a time while two take counts with zero-timeout waits. The
+    /// holds never overlap, every count released is taken exactly once (none lost, none doubled),
+    /// and all three finish: the lock grants itself to each in turn.
+    #[test]
+    fn processors_share_the_dispatcher_under_its_lock() {
+        use core::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
+
+        use crate::level::{raised, Dispatch};
+        use crate::status::{STATUS_SUCCESS, STATUS_TIMEOUT};
+        const ROUNDS: i32 = if cfg!(miri) { 20 } else { 4_000 };
+        let d = dispatcher();
+        let p = process(8);
+        // Named by value in each thread: an id is not `Send` (its embedded kind is a pointer).
+        const SEMAPHORE: WaitableId = WaitableId::Semaphore(0);
+        assert_eq!(semaphore(d, i32::MAX), SEMAPHORE);
+        let takers = [thread(p).id(), thread(p).id()];
+        let cell: &'static crate::level::LevelCell<Dispatch, crate::sched::dispatcher::Dispatcher> =
+            &crate::sched::DISPATCHER;
+        let inside = AtomicBool::new(false);
+        let taken = AtomicI32::new(0);
+        // One hold of the dispatcher on this processor, checked to be the only one anywhere.
+        let hold = |step: &mut dyn FnMut(&mut crate::sched::dispatcher::Dispatcher)| {
+            raised::<Dispatch, _>(|dispatch| {
+                let mut dispatcher = cell.get(dispatch);
+                assert!(
+                    !inside.swap(true, SeqCst),
+                    "two processors hold the dispatcher"
+                );
+                step(&mut dispatcher);
+                inside.store(false, SeqCst);
+            });
+        };
+        let stamp = crate::sched::wait::ClockStamp {
+            interrupt_time: 10_000,
+            tick: 5,
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                crate::sched::install_host(cell);
+                for _ in 0..ROUNDS {
+                    hold(&mut |dispatcher| {
+                        dispatcher
+                            .release_semaphore(SEMAPHORE, 1, 0)
+                            .expect("below the ceiling");
+                    });
+                }
+            });
+            for taker in takers {
+                let (hold, taken) = (&hold, &taken);
+                scope.spawn(move || {
+                    crate::sched::install_host(cell);
+                    while taken.load(SeqCst) < ROUNDS {
+                        hold(&mut |dispatcher| {
+                            let disposition = dispatcher.wait_for(
+                                taker,
+                                SEMAPHORE,
+                                WaitReason::Executive,
+                                WaitMode::Kernel,
+                                false,
+                                Some(0),
+                                stamp,
+                            );
+                            match disposition {
+                                WaitDisposition::Complete(STATUS_SUCCESS) => {
+                                    taken.fetch_add(1, SeqCst);
+                                }
+                                WaitDisposition::Complete(STATUS_TIMEOUT) => {}
+                                _ => panic!("a zero-timeout wait never parks"),
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        assert_eq!(taken.load(SeqCst), ROUNDS, "every count taken once");
+        assert_eq!(count(d, SEMAPHORE), 0, "nothing left over");
+        assert_eq!(d.audit(), Ok(()));
+    }
 }

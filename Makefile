@@ -410,8 +410,8 @@ MIRI_TESTS ?= sched::dispatcher sched::thread sched::switch sched::semaphore sch
 	sched::idle sched::object sched::tests sched::census sched::database sched::list \
 	sched::startup \
 	level:: sync:: pcr:: slots:: mem::heap mem::dma mem::pool mem::frame mem::paging:: mem::pte \
-	dev::io hal::exports hal::tests csr:: win32k::text ob:: process:: fs::file interrupt::clock \
-	interrupt::tests user::apc \
+	dev::io hal::exports hal::tests csr:: win32k::text ob:: process:: fs::file interrupt:: \
+	user::apc user::context mem::tlb mem::kmap hw::kbd hw::pic hw::rtc hw::pci::config \
 	sched::wait:: sched::apc sched::timer sched::waitable_timer sched::mutex sched::event \
 	block::lock nt::signal nt::wait nt::tests
 MIRI_ENV = cd $(MIRI_DIR) && CARGO_TARGET_DIR=$(MIRI_TARGET_DIR) MIRIFLAGS="$(MIRIFLAGS)"

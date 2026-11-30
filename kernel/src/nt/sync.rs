@@ -625,12 +625,32 @@ pub(crate) fn waitable_of(handle: u32) -> Result<(ObjectId, WaitableId), NtStatu
 /// leaves it waiting on a live object. STATUS_INVALID_HANDLE when the object went before the wait
 /// could hold it (another thread closed its last handle).
 fn wait_one(
+    waitable: (ObjectId, WaitableId),
+    timeout: Option<i64>,
+    alertable: bool,
+) -> Result<NtStatus, NtStatus> {
+    signal_and_wait_one(None, waitable, timeout, alertable)
+}
+
+/// [`wait_one`], with SignalAndWait's signal first in the same hold of the dispatcher lock as the
+/// wait's start (KeSetEvent's Wait argument keeps the lock into the wait on Windows 2000): no
+/// processor sees the signal before the caller waits. Made once, at the first start (a replay does
+/// not signal again); its refusal fails the call, nothing waited.
+fn signal_and_wait_one(
+    mut signal: Option<Signal>,
     (object, waitable): (ObjectId, WaitableId),
     timeout: Option<i64>,
     alertable: bool,
 ) -> Result<NtStatus, NtStatus> {
-    ob::waiting(&[object], || {
+    let mut refused = None;
+    let status = ob::waiting(&[object], || {
         wait::wait_current_with(|dispatcher, thread, stamp, replay| {
+            if let Some(signal) = signal.take() {
+                if let Err(status) = rules::signal(dispatcher, signal, thread) {
+                    refused = Some(status);
+                    return wait::WaitDisposition::Complete(status);
+                }
+            }
             let timeout = wait::replay_timeout(
                 dispatcher.thread(thread),
                 replay,
@@ -648,7 +668,8 @@ fn wait_one(
             )
         })
     })
-    .ok_or(STATUS_INVALID_HANDLE)
+    .ok_or(STATUS_INVALID_HANDLE)?;
+    refused.map_or(Ok(status), Err)
 }
 
 /// NtWaitForSingleObject: wait on the object the handle names (the thread and process
@@ -718,15 +739,16 @@ pub fn wait_for_multiple_objects(
 }
 
 /// NtSignalAndWaitForSingleObject: signal one object — set an event, release a semaphore by one,
-/// or release a mutant — and wait on another, with nothing running in between (the gate runs with
-/// interrupts masked, and the woken thread runs only once the caller parks). The signal's own
+/// or release a mutant — and wait on another, as one step: the signal and the wait's start in one
+/// hold of the dispatcher lock, so no thread the signal wakes, on any processor, acts before the
+/// caller waits (see [`signal_and_wait_one`]). The signal's own
 /// refusals fail the call before any wait: STATUS_SEMAPHORE_LIMIT_EXCEEDED,
 /// STATUS_MUTANT_NOT_OWNED, or STATUS_OBJECT_TYPE_MISMATCH for an object that cannot be signaled.
 /// The signal's handle must grant what signaling its kind needs (see [`ob::access::signal_right`]:
 /// an event's EVENT_MODIFY_STATE, a semaphore's SEMAPHORE_MODIFY_STATE, nothing for a mutant's
 /// owner), the wait's SYNCHRONIZE (STATUS_ACCESS_DENIED).
 pub fn signal_and_wait_for_single_object(
-    call: &mut NtCall,
+    _call: &mut NtCall,
     signal: Handle,
     wait: Handle,
     alertable: bool,
@@ -750,12 +772,7 @@ pub fn signal_and_wait_for_single_object(
         ObjectType::Semaphore => Signal::Semaphore(reference.semaphore()),
         _ => Signal::Mutant(reference.mutex()),
     };
-    rules::signal(
-        &mut DISPATCHER.get(&mut call.passive().raise::<Dispatch>()),
-        signal,
-        crate::sched::current_thread(),
-    )?;
-    wait_one(waitable, timeout, alertable)
+    signal_and_wait_one(Some(signal), waitable, timeout, alertable)
 }
 
 /// NtDelayExecution: park the calling thread for the interval (see [`timeout_of`]) — the delay

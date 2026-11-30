@@ -40,7 +40,11 @@ pub enum VectorState {
 ///
 /// The slots are atomics, so the table is a plain static: the interrupt dispatch reads them with
 /// no lock, and connect and disconnect change them raised to the synchronize level (interrupts
-/// masked), so no claim reads a slot halfway through a change.
+/// masked), so no claim on this processor reads a slot halfway through a change; a claim on
+/// another reads whole pointers to static objects. Connect and disconnect check a slot, then store
+/// it: their callers serialize them across processors with the dispatcher lock, as Windows 2000's
+/// KeConnectInterrupt and KeDisconnectInterrupt take it (`interrupt::connect` on target;
+/// the boot's clock connect runs before any other processor starts).
 pub struct VectorTable {
     slots: [Slot; VECTOR_COUNT],
 }

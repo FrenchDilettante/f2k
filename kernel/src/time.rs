@@ -120,6 +120,10 @@ static PERFORMANCE_COUNTER: LevelCell<Clock, PerformanceCounter> =
 
 /// The performance counter now: the interrupt time, the interval timer's count, and the clock's
 /// request line read together with interrupts masked, the reader's update inside the same mask.
+///
+/// A HAL fact: this is the uniprocessor HAL's counter (KeQueryPerformanceCounter over the 8254),
+/// and the local mask makes the three readings one moment only because the clock ticks on this
+/// processor alone. The MP HAL's counter is another source (phase 2); this one is not made shared.
 #[cfg(target_arch = "x86")]
 pub fn performance_counter() -> u64 {
     let _masked = crate::pcr::pcr().mask_guard();
@@ -173,8 +177,10 @@ pub fn system_filetime() -> u64 {
 /// time reads `now`, and the shared data page's system time written at once rather than at the
 /// next full tick. The kernel's clock and its timers keep their own count (a relative wait is not
 /// moved), and the real-time clock is not written: the machine's next boot reads its own again.
-/// Interrupts stay masked from the clock's reading to the page's write, so no tick lands between
-/// them.
+/// Interrupts stay masked from the clock's reading to the page's write, so no tick on this
+/// processor lands between them. Phase 4: a tick on another processor in between would leave the
+/// page's system time a tick behind until the next one; the reading and the write become one step
+/// under the clock's lock there.
 #[cfg(target_arch = "x86")]
 pub fn set_system_filetime(now: u64) {
     let _masked = crate::pcr::pcr().mask_guard();

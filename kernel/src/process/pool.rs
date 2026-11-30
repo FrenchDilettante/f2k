@@ -262,8 +262,9 @@ pub fn teardowns_pending() -> usize {
 }
 
 /// Whether `process`, whose object lives, awaits its reap: it has ended, it is not torn down, its
-/// last thread has retired (it records the end before its retire, and nothing else runs between
-/// its retire and its switch away), and no thread of another process runs attached to its address
+/// last thread has retired (it records the end before its retire, and nothing else runs on its
+/// processor between its retire and its switch away; phase 4 makes the reap wait for that switch,
+/// see `threads`' exit), and no thread of another process runs attached to its address
 /// space (a service reaching into it, see [`crate::sched::attach`]) — the reap follows that scope's
 /// end. The address space itself outlives any such service: it goes with the process's deletion,
 /// which the service's reference on the object holds off.

@@ -66,8 +66,11 @@ impl Dispatcher {
                     self.thread_mut(current).preempted = true;
                     self.set_next(Some(thread));
                     self.thread_mut(thread).state = ThreadState::Standby;
-                    // Asking the processor to redispatch is a no-op on one CPU: the dispatch level
-                    // this runs at is itself the serialization.
+                    // The running processor is this one, which redispatches when it lowers below
+                    // the dispatch level (the standby slot is read there). Phase 4: a thread
+                    // readied for another processor's standby slot sends that processor the
+                    // redispatch request, KiReadyThread's KiRequestDispatchInterrupt to its
+                    // number (an IPI; multicore.md's phase-4 list).
                     return;
                 }
             }

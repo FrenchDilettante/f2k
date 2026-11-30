@@ -446,10 +446,11 @@ extern "C" fn syscall_dispatch(frame: &mut TrapFrame) -> u32 {
     assert_eq!(frame.cs & 3, 3, "syscall gate raised from ring 0");
     // Services run with interrupts masked: the gate cleared the flag, and the level ledger must
     // say so. Left as user mode had it (enabled), the first wait or raise/lower pair inside the
-    // service would restore that state and run the rest of the service preemptible, and another
-    // thread could then interleave inside the kernel's unlocked structures (the scratch window,
-    // the frame database, a process's page tables) — another process's thread, once processes
-    // run side by side.
+    // service would restore that state and run the rest of the service preemptible. The mask
+    // excludes only this processor's other threads: across processors the structures a service
+    // reaches keep their own locks (the scratch window and the frame database the PFN lock, a
+    // process's page tables its address-space lock), as Windows 2000's preemptible services
+    // need them to.
     crate::pcr::pcr().enter_gate();
     // The service runs at the passive level, as Windows 2000's do (masked, which grants nothing a
     // token would): it may wait, copy user memory, and raise.
