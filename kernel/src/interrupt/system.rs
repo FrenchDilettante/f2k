@@ -82,6 +82,9 @@ pub extern "C" fn dispatch(frame: &ExceptionFrame) {
 ///
 /// Boot CPU, ring 0, with interrupts disabled, before any code that expects the tick.
 pub unsafe fn init() {
+    // The levels: the personality's IRQL for each level type, its order checked, before any
+    // object is connected or any interrupt claimed.
+    crate::level::install(PLATFORM.level_irqls());
     // The controller: the device lines on the hardware vectors, every line masked.
     PLATFORM.initialize_interrupts();
     // The interval timer: the captured platform interval.

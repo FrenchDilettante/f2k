@@ -28,7 +28,7 @@ pub fn service_interrupt(
 ) -> Outcome {
     let [first, second] = table.connected(vector);
     let level = match first {
-        Some(object) => object.level,
+        Some(object) => object.level(),
         None => {
             // No object: claim at the highest level. Spurious is the expected outcome (the chip's
             // quirk can deliver a spurious vector whose line was never enabled).
@@ -174,7 +174,7 @@ mod tests {
                 Outcome::Served
             ));
         }
-        assert_eq!(CLOCK_SEEN.with(|seen| seen.get()), Some(Clock::IRQL));
+        assert_eq!(CLOCK_SEEN.with(|seen| seen.get()), Some(Clock::irql()));
         assert_eq!(crate::pcr::pcr().current(), crate::interrupt::irql::PASSIVE);
         let ticks =
             crate::level::raised::<Clock, _>(|at_clock| TICKS.with(|ticks| *ticks.get(at_clock)));
@@ -214,8 +214,8 @@ mod tests {
             false,
             false,
         ));
-        assert_eq!(keyboard.level, Keyboard::IRQL);
-        assert_eq!(disk.synchronize_level, Ide::IRQL);
+        assert_eq!(keyboard.level(), Keyboard::irql());
+        assert_eq!(disk.synchronize_level(), Ide::irql());
         let table = VectorTable::zeroed();
         let mut line = LedgerLine { in_service: false };
         assert!(table.connect(keyboard, &mut line));
@@ -229,7 +229,7 @@ mod tests {
         }
         assert_eq!(
             DEVICE_SEEN.with(|seen| seen.take()),
-            vec![Keyboard::IRQL, Ide::IRQL]
+            vec![Keyboard::irql(), Ide::irql()]
         );
         assert_eq!(crate::pcr::pcr().current(), crate::interrupt::irql::PASSIVE);
     }

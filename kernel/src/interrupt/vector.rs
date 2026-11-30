@@ -1,6 +1,15 @@
 //! The vector table: the hardware band's vectors, each unconnected, connected to one interrupt
 //! object, or chained to two, and the connect/disconnect discipline that keeps an unconnected line
 //! masked.
+//!
+//! The band is every vector either HAL personality delivers through the interrupt core: 0x30 to
+//! 0xFF. The standard PC (hal.dll, the 8259 pair) uses its first sixteen, line `n` at 0x30 + `n`
+//! ([`crate::hal::FIRST_VECTOR`]); the MP HAL (halmps/halmacpi, the APIC) spreads its vectors over
+//! the whole band, the APIC ranking each by its priority class, `vector >> 4` (classes 3 to 15).
+//! Below the band sit the exceptions, the system services' gates (0x2A-0x2E) and the APIC's
+//! spurious vector, 0x1F, which never reaches the core ([`super::reserved`]). Which vectors a
+//! personality can enable is its controller's to say: connecting to one it does not deliver fails
+//! at the enable.
 
 use core::sync::atomic::{AtomicPtr, Ordering};
 
@@ -8,20 +17,31 @@ use super::{Controller, InterruptObject};
 use crate::interrupt::irql::{HIGH, SYNCH};
 use crate::pcr::pcr;
 
-/// First hardware vector (the platform's band; IRQ 0).
-pub const FIRST_VECTOR: u8 = crate::hal::FIRST_VECTOR;
+/// First hardware vector: the bottom of the band, the standard PC's line 0 and the APIC's
+/// priority class 3.
+pub const FIRST_VECTOR: u8 = 0x30;
 
-/// Last hardware vector (IRQ 15).
-pub const LAST_VECTOR: u8 = crate::hal::LAST_VECTOR;
+/// Last hardware vector: the top of the APIC's priority class 15.
+pub const LAST_VECTOR: u8 = 0xFF;
 
 /// How many hardware vectors the band holds.
-pub const VECTOR_COUNT: usize = (LAST_VECTOR - FIRST_VECTOR + 1) as usize;
+pub const VECTOR_COUNT: usize = (LAST_VECTOR - FIRST_VECTOR) as usize + 1;
+
+// The standard PC's sixteen lines are the band's first (the band runs to the top vector, so it
+// holds the last of them too).
+const _: () = assert!(crate::hal::FIRST_VECTOR == FIRST_VECTOR);
 
 /// The vectors the IDT fills with interrupt stubs, in order. One source of truth for the generated
 /// stubs, the table, and the tests.
-pub const IRQ_VECTORS: [u8; VECTOR_COUNT] = [
-    0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F,
-];
+pub const IRQ_VECTORS: [u8; VECTOR_COUNT] = {
+    let mut vectors = [0; VECTOR_COUNT];
+    let mut index = 0;
+    while index < VECTOR_COUNT {
+        vectors[index] = FIRST_VECTOR + index as u8;
+        index += 1;
+    }
+    vectors
+};
 
 /// What occupies a vector: nothing, one object, or a shared pair.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -148,8 +168,8 @@ impl VectorTable {
     ) -> bool {
         // The validity gate: the level must fit the platform's scale, the synchronize level must
         // not undercut it, and the vector must lie in the hardware band.
-        if object.level > HIGH
-            || object.synchronize_level < object.level
+        if object.level() > HIGH
+            || object.synchronize_level() < object.level()
             || Self::index_of(object.vector).is_none()
         {
             return false;
@@ -267,19 +287,38 @@ mod tests {
     use crate::interrupt::irql::Irql;
     use crate::interrupt::test_support::{leak, object_at, FakeController};
 
-    /// The vector band: 0x30-0x3F, exactly 16 vectors, clear of the syscall gate at 0x2E, matching
-    /// the chips' programmed bases.
+    /// The vector band: 0x30-0xFF, every vector from the standard PC's first line to the APIC's
+    /// top priority class, clear of the system services' gates (0x2A-0x2E).
     #[test]
     fn the_hardware_vector_band() {
         assert_eq!(FIRST_VECTOR, 0x30);
-        assert_eq!(LAST_VECTOR, 0x3F);
-        assert_eq!(VECTOR_COUNT, 16);
+        assert_eq!(LAST_VECTOR, 0xFF);
+        assert_eq!(VECTOR_COUNT, 208);
         assert_eq!(IRQ_VECTORS[0], FIRST_VECTOR);
-        assert_eq!(IRQ_VECTORS[15], LAST_VECTOR);
+        assert_eq!(IRQ_VECTORS[VECTOR_COUNT - 1], LAST_VECTOR);
         for (i, vector) in IRQ_VECTORS.iter().enumerate() {
-            assert_eq!(*vector, FIRST_VECTOR as u8 + i as u8);
+            assert_eq!(*vector, FIRST_VECTOR + i as u8);
         }
         assert!(!IRQ_VECTORS.contains(&(crate::user::syscall::SYSCALL_VECTOR as u8)));
+        // The standard PC's lines are the band's first sixteen.
+        for line in 0..16 {
+            assert!(IRQ_VECTORS.contains(&crate::hal::interrupt_vector(line)));
+        }
+    }
+
+    /// The table connects anywhere in the band, the APIC's high classes too: a clock-class vector
+    /// wires and enables like a line's.
+    #[test]
+    fn the_whole_band_connects() {
+        let table = VectorTable::zeroed();
+        let mut controller = FakeController::new();
+        for vector in [0x3C, 0x93, 0xD1, LAST_VECTOR] {
+            let object = leak(object_at(vector));
+            assert!(table.connect(object, &mut controller));
+            assert_eq!(table.classify(vector), VectorState::Connected);
+            assert!(controller.is_enabled(vector));
+        }
+        assert_eq!(table.audit(&mut controller), Ok(()));
     }
 
     /// The validity gate: an over-scaled level, a synchronize level below the service level, or an
@@ -463,7 +502,8 @@ mod tests {
         assert_eq!(table.classify(FIRST_VECTOR + 5), VectorState::Unconnected);
         assert_eq!(table.classify(0x05), VectorState::Unknown);
         assert_eq!(table.classify(0x2E), VectorState::Unknown);
-        assert_eq!(table.classify(0x40), VectorState::Unknown);
+        assert_eq!(table.classify(0x2F), VectorState::Unknown);
+        assert_eq!(table.classify(0x40), VectorState::Unconnected);
 
         let one = sharable_at(FIRST_VECTOR + 5, true);
         assert!(table.connect(one, &mut controller));

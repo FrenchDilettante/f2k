@@ -55,12 +55,28 @@ pub(super) enum Service {
     Ide(IdeService),
 }
 
+impl Service {
+    /// A typed service's level, from the level table; none for an untyped one.
+    #[inline]
+    fn level(self) -> Option<Irql> {
+        match self {
+            Service::Untyped(_) => None,
+            Service::Clock(_) => Some(Clock::irql()),
+            Service::Keyboard(_) => Some(Keyboard::irql()),
+            Service::Ide(_) => Some(Ide::irql()),
+        }
+    }
+}
+
 /// One connected (or connectable) interrupt.
 pub struct InterruptObject {
     pub(super) service: Service,
     pub(super) service_context: usize,
     pub(super) vector: u8,
+    /// An untyped object's level; a typed object's is its level type's, read from the level
+    /// table at use ([`InterruptObject::level`]).
     pub(super) level: Irql,
+    /// An untyped object's synchronize level; a typed object's is its level's.
     pub(super) synchronize_level: Irql,
     pub(super) shareable: bool,
     pub(super) level_triggered: bool,
@@ -143,7 +159,9 @@ impl InterruptObject {
         )
     }
 
-    /// An object served at level `L`, which is both its level and its synchronize level.
+    /// An object served at level `L`, which is both its level and its synchronize level: read
+    /// from the level table when the object is connected and claimed, since the HAL installs the
+    /// device levels at boot, after these statics are built.
     const fn typed<L: Level>(
         service: Service,
         service_context: usize,
@@ -155,13 +173,27 @@ impl InterruptObject {
             service,
             service_context,
             vector,
-            level: L::IRQL,
-            synchronize_level: L::IRQL,
+            level: Irql(0),
+            synchronize_level: Irql(0),
             shareable,
             level_triggered,
             connected: AtomicBool::new(false),
             lock: SpinLock::new(),
         }
+    }
+
+    /// The level the object's service runs at: a typed object's level type's, an untyped one's
+    /// own.
+    #[inline]
+    pub(super) fn level(&self) -> Irql {
+        self.service.level().unwrap_or(self.level)
+    }
+
+    /// The level the object's lock is taken at: a typed object's level type's, an untyped one's
+    /// own.
+    #[inline]
+    pub(super) fn synchronize_level(&self) -> Irql {
+        self.service.level().unwrap_or(self.synchronize_level)
     }
 
     /// The vector this object is bound to.
@@ -179,8 +211,9 @@ impl InterruptObject {
     /// object. An object whose synchronize level is above the claim's is raised to it for the
     /// service, as Windows 2000 raises to SynchronizeIrql when it differs from the object's level.
     pub(super) fn serve(&self, previous: OldIrql, claimed: Irql) {
-        if self.synchronize_level > claimed {
-            let raised = self.lock.acquire_raised_raw(self.synchronize_level);
+        let synchronize_level = self.synchronize_level();
+        if synchronize_level > claimed {
+            let raised = self.lock.acquire_raised_raw(synchronize_level);
             self.call(previous, claimed);
             // SAFETY: the take just above holds the lock on this processor, its raise returned
             // `raised`, and the service, which ran under it, has returned.
@@ -201,7 +234,7 @@ impl InterruptObject {
     /// routine's result. The raise keeps the service out on this processor; the lock keeps it out
     /// on the others, and other synchronizers out everywhere.
     pub fn synchronize(&self, routine: fn(usize) -> bool, context: usize) -> bool {
-        let previous = self.lock.acquire_raised_raw(self.synchronize_level);
+        let previous = self.lock.acquire_raised_raw(self.synchronize_level());
         let result = routine(context);
         // SAFETY: the take above holds the lock on this processor, its raise returned `previous`,
         // and the routine, which ran under it, has returned.
@@ -230,7 +263,7 @@ fn serve_at<L: Level>(service: TypedService<L>, context: usize, previous: OldIrq
     // A typed service is handed the token the claim proves, so it must have been claimed at its
     // own level (a shared vector's second object could differ), from below it.
     assert!(
-        claimed == L::IRQL && previous.level() < claimed,
+        claimed == L::irql() && previous.level() < claimed,
         "a typed interrupt service claimed at another level"
     );
     // SAFETY: an entry: the claim raised the processor to `L` from below it (both checked just

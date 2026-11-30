@@ -188,12 +188,21 @@ pub unsafe fn init(idt: &mut Idt) {
     idt[crate::user::syscall::SYSCALL_VECTOR] =
         Gate::new_user(stub_addr(crate::user::syscall::syscall_gate_stub));
 
-    // The hardware vectors (see `interrupt/`): one interrupt-gate stub per vector in the remapped
-    // band. Nothing can raise them until the interrupt subsystem enables the lines.
-    let band = &mut idt[crate::interrupt::FIRST_VECTOR as usize..];
-    for (gate, stub) in band.iter_mut().zip(IRQ_STUBS) {
-        *gate = Gate::new(stub_addr(stub));
+    // The hardware vectors (see `interrupt/`): one interrupt-gate stub per vector in the band.
+    // Nothing can raise them until a HAL personality enables a line or programs a system vector.
+    assert_eq!(
+        stub_addr(irq_stubs_end) - stub_addr(irq_stubs),
+        (crate::interrupt::VECTOR_COUNT - 1) * IRQ_STUB_STRIDE + IRQ_STUB_SIZE,
+        "the interrupt stubs keep their stride"
+    );
+    for (index, vector) in crate::interrupt::IRQ_VECTORS.into_iter().enumerate() {
+        idt[usize::from(vector)] = Gate::new(irq_stub_addr(index));
     }
+
+    // The local APIC's spurious vector, below the band, in place of the reserved exception 31
+    // the processor never raises.
+    idt[usize::from(crate::interrupt::reserved::apic::SPURIOUS)] =
+        Gate::new(stub_addr(apic_spurious_stub));
 
     let idtr = super::DescriptorTablePointer::of(&*idt);
     // SAFETY: the caller's contract: ring 0, interrupts disabled, and the table stays where the
@@ -691,103 +700,101 @@ define_exception_stubs!(
 
 // --- Hardware interrupt stubs ---------------------------------------------
 //
-// One stub per vector in the remapped band (0x30-0x3F): complete the frame in the shape shared with
-// the exception stubs (error pad plus vector around `pushad`), then the common tail calls the
-// interrupt core's dispatch with the frame and `iretd`s back to whoever was interrupted — ring 0 or
-// ring 3, the tail is the same.
-/// Emits the band's stubs in assembly (with the common tail), their declarations and the table of
-/// them by vector (`IRQ_STUBS`, which the IDT's build reads), all from one vector table. Each
-/// stub's label is its Rust name.
-macro_rules! define_irq_stubs {
-    ($($stub:ident = $vector:literal),* $(,)?) => {
-        #[cfg(target_arch = "x86")]
-        core::arch::global_asm!(
-            ".section .text.irq_stubs, \"ax\"",
-            ".macro IRQ_STUB name, n",
-            ".globl \\name",
-            "\\name:",
-            "    push 0",
-            "    push \\n",
-            "    jmp irq_common",
-            ".endm",
-            $(concat!("IRQ_STUB ", stringify!($stub), ", ", stringify!($vector)),)*
-            "irq_common:",
-            "    pushad",
-            "    cld", // Rust code requires a forward direction flag
-            // The interrupted data segments, below the frame (see `SavedSegments`); the handler
-            // runs on the kernel's.
-            "    mov eax, ds",
-            "    push eax",
-            "    mov eax, es",
-            "    push eax",
-            "    mov eax, fs",
-            "    push eax",
-            "    mov eax, gs",
-            "    push eax",
-            "    mov ax, {kernel_data}",
-            "    mov ds, ax",
-            "    mov es, ax",
-            "    lea eax, [esp + 16]", // frame pointer (interrupt/mod.rs dispatch): the pushad block
-            "    push eax",
-            "    call {dispatch}",
-            "    add esp, 4", // drop the frame pointer
-            // Restoring FS reloads the TEB descriptor's base: a thread resumed here by a switch
-            // inside the dispatch sees its own TEB.
-            "    pop eax",
-            "    mov gs, ax",
-            "    pop eax",
-            "    mov fs, ax",
-            "    pop eax",
-            "    mov es, ax",
-            "    pop eax",
-            "    mov ds, ax",
-            "    popad",
-            "    add esp, 8", // drop vector + error pad
-            "    iretd", // pops EIP, CS, EFLAGS (plus user ESP/SS from ring 3)
-            kernel_data = const crate::cpu::gdt::KERNEL_DATA_SELECTOR,
-            dispatch = sym crate::interrupt::dispatch,
-        );
+// One stub per vector in the band (0x30-0xFF, `interrupt::IRQ_VECTORS`): complete the frame in the
+// shape shared with the exception stubs (error pad plus vector around `pushad`), then the common
+// tail calls the interrupt core's dispatch with the frame and `iretd`s back to whoever was
+// interrupted — ring 0 or ring 3, the tail is the same. The assembler repeats one stub per vector
+// at a fixed stride from `irq_stubs`, so a vector's stub is found by arithmetic (Windows 2000's
+// KiUnexpectedInterrupt table is laid out the same way); the assembly checks the stride holds.
 
-        #[cfg(target_arch = "x86")]
-        unsafe extern "C" {
-            $(fn $stub();)*
-        }
+/// The size of one vector's stub: `push 0` (2), `push imm32` (5) and `jmp rel32` (5).
+#[cfg(target_arch = "x86")]
+const IRQ_STUB_SIZE: usize = 12;
 
-        /// The hardware-vector stubs, by vector from the band's first.
-        #[cfg(target_arch = "x86")]
-        const IRQ_STUBS: [unsafe extern "C" fn(); crate::interrupt::VECTOR_COUNT] = [$($stub),*];
+/// The distance between two consecutive vectors' stubs: each stub aligned to it.
+#[cfg(target_arch = "x86")]
+const IRQ_STUB_STRIDE: usize = 16;
 
-        // The table lists the band's vectors in order, so a stub's place in it is its vector's
-        // offset from the band's first.
-        const _: () = {
-            let vectors: [u8; crate::interrupt::VECTOR_COUNT] = [$($vector),*];
-            let mut index = 0;
-            while index < vectors.len() {
-                assert!(vectors[index] as usize == crate::interrupt::FIRST_VECTOR as usize + index);
-                index += 1;
-            }
-        };
-    }
+#[cfg(target_arch = "x86")]
+core::arch::global_asm!(
+    ".section .text.irq_stubs, \"ax\"",
+    ".balign {stride}",
+    ".globl irq_stubs",
+    "irq_stubs:",
+    ".set irq_vector, {first}",
+    ".rept {count}",
+    ".balign {stride}",
+    // Spelled out so every stub is the same 12 bytes whatever the assembler would pick: an 8-bit
+    // immediate would sign-extend the vectors from 0x80 up, and a near jump would be shorter.
+    "    .byte 0x6A, 0x00", // push 0 (the error pad)
+    "    .byte 0x68", // push imm32: the vector
+    "    .long irq_vector",
+    "    .byte 0xE9", // jmp rel32 to the common tail
+    "    .long irq_common - . - 4",
+    ".set irq_vector, irq_vector + 1",
+    ".endr",
+    ".globl irq_stubs_end",
+    "irq_stubs_end:",
+    "irq_common:",
+    "    pushad",
+    "    cld", // Rust code requires a forward direction flag
+    // The interrupted data segments, below the frame (see `SavedSegments`); the handler runs on
+    // the kernel's.
+    "    mov eax, ds",
+    "    push eax",
+    "    mov eax, es",
+    "    push eax",
+    "    mov eax, fs",
+    "    push eax",
+    "    mov eax, gs",
+    "    push eax",
+    "    mov ax, {kernel_data}",
+    "    mov ds, ax",
+    "    mov es, ax",
+    "    lea eax, [esp + 16]", // frame pointer (interrupt/mod.rs dispatch): the pushad block
+    "    push eax",
+    "    call {dispatch}",
+    "    add esp, 4", // drop the frame pointer
+    // Restoring FS reloads the TEB descriptor's base: a thread resumed here by a switch inside
+    // the dispatch sees its own TEB.
+    "    pop eax",
+    "    mov gs, ax",
+    "    pop eax",
+    "    mov fs, ax",
+    "    pop eax",
+    "    mov es, ax",
+    "    pop eax",
+    "    mov ds, ax",
+    "    popad",
+    "    add esp, 8", // drop vector + error pad
+    "    iretd", // pops EIP, CS, EFLAGS (plus user ESP/SS from ring 3)
+    // The local APIC's spurious interrupt (`interrupt::reserved::apic::SPURIOUS`): Windows' MP
+    // HAL returns at once, with no end-of-interrupt, which a spurious delivery must not have.
+    ".globl apic_spurious_stub",
+    "apic_spurious_stub:",
+    "    iretd",
+    stride = const IRQ_STUB_STRIDE,
+    first = const crate::interrupt::FIRST_VECTOR,
+    count = const crate::interrupt::VECTOR_COUNT,
+    kernel_data = const crate::cpu::gdt::KERNEL_DATA_SELECTOR,
+    dispatch = sym crate::interrupt::dispatch,
+);
+
+#[cfg(target_arch = "x86")]
+unsafe extern "C" {
+    /// The first hardware vector's stub; the others follow at [`IRQ_STUB_STRIDE`].
+    fn irq_stubs();
+    /// The end of the last hardware vector's stub.
+    fn irq_stubs_end();
+    /// The local APIC spurious vector's stub.
+    fn apic_spurious_stub();
 }
 
-define_irq_stubs!(
-    irq_stub_0x30 = 0x30,
-    irq_stub_0x31 = 0x31,
-    irq_stub_0x32 = 0x32,
-    irq_stub_0x33 = 0x33,
-    irq_stub_0x34 = 0x34,
-    irq_stub_0x35 = 0x35,
-    irq_stub_0x36 = 0x36,
-    irq_stub_0x37 = 0x37,
-    irq_stub_0x38 = 0x38,
-    irq_stub_0x39 = 0x39,
-    irq_stub_0x3A = 0x3A,
-    irq_stub_0x3B = 0x3B,
-    irq_stub_0x3C = 0x3C,
-    irq_stub_0x3D = 0x3D,
-    irq_stub_0x3E = 0x3E,
-    irq_stub_0x3F = 0x3F,
-);
+/// The address of a hardware vector's stub, by its place in the band.
+#[cfg(target_arch = "x86")]
+fn irq_stub_addr(index: usize) -> usize {
+    stub_addr(irq_stubs) + index * IRQ_STUB_STRIDE
+}
 
 #[cfg(test)]
 mod tests {

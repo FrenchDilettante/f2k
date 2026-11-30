@@ -21,6 +21,7 @@ pub mod irql;
 #[cfg(all(target_arch = "x86", feature = "nest-smoke"))]
 mod nest_smoke;
 mod object;
+pub mod reserved;
 mod service;
 #[cfg(all(target_arch = "x86", feature = "irq-smoke"))]
 mod smoke;

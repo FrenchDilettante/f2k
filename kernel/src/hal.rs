@@ -10,10 +10,11 @@
 //! - **Port I/O:** the port space, [`Io`], and the real one, [`Ports`] — what READ_PORT_UCHAR,
 //!   WRITE_PORT_UCHAR and their word forms do. The drivers hold their registers over it, so their
 //!   logic runs against a simulated register file in the host tests.
-//! - **The interrupt controller:** the hardware vector band ([`FIRST_VECTOR`] to [`LAST_VECTOR`])
-//!   and a device line's vector in it ([`interrupt_vector`], HalGetInterruptVector's mapping); the
-//!   [`Hal`] methods that settle, acknowledge, enable and disable a vector; and
-//!   [`SystemInterrupts`], the interrupt core's [`Controller`] over them.
+//! - **The interrupt controller:** the standard PC's device band ([`FIRST_VECTOR`] to
+//!   [`LAST_VECTOR`], the first sixteen of the interrupt core's band) and a device line's vector in
+//!   it ([`interrupt_vector`], HalGetInterruptVector's mapping); the [`Hal`] methods that settle,
+//!   acknowledge, enable and disable a vector; and [`SystemInterrupts`], the interrupt core's
+//!   [`Controller`] over them.
 //! - **The interval timer, the real-time clock, the display:** the rest of [`Hal`]'s methods.
 //!
 //! [`Hal`] is the platform's side, implemented on target by [`StandardPc`] — the 8259A pair, the
@@ -43,9 +44,10 @@ pub use crate::hw::portio::Ports;
 pub use crate::hw::rtc::CivilTime;
 use crate::interrupt::irql::{Irql, OldIrql};
 use crate::interrupt::{Claim, Controller};
+use crate::level::LevelIrqls;
 use crate::pcr::pcr;
 
-// --- The interrupt controller's vector band ---------------------------------------------------
+// --- The standard PC's device band ------------------------------------------------------------
 
 /// The first hardware vector: the one device line 0 (the interval timer's) arrives on.
 pub const FIRST_VECTOR: u8 = crate::hw::pic::MASTER_VECTOR_BASE;
@@ -67,10 +69,16 @@ pub const fn interrupt_vector(line: u8) -> u8 {
 /// hardware beyond the port space. [`StandardPc`] implements it on target; the host tests supply
 /// fakes.
 ///
-/// A vector is a hardware vector in the band ([`FIRST_VECTOR`] to [`LAST_VECTOR`]). The level
+/// A vector is a hardware vector in the interrupt core's band
+/// ([`crate::interrupt::FIRST_VECTOR`] to [`crate::interrupt::LAST_VECTOR`]); a personality answers
+/// for the vectors it delivers, and refuses to enable (and reports disabled) any other. The level
 /// bookkeeping is the kernel's (the processor's ledger): the interrupt methods do the chip's part
 /// alone, and [`SystemInterrupts`] puts the two together.
 pub trait Hal {
+    /// The personality's IRQL mapping for the kernel's level types: installed before interrupts
+    /// are enabled ([`crate::level::install`]).
+    fn level_irqls(&self) -> LevelIrqls;
+
     /// Program the interrupt controller at boot: the device lines delivered in the vector band,
     /// every line disabled. Interrupts masked, before any line is enabled.
     fn initialize_interrupts(&self);
@@ -185,12 +193,27 @@ mod target {
     /// The kernel's platform.
     pub const PLATFORM: StandardPc = StandardPc;
 
+    /// Whether the pair delivers `vector`: the standard PC's sixteen lines, the first of the
+    /// interrupt core's band. The rest of the band is the MP HAL's.
+    fn delivered(vector: u8) -> bool {
+        (FIRST_VECTOR..=LAST_VECTOR).contains(&vector)
+    }
+
     impl Hal for StandardPc {
+        fn level_irqls(&self) -> LevelIrqls {
+            LevelIrqls::STANDARD_PC
+        }
+
         fn initialize_interrupts(&self) {
             PIC.remap();
         }
 
+        /// A vector the pair never delivers (raised by no line) is dropped as spurious, with
+        /// nothing acknowledged.
         fn begin_system_interrupt(&self, vector: u8) -> bool {
+            if !delivered(vector) {
+                return false;
+            }
             match PIC.claim(vector) {
                 Verdict::Real => true,
                 Verdict::SpuriousNoEoi | Verdict::SpuriousCascadeEnded => false,
@@ -202,20 +225,25 @@ mod target {
         }
 
         fn enable_system_interrupt(&self, vector: u8) -> bool {
+            if !delivered(vector) {
+                return false;
+            }
             PIC.unmask(vector);
             true
         }
 
         fn disable_system_interrupt(&self, vector: u8) {
-            PIC.mask(vector);
+            if delivered(vector) {
+                PIC.mask(vector);
+            }
         }
 
         fn system_interrupt_enabled(&self, vector: u8) -> bool {
-            PIC.is_unmasked(vector)
+            delivered(vector) && PIC.is_unmasked(vector)
         }
 
         fn system_interrupt_requested(&self, vector: u8) -> bool {
-            PIC.requested(vector)
+            delivered(vector) && PIC.requested(vector)
         }
 
         fn interrupts_in_service_clear(&self) -> bool {
@@ -325,6 +353,10 @@ mod tests {
     }
 
     impl Hal for FakePlatform {
+        fn level_irqls(&self) -> LevelIrqls {
+            LevelIrqls::STANDARD_PC
+        }
+
         fn initialize_interrupts(&self) {}
 
         fn begin_system_interrupt(&self, vector: u8) -> bool {

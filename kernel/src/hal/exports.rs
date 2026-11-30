@@ -494,6 +494,10 @@ mod tests {
     }
 
     impl Hal for FakePlatform {
+        fn level_irqls(&self) -> crate::level::LevelIrqls {
+            crate::level::LevelIrqls::STANDARD_PC
+        }
+
         fn initialize_interrupts(&self) {}
 
         fn begin_system_interrupt(&self, _vector: u8) -> bool {
