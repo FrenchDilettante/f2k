@@ -3,8 +3,9 @@
 //! MessageBeep, [`sound`]; ExitWindowsEx, [`shutdown`]; the window classes and the stock cursors,
 //! [`class`]; the windows, their geometry, coordinates, visibility, data, text and tree,
 //! [`window`], and their properties, [`prop`];
-//! their focus, enabling and activation, [`focus`]; the message loop and the default window
-//! procedure, [`message`]; the procedures' narrow and wide forms and CallWindowProc,
+//! their focus, enabling and activation, [`focus`]; the message loop, [`message`], the sends,
+//! [`send`], and the default window procedure, [`defwindow`], with its records of each window,
+//! [`defrecords`]; the procedures' narrow and wide forms and CallWindowProc,
 //! [`procedure`]; the painting, [`paint`]; the GetDC family, [`dc`]; the drawing calls, [`draw`];
 //! the string tables, [`resource`]; the dialog manager, [`dialog`]; the Button, Static, Edit,
 //! ListBox and ComboBox controls, [`button`], [`static_control`], [`edit`], [`listbox`] and
@@ -27,7 +28,7 @@
 //! An export converts its caller's pointers once, on entry: a buffer it writes into a slice
 //! ([`caller_bytes_mut`]), one a service writes into an [`imports::UserBuffer`], an out parameter
 //! into an [`Out`]. So does a message's lParam that points at memory, where the message is read:
-//! the default procedure's ([`message`]) and the translation of the text messages
+//! the default procedure's ([`defwindow`]) and the translation of the text messages
 //! ([`procedure`]). The code below them is safe.
 //!
 //! A service answers with an NTSTATUS; a failure becomes the last error. win32k's window
@@ -47,6 +48,8 @@ pub mod class;
 pub mod clipboard;
 pub mod combobox;
 pub mod dc;
+pub mod defrecords;
+pub mod defwindow;
 pub mod dialog;
 pub mod display;
 pub mod draw;
@@ -73,6 +76,7 @@ pub mod records;
 pub mod rect;
 pub mod resource;
 pub mod scrollbar;
+pub mod send;
 pub mod shutdown;
 pub mod sound;
 pub mod static_control;
