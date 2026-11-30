@@ -254,9 +254,11 @@ mod target {
     /// lets the wait through, to call again.
     struct Signals([[UnsafeCell<Event>; ROLES]; PIPES]);
 
-    // SAFETY: an event is reached only by its address, inside the wait discipline (the
-    // dispatcher's, under its lock, which serializes every processor's reach), and named once
-    // ([`name_signals`]), under the pool's lock, before anything can wait on it.
+    // SAFETY: an event is named once ([`name_signals`]), under the pool's lock, before its
+    // record's first instance; a thread on any processor learns the record only from the pool,
+    // under the same lock (its interlocked release and take order the naming before), and every
+    // set and wait on the event runs after that call. Past its naming, an event is reached only
+    // by its address, under the dispatcher lock (KiDispatcherLock).
     unsafe impl Sync for Signals {}
 
     static SIGNALS: Signals = Signals(
@@ -279,8 +281,9 @@ mod target {
         let index = usize::from(instance);
         if !pipes.named[index] {
             for cell in &SIGNALS.0[index] {
-                // SAFETY: under the pool's lock, before the record's first instance: nothing has
-                // the events' addresses yet, so this is the only reference to each.
+                // SAFETY: under the pool's lock, before the record's first instance: no thread on
+                // any processor has the events' addresses yet, so this is the only reference to
+                // each.
                 unsafe { (*cell.get()).init() };
             }
             pipes.named[index] = true;

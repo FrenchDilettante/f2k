@@ -358,7 +358,10 @@ impl FileRecords {
 /// volume's lock, the record read before the I/O and written back after it, each in a step of its
 /// own. So the records live at the high level, reached through the bridge: each step masks
 /// interrupts for its own length, as its callers have already, which keeps the interrupt exposure
-/// as it was, and a step reaching the records from inside another's borrow is refused.
+/// as it was, and a step reaching the records from inside another's borrow is refused. Another
+/// processor is kept out by the cell's spin lock, which each step takes with its raise (the
+/// level cells' raise + lock): one step at a time across every processor, and a step's shortness
+/// bounds how long another spins for it.
 // Note: Windows 2000 keeps the FCB table under the volume's lock (the VCB's ERESOURCE), a
 // passive-level lock. That is the faithful protection, to adopt together with the object
 // directory's lock.
