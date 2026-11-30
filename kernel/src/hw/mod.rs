@@ -16,7 +16,9 @@
 //! registers through the layer's port space.
 
 pub mod ide;
+pub mod ioapic;
 pub mod kbd;
+pub mod lapic;
 pub mod pci;
 pub mod pic;
 pub mod pit;

@@ -480,6 +480,10 @@ RAW_ACCESS_ALLOWED = {
     " READ_REGISTER_*/WRITE_REGISTER_* entry points: no system service reaches them",
     "kernel/src/hw/ide/disk.rs": "the bus master's descriptor table, a common buffer of the"
     " nonpaged pool the disk alone writes",
+    "kernel/src/hw/ioapic.rs": "an I/O APIC's IOREGSEL/IOWIN register window, device memory mapped"
+    " uncached through the MMIO region: no program's memory",
+    "kernel/src/hw/lapic/target.rs": "the local APIC's xAPIC register page, device memory mapped"
+    " uncached through the MMIO region: no program's memory",
     "kernel/src/hw/vbe/trampoline.rs": "the trampoline's run of conventional memory, taken out of"
     " the free lists at boot (no program's page is ever there), the BIOS's mode list and the"
     " framebuffer, through the kernel window",

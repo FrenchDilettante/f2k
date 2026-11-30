@@ -84,6 +84,13 @@ disk-smoke = []
 # feature gates only the diagnostic lines. tests/core/test_input.py drives keys
 # through QEMU's monitor and pins them.
 kbd-smoke = []
+# The APIC diagnostic boot: once the ACPI tables are read, the local APIC (its mode, ID, version,
+# spurious register, LINT entries, error status) and each I/O APIC the MADT names (ID, version,
+# pins), and IRQ 0's line after the overrides, are reported on COM1, read without changing anything
+# (the interrupts stay on the 8259 pair); then the normal boot proceeds. The drivers are kernel
+# machinery the APIC personality builds on; the feature gates only the report.
+# tests/core/test_apic.py pins the lines.
+apic-smoke = []
 # The interrupt-nesting diagnostic boot: once the disk and the keyboard are
 # up, the keyboard's line is held at the interrupt controller while the
 # harness presses a key, the disk completes a command with interrupts
