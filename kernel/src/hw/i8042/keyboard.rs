@@ -1,10 +1,8 @@
 //! The PS/2 keyboard behind the i8042 keyboard controller: IRQ 1, and the bytes the console's
 //! key-event producer decodes.
 //!
-//! The controller's registers: data at port 0x60, status at port 0x64 (read), its own commands to
-//! port 0x64 (write). Bytes written to the data port once the keyboard interface is enabled go to
-//! the keyboard, which acknowledges each command with 0xFA (0xFE asks for it again). The controller
-//! is left translating (configuration bit 6): what the keyboard sends reaches the data port as the
+//! The keyboard acknowledges each command with 0xFA (0xFE asks for it again). The controller is
+//! left translating (configuration bit 6): what the keyboard sends reaches the data port as the
 //! original PC/XT-compatible scan codes, which is what the producer (`rtl::console::input`)
 //! decodes. The keyboard's own typematic repeats are taken as they come.
 //!
@@ -35,48 +33,11 @@
 //!
 //! [`KEYBOARD`]: crate::interrupt::irql::KEYBOARD
 
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU8, Ordering::SeqCst};
-
+use super::controller::{Controller, ACK, RESEND, RESENDS, RESET, SELF_TEST_PASSED};
 use crate::hal::Io;
 
-#[cfg(test)]
-mod sim;
-
-/// The controller's data port: the waiting byte (read), the keyboard's bytes (write).
-pub const DATA: u16 = 0x60;
-/// The controller's status (read) and command (write) port.
-pub const STATUS: u16 = 0x64;
-pub const COMMAND: u16 = 0x64;
-
-/// Status: a byte waits at the data port (reading it clears the bit).
-pub const OUTPUT_FULL: u8 = 1 << 0;
-/// Status: the controller has not taken the last byte written yet.
-pub const INPUT_FULL: u8 = 1 << 1;
-
-/// Controller commands: read the configuration byte (its reply at the data port), write it (the
-/// byte next written to the data port), disable and enable the keyboard interface.
-pub const READ_CONFIGURATION: u8 = 0x20;
-pub const WRITE_CONFIGURATION: u8 = 0x60;
-pub const DISABLE_KEYBOARD: u8 = 0xAD;
-pub const ENABLE_KEYBOARD: u8 = 0xAE;
-/// Controller command: pulse the output port's bit 0, the processor's reset line (the machine
-/// restarts, the PC/AT's way).
-pub const PULSE_RESET: u8 = 0xFE;
-
-/// The configuration byte: the keyboard interrupt (IRQ 1), the mouse interrupt (left as found),
-/// scan-code translation (left as found: on).
-pub const KEYBOARD_INTERRUPT: u8 = 1 << 0;
-#[cfg_attr(not(test), allow(dead_code))]
-pub const MOUSE_INTERRUPT: u8 = 1 << 1;
-pub const TRANSLATION: u8 = 1 << 6;
-
-/// Keyboard commands: set the lights (one argument byte follows), reset.
+/// Keyboard commands: set the lights (one argument byte follows).
 pub const SET_LIGHTS: u8 = 0xED;
-pub const RESET: u8 = 0xFF;
-/// The keyboard's replies: acknowledged, send the last byte again, self-test passed.
-pub const ACK: u8 = 0xFA;
-pub const RESEND: u8 = 0xFE;
-pub const SELF_TEST_PASSED: u8 = 0xAA;
 
 /// The lights argument's bits.
 pub const SCROLL_LOCK_LIGHT: u8 = 1 << 0;
@@ -88,13 +49,6 @@ pub const LINE: u8 = 1;
 
 /// IRQ 1's vector on the standard PC (the ACPI PC hands the line its own at connect).
 pub const VECTOR: u8 = crate::hal::interrupt_vector(LINE);
-
-/// How many status reads a wait for the controller to take a byte makes before giving up.
-const INPUT_POLLS: u32 = 100_000;
-/// How many stale bytes a drain reads at most.
-const DRAIN_BYTES: usize = 32;
-/// How many times a byte the keyboard asks for again is sent before the exchange is abandoned.
-const RESENDS: u8 = 3;
 
 /// The lights argument showing the producer's toggles.
 pub fn lights(toggles: u8) -> u8 {
@@ -108,96 +62,6 @@ pub fn lights(toggles: u8) -> u8 {
     .filter(|&&(toggle, _)| toggles & toggle != 0)
     .fold(0, |argument, &(_, light)| argument | light)
 }
-
-/// The ring the service routine fills and the DPC empties: the bytes in arrival order. One
-/// producer (the service routine, which runs under its interrupt object's lock) and one consumer
-/// (the DPC's drain, which [`DrainInterlock`] keeps to one processor at a time); the routine may
-/// run between any two of the DPC's instructions, on the DPC's processor or another, so the indexes
-/// are atomics and each side writes only its own. A byte is stored before the index that hands it
-/// over, and read before the index that gives its slot back, both sequentially consistent: it holds
-/// on any number of processors.
-pub struct ByteRing {
-    bytes: [AtomicU8; Self::CAPACITY],
-    /// Bytes taken (the DPC's) and bytes put (the service routine's), both counting up.
-    taken: AtomicU32,
-    put: AtomicU32,
-    lost: AtomicU32,
-}
-
-impl ByteRing {
-    pub const CAPACITY: usize = 64;
-
-    pub const fn new() -> Self {
-        ByteRing {
-            bytes: [const { AtomicU8::new(0) }; Self::CAPACITY],
-            taken: AtomicU32::new(0),
-            put: AtomicU32::new(0),
-            lost: AtomicU32::new(0),
-        }
-    }
-
-    /// The service routine's side: keep `byte`; false (and counted) when the ring is full.
-    pub fn push(&self, byte: u8) -> bool {
-        let put = self.put.load(SeqCst);
-        if put.wrapping_sub(self.taken.load(SeqCst)) as usize == Self::CAPACITY {
-            self.lost.fetch_add(1, SeqCst);
-            return false;
-        }
-        self.bytes[put as usize % Self::CAPACITY].store(byte, SeqCst);
-        self.put.store(put.wrapping_add(1), SeqCst);
-        true
-    }
-
-    /// The DPC's side: the oldest byte, if any.
-    pub fn pop(&self) -> Option<u8> {
-        let taken = self.taken.load(SeqCst);
-        if taken == self.put.load(SeqCst) {
-            return None;
-        }
-        let byte = self.bytes[taken as usize % Self::CAPACITY].load(SeqCst);
-        self.taken.store(taken.wrapping_add(1), SeqCst);
-        Some(byte)
-    }
-
-    /// Bytes lost to a full ring so far.
-    pub fn lost(&self) -> u32 {
-        self.lost.load(SeqCst)
-    }
-}
-
-/// The DPC's interlock, i8042prt's DpcInterlockKeyboard: a DPC is dequeued before its routine
-/// runs, so the service routine on another processor may queue it again there while it runs, and
-/// two runs at once would take the ring's bytes out of order. The first run to enter drains; a run
-/// entering meanwhile leaves at once and makes the first drain once more, so no byte waits for a
-/// next interrupt. -1 while no run drains.
-pub struct DrainInterlock(AtomicI32);
-
-impl DrainInterlock {
-    pub const fn new() -> Self {
-        DrainInterlock(AtomicI32::new(-1))
-    }
-
-    /// Run `drain` once for every DPC run that entered while it ran (itself included), or not at
-    /// all when another run is draining (that run drains for this one).
-    pub fn run(&self, mut drain: impl FnMut()) {
-        if self.0.fetch_add(1, SeqCst) != -1 {
-            return;
-        }
-        loop {
-            drain();
-            if self.0.fetch_sub(1, SeqCst) == 0 {
-                return;
-            }
-        }
-    }
-}
-
-/// The service routine's body: the waiting byte, if the controller has one (a stale interrupt
-/// finds none).
-pub fn service<IoT: Io>(io: &mut IoT) -> Option<u8> {
-    (io.read(STATUS) & OUTPUT_FULL != 0).then(|| io.read(DATA))
-}
-
 /// The lights exchange, as far as it has gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exchange {
@@ -234,48 +98,7 @@ pub enum Keyboard {
     Failed(u8),
 }
 
-/// What bring-up found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BringUp {
-    /// The configuration byte as found.
-    pub configuration: u8,
-    pub keyboard: Keyboard,
-}
-
-impl BringUp {
-    /// Whether the controller translates the keyboard's scan codes.
-    pub fn translation(&self) -> bool {
-        self.configuration & TRANSLATION != 0
-    }
-}
-
-/// The controller answered none of bring-up's commands: no i8042.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NoController;
-
-/// The controller and the driver's command state.
-pub struct Controller<IoT: Io> {
-    io: IoT,
-    exchange: Exchange,
-    /// Lights requests dropped because an exchange was under way.
-    dropped: u32,
-}
-
 impl<IoT: Io> Controller<IoT> {
-    pub const fn new(io: IoT) -> Self {
-        Controller {
-            io,
-            exchange: Exchange::Idle,
-            dropped: 0,
-        }
-    }
-
-    /// The port space (the host tests' simulation).
-    #[cfg(test)]
-    pub fn io(&mut self) -> &mut IoT {
-        &mut self.io
-    }
-
     /// The lights exchange's state.
     #[cfg(test)]
     pub fn exchange(&self) -> Exchange {
@@ -288,117 +111,26 @@ impl<IoT: Io> Controller<IoT> {
         self.dropped
     }
 
-    /// Wait until the controller can take a byte; false if it never could.
-    fn ready(&mut self) -> bool {
-        (0..INPUT_POLLS).any(|_| self.io.read(STATUS) & INPUT_FULL == 0)
-    }
-
-    /// A controller command.
-    fn command(&mut self, command: u8) -> bool {
-        let ready = self.ready();
-        if ready {
-            self.io.out(COMMAND, command);
-        }
-        ready
-    }
-
-    /// Restart the machine through the controller's reset line: false when the controller never
-    /// took the command (no controller, or one stuck busy), and the machine runs on.
-    pub fn pulse_reset(&mut self) -> bool {
-        self.command(PULSE_RESET)
-    }
-
-    /// A byte to the data port: the keyboard's, or a controller command's argument.
-    fn write(&mut self, byte: u8) -> bool {
-        let ready = self.ready();
-        if ready {
-            self.io.out(DATA, byte);
-        }
-        ready
-    }
-
-    /// The next byte at the data port, polled until `expired` says the wait is over (it is asked
-    /// with each empty poll's number, 0 the wait's first).
-    fn poll(&mut self, expired: &mut impl FnMut(u32) -> bool) -> Option<u8> {
-        let mut attempt = 0u32;
-        loop {
-            if let Some(byte) = service(&mut self.io) {
-                return Some(byte);
-            }
-            if expired(attempt) {
-                return None;
-            }
-            attempt = attempt.wrapping_add(1);
-        }
-    }
-
-    /// Read and discard what waits at the data port.
-    fn drain(&mut self) {
-        for _ in 0..DRAIN_BYTES {
-            if service(&mut self.io).is_none() {
-                break;
-            }
-        }
-    }
-
-    /// Send a keyboard command byte by polling: its acknowledgment awaited, a resend request
-    /// honoured. False when the keyboard never acknowledged it.
-    fn polled_send(&mut self, byte: u8, expired: &mut impl FnMut(u32) -> bool) -> bool {
-        for _ in 0..=RESENDS {
-            if !self.write(byte) {
-                return false;
-            }
-            match self.poll(expired) {
-                Some(ACK) => return true,
-                Some(RESEND) => continue,
-                _ => return false,
-            }
-        }
-        false
-    }
-
-    /// Bring the controller and keyboard up, polled (see the module's description); `expired`
-    /// bounds each wait for the keyboard's answer. `toggles` is the producer's boot state, shown on
-    /// the lights.
-    pub fn bring_up(
+    /// Bring-up's keyboard part, polled: reset it (0xFF: 0xFA, then 0xAA once its self-test
+    /// passes) and set its lights to `toggles`.
+    pub(super) fn reset_keyboard(
         &mut self,
         toggles: u8,
         expired: &mut impl FnMut(u32) -> bool,
-    ) -> Result<BringUp, NoController> {
-        if !self.command(DISABLE_KEYBOARD) {
-            return Err(NoController);
+    ) -> Keyboard {
+        if !self.polled_send(RESET, expired) {
+            return Keyboard::Silent;
         }
-        self.drain();
-        if !self.command(READ_CONFIGURATION) {
-            return Err(NoController);
-        }
-        let configuration = self.poll(expired).ok_or(NoController)?;
-        if !(self.command(WRITE_CONFIGURATION) && self.write(configuration | KEYBOARD_INTERRUPT)) {
-            return Err(NoController);
-        }
-        if !self.command(ENABLE_KEYBOARD) {
-            return Err(NoController);
-        }
-        let keyboard = if !self.polled_send(RESET, expired) {
-            Keyboard::Silent
-        } else {
-            match self.poll(expired) {
-                Some(SELF_TEST_PASSED) => {
-                    if self.polled_send(SET_LIGHTS, expired) {
-                        self.polled_send(lights(toggles), expired);
-                    }
-                    Keyboard::Ready
+        match self.poll(expired) {
+            Some(SELF_TEST_PASSED) => {
+                if self.polled_send(SET_LIGHTS, expired) {
+                    self.polled_send(lights(toggles), expired);
                 }
-                Some(other) => Keyboard::Failed(other),
-                None => Keyboard::Silent,
+                Keyboard::Ready
             }
-        };
-        self.drain();
-        self.exchange = Exchange::Idle;
-        Ok(BringUp {
-            configuration,
-            keyboard,
-        })
+            Some(other) => Keyboard::Failed(other),
+            None => Keyboard::Silent,
+        }
     }
 
     /// Show `toggles` on the lights: the exchange starts with 0xED, unless one is under way, when
@@ -483,6 +215,8 @@ impl rtl::console::input::Lights for LightsRequest {
 
 #[cfg(target_arch = "x86")]
 mod target {
+    use super::super::controller::service as read_waiting;
+    use super::super::ring::{ByteRing, DrainInterlock};
     use super::*;
     use crate::hal::Ports;
     use crate::interrupt::dpc::{self, Dpc};
@@ -519,7 +253,7 @@ mod target {
     /// The service routine: runs claimed at the keyboard level. The one byte read ends the
     /// interrupt; everything else is the DPC's.
     fn service(keyboard: &mut At<KeyboardLevel>, _context: usize) -> bool {
-        if let Some(byte) = super::service(&mut Ports) {
+        if let Some(byte) = read_waiting(&mut Ports) {
             RING.push(byte);
             dpc::enqueue_at(keyboard, &DPC, 0, 0);
         }
@@ -655,7 +389,8 @@ mod tests {
     use rtl::console::layout::{CAPS_LOCK, NUM_LOCK, SCROLL_LOCK, VK_CAPITAL};
     use rtl::console::Console;
 
-    use super::sim::{SimController, SimKeyboard};
+    use super::super::controller::{service, DATA};
+    use super::super::sim::{SimController, SimKeyboard};
     use super::*;
 
     /// A wait that gives up after a few empty polls.
@@ -684,44 +419,6 @@ mod tests {
         records
     }
 
-    /// Bring-up: the interface disabled, stale bytes drained, the configuration read and written
-    /// back with the keyboard interrupt (translation and the mouse as found), the interface
-    /// enabled, then the keyboard reset and its lights set — the boot's toggles.
-    #[test]
-    fn bring_up_resets_the_keyboard_and_enables_its_interrupt() {
-        let mut controller = fresh();
-        controller.io().type_bytes(&[0x1E, 0x9E]);
-        let found = controller.bring_up(0, &mut bounded).unwrap();
-        assert_eq!(
-            found,
-            BringUp {
-                configuration: TRANSLATION | MOUSE_INTERRUPT | 0x04 | 1 << 4,
-                keyboard: Keyboard::Ready,
-            }
-        );
-        assert!(found.translation());
-        let sim = controller.io();
-        assert_eq!(
-            sim.commands(),
-            [
-                DISABLE_KEYBOARD,
-                READ_CONFIGURATION,
-                WRITE_CONFIGURATION,
-                ENABLE_KEYBOARD
-            ]
-        );
-        assert_eq!(
-            sim.configuration,
-            TRANSLATION | MOUSE_INTERRUPT | 0x04 | KEYBOARD_INTERRUPT,
-            "the interrupt on, the rest as found"
-        );
-        let keyboard = sim.keyboard.as_ref().unwrap();
-        assert_eq!(keyboard.taken, [RESET, SET_LIGHTS, 0]);
-        assert_eq!(keyboard.lights, 0);
-        assert!(sim.output.is_empty(), "nothing left waiting");
-        assert_eq!(controller.exchange(), Exchange::Idle);
-    }
-
     /// The lights bring-up sets are the toggles it is handed.
     #[test]
     fn bring_up_shows_the_boot_toggles() {
@@ -732,128 +429,6 @@ mod tests {
         assert_eq!(lights(CAPS_LOCK | NUM_LOCK | SCROLL_LOCK), 0x07);
         assert_eq!(lights(CAPS_LOCK), CAPS_LOCK_LIGHT);
         assert_eq!(lights(SCROLL_LOCK), SCROLL_LOCK_LIGHT);
-    }
-
-    /// A missing keyboard, one whose self-test fails, and a keyboard that asks for its reset again
-    /// are normal outcomes; a missing controller is the only failure.
-    #[test]
-    fn bring_up_reports_what_it_found() {
-        let mut controller = fresh();
-        controller.io().keyboard = None;
-        assert_eq!(
-            controller.bring_up(0, &mut bounded).unwrap().keyboard,
-            Keyboard::Silent
-        );
-        let mut controller = fresh();
-        controller.io().keyboard.as_mut().unwrap().self_test = 0xFC;
-        assert_eq!(
-            controller.bring_up(0, &mut bounded).unwrap().keyboard,
-            Keyboard::Failed(0xFC)
-        );
-        let mut controller = fresh();
-        controller.io().keyboard.as_mut().unwrap().resends = 2;
-        assert_eq!(
-            controller.bring_up(0, &mut bounded).unwrap().keyboard,
-            Keyboard::Ready
-        );
-        assert_eq!(
-            controller.io().keyboard.as_ref().unwrap().taken,
-            [RESET, SET_LIGHTS, 0]
-        );
-        let mut controller = fresh();
-        controller.io().present = false;
-        assert_eq!(controller.bring_up(0, &mut bounded), Err(NoController));
-    }
-
-    /// The machine's reset: 0xFE to the controller's command port, once it takes a byte; a missing
-    /// controller (every status bit set, the input buffer never empty) is sent nothing, and says
-    /// so.
-    #[test]
-    fn the_reset_pulses_the_controllers_reset_line() {
-        let mut controller = fresh();
-        assert!(controller.pulse_reset());
-        assert_eq!(controller.io().commands(), [PULSE_RESET]);
-        assert_eq!(controller.io().writes, [(COMMAND, 0xFE)]);
-        let mut absent = fresh();
-        absent.io().present = false;
-        assert!(!absent.pulse_reset());
-        assert!(absent.io().writes.is_empty());
-    }
-
-    /// The service routine reads the waiting byte, and nothing when none waits.
-    #[test]
-    fn the_service_routine_reads_the_waiting_byte() {
-        let mut sim = SimController::new();
-        assert_eq!(service(&mut sim), None);
-        sim.type_bytes(&[0x1E]);
-        assert_eq!(service(&mut sim), Some(0x1E));
-        assert_eq!(service(&mut sim), None);
-    }
-
-    /// The ring keeps its bytes in order; a byte that finds it full is lost and counted.
-    #[test]
-    fn the_ring_keeps_order_and_counts_losses() {
-        let ring = ByteRing::new();
-        assert_eq!(ring.pop(), None);
-        for byte in 0..ByteRing::CAPACITY as u8 {
-            assert!(ring.push(byte));
-        }
-        assert!(!ring.push(0xEE));
-        assert_eq!(ring.lost(), 1);
-        assert_eq!(ring.pop(), Some(0));
-        assert!(ring.push(0xEF));
-        let rest: Vec<u8> = core::iter::from_fn(|| ring.pop()).collect();
-        assert_eq!(rest.len(), ByteRing::CAPACITY);
-        assert_eq!((rest[0], rest[ByteRing::CAPACITY - 1]), (1, 0xEF));
-    }
-
-    /// The drain interlock: a run alone drains once; runs entering while one drains add a drain
-    /// each to it and drain nothing themselves; once it is over, the next run drains again.
-    #[test]
-    fn the_drain_interlock_runs_one_drain_at_a_time() {
-        let interlock = DrainInterlock::new();
-        let mut drains = 0;
-        interlock.run(|| drains += 1);
-        assert_eq!(drains, 1);
-        let mut outer = 0;
-        interlock.run(|| {
-            outer += 1;
-            if outer == 1 {
-                let mut inner = 0;
-                interlock.run(|| inner += 1);
-                interlock.run(|| inner += 1);
-                assert_eq!(inner, 0, "a run entering mid-drain drains nothing");
-            }
-        });
-        assert_eq!(outer, 3, "the first run drains for the two that entered");
-        interlock.run(|| drains += 1);
-        assert_eq!(drains, 2);
-    }
-
-    /// The drain interlock across threads standing in for processors: the drains never overlap,
-    /// and every entry is covered by a drain that starts after it.
-    #[test]
-    fn the_drain_interlock_never_overlaps_across_processors() {
-        use std::sync::atomic::AtomicBool;
-        let interlock = DrainInterlock::new();
-        let busy = AtomicBool::new(false);
-        let drained = AtomicU32::new(0);
-        let entries: u32 = if cfg!(miri) { 20 } else { 2_000 };
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| {
-                    for _ in 0..entries {
-                        interlock.run(|| {
-                            assert!(!busy.swap(true, SeqCst), "two drains at once");
-                            drained.fetch_add(1, SeqCst);
-                            busy.store(false, SeqCst);
-                        });
-                    }
-                });
-            }
-        });
-        assert_eq!(drained.load(SeqCst), 4 * entries);
-        assert_eq!(interlock.0.load(SeqCst), -1);
     }
 
     /// The lights exchange: 0xED, its acknowledgment, the argument, its acknowledgment — the

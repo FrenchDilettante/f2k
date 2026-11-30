@@ -12,7 +12,9 @@
 use std::collections::VecDeque;
 use std::vec::Vec;
 
-use super::*;
+use super::controller::*;
+use super::keyboard::SET_LIGHTS;
+use crate::hal::Io;
 
 /// The keyboard behind the simulated controller.
 pub struct SimKeyboard {

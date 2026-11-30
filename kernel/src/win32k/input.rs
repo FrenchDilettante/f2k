@@ -559,7 +559,7 @@ pub fn takes_keyboard() -> bool {
 
 #[cfg(target_arch = "x86")]
 mod target {
-    use crate::hw::kbd::ByteRing;
+    use crate::hw::i8042::ByteRing;
     use crate::level::{At, Dispatch};
     use crate::sched::event::{WorkEvent, EVENT_WAKE_INCREMENT};
     use crate::sched::wait::WaitReason;
@@ -617,7 +617,7 @@ mod target {
                 let lights =
                     crate::win32k::queue::locked(|m| super::key_byte(&mut m.windows, byte, time));
                 if let Some(toggles) = lights {
-                    crate::hw::kbd::show_toggles(toggles);
+                    crate::hw::i8042::show_toggles(toggles);
                 }
             }
         }
@@ -666,7 +666,7 @@ mod services {
                         key_event(&mut m.windows, stroke, time)
                     });
                     if let Some(toggles) = lights {
-                        crate::hw::kbd::show_toggles(toggles);
+                        crate::hw::i8042::show_toggles(toggles);
                     }
                 }
                 rtl::user::INPUT_MOUSE => {

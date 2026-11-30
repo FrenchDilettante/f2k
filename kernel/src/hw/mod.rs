@@ -1,7 +1,7 @@
 //! The hardware layer: the programmable devices the kernel drives.
 //!
 //! Port I/O, the 8259A interrupt controller pair, the 8254 interval timer, the CMOS real-time
-//! clock, the IDE disk controller, the i8042 keyboard controller and its PS/2 keyboard, the COM1
+//! clock, the IDE disk controller, the i8042 keyboard controller and the PS/2 keyboard behind it, the COM1
 //! serial port, the PCI bus (enumerated at boot through the config address/data ports behind the
 //! [`pci::ConfigIo`] seam), the VGA text screen, and the display driver's framebuffer (the graphics
 //! screen, set from user mode): a VBE mode on a BIOS boot, the GOP's on a UEFI boot ([`gop`]). The
@@ -12,13 +12,13 @@
 //! timer, the real-time clock and the display's framebuffer (VBE and GOP) — sits behind the
 //! hardware abstraction layer's interface ([`crate::hal`]). Outside that interface and those
 //! modules, the kernel names `portio`, `pic`, `pit`, `rtc`, `vbe` and `gop` only in the exceptions
-//! the layer's audit lists. The device drivers — `ide`, `kbd`, `serial` and `vga` — are called
+//! the layer's audit lists. The device drivers — `ide`, `i8042`, `serial` and `vga` — are called
 //! directly, and reach their registers through the layer's port space.
 
 pub mod gop;
+pub mod i8042;
 pub mod ide;
 pub mod ioapic;
-pub mod kbd;
 pub mod lapic;
 pub mod pci;
 pub mod pic;

@@ -17,8 +17,8 @@
 //! outranking the cascade.
 
 use crate::hal::{Hal, StandardPc};
+use crate::hw::i8042::keyboard as kbd;
 use crate::hw::ide::disk;
-use crate::hw::kbd;
 use crate::interrupt::clock;
 use crate::pcr::pcr;
 

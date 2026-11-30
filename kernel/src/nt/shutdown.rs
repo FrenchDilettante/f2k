@@ -239,9 +239,9 @@ mod target {
             Ending::Halt => crate::halt(),
             Ending::Reset => {
                 crate::pcr::pcr().mask_interrupts();
-                if crate::hw::kbd::reset_machine() {
+                if crate::hw::i8042::reset_machine() {
                     for _ in 0..RESET_WAIT_READS {
-                        Ports.read(crate::hw::kbd::STATUS);
+                        Ports.read(crate::hw::i8042::STATUS);
                     }
                 }
                 crate::cpu::triple_fault()
