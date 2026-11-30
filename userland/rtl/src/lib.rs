@@ -16,14 +16,15 @@
 //! VerSetConditionMask and RtlVerifyVersionInfo), the environment blocks ([`env`]: ntdll's
 //! RtlSetEnvironmentVariable family), the process parameters block ([`params`]: the
 //! kernel's first block and ntdll's RtlCreateProcessParameters share its layout), an image's
-//! execution options ([`execution_options`]: ntdll's LdrQueryImageFileExecutionOptions), the
-//! loader's share of a thread's start ([`ldr`]) and the image headers it reads ([`image`]: ntdll's
-//! RtlImageNtHeader too), the loader's module lists and export lookups
-//! ([`modules`]: ntdll's LdrGetDllHandle family), the console server's message format and rules
-//! ([`console`]: kernel32's side and the kernel's stand-in for csrss share them), and structured
-//! exception handling's walks ([`seh`]: ntdll's RtlDispatchException and RtlUnwind, with the
-//! CONTEXT and record layouts the kernel writes), the stubs' log line ([`stub`]: the system DLLs'
-//! exports not written yet, and the paths their code does not handle), DbgPrint's formatting
+//! execution options ([`execution_options`]: ntdll's LdrQueryImageFileExecutionOptions), a
+//! thread's stack and first context ([`stack`]: kernel32's BaseCreateStack and ntdll's
+//! RtlCreateUserThread share them), the loader's share of a thread's start ([`ldr`]) and the image
+//! headers it reads ([`image`]: ntdll's RtlImageNtHeader too), the loader's module lists and export
+//! lookups ([`modules`]: ntdll's LdrGetDllHandle family), the console server's message format and
+//! rules ([`console`]: kernel32's side and the kernel's stand-in for csrss share them), and
+//! structured exception handling's walks ([`seh`]: ntdll's RtlDispatchException and RtlUnwind, with
+//! the CONTEXT and record layouts the kernel writes), the stubs' log line ([`stub`]: the system
+//! DLLs' exports not written yet, and the paths their code does not handle), DbgPrint's formatting
 //! ([`printf`]), the display settings' shapes, DEVMODE among them ([`display`]: user32's
 //! display calls and win32k's display services share them), GDI's constants, stock objects and
 //! TEXTMETRIC ([`gdi`]: gdi32's exports and win32k's DC services share them), the TrueType font
@@ -97,6 +98,7 @@ pub mod resource;
 pub mod scroll;
 pub mod seh;
 pub mod shared_data;
+pub mod stack;
 pub mod status;
 mod status_table;
 pub mod string;

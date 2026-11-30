@@ -312,6 +312,28 @@ pub struct FileFsFullSizeInformation {
 
 // --- Processes and threads (PROCESSINFOCLASS, THREADINFOCLASS) -----------------------------------
 
+/// SECTION_IMAGE_INFORMATION, NT 5.0's (0x30 bytes): an image section's entry point, stack sizes,
+/// subsystem and characteristics (NtQuerySection's SectionImageInformation, and the last part of
+/// RTL_USER_PROCESS_INFORMATION). Its addresses are the image's process's, 32-bit on any host.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SectionImageInformation {
+    pub transfer_address: u32,
+    pub zero_bits: u32,
+    pub maximum_stack_size: u32,
+    pub committed_stack_size: u32,
+    pub subsystem_type: u32,
+    pub subsystem_version: u32,
+    pub gp_value: u32,
+    pub image_characteristics: u16,
+    pub dll_characteristics: u16,
+    pub machine: u16,
+    pub image_contains_code: u8,
+    pub spare: u8,
+    pub loader_flags: u32,
+    pub reserved: [u32; 2],
+}
+
 /// PROCESS_BASIC_INFORMATION: a process's exit status (STATUS_PENDING, kernel32's STILL_ACTIVE,
 /// until it ends), its PEB, its affinity, its base priority, its client id and its creator's.
 #[repr(C)]
@@ -628,6 +650,7 @@ plain!(
     FileFsDeviceInformation,
     FileFsAttributeInformation,
     FileFsFullSizeInformation,
+    SectionImageInformation,
     ProcessBasicInformation,
     VmCounters,
     ProcessPriorityClass,
@@ -727,6 +750,8 @@ const _: () = {
     assert!(size_of::<FileFsFullSizeInformation>() == 32);
     assert!(offset_of!(FileFsFullSizeInformation, sectors_per_allocation_unit) == 24);
     // Processes and threads.
+    assert!(size_of::<SectionImageInformation>() == 0x30);
+    assert!(offset_of!(SectionImageInformation, image_characteristics) == 0x1C);
     assert!(size_of::<ProcessBasicInformation>() == 24);
     assert!(offset_of!(ProcessBasicInformation, inherited_from_unique_process_id) == 20);
     assert!(size_of::<VmCounters>() == 44);

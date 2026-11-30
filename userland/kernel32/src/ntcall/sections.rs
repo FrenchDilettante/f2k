@@ -1,39 +1,13 @@
 //! Sections and their views, and an image section's information.
 
-use core::mem::size_of;
-
 use rtl::nt::access::SECTION_ALL_ACCESS;
+/// SECTION_IMAGE_INFORMATION (`rtl::nt::info`'s): an image section's entry point, stack sizes,
+/// subsystem and characteristics (NtQuerySection's SectionImageInformation).
+pub use rtl::nt::info::SectionImageInformation;
 use rtl::pod::Pod;
 
 use super::seam::{checked, created, pointer, written, Created, NtStatus};
 use crate::nt::{self, ObjectAttributes};
-
-/// SECTION_IMAGE_INFORMATION, NT 5.0's (0x30 bytes): an image section's entry point, stack sizes,
-/// subsystem and characteristics (NtQuerySection's SectionImageInformation). Its addresses are
-/// another process's, 32-bit on any host.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SectionImageInformation {
-    pub transfer_address: u32,
-    pub zero_bits: u32,
-    pub maximum_stack_size: u32,
-    pub committed_stack_size: u32,
-    pub subsystem_type: u32,
-    pub subsystem_version: u32,
-    pub gp_value: u32,
-    pub image_characteristics: u16,
-    pub dll_characteristics: u16,
-    pub machine: u16,
-    pub image_contains_code: u8,
-    pub spare: u8,
-    pub loader_flags: u32,
-    pub reserved: [u32; 2],
-}
-
-const _: () = assert!(size_of::<SectionImageInformation>() == 0x30);
-
-// SAFETY: integers, laid out without padding (the assertion above).
-unsafe impl Pod for SectionImageInformation {}
 
 /// NtCreateSection: a section of the file (zero: of the paging file) of the maximum size (none:
 /// the file's), with the protection and allocation attributes given, or the named one the

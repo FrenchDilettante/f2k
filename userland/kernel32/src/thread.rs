@@ -64,10 +64,10 @@ use rtl::nt::access::THREAD_ALL_ACCESS;
 /// commit (the threads fixture's stacksize block).
 const CREATE_SUSPENDED: u32 = 0x0000_0004;
 
-/// The page, the allocation granularity, and a MiB.
-const PAGE: u32 = 0x1000;
-const GRANULARITY: u32 = 0x1_0000;
-const MIB: u32 = 0x10_0000;
+/// The page; a stack's sizes and its INITIAL_TEB (`rtl::stack`'s, shared with ntdll's
+/// RtlCreateUserThread).
+use rtl::stack::PAGE;
+pub use rtl::stack::{stack_sizes, InitialTeb};
 
 /// The memory services' allocation types and protections.
 const MEM_COMMIT: u32 = 0x1000;
@@ -76,28 +76,6 @@ const PAGE_READWRITE: u32 = 0x04;
 const PAGE_GUARD: u32 = 0x100;
 
 use rtl::winerror::ERROR_INVALID_HANDLE;
-
-/// `size` rounded up to a multiple of `unit` (a power of two), the highest multiple when that
-/// overflows (a reservation no address space holds: the allocation refuses it).
-fn round_up(size: u32, unit: u32) -> u32 {
-    size.checked_next_multiple_of(unit)
-        .unwrap_or(u32::MAX & !(unit - 1))
-}
-
-/// BaseCreateStack's sizes, (reservation, commit), for a stack of `reserve` bytes reserved and
-/// `commit` committed (an image's SizeOfStackReserve and SizeOfStackCommit, or CreateThread's
-/// stack size as the commit), as Windows 2000 rounds them: a commit that reaches the reservation
-/// takes a reservation of whole MiBs; the commit rounds up to pages (one at least), the
-/// reservation to the allocation granularity.
-pub fn stack_sizes(reserve: u32, commit: u32) -> (u32, u32) {
-    let commit = round_up(commit.max(PAGE), PAGE);
-    let reserve = if commit >= reserve {
-        round_up(commit, MIB)
-    } else {
-        reserve
-    };
-    (round_up(reserve, GRANULARITY), commit)
-}
 
 /// A created thread's stack sizes, (reservation, commit), for CreateThread's `size`, as Windows
 /// 2000's BaseCreateStack sizes them from the calling process's image (the PEB's
@@ -118,19 +96,6 @@ fn thread_stack_sizes(size: u32) -> (u32, u32) {
     stack_sizes(reserve, if size == 0 { image_commit } else { size })
 }
 
-/// INITIAL_TEB: the stack NtCreateThread gives the thread — no old (fiber) stack; its base (one
-/// past its top), its limit (the lowest committed byte, above the guard page) and its reservation's
-/// base.
-#[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct InitialTeb {
-    pub old_stack_base: usize,
-    pub old_stack_limit: usize,
-    pub stack_base: usize,
-    pub stack_limit: usize,
-    pub allocation_base: usize,
-}
-
 /// BaseCreateStack: a thread's stack in `process` (the caller's own, or a new process's first
 /// thread's) reserved (`reserve` bytes anywhere), its top `commit` bytes committed read-write and
 /// the page below them guarded (PAGE_GUARD: the first touch grows the stack), as Windows 2000
@@ -138,36 +103,28 @@ pub struct InitialTeb {
 pub fn create_stack(process: u32, reserve: u32, commit: u32) -> Result<InitialTeb, u32> {
     let (base, size) =
         ntcall::allocate_virtual_memory(process, 0, reserve as usize, MEM_RESERVE, PAGE_READWRITE)?;
-    let top = base + size;
-    let guard = size > commit as usize;
-    let committed = top - commit as usize - if guard { PAGE as usize } else { 0 };
+    let layout = rtl::stack::Layout::new(base, size, commit);
     let made = ntcall::allocate_virtual_memory(
         process,
-        committed,
-        top - committed,
+        layout.committed,
+        layout.length,
         MEM_COMMIT,
         PAGE_READWRITE,
     )
     .and_then(|_| {
-        if !guard {
-            return Ok(committed);
+        if !layout.guard {
+            return Ok(());
         }
         ntcall::protect_virtual_memory(
             process,
-            committed,
+            layout.committed,
             PAGE as usize,
             PAGE_READWRITE | PAGE_GUARD,
         )
-        .map(|_| committed + PAGE as usize)
+        .map(|_| ())
     });
-    let limit = made.inspect_err(|_| free_stack(process, base))?;
-    Ok(InitialTeb {
-        old_stack_base: 0,
-        old_stack_limit: 0,
-        stack_base: top,
-        stack_limit: limit,
-        allocation_base: base,
-    })
+    made.inspect_err(|_| free_stack(process, base))?;
+    Ok(layout.initial_teb())
 }
 
 /// BaseFreeThreadStack: a stack whose thread was never made goes back whole.
@@ -192,13 +149,8 @@ pub mod context {
     pub const SS: usize = 0xC8 / 4;
 }
 
-/// The user selectors a thread starts with (Windows 2000's KGDT_R3_CODE, KGDT_R3_DATA and
-/// KGDT_R3_TEB, RPL 3; the kernel installs its own whatever a CONTEXT says) and its EFLAGS (the
-/// interrupt flag).
-const USER_CODE: u32 = 0x1B;
-const USER_DATA: u32 = 0x23;
-const USER_TEB: u32 = 0x3B;
-const START_EFLAGS: u32 = 0x200;
+/// The user selectors a thread starts with and its EFLAGS (`rtl::stack`'s).
+use rtl::stack::{START_EFLAGS, USER_CODE, USER_DATA, USER_TEB};
 
 /// BaseInitializeContext for a thread: EIP at BaseThreadStartThunk with EAX the start address and
 /// EBX the parameter, ESP one dword below the stack's base (room for a parameter, as Windows 2000
@@ -669,29 +621,6 @@ mod tests {
         }
         assert_eq!(base_priority(15), 16);
         assert_eq!(base_priority(-15), -16);
-    }
-
-    /// BaseCreateStack's sizes, as Windows 2000 reads them: the image's reservation kept while the
-    /// commit stays below it (the threads fixture's stacksize block: 64 KiB committed under the
-    /// 1 MiB default, and stackkid.exe's /STACK:0x400000 reservation for its threads of stack size
-    /// 0 and 0x10000; the memory fixture's stack block: a 256 KiB commit under 1 MiB, a 4 MiB one
-    /// reserving 4 MiB); a commit reaching it reserves whole MiBs; the commit rounds to pages.
-    #[test]
-    fn stack_sizes_follow_windows_2000s_rule() {
-        assert_eq!(stack_sizes(0x10_0000, 0x1000), (0x10_0000, 0x1000));
-        assert_eq!(stack_sizes(0x10_0000, 0x1_0000), (0x10_0000, 0x1_0000));
-        assert_eq!(stack_sizes(0x40_0000, 0x1000), (0x40_0000, 0x1000));
-        assert_eq!(stack_sizes(0x40_0000, 0x1_0000), (0x40_0000, 0x1_0000));
-        assert_eq!(stack_sizes(0x10_0000, 256 * 1024), (0x10_0000, 256 * 1024));
-        assert_eq!(stack_sizes(0x10_0000, 4 << 20), (4 << 20, 4 << 20));
-        assert_eq!(stack_sizes(0x10_0000, 0x10_0001), (0x20_0000, 0x10_1000));
-        assert_eq!(stack_sizes(0x10_0000, 0x10_0000), (0x10_0000, 0x10_0000));
-        assert_eq!(stack_sizes(0x10_0000, 0x123), (0x10_0000, 0x1000));
-        assert_eq!(stack_sizes(0x12_3456, 0x1000), (0x13_0000, 0x1000));
-        // An image asking nothing: a MiB reserved, a page committed.
-        assert_eq!(stack_sizes(0, 0), (0x10_0000, 0x1000));
-        // A commit no address space holds keeps a reservation the allocation refuses.
-        assert_eq!(stack_sizes(0x10_0000, u32::MAX), (0xFFF0_0000, 0xFFFF_F000));
     }
 
     /// CreateThread's stack size is the commit under the calling image's reservation, 0 taking the
