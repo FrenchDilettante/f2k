@@ -144,8 +144,9 @@ CMD_EXE = $(BUILD_DIR)/userland/i686-f2k-pe/release/$(CMD_PROGRAM).exe
 # shapeshow.exe: test_shapeshow.py; mapshow.exe: test_mapshow.py; textshow.exe: test_textshow.py;
 # listboxshow.exe: test_listboxes.py; comboboxshow.exe: test_comboboxes.py; clipshow.exe:
 # test_childpaint.py; mapshare.exe: test_mapshare.py; flushkept.exe: core/test_flush_kept.py;
-# nativehello.exe, a native program in tests/core/nativehello: core/test_native.py).
-TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello
+# nativehello.exe, a native program in tests/core/nativehello: core/test_native.py; cursorshow.exe:
+# test_cursorshow.py).
+TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello cursorshow
 TEST_EXES = $(foreach program,$(TEST_PROGRAMS),$(BUILD_DIR)/userland/i686-f2k-pe/release/$(program).exe)
 CMD_DISK_IMG ?= $(OUT_DIR)/f2k-cmd-disk.img
 # The system's fonts (fonts/README.md), which the cmd disk carries in \WINNT\Fonts.
@@ -174,8 +175,8 @@ help:
 	@echo "                 own programs (pwd.exe, ps.exe, shutdown.exe, fish.exe, drawdemo.exe, cmd.exe,"
 	@echo "                 keyshow.exe, fontshow.exe, dlgshow.exe, menushow.exe, scrollshow.exe,"
 	@echo "                 nestshow.exe, shapeshow.exe, mapshow.exe, textshow.exe, listboxshow.exe,"
-	@echo "                 comboboxshow.exe, clipshow.exe, mapshare.exe, flushkept.exe: the screen"
-	@echo "                 tests' programs, in tests/screens/)"
+	@echo "                 comboboxshow.exe, clipshow.exe, mapshare.exe, flushkept.exe,"
+	@echo "                 cursorshow.exe: the screen tests' programs, in tests/screens/)"
 	@echo "  kernel       - Build the kernel (the system DLLs first), its image ntoskrnl.exe, and the"
 	@echo "                 boot loader that carries it (f2k-kernel, what the loaders boot)"
 	@echo "  test        - Run every on-target QEMU test (kernel boots and the corpus)"
