@@ -126,6 +126,13 @@ pub const fn reaches_a_sink(class: Class, sos: bool) -> bool {
 /// One line to its sinks: the debug port, whatever the class, when there is one; the boot console
 /// for a screen-class line, and for a line marked `sos` under the `sos` kernel option; the log
 /// file for a file-class line, while it is open.
+///
+/// Never inlined, and cold: a line's formatting and the log file's buffer would otherwise land in
+/// the frame of whatever logs, the system-call dispatcher among them, whose frame every nested
+/// user-mode callback level keeps on the kernel stack (a GUI thread's 104 KiB: Windows 2000 keeps
+/// its dispatcher's frame small for the same reason).
+#[inline(never)]
+#[cold]
 pub fn line(class: Class, tag: &'static str, prefix: &str, sos: bool, text: fmt::Arguments<'_>) {
     if class == Class::File {
         file::line(tag, text);
