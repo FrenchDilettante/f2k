@@ -107,6 +107,14 @@ pub(super) fn down(vk: i32) -> bool {
 /// The caret moved to `to`, the selection extended from its other end when `extend`, collapsed
 /// there otherwise.
 fn move_caret(window: usize, s: &mut State, to: u32, extend: bool) {
+    reach(s, to, extend);
+    store(window, s);
+    update_view(window);
+}
+
+/// [`move_caret`]'s selection: the caret at `to`, the selection reaching there from its other end
+/// (the anchor) when `extend`, collapsed there otherwise.
+pub(super) fn reach(s: &mut State, to: u32, extend: bool) {
     let to = to.min(s.length);
     if extend {
         let anchor = if s.caret == s.sel_min {
@@ -121,8 +129,6 @@ fn move_caret(window: usize, s: &mut State, to: u32, extend: bool) {
         s.sel_max = to;
     }
     s.caret = to;
-    store(window, s);
-    update_view(window);
 }
 
 /// The unit on line `line` nearest the caret's x on its own line (Up and Down).

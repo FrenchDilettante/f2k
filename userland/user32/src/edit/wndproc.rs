@@ -8,6 +8,7 @@ use rtl::user::{
     Msg,
     VK_ESCAPE,
     VK_TAB,
+    WM_CAPTURECHANGED,
     WM_CHAR,
     WM_CLEAR,
     WM_COPY,
@@ -21,6 +22,11 @@ use rtl::user::{
     WM_GETTEXTLENGTH,
     WM_KEYDOWN,
     WM_KILLFOCUS,
+    WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN,
+    WM_LBUTTONUP,
+    WM_MOUSEMOVE,
+    WM_MOUSEWHEEL,
     WM_NCCREATE,
     WM_NCDESTROY,
     WM_PAINT,
@@ -30,6 +36,7 @@ use rtl::user::{
     WM_SETTEXT,
     WM_SIZE,
     WM_SYSKEYDOWN,
+    WM_TIMER,
     WM_UNDO,
     WS_BORDER,
     WS_EX_CLIENTEDGE,
@@ -43,6 +50,7 @@ use super::clip::{clear, copy, cut, paste};
 use super::draw::draw_edit;
 use super::keys::{key, typed};
 use super::messages::edit_message;
+use super::mouse;
 use super::text::{with_param_text, with_text};
 use super::view::{invalidate, notify, place_caret, style, update_view, Measure};
 use super::{
@@ -329,6 +337,23 @@ pub(super) fn edit_control(
             0
         }
         WM_UNDO | EM_UNDO => undo(window),
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            mouse::press(window, wparam, lp as u32, message == WM_LBUTTONDBLCLK);
+            0
+        }
+        WM_MOUSEMOVE => {
+            mouse::drag(window, lp as u32);
+            0
+        }
+        WM_LBUTTONUP | WM_CAPTURECHANGED => {
+            mouse::end_press(window, message == WM_LBUTTONUP);
+            0
+        }
+        WM_TIMER if wparam == mouse::SCROLL_TIMER => {
+            mouse::tick(window);
+            0
+        }
+        WM_MOUSEWHEEL if state.is_some_and(|s| s.multiline()) && mouse::wheel(window, wparam) => 0,
         _ => match state {
             Some(s) => edit_message(window, s, message, wparam, lparam, ansi),
             None => 0,

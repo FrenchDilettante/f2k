@@ -8,6 +8,7 @@ use rtl::window::GWL_STYLE;
 
 use super::change::replace_selection;
 use super::keys::select;
+use super::mouse;
 use super::text::{
     empty_undo,
     line_length,
@@ -34,6 +35,7 @@ use super::{
     EC_LEFTMARGIN,
     EC_RIGHTMARGIN,
     EM_CANUNDO,
+    EM_CHARFROMPOS,
     EM_EMPTYUNDOBUFFER,
     EM_FIRST,
     EM_GETFIRSTVISIBLELINE,
@@ -348,7 +350,10 @@ pub(super) fn edit_message(
             let moved = scroll_lines(window, &mut s, lines);
             (1 << 16 | (moved as u32 & 0xFFFF)) as i32
         }
-        EM_GETFIRSTVISIBLELINE => s.top_line as i32,
+        EM_GETFIRSTVISIBLELINE if s.multiline() => s.top_line as i32,
+        // A single-line edit's first character shown.
+        EM_GETFIRSTVISIBLELINE => mouse::first_shown(window, &s) as i32,
+        EM_CHARFROMPOS => mouse::char_from_pos(window, &s, lp as u32),
         EM_SCROLLCARET => {
             update_view(window);
             1

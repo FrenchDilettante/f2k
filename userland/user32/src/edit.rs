@@ -80,10 +80,11 @@
 //! The arrows, Home and End move the caret (Shift extends the selection, Ctrl moves by words and to
 //! the text's ends), Delete takes the selection or the character after the caret; Ctrl+Z undoes;
 //! WM_CUT, WM_COPY and WM_PASTE (Ctrl+X, Ctrl+C, Ctrl+V, Shift+Delete, Ctrl+Insert, Shift+Insert)
-//! go through the clipboard's CF_UNICODETEXT. What is not served logs through the debug port and
-//! answers 0: the scroll bars (WS_HSCROLL, WS_VSCROLL), a multiline edit's word wrap (one without
-//! ES_AUTOHSCROLL), EM_LINESCROLL's sideways scroll, the EM_ messages not listed here, the mouse
-//! (F2K has none), IME.
+//! go through the clipboard's CF_UNICODETEXT. The mouse places the caret, drags and double-clicks
+//! selections, and turns a multiline edit's lines with the wheel ([`mouse`]). What is not served
+//! logs through the debug port and answers 0: the scroll bars (WS_HSCROLL, WS_VSCROLL), a multiline
+//! edit's word wrap (one without ES_AUTOHSCROLL), EM_LINESCROLL's sideways scroll, the EM_ messages
+//! not listed here, IME.
 
 use core::ffi::CStr;
 
@@ -96,6 +97,7 @@ mod clip;
 mod draw;
 mod keys;
 mod messages;
+mod mouse;
 #[cfg(test)]
 mod testkit;
 mod text;
@@ -130,6 +132,7 @@ pub const EM_SETMARGINS: u32 = 0x00D3;
 pub const EM_GETMARGINS: u32 = 0x00D4;
 pub const EM_GETLIMITTEXT: u32 = 0x00D5;
 pub const EM_POSFROMCHAR: u32 = 0x00D6;
+pub const EM_CHARFROMPOS: u32 = 0x00D7;
 /// The edit messages' range, EM_GETSEL to EM_GETIMESTATUS: one not served is logged.
 const EM_FIRST: u32 = 0x00B0;
 const EM_LAST: u32 = 0x00DA;
@@ -201,6 +204,11 @@ const MULTILINE: u32 = 0x1;
 const FOCUSED: u32 = 0x2;
 const MODIFIED: u32 = 0x4;
 const IN_DIALOG: u32 = 0x8;
+/// The left button went down on the edit and holds the capture ([`mouse`]); the press was a
+/// double-click's, selecting by words; the auto-scroll timer runs.
+const MOUSE_DOWN: u32 = 0x10;
+const WORDS: u32 = 0x20;
+const SCROLLING: u32 = 0x40;
 
 /// An edit's state (Windows 2000's PED, F2K's layout).
 #[repr(C)]
@@ -239,10 +247,19 @@ struct State {
     inserted_end: u32,
     deleted_at: u32,
     deleted_length: u32,
+    /// A double-click's word, which a drag by words keeps selected (Windows 2000's ichStartMinSel
+    /// and ichStartMaxSel).
+    word_min: u32,
+    word_max: u32,
+    /// The press's last point (a mouse message's lParam), which the auto-scroll timer moves to
+    /// again; the wheel's turn not yet a notch (Windows 2000's gcWheelDelta), toward the user
+    /// positive.
+    mouse: u32,
+    wheel_rest: i32,
 }
 
-// SAFETY: integers only, with no padding: the five words first, then sixteen 32-bit fields (an
-// even count, which ends at a word's boundary).
+// SAFETY: integers only, with no padding: the five words first, then twenty 32-bit fields (an even
+// count, which ends at a word's boundary).
 unsafe impl Pod for State {}
 
 impl State {
