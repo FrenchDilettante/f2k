@@ -1,0 +1,17 @@
+[package]
+name = "nativehello"
+version = "0.1.0"
+edition = "2021"
+# A member of the userland workspace (userland/Cargo.toml), which lives elsewhere.
+workspace = "../../../userland"
+
+# The program: nativehello.exe, a native image (the target names its images .dll: the Makefile
+# copies it to its name).
+[[bin]]
+name = "nativehello"
+path = "src/main.rs"
+test = false
+
+# What the compiler expects of an MSVC environment without its C runtime.
+[dependencies]
+compiler-helpers = { path = "../../../userland/compiler-helpers" }

@@ -224,7 +224,10 @@ fn load_leg(index: u32) -> &'static crate::process::Process {
                 error.report(path)
             )
         });
-    crate::process::threads::start_main_thread(process, crate::user::main_thread_start(entry));
+    crate::process::threads::start_main_thread(
+        process,
+        crate::user::boot_thread_start(process, entry),
+    );
     process
 }
 

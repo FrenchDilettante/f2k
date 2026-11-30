@@ -5,8 +5,9 @@
 //! process as its main thread: the scheduler's first switch into the thread leaves its startup
 //! ladder for ring 3, at kernel32's BaseProcessStartThunk ([`main_thread_start`]), whose frame
 //! calls the image's entry point under kernel32's exception registration and hands its return value
-//! to ExitThread. The fault-test features substitute a hand-assembled stub ([`RING3_STUB`]) so the
-//! kernel's own paths can be verified without a PE fixture.
+//! to ExitThread; a native image's (ntdll's alone) starts at its own entry point, the PEB its
+//! argument ([`native_thread_start`]). The fault-test features substitute a hand-assembled stub
+//! ([`RING3_STUB`]) so the kernel's own paths can be verified without a PE fixture.
 //!
 //! Every user context is a thread: a thread's return ends the thread (the last thread's end is the
 //! process's), NtTerminateProcess ends the process and all its threads, and faults raised by user
@@ -94,6 +95,60 @@ pub fn main_thread_start(entry: u32) -> crate::sched::startup::UserStart {
         eax: entry,
         ..Default::default()
     }
+}
+
+/// The main thread's initial context for a native image (subsystem 1: ntdll's alone, as smss.exe
+/// is) whose entry point is `entry`, in a process whose PEB is at `peb`, as Windows 2000's
+/// RtlCreateUserProcess starts one (RtlCreateUserThread over RtlInitializeContext): EIP the entry
+/// point itself — no kernel32 thunk, the image imports no kernel32 —, the PEB its one stack
+/// argument, under a return address of zero (the entry never returns: it ends the process), ESP
+/// two dwords below the stack's base, and RtlInitializeContext's integer registers (EAX 0, EBX 1,
+/// ECX 2, EDX 3, ESI 4, EDI 5, EBP 0). Returns the start and the two dwords at its ESP, lowest
+/// first. ntdll's LdrInitializeThunk runs first, over this context, as for every thread.
+pub fn native_thread_start(entry: u32, peb: u32) -> (crate::sched::startup::UserStart, [u32; 2]) {
+    let start = crate::sched::startup::UserStart {
+        eip: entry,
+        esp: USER_STACK_TOP - 8,
+        eax: 0,
+        ebx: 1,
+        ecx: 2,
+        edx: 3,
+        esi: 4,
+        edi: 5,
+        ebp: 0,
+    };
+    (start, [0, peb])
+}
+
+/// The main thread's initial context for the program the boot's loader mapped into `process`
+/// (the kernel's own start of a program, `exec::loader::load_path`), entry point `entry`: a native
+/// image's own ([`native_thread_start`], its two stack dwords written on the main thread's stack),
+/// any other at kernel32's thunk ([`main_thread_start`]), as the image's subsystem in the PEB the
+/// loader wrote says.
+#[cfg(target_arch = "x86")]
+pub fn boot_thread_start(
+    process: &crate::process::Process,
+    entry: u32,
+) -> crate::sched::startup::UserStart {
+    use core::mem::offset_of;
+
+    use crate::user::args::UserAddr;
+    let _attached = process.attach();
+    let mut subsystem = [0u8; 4];
+    let at = PEB_PAGE + offset_of!(rtl::peb::Peb<u32>, image_subsystem) as u32;
+    if UserAddr(at).read(&mut subsystem).is_err()
+        || u32::from_le_bytes(subsystem) != u32::from(rtl::image::SUBSYSTEM_NATIVE)
+    {
+        return main_thread_start(entry);
+    }
+    let (start, words) = native_thread_start(entry, PEB_PAGE);
+    let mut bytes = [0u8; 8];
+    bytes[..4].copy_from_slice(&words[0].to_le_bytes());
+    bytes[4..].copy_from_slice(&words[1].to_le_bytes());
+    UserAddr(start.esp)
+        .write(&bytes)
+        .expect("the loader commits the stack's top page, writable");
+    start
 }
 
 /// Place a created thread's TEB in `space`, as Windows 2000's MmCreateTeb does: a page of its own
@@ -539,6 +594,23 @@ pub fn check_volume_after_teardown() {
 #[cfg(test)]
 mod tests {
     use core::mem::size_of;
+
+    /// A native image's main thread starts at its entry point, the PEB its stack argument above a
+    /// zero return address, two dwords below the stack's base, with RtlInitializeContext's
+    /// registers; a Win32 image's at kernel32's thunk, EAX its entry point, one dword below.
+    #[test]
+    fn a_native_main_thread_starts_at_its_entry_with_the_peb() {
+        let (start, words) = super::native_thread_start(0x0040_1000, super::PEB_PAGE);
+        assert_eq!(start.eip, 0x0040_1000, "the entry point itself, no thunk");
+        assert_eq!(start.esp, super::USER_STACK_TOP - 8);
+        assert_eq!(words, [0, 0x7FFD_F000], "the return address, then the PEB");
+        assert_eq!(
+            [start.eax, start.ebx, start.ecx, start.edx, start.esi, start.edi, start.ebp],
+            [0, 1, 2, 3, 4, 5, 0]
+        );
+        // The argument sits where a cdecl or stdcall entry finds its first: [esp+4].
+        assert_eq!(start.esp + 4, super::USER_INITIAL_ESP);
+    }
 
     /// A command line's program token names a root-relative path on the boot volume: a drive
     /// prefix and leading backslashes go, the rest is the path as given.

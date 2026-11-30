@@ -12,8 +12,12 @@ use rtl::image::{
 use super::{Reject, IMAGE_BASE_ALIGNMENT, MAX_IMAGE_SIZE, USER_SPACE_END};
 
 /// The identity contracts of the image whose NT headers are `nt`: a program must be a Windows
-/// GUI or console image with an entry point; a DLL may be either subsystem and may have no
-/// entry point (nothing to call at attach). A kernel module must be a native image or a DLL with
+/// GUI or console image, or a native one (smss.exe, csrss.exe, autochk.exe: ntdll's alone, which
+/// Windows 2000's kernel starts and maps as any other), with an entry point; a DLL may be any
+/// subsystem and may have no entry point (nothing to call at attach). Which programs a caller
+/// starts is the caller's rule, as on Windows 2000: kernel32's CreateProcess refuses a native
+/// image, the kernel's own start takes one. Other subsystems (OS/2, POSIX) have no server on F2K
+/// and stay refused. A kernel module must be a native image or a DLL with
 /// an entry point (DriverEntry). Either has sections, and a preferred base at which it fits in its
 /// space: below user space's end for a user image, below 4 GiB for a module (which the loader
 /// moves to the modules region).
@@ -40,7 +44,7 @@ pub(super) fn check_identity(nt: &ImageNtHeaders32, kernel_module: bool) -> Resu
         if !dll
             && !matches!(
                 optional.subsystem,
-                SUBSYSTEM_WINDOWS_GUI | SUBSYSTEM_WINDOWS_CUI
+                SUBSYSTEM_WINDOWS_GUI | SUBSYSTEM_WINDOWS_CUI | SUBSYSTEM_NATIVE
             )
         {
             return Err(Reject::WrongSubsystem);
@@ -116,9 +120,9 @@ mod tests {
 
     #[test]
     fn foreign_subsystems_reject() {
-        // Native (1) and OS/2 (5) are not programs this loader runs; the rejection maps to the
-        // bad-exe-format error the platform reports for them.
-        for subsystem in [1, 5] {
+        // Unknown (0), OS/2 (5), POSIX (7) and CE (9) are not programs this loader runs; the
+        // rejection maps to the bad-exe-format error the platform reports for them.
+        for subsystem in [0, 5, 7, 9] {
             let bad = patched(EXIT0, |b| w16(b, off_opt(b) + 68, subsystem));
             assert_eq!(
                 Image::parse(&bad),
@@ -126,6 +130,32 @@ mod tests {
                 "subsystem {subsystem}"
             );
         }
+    }
+
+    /// A native program (subsystem 1, ntdll's alone: smss.exe's kind) is a program the loader
+    /// maps, as Windows 2000's kernel maps smss.exe; it still needs its entry point.
+    #[test]
+    fn a_native_program_accepts() {
+        let native = patched(EXIT0, |b| w16(b, off_opt(b) + 68, 1));
+        let image = Image::parse_program(&native).expect("a native program parses");
+        assert_eq!(image.subsystem(), 1);
+        assert!(!image.is_dll());
+        let no_entry = patched(&native, |b| w32(b, off_opt(b) + 16, 0));
+        assert_eq!(Image::parse(&no_entry), Err(Reject::NoEntryPoint));
+    }
+
+    /// The identity rules for a kernel module are unchanged by a native program's acceptance: a
+    /// native image is a driver, a console one neither a driver nor a DLL.
+    #[test]
+    fn a_kernel_module_is_native_or_a_dll() {
+        let native = patched(EXIT0, |b| w16(b, off_opt(b) + 68, 1));
+        assert!(Image::parse_kernel_module(&native).is_ok());
+        assert_eq!(
+            Image::parse_kernel_module(EXIT0),
+            Err(Reject::NotADll),
+            "a console program is no kernel module"
+        );
+        assert!(Image::parse_kernel_module(&as_dll(EXIT0)).is_ok());
     }
 
     #[test]

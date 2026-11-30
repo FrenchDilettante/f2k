@@ -87,7 +87,8 @@ pub enum Reject {
     ImageBaseUnaligned,
     /// The image does not fit below the end of user space at its preferred base.
     ImageOutsideUserSpace,
-    /// A program that is not a console image.
+    /// A program for a subsystem F2K has no server for (neither a Windows GUI, console or native
+    /// image).
     WrongSubsystem,
     /// A program without an entry point (a DLL may have none).
     NoEntryPoint,
