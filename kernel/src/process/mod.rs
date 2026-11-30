@@ -75,6 +75,9 @@ pub mod exit;
 #[cfg(target_arch = "x86")]
 pub mod runner;
 
+/// The kernel's hand-off to the session manager, smss.exe (the kernel option `smss`).
+pub mod smss;
+
 /// The process pool and the current process.
 pub mod pool;
 

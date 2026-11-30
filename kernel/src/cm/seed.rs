@@ -5,7 +5,7 @@ use rtl::cstr::ascii_units;
 
 use super::records::Node;
 use super::registry::Registry;
-use super::storage::put_units;
+use super::storage::{put_units, SMALL_DATA};
 use super::values::{REG_DWORD, REG_SZ};
 use crate::status::*;
 
@@ -14,6 +14,16 @@ pub const PRIORITY_CONTROL: &str = "MACHINE\\SYSTEM\\CurrentControlSet\\Control\
 
 /// The priority separation's value (see `crate::process::foreground`).
 pub const PRIORITY_SEPARATION: &str = "Win32PrioritySeparation";
+
+/// The system's control key, below the root: where the kernel writes the system values at every
+/// boot ([`Registry::set_system_values`]).
+pub const CONTROL: &str = "MACHINE\\SYSTEM\\CurrentControlSet\\Control";
+
+/// The boot's options (the loader's, the kernel command line on F2K), a REG_SZ.
+pub const SYSTEM_START_OPTIONS: &str = "SystemStartOptions";
+
+/// The boot partition's ARC name, a REG_SZ.
+pub const SYSTEM_BOOT_DEVICE: &str = "SystemBootDevice";
 
 /// The current user's desktop settings, below the root (HKCU\Control Panel\Desktop).
 pub const DESKTOP: &str = "USER\\jeb\\Control Panel\\Desktop";
@@ -110,6 +120,31 @@ impl Registry {
         )
     }
 
+    /// Write the values Windows 2000's CmpSetSystemValues writes into [`CONTROL`] at every boot:
+    /// [`SYSTEM_START_OPTIONS`], the boot's options `options`, and [`SYSTEM_BOOT_DEVICE`], the boot
+    /// partition's ARC name `boot_device`, each a REG_SZ of the text (code page 1252) and its NUL.
+    pub fn set_system_values(
+        &mut self,
+        options: &[u8],
+        boot_device: &[u8],
+    ) -> Result<(), NtStatus> {
+        self.set_text(CONTROL, SYSTEM_START_OPTIONS, options)?;
+        self.set_text(CONTROL, SYSTEM_BOOT_DEVICE, boot_device)
+    }
+
+    /// Set the value `name` of the existing key `path` names below the root (both ASCII) to the
+    /// REG_SZ of `text` (code page 1252), widened straight into the value's data block (no copy of
+    /// it on the stack: the boot's options run to `boot::cmdline::MAX_LEN`).
+    fn set_text(&mut self, path: &str, name: &str, text: &[u8]) -> Result<(), NtStatus> {
+        let key = self.open(self.root(), &ascii_units::<128>(path)[..path.len()])?;
+        let length = 2 * (text.len() + 1);
+        if length > SMALL_DATA {
+            return Err(STATUS_INSUFFICIENT_RESOURCES);
+        }
+        let name = &ascii_units::<64>(name)[..name.len()];
+        self.place_value(key, name, REG_SZ, 0, |registry| registry.store_text(text))
+    }
+
     /// The REG_SZ value `name` of the key `path` names below the root (both ASCII), read as a
     /// decimal number, if it is one: its digits, up to its NUL or its end, nothing else.
     pub fn decimal(&self, path: &str, name: &str) -> Option<u32> {
@@ -189,6 +224,40 @@ mod tests {
         assert_eq!(
             r.set_decimal("USER\\jeb\\Missing", WAIT_TO_KILL_APP_TIMEOUT, 1),
             Err(STATUS_OBJECT_NAME_NOT_FOUND)
+        );
+    }
+
+    /// The system values: the boot's options and the boot device, REG_SZ text in UTF-16 with its
+    /// NUL, written again at each call (each boot's own).
+    #[test]
+    fn the_system_values_are_text() {
+        let r = registry();
+        let control = r.open(
+            r.root(),
+            &wide("machine\\system\\currentcontrolset\\control"),
+        );
+        let control = control.unwrap();
+        r.set_system_values(b"old -- x", b"multi(0)").unwrap();
+        r.set_system_values(b"smss -- \xe9", b"multi(0)disk(0)rdisk(0)partition(1)")
+            .unwrap();
+        let options = r.query_value(control, &wide("systemstartoptions")).unwrap();
+        assert_eq!(options.kind, REG_SZ);
+        assert_eq!(options.data, b"s\0m\0s\0s\0 \0-\0-\0 \0\xe9\0\0\0");
+        let device = r.query_value(control, &wide("SystemBootDevice")).unwrap();
+        assert_eq!(device.kind, REG_SZ);
+        let units: Vec<u16> = device
+            .data
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(
+            String::from_utf16(&units).unwrap(),
+            "multi(0)disk(0)rdisk(0)partition(1)\0"
+        );
+        let long = [b'a'; SMALL_DATA / 2];
+        assert_eq!(
+            r.set_system_values(&long, b""),
+            Err(STATUS_INSUFFICIENT_RESOURCES)
         );
     }
 

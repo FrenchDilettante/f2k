@@ -7,7 +7,8 @@ use super::ProcessName;
 use crate::mem::phys::PhysAddr;
 use crate::sync::spin::SpinLock;
 
-/// Who a process is: set when its record is taken, never changed after.
+/// Who a process is: set when its record is taken, never changed after (but for smss's parent,
+/// named once before it runs: `Process::adopt_by_system`).
 #[derive(Clone, Copy)]
 pub(super) struct Identity {
     /// The image's name, as its end reports it on COM1.

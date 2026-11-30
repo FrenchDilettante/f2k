@@ -75,6 +75,7 @@ stop_codes! {
     UNSUPPORTED_PROCESSOR = 0x5D, "This processor lacks a feature F2K needs.";
     PROCESS1_INITIALIZATION_FAILED = 0x6B, "The files every program starts from could not be loaded.";
     SESSION3_INITIALIZATION_FAILED = 0x6F, "The program the boot runs could not be started.";
+    SESSION5_INITIALIZATION_FAILED = 0x71, "The session manager ended.";
     INACCESSIBLE_BOOT_DEVICE = 0x7B, "The boot volume is missing or could not be mounted.";
     UNEXPECTED_KERNEL_MODE_TRAP = 0x7F, "The processor raised a trap the kernel does not expect.";
 }
@@ -455,6 +456,7 @@ mod tests {
             (UNSUPPORTED_PROCESSOR, 0x5D),
             (PROCESS1_INITIALIZATION_FAILED, 0x6B),
             (SESSION3_INITIALIZATION_FAILED, 0x6F),
+            (SESSION5_INITIALIZATION_FAILED, 0x71),
             (INACCESSIBLE_BOOT_DEVICE, 0x7B),
             (UNEXPECTED_KERNEL_MODE_TRAP, 0x7F),
         ];

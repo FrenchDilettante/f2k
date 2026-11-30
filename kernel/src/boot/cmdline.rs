@@ -15,7 +15,10 @@
 //! (`crate::session`; the latter seeds the registry's WaitToKillAppTimeout; their values through
 //! [`kernel_option_value`]), `subsys=<names>` picks the subsystems the boot starts beyond its
 //! base profile (`crate::boot::subsys`; all of them without it), and `sos` shows the boot's
-//! progress lines on the boot console, as Windows 2000's `/SOS` (`crate::bootcon::SOS`).
+//! progress lines on the boot console, as Windows 2000's `/SOS` (`crate::bootcon::SOS`), and
+//! `smss` starts the session manager, `\WINNT\system32\smss.exe`, as the boot's one user process
+//! instead of the programs (`crate::process::smss`). The whole kernel command line is also the
+//! registry's `SystemStartOptions`, written at every boot.
 //!
 //! The string is copied into the boot record first thing in the boot ([`super::handoff`]): it
 //! lives in loader memory the frame allocator is about to reclaim, inside the identity window that

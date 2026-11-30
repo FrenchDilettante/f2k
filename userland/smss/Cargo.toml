@@ -1,0 +1,14 @@
+[package]
+name = "smss"
+version = "0.1.0"
+edition = "2021"
+
+# The program: smss.exe, the session manager, a native image on the native runtime (the target
+# names its images .dll: the Makefile copies it to its name).
+[[bin]]
+name = "smss"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+native = { path = "../native" }

@@ -160,6 +160,20 @@ impl Process {
         self.identity.get().parent_id
     }
 
+    /// Name the System process the creator of this one, which the kernel loaded itself and which
+    /// has not run yet: Windows 2000's phase 1 creates smss with the System process as its parent
+    /// (`crate::process::smss`). The identity is copied out and written back whole under the
+    /// process lock, as every copy is: a walk reading it meanwhile sees the old one or the new one.
+    /// Nothing else ever writes a live process's identity, so no write comes between the two.
+    #[cfg(target_arch = "x86")]
+    pub fn adopt_by_system(&self) {
+        let identity = Identity {
+            parent_id: super::SYSTEM_PROCESS_ID,
+            ..self.identity.get()
+        };
+        self.identity.renew(identity);
+    }
+
     /// The boot's program the process runs as (its 1-based index); none for a child.
     pub fn leg(&self) -> Option<u32> {
         self.identity.get().leg

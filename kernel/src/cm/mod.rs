@@ -53,7 +53,9 @@
 //! `crate::process::foreground`); and the user's wait at a session's end,
 //! `\Registry\User\jeb\Control Panel\Desktop`'s `WaitToKillAppTimeout`, REG_SZ "20000" (Windows
 //! 2000's default, digits as Windows keeps it; see `crate::session` and its kernel option
-//! `session-wait`, with which a test boot seeds another wait). A hive's root (`\Registry`, its two
+//! `session-wait`, with which a test boot seeds another wait). At every boot the kernel adds the
+//! system values Windows 2000's CmpSetSystemValues writes under `Control`, `SystemStartOptions`
+//! and `SystemBootDevice` (see `crate::process::smss`). A hive's root (`\Registry`, its two
 //! roots, `SYSTEM`, the user's hive) cannot be deleted.
 
 mod kernel;

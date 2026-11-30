@@ -78,15 +78,29 @@ pub const ENVIRONMENT: [&[&[u8]]; 7] = [
     &[b"windir=", NT_SYSTEM_ROOT],
 ];
 
+/// The environment the session manager starts with (`crate::process::smss`), as Windows 2000's
+/// phase 1 builds it for smss.exe: the system directory as its Path and the system root, nothing
+/// else (smss sets the rest from the Session Manager key's `Environment`). In the block's order.
+pub const SESSION_MANAGER_ENVIRONMENT: [&[&[u8]]; 2] = [
+    &[b"Path=", NT_SYSTEM_ROOT, b"\\System32"],
+    &[b"SystemRoot=", NT_SYSTEM_ROOT],
+];
+
 /// The starting environment block's room in bytes: the variables, in UTF-16, fit it.
 pub const ENVIRONMENT_ROOM: usize = 0x400;
 
 /// The starting environment block ([`ENVIRONMENT`]) in UTF-16 into `out`: each entry
 /// NUL-terminated, a final NUL after the last; the bytes written.
 pub fn environment(out: &mut [u8; ENVIRONMENT_ROOM]) -> usize {
+    environment_of(&ENVIRONMENT, out)
+}
+
+/// The environment block of `entries` (each `NAME=value` as the parts that make it) in UTF-16
+/// into `out`, as [`environment`] writes the starting one; the bytes written.
+pub fn environment_of(entries: &[&[&[u8]]], out: &mut [u8; ENVIRONMENT_ROOM]) -> usize {
     let mut at = 0;
-    for entry in ENVIRONMENT {
-        for part in entry {
+    for entry in entries {
+        for part in *entry {
             at += widen(part, &mut out[at..]);
         }
         // The entry's terminator.
@@ -297,6 +311,17 @@ pub fn map(process: &crate::process::Process, command_line: &[u8], module: &[u8]
     let _ = write_user(ENVIRONMENT_BLOCK, &environment_block[..environment_bytes]);
 }
 
+/// Give `process`, which [`map`] made and which has not run yet, the environment `entries` in place
+/// of the starting one: the block's region rewritten from its start, the rest of the starting
+/// block's room zeroed. The process's address space must be the current one (attached).
+#[cfg(target_arch = "x86")]
+pub fn replace_environment(entries: &[&[&[u8]]]) {
+    let mut block = [0u8; ENVIRONMENT_ROOM];
+    environment_of(entries, &mut block);
+    // The region is mapped and writable (`map`): the write cannot fail.
+    let _ = crate::user::syscall::write_user(ENVIRONMENT_BLOCK, &block);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,6 +481,24 @@ mod tests {
             .collect();
         assert!(names.is_sorted(), "{names:?}");
         assert!(length <= (ENVIRONMENT_BLOCK_PAGES * 0x1000) as usize);
+    }
+
+    /// The session manager's environment: Path, the system directory, and SystemRoot, in the
+    /// block's order.
+    #[test]
+    fn the_session_managers_environment_is_path_and_the_system_root() {
+        let mut out = [0xFFu8; ENVIRONMENT_ROOM];
+        let length = environment_of(&SESSION_MANAGER_ENVIRONMENT, &mut out);
+        let units: Vec<u16> = out[..length]
+            .chunks_exact(2)
+            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+            .collect();
+        assert_eq!(rtl::env::block_length(&units), units.len());
+        let text = String::from_utf16(&units).unwrap();
+        assert_eq!(
+            text.split('\0').collect::<Vec<_>>(),
+            ["Path=C:\\WINNT\\System32", "SystemRoot=C:\\WINNT", "", ""]
+        );
     }
 
     /// Text widens through code page 1252.

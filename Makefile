@@ -129,8 +129,14 @@ SYSTEM_DLLS = $(BUILD_DIR)/userland/i686-f2k-pe/release/ntdll.dll \
 # tests/screens/drawdemo), which the disk carries in
 # the system directory beside the DLLs. The target names every image it links <name>.dll (the
 # DLLs are its binaries too), so `userland` copies each program to its .exe name beside it.
-SYSTEM_PROGRAMS = pwd ps shutdown fish drawdemo
+SYSTEM_PROGRAMS = pwd ps shutdown fish drawdemo smss
 SYSTEM_EXES = $(foreach program,$(SYSTEM_PROGRAMS),$(BUILD_DIR)/userland/i686-f2k-pe/release/$(program).exe)
+# The session manager, smss.exe (userland/smss, smss.md): always built, and on the disk unless
+# SMSS=0, which makes the minimal image without it. The kernel starts it only under its option
+# `smss` (kernel/src/process/smss.rs); a boot without that option never reads it, so the disk the
+# tests boot carries it at no cost.
+SMSS ?= 1
+DISK_SYSTEM_EXES = $(if $(filter 0,$(SMSS)),$(filter-out %/smss.exe,$(SYSTEM_EXES)),$(SYSTEM_EXES))
 # F2K's command interpreter (userland/cmd), built and copied to its .exe name as the programs are,
 # but kept off the disk the tests boot: it goes on its own disk (`cmd-disk`), a copy of that one
 # whose boot runs CMDLINE, the disk make run and make vbox-image boot.
@@ -172,7 +178,7 @@ help:
 	@echo "  all           - Build everything and create bootable disk"
 	@echo "  userland     - Build the system DLLs (ntdll.dll, which the kernel embeds, kernel32.dll,"
 	@echo "                 msvcrt.dll, advapi32.dll, user32.dll, gdi32.dll and shell32.dll) and F2K's"
-	@echo "                 own programs (pwd.exe, ps.exe, shutdown.exe, fish.exe, drawdemo.exe, cmd.exe,"
+	@echo "                 own programs (pwd.exe, ps.exe, shutdown.exe, fish.exe, drawdemo.exe, smss.exe, cmd.exe,"
 	@echo "                 keyshow.exe, fontshow.exe, dlgshow.exe, menushow.exe, scrollshow.exe,"
 	@echo "                 nestshow.exe, shapeshow.exe, mapshow.exe, textshow.exe, listboxshow.exe,"
 	@echo "                 comboboxshow.exe, clipshow.exe, mapshare.exe, flushkept.exe,"
@@ -211,6 +217,7 @@ help:
 	@echo "  TARGET=x86-f2k       - Rust target (default: x86-f2k)"
 	@echo "  DISK_IMG=...         - Disk image path"
 	@echo "  DEBUGPORT=1          - The kernel's debug port, COM1 (QEMU only): 1 (the default) or 0"
+	@echo "  SMSS=1               - smss.exe on the disk (1, the default); 0 leaves it out (the minimal image)"
 	@echo "  CMDLINE='...'        - What make run and make vbox-image boot into: the program's path"
 	@echo "                         on the volume and its arguments (default: F2K's cmd.exe)"
 	@echo "  KERNEL_PROFILE=release - Kernel cargo profile: release (the default), checked (release, checks on), or dev"
@@ -283,7 +290,7 @@ disk: kernel limine
 	# ntoskrnl.exe, sits there too, where Windows 2000 keeps its kernel; the boot itself never
 	# reads it (the boot loader carries the image it maps).
 	mmd -i $(DISK_IMG)@@1M ::/WINNT ::/WINNT/system32
-	mcopy -i $(DISK_IMG)@@1M $(SYSTEM_DLLS) $(SYSTEM_EXES) $(NTOSKRNL_EXE) ::/WINNT/system32/
+	mcopy -i $(DISK_IMG)@@1M $(SYSTEM_DLLS) $(DISK_SYSTEM_EXES) $(NTOSKRNL_EXE) ::/WINNT/system32/
 	# The sectioned corpus in \CORPUS, with the files fixture's data tree beside
 	# FILES.EXE and the two attributes git cannot carry (tests/kernel32/files/setup.bat
 	# sets them on the real machine).

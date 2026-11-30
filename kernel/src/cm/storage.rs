@@ -315,6 +315,18 @@ impl Registry {
         Ok(blob)
     }
 
+    /// `text` (code page 1252) widened to UTF-16 and NUL-terminated, a REG_SZ's data, into a fresh
+    /// block of a chunk's (see [`Registry::reserve`]).
+    pub(super) fn store_text(&mut self, text: &[u8]) -> Result<Blob, NtStatus> {
+        let mut blob = self.reserve(2 * (text.len() + 1))?;
+        let (pairs, _) = blob.fill().as_chunks_mut::<2>();
+        for (pair, &byte) in pairs.iter_mut().zip(text) {
+            pair.copy_from_slice(&rtl::cp1252::MB_TO_WC[usize::from(byte)].to_le_bytes());
+        }
+        pairs[text.len()] = [0, 0];
+        Ok(blob)
+    }
+
     /// Give a block back: to its chunk, or a large value's pages for [`Registry::take_released`].
     pub(super) fn free(&mut self, blob: Blob) {
         match (blob.home, blob.at) {

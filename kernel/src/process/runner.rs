@@ -50,6 +50,11 @@
 //! memory holds processes for at once stops at the first leg it has no room for: its start line,
 //! then `F2K: process not created (status 0xc000009a)` (STATUS_INSUFFICIENT_RESOURCES), and the
 //! boot halts, as on any leg that does not load (its file unread, its image rejected).
+//!
+//! With the kernel option `smss` the runner starts no leg: it starts the session manager instead
+//! ([`super::smss`]), the boot's one user process, which never ends (its end stops the machine).
+//! Every boot first writes the system values Windows 2000 writes at its start (SystemStartOptions,
+//! SystemBootDevice).
 
 use crate::level::{self, High, LevelCell};
 use crate::process::exit::{self, AtQuiescence, Identity, ProcessEnd, Suite};
@@ -77,10 +82,13 @@ fn with_suite<R>(step: impl FnOnce(&mut Suite) -> R) -> R {
     level::raised::<High, _>(|high| step(&mut SUITE.get(high)))
 }
 
-/// Run the boot's programs: record the allocator baseline, ready the first program's main thread
-/// (every program's, with the `concurrent` option), and enter the idle loop. Never returns.
+/// Run the boot's programs: write the system values, record the allocator baseline, ready the
+/// first program's main thread (every program's, with the `concurrent` option; smss's alone, with
+/// the `smss` option), and enter the idle loop. Never returns.
 pub fn run() -> ! {
-    let legs = programs().count() as u32;
+    super::smss::write_system_values();
+    let smss = super::smss::selected();
+    let legs = if smss { 0 } else { programs().count() as u32 };
     // The deferred audits' room, one of the boot's permanent allocations.
     let ledger = exit::ledger(legs);
     with_suite(|suite| suite.begin(legs, ledger));
@@ -109,7 +117,9 @@ pub fn run() -> ! {
     // interrupts only inside their halts.
     crate::pcr::pcr().mask_interrupts();
     use crate::boot::cmdline::{kernel_command_line, kernel_option};
-    if kernel_option(kernel_command_line(), b"concurrent") {
+    if smss {
+        super::smss::start();
+    } else if kernel_option(kernel_command_line(), b"concurrent") {
         start_every_leg(legs);
     } else {
         start_leg(1);

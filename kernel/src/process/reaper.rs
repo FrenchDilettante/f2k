@@ -16,6 +16,8 @@ pub fn reap() {
     let process = pool::ended().expect("reap with no ended process");
     let end = process.end().expect("an ended process recorded its end");
     let leg = process.leg();
+    // The session manager's end stops the machine (SESSION5), before its teardown.
+    super::smss::reaped(process, end);
     let quiescent = pool::quiescent_after(process);
     teardown(process, quiescent);
     runner::process_reaped(leg, end, quiescent);
