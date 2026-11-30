@@ -918,6 +918,15 @@ def test_masks_and_pending_blocks_apply_to_their_own_section():
     assert not [m for m in params["heap"].marks if m.name == "xfail"]
 
 
+def test_an_unstable_block_is_a_non_strict_expected_failure():
+    params = {p.id: p for p in f2kboot.blocks("memory", gate=True, unstable={"stack": "by chance"})}
+    xfails = [m for m in params["stack"].marks if m.name == "xfail"]
+    assert len(xfails) == 1 and xfails[0].kwargs["strict"] is False
+    assert not [m for m in params["heap"].marks if m.name == "xfail"]
+    with pytest.raises(ValueError, match="nosuch"):
+        f2kboot.blocks("memory", gate=True, unstable={"nosuch": "x"})
+
+
 def test_a_mask_or_pending_block_naming_no_section_is_refused():
     with pytest.raises(ValueError, match="nosuch"):
         f2kboot.blocks("memory", gate=True, masks={"nosuch": ("x *",)})

@@ -2099,6 +2099,7 @@ def blocks(
     *,
     gate: bool = False,
     pending: dict[str, str] | None = None,
+    unstable: dict[str, str] | None = None,
     skip: dict[str, str] | None = None,
     masks: dict[str, tuple[str, ...]] | None = None,
     pins: dict[str, list[str]] | None = None,
@@ -2114,6 +2115,9 @@ def blocks(
       fail).
     - `pending`: in a gated fixture, the sections still on the work list, each with what it waits
       for: those blocks run as expected failures.
+    - `unstable`: the sections whose block F2K matches only some of the time, each with why and
+      what would make it deterministic: a non-strict expected failure (it may pass or fail), a
+      stopgap until the cause is fixed, never a way to accept a wrong answer.
     - `skip`: the sections that must never run on F2K, each with why (a call the real machine
       refuses that F2K would carry out): those blocks are skipped, so their batch's boot leaves
       them out (tests/conftest.py, `batch_items`) and nothing compares them. A section both pending
@@ -2143,7 +2147,8 @@ def blocks(
         marks.append(pytest.mark.xfail(reason=f"{fixture} is not served yet", strict=True))
     captured = read_capture(fixture)
     sections = {block.section for block in captured}
-    for field_name, keyed in (("pending", pending or {}), ("skip", skip or {}), ("masks", masks or {}),
+    for field_name, keyed in (("pending", pending or {}), ("unstable", unstable or {}),
+                              ("skip", skip or {}), ("masks", masks or {}),
                               ("keys", keys or {}), ("separate", separate or [])):
         unknown = sorted(set(keyed) - sections)
         if unknown:
@@ -2177,6 +2182,8 @@ def blocks(
             block_marks = [pytest.mark.corpus, pytest.mark.skip(reason=f"never run on F2K: {skip[block.section]}")]
         elif gate and pending and block.section in pending:
             block_marks = marks + [pytest.mark.xfail(reason=pending[block.section], strict=True)]
+        elif unstable and block.section in unstable:
+            block_marks = marks + [pytest.mark.xfail(reason=f"unstable: {unstable[block.section]}", strict=False)]
         captured_block = Captured(fixture, block, patterns.get(block.section, ()), timeout)
         params.append(pytest.param(captured_block, id=case_id, marks=block_marks))
     return params
@@ -2518,6 +2525,7 @@ def corpus_params(fixture: str) -> list:
         fixture,
         gate=declared.get("gate", False),
         pending=declared.get("pending"),
+        unstable=declared.get("unstable"),
         skip=declared.get("skip"),
         masks={section: tuple(lines) for section, lines in declared.get("masks", {}).items()},
         pins=declared.get("pins"),
