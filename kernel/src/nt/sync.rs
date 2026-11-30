@@ -1,8 +1,8 @@
-//! The synchronization services: events, mutants, semaphores and timers, named in
-//! `\BaseNamedObjects` or not; the waits on any waitable object; the delays and the yield; handle
+//! The synchronization services: events, mutants, semaphores and timers, named in the object
+//! namespace or not; the waits on any waitable object; the delays and the yield; handle
 //! duplication; and user APCs. kernel32's waits, sleeps and object calls are Win32 code over these,
 //! as on Windows 2000. The named objects' create and open are shared with the sections
-//! (NtCreateSection, NtOpenSection).
+//! (NtCreateSection, NtOpenSection) and the object directories (`super::directory`).
 //!
 //! The answers are Windows 2000's statuses: a wait returns STATUS_WAIT_0 + n,
 //! STATUS_ABANDONED_WAIT_0 + n, STATUS_TIMEOUT, STATUS_USER_APC or STATUS_ALERTED; a create that
@@ -10,9 +10,10 @@
 //! its low byte, as the platform reads it. A timeout is a LARGE_INTEGER: negative a relative
 //! interval in 100 ns units, positive an absolute system time, none (a null pointer) forever.
 
+use rtl::nt::OBJ_PERMANENT;
 use rtl::pod::Pod;
 
-use super::attributes::{self, Name, ObjectName, Resolved, OBJ_OPENIF};
+use super::attributes::{self, Name, OBJ_OPENIF};
 use super::call::{calling_process, Handle, NtCall, NtResult, UserAddr, UserPtr};
 use super::signal::{self as rules, Bound, Signal};
 use crate::level::{At, Dispatch, Passive};
@@ -23,7 +24,7 @@ use crate::ob::access::{
     SYNCHRONIZE,
     TIMER_MODIFY_STATE,
 };
-use crate::ob::{self, ObjectId, ObjectType};
+use crate::ob::{self, ObjectId, ObjectType, Parsed};
 use crate::sched::dispatcher::Dispatcher;
 use crate::sched::event::EVENT_WAKE_INCREMENT;
 use crate::sched::wait::{self, WaitMode, WaitReason, WaitableId, MAXIMUM_WAIT_OBJECTS};
@@ -33,54 +34,77 @@ use crate::sync::ShortGuard;
 
 // --- Naming --------------------------------------------------------------------------------------
 
-/// What an OBJECT_ATTRIBUTES asks of a create or an open: the name in `\BaseNamedObjects` (none
-/// for an unnamed object), whether it names the directory itself, whether the name compares
-/// case-insensitively (OBJ_CASE_INSENSITIVE), and the handle's inheritance and OBJ_OPENIF.
-struct Request {
-    name: Option<ObjectName>,
-    directory: bool,
+/// What an OBJECT_ATTRIBUTES asks of a create or an open: the path (empty for an unnamed object),
+/// the directory a RootDirectory handle names (referenced for the call; none for an absolute path),
+/// whether the last component compares case-insensitively (OBJ_CASE_INSENSITIVE, or a directory's
+/// create or open: its type is a case-insensitive one), the handle's inheritance, OBJ_OPENIF and
+/// OBJ_PERMANENT.
+pub(super) struct Request<'n> {
+    path: &'n [u16],
+    root: Option<ob::ObRef>,
     case_insensitive: bool,
     inherit: bool,
     open_if: bool,
+    permanent: bool,
 }
 
-/// Read the request at `attributes` (none: an unnamed object, a handle not inherited).
-fn request(attributes: UserAddr) -> Result<Request, NtStatus> {
+/// Read the request at `attributes` for an object of `kind`, its name into `name` (no
+/// attributes: an unnamed object, a handle not inherited). A RootDirectory handle is read only for
+/// a name: one naming no object directory is STATUS_OBJECT_TYPE_MISMATCH (see
+/// [`attributes::root_directory`]).
+pub(super) fn request<'n>(
+    attributes: UserAddr,
+    name: &'n mut Name,
+    kind: ObjectType,
+) -> Result<Request<'n>, NtStatus> {
     let mut request = Request {
-        name: None,
-        directory: false,
-        case_insensitive: false,
+        path: &[],
+        root: None,
+        case_insensitive: kind == ObjectType::Directory,
         inherit: false,
         open_if: false,
+        permanent: false,
     };
     if attributes.is_null() {
         return Ok(request);
     }
-    let mut name = Name::new();
-    let read = attributes::read(attributes, &mut name)?;
+    let read = attributes::read(attributes, name)?;
     request.inherit = read.inherit();
-    request.case_insensitive = read.case_insensitive();
+    request.case_insensitive |= read.case_insensitive();
     request.open_if = read.attributes & OBJ_OPENIF != 0;
-    let units = read.units();
-    if units.is_empty() {
-        return Ok(request);
-    }
-    let root_is_directory = attributes::root_is_directory(read.root)?;
-    match attributes::resolve(units, read.root, root_is_directory)? {
-        Resolved::Directory => request.directory = true,
-        Resolved::Named { start } => request.name = Some(attributes::object_name(&units[start..])?),
+    request.permanent = read.attributes & OBJ_PERMANENT != 0;
+    request.path = read.units();
+    if !request.path.is_empty() {
+        request.root = attributes::root_directory(read.root)?;
     }
     Ok(request)
 }
 
 /// The new handle into the caller's slot, with the call's status; a slot that faults takes the
 /// handle back (STATUS_ACCESS_VIOLATION).
-fn deliver(slot: UserPtr<u32>, handle: u32, status: NtStatus) -> NtResult {
+pub(super) fn deliver(slot: UserPtr<u32>, handle: u32, status: NtStatus) -> NtResult {
     if slot.write(handle).is_err() {
         calling_process().close_handle(handle);
         return Err(STATUS_ACCESS_VIOLATION);
     }
     Ok(status)
+}
+
+/// OBJ_PERMANENT's check (ObInsertObject's): a user-mode caller's token must have
+/// SeCreatePermanentPrivilege enabled (SeSinglePrivilegeCheck), else STATUS_PRIVILEGE_NOT_HELD.
+fn permanent_allowed() -> Result<(), NtStatus> {
+    if ob::security::caller_mode() == crate::sec::CallerMode::Kernel {
+        return Ok(());
+    }
+    let token = ob::reference_process_token(calling_process().object())
+        .ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
+    let enabled = ob::locked(|directory| {
+        directory
+            .token(token.id())
+            .is_some_and(|body| body.enabled(crate::se::SE_CREATE_PERMANENT_PRIVILEGE))
+    });
+    drop(token);
+    enabled.then_some(()).ok_or(STATUS_PRIVILEGE_NOT_HELD)
 }
 
 /// What a create's one hold of the directory found: the object its name binds (referenced), or the
@@ -92,14 +116,25 @@ enum Made {
     Unnamed(ObjectId),
 }
 
-/// The create every named kind shares (NtCreateSection; NtCreateEvent, NtCreateMutant,
-/// NtCreateSemaphore and NtCreateTimer as they come): a name that binds a live object opens it
-/// under OBJ_OPENIF when the kinds agree (STATUS_OBJECT_NAME_EXISTS; the creation's other arguments
-/// ignored) and is STATUS_OBJECT_TYPE_MISMATCH when they do not; without OBJ_OPENIF any bound name
-/// is STATUS_OBJECT_NAME_COLLISION. Otherwise `make` creates the object, with the directory held:
-/// the name's look-up, the creation and the name's binding are one step, which no other create of
-/// the name comes between. The object is then published: its handle (with `access`) inserted, and
-/// its creator's reference dropped.
+/// What a name binds, as the create and open rules for a `wanted` kind take it: a directory is
+/// [`Bound::Directory`] to every other kind's create or open.
+fn bound(found: ObjectType, wanted: ObjectType) -> Bound {
+    match found {
+        ObjectType::Directory if wanted != ObjectType::Directory => Bound::Directory,
+        found => Bound::Object(found),
+    }
+}
+
+/// The create every named kind shares (NtCreateEvent, NtCreateMutant, NtCreateSemaphore,
+/// NtCreateTimer, NtCreateSection, NtCreateDirectoryObject): the path resolves in the namespace
+/// (see [`ob::Directory::parse`]); a name that binds a live object opens it under OBJ_OPENIF when
+/// the kinds agree (STATUS_OBJECT_NAME_EXISTS; the creation's other arguments ignored) and is
+/// STATUS_OBJECT_TYPE_MISMATCH when they do not; without OBJ_OPENIF any bound name is
+/// STATUS_OBJECT_NAME_COLLISION. Otherwise `make` creates the object, with the directory held, and
+/// it is named in the directory its path's last component is in: the walk, the creation and the
+/// name's binding are one step, which no other create of the name comes between. OBJ_PERMANENT
+/// needs SeCreatePermanentPrivilege and makes the new object permanent. The object is then
+/// published: its handle (with `access`) inserted, and its creator's reference dropped.
 pub(super) fn create(
     passive: &mut At<Passive>,
     slot: UserPtr<u32>,
@@ -108,34 +143,43 @@ pub(super) fn create(
     kind: ObjectType,
     make: impl FnOnce(&mut ShortGuard<'_, ob::Directory>) -> Option<ObjectId>,
 ) -> NtResult {
-    let request = request(attributes)?;
+    let mut name = Name::new();
+    let request = request(attributes, &mut name, kind)?;
     slot.addr().probe(4)?;
     let process = calling_process();
     // A full table refuses before an object is made.
     if process.handles_full() {
         return Err(STATUS_INSUFFICIENT_RESOURCES);
     }
-    if request.directory {
-        // Always refused: the directory is no kind a create makes.
-        rules::create_over(Bound::Directory, kind, request.open_if)?;
+    if request.permanent {
+        permanent_allowed()?;
     }
-    let name = request.name.as_deref();
+    let root = request.root.as_ref().map(ob::ObRef::id);
     let made = {
         let mut directory = ob::lock(passive);
-        match name.and_then(|name| directory.lookup_name(name, request.case_insensitive)) {
-            Some(existing) => {
-                rules::create_over(Bound::Object(existing.kind), kind, request.open_if)?;
+        let parsed = match request.path {
+            [] => None,
+            path => Some(directory.parse(root, path, request.case_insensitive)?),
+        };
+        let made = match parsed {
+            Some(Parsed::Found(existing)) => {
+                rules::create_over(bound(existing.kind, kind), kind, request.open_if)?;
                 directory.reference(existing);
                 Made::Existing(existing)
             }
-            None => {
+            Some(Parsed::Missing { parent, start }) => {
                 let id = make(&mut directory).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
-                match name.map(|name| directory.bind_name(name, id)) {
-                    Some(Err(_)) => Made::Unnamed(id),
-                    Some(Ok(())) | None => Made::Created(id),
+                match directory.bind_in(parent, &request.path[start..], id) {
+                    Err(_) => Made::Unnamed(id),
+                    Ok(()) => Made::Created(id),
                 }
             }
+            None => Made::Created(make(&mut directory).ok_or(STATUS_INSUFFICIENT_RESOURCES)?),
+        };
+        if let (Made::Created(id), true) = (&made, request.permanent) {
+            directory.make_permanent(*id);
         }
+        made
     };
     // The handle holds the object from here on: the look-up's or the creator's reference goes (a
     // refused handle takes a fresh object back with it).
@@ -152,12 +196,13 @@ pub(super) fn create(
     deliver(slot, handle.get(), status)
 }
 
-/// The open every named kind shares (NtOpenSection; NtOpenEvent, NtOpenMutant, NtOpenSemaphore
-/// and NtOpenTimer as they come): a new handle to the live object the name binds, granted the
-/// access asked for (mapped: [`ob::ObjectType::granted`]). STATUS_OBJECT_NAME_NOT_FOUND when it
-/// binds none, STATUS_OBJECT_TYPE_MISMATCH when it binds another kind (the directory included),
-/// and STATUS_ACCESS_DENIED for an open asking no access at all: Windows 2000's access check grants
-/// an empty request nothing (OpenThread(0)'s capture shows it for a thread's open).
+/// The open every named kind shares (NtOpenEvent, NtOpenMutant, NtOpenSemaphore, NtOpenTimer,
+/// NtOpenSection, NtOpenDirectoryObject): a new handle to the live object the path names (see
+/// [`ob::Directory::parse`]), granted the access asked for (mapped: [`ob::ObjectType::granted`]).
+/// STATUS_OBJECT_NAME_INVALID without a name, STATUS_OBJECT_NAME_NOT_FOUND when the last component
+/// binds nothing, STATUS_OBJECT_TYPE_MISMATCH when it binds another kind, and
+/// STATUS_ACCESS_DENIED for an open asking no access at all: Windows 2000's access check grants an
+/// empty request nothing (OpenThread(0)'s capture shows it for a thread's open).
 pub(super) fn open(
     slot: UserPtr<u32>,
     access: u32,
@@ -167,17 +212,16 @@ pub(super) fn open(
     if attributes.is_null() {
         return Err(STATUS_INVALID_PARAMETER);
     }
-    let request = request(attributes)?;
+    let mut name = Name::new();
+    let request = request(attributes, &mut name, kind)?;
     slot.addr().probe(4)?;
-    if request.directory {
-        // Always refused: the directory is no kind an object's open asks.
-        rules::open_of(Bound::Directory, kind, access)?;
+    if request.path.is_empty() {
+        return Err(STATUS_OBJECT_NAME_INVALID);
     }
-    let name = request.name.ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let root = request.root.as_ref().map(ob::ObRef::id);
     // Referenced as it is found: the object cannot go before its handle holds it.
-    let existing = ob::reference_by_name(&name, request.case_insensitive)
-        .ok_or(STATUS_OBJECT_NAME_NOT_FOUND)?;
-    rules::open_of(Bound::Object(existing.id().kind), kind, access)?;
+    let existing = ob::reference_by_path(root, request.path, request.case_insensitive)?;
+    rules::open_of(bound(existing.id().kind, kind), kind, access)?;
     let handle = ob::open(calling_process(), existing.id(), access, request.inherit)
         .ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
     deliver(slot, handle.get(), STATUS_SUCCESS)
@@ -224,38 +268,6 @@ pub(super) fn object_granting(
         return Err(STATUS_ACCESS_DENIED);
     }
     ob::reference(id).ok_or(STATUS_INVALID_HANDLE)
-}
-
-/// NtOpenDirectoryObject: `\BaseNamedObjects`, the one directory there is (made at its first open,
-/// permanent). Any other name is STATUS_OBJECT_NAME_NOT_FOUND, an object's
-/// STATUS_OBJECT_TYPE_MISMATCH.
-pub fn open_directory_object(
-    call: &mut NtCall,
-    slot: UserPtr<u32>,
-    access: u32,
-    attributes: UserAddr,
-) -> NtResult {
-    if attributes.is_null() {
-        return Err(STATUS_INVALID_PARAMETER);
-    }
-    let request = request(attributes)?;
-    slot.addr().probe(4)?;
-    if !request.directory {
-        let name = request.name.ok_or(STATUS_OBJECT_NAME_INVALID)?;
-        return Err(
-            match ob::lock(call.passive()).lookup_name(&name, request.case_insensitive) {
-                Some(_) => STATUS_OBJECT_TYPE_MISMATCH,
-                None => STATUS_OBJECT_NAME_NOT_FOUND,
-            },
-        );
-    }
-    // The directory is permanent: no reference is needed to keep it for the handle's insert.
-    let id = ob::lock(call.passive())
-        .named_objects()
-        .ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
-    let handle = ob::open(calling_process(), id, access, request.inherit)
-        .ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
-    deliver(slot, handle.get(), STATUS_SUCCESS)
 }
 
 // --- Events --------------------------------------------------------------------------------------

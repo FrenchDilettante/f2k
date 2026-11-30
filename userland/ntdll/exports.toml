@@ -511,10 +511,10 @@ note = "SeLoadDriverPrivilege required; an unload while a device of the driver i
 name = "NtOpenDirectoryObject"
 group = "nt"
 args = ["ptr<u32> DirectoryHandle", "u32 DesiredAccess", "ptr ObjectAttributes"]
-impl = { syscall = "crate::nt::sync::open_directory_object" }
+impl = { syscall = "crate::nt::directory::open_directory_object" }
 ordinal = 160
 zw_ordinal = 805
-note = "\\BaseNamedObjects alone, the one directory (kernel32's named objects are made in it)"
+note = "any directory of the object namespace, from the root or a RootDirectory handle"
 
 [[export]]
 name = "NtCreateEvent"
@@ -1944,7 +1944,12 @@ ordinal = 88
 
 [[export]]
 name = "NtCreateDirectoryObject"
+group = "nt"
+args = ["ptr<u32> DirectoryHandle", "u32 DesiredAccess", "ptr ObjectAttributes"]
+impl = { syscall = "crate::nt::directory::create_directory_object" }
 ordinal = 89
+zw_ordinal = 735
+note = "a directory anywhere in the object namespace; OBJ_PERMANENT needs SeCreatePermanentPrivilege"
 
 [[export]]
 name = "NtCreateEventPair"
@@ -2096,7 +2101,11 @@ ordinal = 151
 
 [[export]]
 name = "NtMakeTemporaryObject"
+group = "nt"
+args = ["handle Handle"]
+impl = { syscall = "crate::nt::directory::make_temporary_object" }
 ordinal = 152
+zw_ordinal = 797
 
 [[export]]
 name = "NtMapUserPhysicalPages"
@@ -2196,7 +2205,11 @@ ordinal = 186
 
 [[export]]
 name = "NtQueryDirectoryObject"
+group = "nt"
+args = ["handle DirectoryHandle", "ptr Buffer", "u32 Length", "boolean ReturnSingleEntry", "boolean RestartScan", "ptr<u32> Context", "ptr<u32> ReturnLength"]
+impl = { syscall = "crate::nt::directory::query_directory_object" }
 ordinal = 188
+zw_ordinal = 833
 
 [[export]]
 name = "NtQueryEaFile"
@@ -4107,10 +4120,6 @@ name = "ZwCreateChannel"
 ordinal = 734
 
 [[export]]
-name = "ZwCreateDirectoryObject"
-ordinal = 735
-
-[[export]]
 name = "ZwCreateEventPair"
 ordinal = 737
 
@@ -4231,10 +4240,6 @@ name = "ZwLockVirtualMemory"
 ordinal = 796
 
 [[export]]
-name = "ZwMakeTemporaryObject"
-ordinal = 797
-
-[[export]]
 name = "ZwMapUserPhysicalPages"
 ordinal = 798
 
@@ -4289,10 +4294,6 @@ ordinal = 830
 [[export]]
 name = "ZwQueryDefaultUILanguage"
 ordinal = 831
-
-[[export]]
-name = "ZwQueryDirectoryObject"
-ordinal = 833
 
 [[export]]
 name = "ZwQueryEaFile"

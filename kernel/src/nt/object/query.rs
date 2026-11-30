@@ -44,19 +44,15 @@ pub fn basic_information(entry: Entry, (pointers, handles): (u32, u32)) -> Objec
     }
 }
 
-/// The longest object name ObjectNameInformation answers, in units: a pipe's, or a named object's,
-/// with its prefix.
-const NAME_UNITS: usize = 32
-    + if crate::fs::pipes::MAX_PIPE_NAME > crate::ob::MAX_NAME {
-        crate::fs::pipes::MAX_PIPE_NAME
-    } else {
-        crate::ob::MAX_NAME
-    };
+/// The longest object name ObjectNameInformation answers, in units: a pipe's with its prefix, or
+/// a named object's full name (`\BaseNamedObjects\` and a longest name, with room for a few
+/// directories more).
+const NAME_UNITS: usize = 512;
+const _: () = assert!(NAME_UNITS >= 32 + crate::fs::pipes::MAX_PIPE_NAME);
+const _: () = assert!(NAME_UNITS >= 32 + crate::ob::MAX_NAME);
 
-/// The prefixes an object's name takes: the named-pipe file system's device, the named objects'
-/// directory.
+/// The prefix a pipe's name takes: the named-pipe file system's device.
 const NAMED_PIPE_PREFIX: &[u8] = b"\\Device\\NamedPipe\\";
-const NAMED_OBJECTS_PREFIX: &[u8] = b"\\BaseNamedObjects\\";
 
 /// `prefix` (ASCII) then `name` (UTF-16 units, as the namespace keeps names) into `out`: the units
 /// written.
@@ -124,6 +120,7 @@ pub fn type_name(kind: ObjectType) -> &'static str {
         ObjectType::Font => "Font",
         ObjectType::Region => "Region",
         ObjectType::Token => "Token",
+        ObjectType::Type => "Type",
     }
 }
 
@@ -297,11 +294,12 @@ fn query_basic(
 /// ObjectNameInformation of the handle's object: an OBJECT_NAME_INFORMATION (a UNICODE_STRING)
 /// with the name's units after it, terminated (the capture: the characters follow the structure,
 /// MaximumLength is Length + 2, and ReturnLength the whole). A pipe's end is named under
-/// `\Device\NamedPipe\`, a named object under `\BaseNamedObjects\`; an object without a name
-/// answers the empty string. A buffer too short for the answer is STATUS_INFO_LENGTH_MISMATCH,
-/// the size it needs written to ReturnLength. A disk file's name, and the directories', window
-/// stations', desktops' and keys', are not served yet (STATUS_NOT_IMPLEMENTED), nor a
-/// pseudo-handle's.
+/// `\Device\NamedPipe\`, a named object (a directory, a type) by its full name from the root
+/// (`\BaseNamedObjects\<name>`, `\` for the root: [`crate::ob::Directory::full_name`]); an
+/// object without a name answers the empty string. A buffer too short for the answer is
+/// STATUS_INFO_LENGTH_MISMATCH, the size it needs written to ReturnLength. A disk file's name,
+/// and the window stations', desktops' and keys', are not served yet (STATUS_NOT_IMPLEMENTED),
+/// nor a pseudo-handle's; a full name past the room for one is STATUS_NAME_TOO_LONG.
 fn query_name(
     call: &mut NtCall,
     handle: Handle,
@@ -406,8 +404,7 @@ fn counts_of(entry: Entry) -> Result<(u32, u32), NtStatus> {
 fn object_name(entry: Entry, out: &mut [u16]) -> Result<usize, NtStatus> {
     let id = entry.object_id().ok_or(STATUS_INVALID_HANDLE)?;
     match id.kind {
-        ObjectType::Directory
-        | ObjectType::WindowStation
+        ObjectType::WindowStation
         | ObjectType::Desktop
         | ObjectType::Key
         | ObjectType::Dc
@@ -431,14 +428,12 @@ fn object_name(entry: Entry, out: &mut [u16]) -> Result<usize, NtStatus> {
             }
         }
         #[cfg(target_arch = "x86")]
-        _ => Ok(crate::ob::locked(|directory| {
-            directory
-                .name_of(id)
-                .map_or(0, |name| name_units(NAMED_OBJECTS_PREFIX, name, out))
-        })),
+        _ => {
+            crate::ob::locked(|directory| directory.full_name(id, out)).ok_or(STATUS_NAME_TOO_LONG)
+        }
         #[cfg(not(target_arch = "x86"))]
         _ => {
-            let _ = (out, NAMED_OBJECTS_PREFIX);
+            let _ = out;
             Err(STATUS_INVALID_HANDLE)
         }
     }
@@ -616,12 +611,12 @@ mod tests {
             std::string::String::from_utf16_lossy(&out[..count]),
             "\\Device\\NamedPipe\\x"
         );
-        // A named object's name comes back as the units it was made with, a lone surrogate too.
+        // A name comes back as the units it was made with, a lone surrogate too.
         let name = [0x4E8B, 0x4EF6, 0xD800];
-        let count = name_units(NAMED_OBJECTS_PREFIX, &name, &mut out);
+        let count = name_units(b"\\x\\", &name, &mut out);
         assert_eq!(
             &out[..count - 3],
-            &"\\BaseNamedObjects\\".encode_utf16().collect::<Vec<_>>()[..]
+            &"\\x\\".encode_utf16().collect::<Vec<_>>()[..]
         );
         assert_eq!(&out[count - 3..count], &name[..]);
     }

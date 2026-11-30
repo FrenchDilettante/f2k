@@ -1,5 +1,4 @@
-//! Rundown: a thread's timers, a process's end, the sweep at quiescence, and the permanent
-//! named objects' directory.
+//! Rundown: a thread's timers, a process's end, and the sweep at quiescence.
 
 use super::*;
 use crate::sched::thread::ThreadId;
@@ -47,7 +46,9 @@ impl Directory {
     /// process held went with its end, so every object (and image segment) still live is a leak.
     /// Each step deletes one, objects first, then a segment no object took with it; none once
     /// nothing is left. Not swept: process objects (the reaped process's own reference takes its
-    /// object at its teardown's end) and the permanent directory, window station and desktop. The
+    /// object at its teardown's end), the permanent objects (the namespace's directories and
+    /// types), and the window station and desktop; a directory goes after the objects named in
+    /// it. The
     /// caller finishes what each step leaves (a leaked section's or segment's frames) before the
     /// next, then ends the sweep ([`Directory::sweep_end`]).
     pub fn sweep_next(&mut self) -> Option<Leak> {
@@ -67,6 +68,7 @@ impl Directory {
             ObjectType::Font,
             ObjectType::Region,
             ObjectType::Token,
+            ObjectType::Directory,
         ] {
             // A cached image's file object is the cache's, not a leak (see
             // `image_cache_settled`).
@@ -102,8 +104,8 @@ impl Directory {
         })
     }
 
-    /// The sweep's end: every thread record starts over, and every wait's references and every
-    /// name are freed.
+    /// The sweep's end: every thread record starts over, and every wait's references are freed
+    /// (the names went with their objects; the permanent objects' stay).
     ///
     /// Only the records a thread object was handed since the last sweep's end are renewed: the
     /// others have had no thread since that renewal (or the boot's empty pool), so they are as it
@@ -123,21 +125,6 @@ impl Directory {
                 }
             }
         });
-        self.names.drain(|_, _| ());
-    }
-
-    /// `\BaseNamedObjects`, the named objects' directory: made at its first open and permanent
-    /// (its creator's reference is never dropped, so no process's end deletes it).
-    pub fn named_objects(&mut self) -> Option<ObjectId> {
-        if let Some((id, _)) = self.directories.iter().next() {
-            return Some(object_id(ObjectType::Directory, id));
-        }
-        allocate_record(
-            &mut self.directories,
-            ObjectType::Directory,
-            security::default_sd(ObjectType::Directory),
-        )
-        .map(|(id, _)| id)
     }
 }
 

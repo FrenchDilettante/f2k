@@ -16,7 +16,9 @@ pub enum ObjectType {
     Section,
     /// A file object: one open of a file or directory (see [`crate::fs::file`]).
     File,
-    /// An object directory: `\BaseNamedObjects`, the one there is (permanent).
+    /// An object directory: a node of the object namespace (see [`crate::ob::namespace`]): the
+    /// root `\`, `\ObjectTypes`, `\BaseNamedObjects` (the kernel's, permanent), or one a program
+    /// made (NtCreateDirectoryObject).
     Directory,
     /// A window station: win32k's, WinSta0 the one there is (permanent: made at boot; see
     /// [`crate::win32k`]).
@@ -41,6 +43,9 @@ pub enum ObjectType {
     Region,
     /// A token: a process's, made at its first open (see [`crate::se`]).
     Token,
+    /// An object type object: one per kind the object manager names, each in `\ObjectTypes`
+    /// (permanent: made with the namespace).
+    Type,
 }
 
 /// An object's identity: its kind, its record in that kind's pool, and the record's generation.
@@ -77,7 +82,8 @@ impl ObjectId {
             | ObjectType::Bitmap
             | ObjectType::Font
             | ObjectType::Region
-            | ObjectType::Token => None,
+            | ObjectType::Token
+            | ObjectType::Type => None,
         }
     }
 

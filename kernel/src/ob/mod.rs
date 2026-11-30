@@ -19,12 +19,14 @@
 //! count is the handles alone. The last handle's close drops the object's name (NT's temporary
 //! objects); the last reference deletes the object (an owned mutex leaves its owner's list) and
 //! frees its record. Nothing scans handle tables to decide whether an object lives.
-//! `\BaseNamedObjects` is a directory object, permanent: made at its first open, never deleted.
+//! A permanent object (the namespace's own directories and type objects, or one made with
+//! OBJ_PERMANENT) keeps its name past its last handle, its name's reference keeping it.
 //!
-//! Names live in one namespace for all kinds (the `\BaseNamedObjects` directory): a name binds one
-//! live object, compares exactly (Win32 object names are case-sensitive; a caller's
-//! OBJ_CASE_INSENSITIVE folds the comparison), and goes with the bound object's last handle. A
-//! name is kept as the UTF-16 units its creator's UNICODE_STRING gave, whatever they are.
+//! Names live in one tree of object directories from the root `\` ([`namespace`]): a name binds
+//! one live object in one directory, compares exactly (Win32 object names are case-sensitive; a
+//! caller's OBJ_CASE_INSENSITIVE folds the comparison), holds its directory, and goes with the
+//! bound object's last handle. A name is kept as the UTF-16 units its creator's UNICODE_STRING
+//! gave, whatever they are.
 //!
 //! # The directory's lock
 //!
@@ -63,6 +65,7 @@ mod directory;
 mod followup;
 pub mod grant;
 mod names;
+pub mod namespace;
 mod records;
 mod references;
 mod rundown;
@@ -88,6 +91,8 @@ use self::descriptors::*;
 pub use self::directory::*;
 pub use self::followup::*;
 pub use self::names::*;
+use self::namespace::Namespace;
+pub use self::namespace::{Parsed, TypeObject};
 pub use self::records::*;
 #[cfg(target_arch = "x86")]
 pub use self::target::*;

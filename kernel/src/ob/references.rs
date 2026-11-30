@@ -62,15 +62,16 @@ impl Directory {
         self.header(id).is_some_and(Counts::open_handle)
     }
 
-    /// A handle to `id` was closed: the last handle drops the object's name and cleans up a file
-    /// object, and the handle's reference goes with it (the last reference deletes the object).
+    /// A handle to `id` was closed: the last handle drops the object's name (a permanent object's
+    /// stays) and cleans up a file object, and the handle's reference goes with it (the last
+    /// reference deletes the object).
     /// Returns what the caller must finish, in order.
     pub fn handle_closed(&mut self, id: ObjectId) -> Followups {
         let mut followups = Followups::none();
         let Some(counts) = self.header(id) else {
             return followups;
         };
-        if counts.close_handle() {
+        if counts.close_handle() && !counts.permanent() {
             self.forget_name(id);
             if let Some(file) = self.file(id) {
                 followups.push(Some(Followup::FileCleanup {
@@ -164,9 +165,14 @@ impl Directory {
                 }
                 None
             }
+            ObjectType::Directory => {
+                // Only the sweep deletes a directory with names in it (each name holds it).
+                self.empty_directory(id);
+                None
+            }
             ObjectType::Event
             | ObjectType::Semaphore
-            | ObjectType::Directory
+            | ObjectType::Type
             | ObjectType::WindowStation
             | ObjectType::Desktop
             | ObjectType::Key

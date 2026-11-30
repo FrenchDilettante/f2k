@@ -173,7 +173,3 @@ impl DesktopObject {
         DesktopObject { name: "", flags: 0 }
     }
 }
-
-/// The named objects' directory's body: none (`\BaseNamedObjects` is the one there is).
-#[derive(Clone, Copy)]
-pub struct DirectoryObject;

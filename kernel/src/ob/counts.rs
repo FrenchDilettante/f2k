@@ -1,6 +1,6 @@
 //! An object's pointer and handle counts, and the protocol every change to them follows.
 
-use core::sync::atomic::{fence, AtomicU32, Ordering};
+use core::sync::atomic::{fence, AtomicBool, AtomicU32, Ordering};
 
 /// An object's counts: every reference (the pointer count), and the handles among them.
 ///
@@ -28,6 +28,10 @@ use core::sync::atomic::{fence, AtomicU32, Ordering};
 ///   reference is a look-up's, and the last close decides the name's and a file object's cleanup in
 ///   the same hold. They are atomic so a reader outside the lock sees a whole value.
 ///
+/// - **Permanence** (OB_FLAG_PERMANENT_OBJECT) changes only under the directory's lock: a permanent
+///   object keeps its name past its last handle, and one reference (its name's) keeps it, until it
+///   is made temporary ([`Directory::make_temporary`]).
+///
 /// Today every caller is inside the directory's lock, so a deletion's two phases run in one hold.
 /// Taking a holder's reference, or dropping one that is not the last, outside it needs the counts
 /// reachable without the directory's `&mut` (multicore phase 1); the protocol already allows it.
@@ -35,6 +39,7 @@ use core::sync::atomic::{fence, AtomicU32, Ordering};
 pub(super) struct Counts {
     pointers: AtomicU32,
     handles: AtomicU32,
+    permanent: AtomicBool,
 }
 
 impl Counts {
@@ -42,6 +47,7 @@ impl Counts {
         Counts {
             pointers: AtomicU32::new(pointers),
             handles: AtomicU32::new(handles),
+            permanent: AtomicBool::new(false),
         }
     }
 
@@ -59,6 +65,18 @@ impl Counts {
     pub(super) fn clear(&self) {
         self.pointers.store(0, Ordering::Relaxed);
         self.handles.store(0, Ordering::Relaxed);
+        self.permanent.store(false, Ordering::Relaxed);
+    }
+
+    /// Whether the object is permanent: its name outlives its last handle.
+    pub(super) fn permanent(&self) -> bool {
+        self.permanent.load(Ordering::Relaxed)
+    }
+
+    /// Make the object permanent or temporary, under the directory's lock: whether it was
+    /// permanent before.
+    pub(super) fn set_permanent(&self, permanent: bool) -> bool {
+        self.permanent.swap(permanent, Ordering::Relaxed)
     }
 
     /// The (pointer, handle) counts as they stand.

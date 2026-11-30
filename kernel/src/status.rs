@@ -39,6 +39,8 @@ statuses! {
     /// was handed back for the messages sent to it meanwhile (`crate::win32k::queue`'s
     /// NtUserMessageCall).
     STATUS_PENDING,
+    /// An enumeration returned what fit, and more entries follow (NtQueryDirectoryObject).
+    STATUS_MORE_ENTRIES,
     /// A privilege adjustment that named a privilege the token does not hold: the others were
     /// changed (AdjustTokenPrivileges succeeds, its last error ERROR_NOT_ALL_ASSIGNED).
     STATUS_NOT_ALL_ASSIGNED,

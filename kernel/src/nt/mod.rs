@@ -61,6 +61,7 @@ pub mod attributes;
 pub mod audit;
 pub mod call;
 pub mod capture;
+pub mod directory;
 pub mod driver;
 pub mod exception;
 pub mod file;
@@ -88,7 +89,6 @@ pub mod sync {
     use super::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
 
     unserved! {
-        open_directory_object(UserPtr<u32>, u32, UserAddr);
         create_event(UserPtr<u32>, u32, UserAddr, u32, bool);
         open_event(UserPtr<u32>, u32, UserAddr);
         set_event(Handle, UserPtr<i32>);

@@ -91,7 +91,7 @@ pub fn named(attributes: UserAddr) -> Result<Named, NtStatus> {
             }
             (name::relative(units)?, Some(directory))
         }
-        Root::NamedObjects | Root::Other => return Err(STATUS_OBJECT_TYPE_MISMATCH),
+        Root::Directory(_) | Root::Other => return Err(STATUS_OBJECT_TYPE_MISMATCH),
     };
     Ok(Named::Disk(Target {
         name,

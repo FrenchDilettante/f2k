@@ -82,6 +82,8 @@ macro_rules! pools {
             >,)*
             pub(super) segments: ObSlots<Segment, { per_page::<ObRecord<Segment>>() }>,
             pub(super) names: Names,
+            /// The namespace's own directories and type objects (see [`Directory::namespace`]).
+            pub(super) namespace: Namespace,
             pub(super) key_sds: KeySds,
             /// Each process's thread ordinals, at its process object's index, made with the
             /// object: kept here, since which of them are free is its thread objects' lives.
@@ -104,6 +106,7 @@ macro_rules! pools {
                     $(addr_of_mut!((*directory).$spool).write(Slots::new());)*
                     addr_of_mut!((*directory).segments).write(Slots::new());
                     addr_of_mut!((*directory).names).write(Slots::new());
+                    addr_of_mut!((*directory).namespace).write(Namespace::NONE);
                     addr_of_mut!((*directory).key_sds).write(Slots::new());
                     addr_of_mut!((*directory).ordinals).write(SideTable::new());
                     addr_of_mut!((*directory).thread_sides).write(SideTable::new());
@@ -132,13 +135,13 @@ macro_rules! pools {
                 }
             }
 
-            /// The lowest live object of `kind`.
+            /// The lowest live object of `kind` that is not permanent.
             pub(super) fn lowest_live(&mut self, kind: ObjectType) -> Option<ObjectId> {
                 match kind {
                     $(ObjectType::$skind => self
                         .$spool
                         .iter()
-                        .next()
+                        .find(|(_, record)| !record.counts.permanent())
                         .map(|(id, _)| object_id(kind, id)),)*
                 }
             }
@@ -158,10 +161,14 @@ macro_rules! pools {
                 }
             }
 
-            /// How many objects are live, of every kind.
+            /// How many objects are live, of every kind, the permanent ones aside (the namespace's).
             #[cfg(test)]
             pub fn live_objects(&self) -> usize {
-                0 $(+ self.$spool.live() as usize)*
+                0 $(+ self
+                    .$spool
+                    .iter()
+                    .filter(|(_, record)| !record.counts.permanent())
+                    .count())*
             }
         }
     };
@@ -176,7 +183,7 @@ pools! {
     Timer => timers: TimerObject = TimerObject;
     Section => sections: SectionObject = SectionObject::none();
     File => files: crate::fs::file::FileObject = crate::fs::file::FileObject::none();
-    Directory => directories: DirectoryObject = DirectoryObject;
+    Directory => directories: DirectoryObject = DirectoryObject::empty();
     WindowStation => window_stations: WindowStationObject = WindowStationObject::none();
     Desktop => desktops: DesktopObject = DesktopObject::none();
     Key => keys: crate::cm::KeyBody = crate::cm::KeyBody::none();
@@ -188,6 +195,7 @@ pools! {
         crate::win32k::fonts::FontObject::none();
     Region => regions: crate::win32k::region::Region = crate::win32k::region::Region::none();
     Token => tokens: crate::se::TokenBody = crate::se::TokenBody::none();
+    Type => types: TypeObject = TypeObject::none();
 }
 
 // SAFETY: writes a whole record.
@@ -250,6 +258,7 @@ macro_rules! bodies {
         impl Directory {
             $(
                 #[doc = concat!("The live ", stringify!($kind), " object's body `id` names.")]
+                #[allow(dead_code)]
                 pub fn $accessor(&mut self, id: ObjectId) -> Option<&mut $body> {
                     self.body(id)
                 }
@@ -271,6 +280,8 @@ bodies! {
     crate::win32k::fonts::FontObject => Font, fonts, font;
     crate::win32k::region::Region => Region, regions, region;
     crate::se::TokenBody => Token, tokens, token;
+    DirectoryObject => Directory, directories, directory_object;
+    TypeObject => Type, types, type_object;
 }
 
 impl Directory {

@@ -1,7 +1,17 @@
-//! The object namespace: `\BaseNamedObjects`'s names, their session prefixes and their table.
+//! The object namespace's names: each binds one object in one object directory, kept in that
+//! directory's hash buckets as Windows 2000 keeps them, and the `\BaseNamedObjects` shorthands.
+//!
+//! A directory's names hang off its 37 buckets (ObpLookupDirectoryEntry's NUMBER_HASH_BUCKETS),
+//! by the name's hash, a new name at its bucket's head (ObpInsertDirectoryEntry): a look-up walks
+//! one bucket, and an enumeration (NtQueryDirectoryObject) walks the buckets in order, each from
+//! its head, as Windows 2000's does. The hash folds case, so a name is in the same bucket whether
+//! a look-up compares it exactly or not.
+//!
+//! A name holds a reference on its directory (ObpLookupObjectName's ObReferenceObject(Directory),
+//! dropped by ObpDeleteNameCheck): a directory lives while a name is in it, whatever its handles.
 
 use super::*;
-use crate::slots::{per_page, KernelId, Record, Slots};
+use crate::slots::{per_page, Id, KernelId, Record, Slots};
 
 /// The units of `prefix`, an ASCII string.
 const fn ascii_units<const N: usize>(prefix: &[u8; N]) -> [u16; N] {
@@ -18,14 +28,21 @@ const fn ascii_units<const N: usize>(prefix: &[u8; N]) -> [u16; N] {
 const GLOBAL_PREFIX: [u16; 7] = ascii_units(b"Global\\");
 const LOCAL_PREFIX: [u16; 6] = ascii_units(b"Local\\");
 
-/// A program's object name as the namespace keeps it: without a `Global\` or `Local\` prefix.
-/// There is one session, so the global namespace and the session's local one are the same
+/// A program's object name as `\BaseNamedObjects` keeps it: without a `Global\` or `Local\`
+/// prefix. There is one session, so the global namespace and the session's local one are the same
 /// directory (Windows 2000 with Terminal Services keeps `\Sessions\<n>\BaseNamedObjects` apart).
 /// The prefixes are matched as spelled.
+#[cfg(test)]
 pub fn namespace_name(name: &[u16]) -> &[u16] {
     name.strip_prefix(&GLOBAL_PREFIX[..])
         .or_else(|| name.strip_prefix(&LOCAL_PREFIX[..]))
         .unwrap_or(name)
+}
+
+/// Whether `component` is `Global` or `Local`, as spelled: `\BaseNamedObjects`'s links to itself
+/// (see [`namespace_name`]).
+pub fn is_session_link(component: &[u16]) -> bool {
+    component == &GLOBAL_PREFIX[..6] || component == &LOCAL_PREFIX[..5]
 }
 
 /// Whether two names are the same one: unit for unit, or, `case_insensitive` (the caller's
@@ -38,10 +55,34 @@ fn same_name(a: &[u16], b: &[u16], case_insensitive: bool) -> bool {
     }
 }
 
-/// One name-table entry: the name's UTF-16 units, as the caller's UNICODE_STRING gave them.
+/// How many hash buckets a directory has (NUMBER_HASH_BUCKETS).
+pub const HASH_BUCKETS: usize = 37;
+
+/// The bucket `name` hangs off in its directory: ObpLookupDirectoryEntry's hash, each unit folded
+/// to upper case (a lower-case ASCII letter by subtraction, a unit past `z` by NT's upcase rule).
+pub fn bucket(name: &[u16]) -> usize {
+    let hash = name.iter().fold(0u32, |hash, &unit| {
+        let folded = match unit {
+            unit if unit < u16::from(b'a') => unit,
+            unit if unit > u16::from(b'z') => rtl::text::upcase(unit),
+            unit => unit - 0x20,
+        };
+        hash.wrapping_add((hash << 1).wrapping_add(hash >> 1))
+            .wrapping_add(u32::from(folded))
+    });
+    (hash % HASH_BUCKETS as u32) as usize
+}
+
+/// A name-table entry's id.
+pub(super) type NameId = Id<NameEntry>;
+
+/// One name-table entry: the object it binds, the directory it is in, the next name of its
+/// bucket, and the name's UTF-16 units, as the caller's UNICODE_STRING gave them.
 #[derive(Clone, Copy)]
 pub(super) struct NameEntry {
     object: Option<ObjectId>,
+    pub(super) parent: Option<ObjectId>,
+    next: Option<NameId>,
     length: u16,
     units: [u16; MAX_NAME],
 }
@@ -50,12 +91,14 @@ impl NameEntry {
     const fn free() -> Self {
         NameEntry {
             object: None,
+            parent: None,
+            next: None,
             length: 0,
             units: [0; MAX_NAME],
         }
     }
 
-    fn name(&self) -> &[u16] {
+    pub(super) fn name(&self) -> &[u16] {
         &self.units[..self.length as usize]
     }
 }
@@ -68,8 +111,23 @@ unsafe impl Record for NameEntry {
     }
 }
 
-/// The names' pool: one namespace, a page of entries at a time.
+/// The names' pool: every directory's names, a page of entries at a time.
 pub(super) type Names = Slots<NameEntry, KernelId<NameEntry>, { per_page::<NameEntry>() }>;
+
+/// An object directory's body: its buckets' heads (OBJECT_DIRECTORY's HashBuckets).
+#[derive(Clone, Copy)]
+pub struct DirectoryObject {
+    buckets: [Option<NameId>; HASH_BUCKETS],
+}
+
+impl DirectoryObject {
+    /// An empty directory (a pool's fresh record).
+    pub const fn empty() -> Self {
+        DirectoryObject {
+            buckets: [None; HASH_BUCKETS],
+        }
+    }
+}
 
 /// Why a name could not be bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,61 +136,186 @@ pub enum NameError {
     TooLong,
     /// No page was left for the name table to grow.
     Full,
+    /// The directory is gone: no live directory object.
+    NoDirectory,
 }
 
 impl Directory {
     // --- Names -------------------------------------------------------------------------------
 
-    /// The live object `name` binds (its session prefix aside, see [`namespace_name`]), compared
-    /// exactly or, `case_insensitive` (OBJ_CASE_INSENSITIVE), folded (see [`same_name`]). A dying
-    /// object's name, which its deletion is on its way to drop, binds nothing (see [`Counts`]).
-    pub fn lookup_name(&self, name: &[u16], case_insensitive: bool) -> Option<ObjectId> {
-        let name = namespace_name(name);
-        self.names.iter().find_map(|(_, entry)| {
+    /// The names of bucket `bucket` of directory `directory`, from its head.
+    fn chain(
+        &self,
+        directory: ObjectId,
+        bucket: usize,
+    ) -> impl Iterator<Item = (NameId, &NameEntry)> {
+        let head = self
+            .directories
+            .get(slot_id(directory))
+            .and_then(|record| record.body.buckets[bucket]);
+        core::iter::successors(
+            head.and_then(|id| self.names.get(id).map(|entry| (id, entry))),
+            |(_, entry)| {
+                entry
+                    .next
+                    .and_then(|id| self.names.get(id).map(|entry| (id, entry)))
+            },
+        )
+    }
+
+    /// The live object `name` binds in directory `directory`, compared exactly or,
+    /// `case_insensitive` (OBJ_CASE_INSENSITIVE), folded (see [`same_name`]). A dying object's
+    /// name, which its deletion is on its way to drop, binds nothing (see [`Counts`]).
+    pub fn lookup_in(
+        &self,
+        directory: ObjectId,
+        name: &[u16],
+        case_insensitive: bool,
+    ) -> Option<ObjectId> {
+        self.chain(directory, bucket(name)).find_map(|(_, entry)| {
             entry
                 .object
                 .filter(|&id| same_name(entry.name(), name, case_insensitive) && self.is_live(id))
         })
     }
 
-    /// The name `id` is bound to in the namespace, as the namespace keeps it (UTF-16 units, as
-    /// its creator spelled them); none for an object without one.
-    pub fn name_of(&self, id: ObjectId) -> Option<&[u16]> {
-        self.names
-            .iter()
-            .find(|(_, entry)| entry.object == Some(id))
-            .map(|(_, entry)| entry.name())
-    }
-
-    /// Bind `name` to `id` (its session prefix aside).
-    pub fn bind_name(&mut self, name: &[u16], id: ObjectId) -> Result<(), NameError> {
-        let name = namespace_name(name);
+    /// Bind `name` to `id` in directory `directory`, at its bucket's head; the name holds a
+    /// reference on the directory.
+    pub fn bind_in(
+        &mut self,
+        directory: ObjectId,
+        name: &[u16],
+        id: ObjectId,
+    ) -> Result<(), NameError> {
         if name.len() > MAX_NAME {
             return Err(NameError::TooLong);
         }
-        let (_, entry) = self
+        if directory.kind != ObjectType::Directory || !self.is_live(directory) {
+            return Err(NameError::NoDirectory);
+        }
+        let bucket = bucket(name);
+        let head = self
+            .directory_object(directory)
+            .ok_or(NameError::NoDirectory)?
+            .buckets[bucket];
+        let (entry_id, entry) = self
             .names
             .allocate_or_grow(0, pages())
             .map_err(|_| NameError::Full)?;
         entry.object = Some(id);
+        entry.parent = Some(directory);
+        entry.next = head;
         entry.length = name.len() as u16;
         entry.units[..name.len()].copy_from_slice(name);
+        self.reference_held(directory);
+        self.directory_object(directory)
+            .expect("a live directory")
+            .buckets[bucket] = Some(entry_id);
         Ok(())
     }
 
-    /// Forget the name bound to `id`, if any.
+    /// The entry binding `id`, if it has a name.
+    pub(super) fn entry_of(&self, id: ObjectId) -> Option<(NameId, &NameEntry)> {
+        self.names
+            .iter()
+            .find(|(_, entry)| entry.object == Some(id))
+    }
+
+    /// The name `id` is bound to in its directory, as the namespace keeps it (UTF-16 units, as
+    /// its creator spelled them); none for an object without one.
+    #[cfg(test)]
+    pub fn name_of(&self, id: ObjectId) -> Option<&[u16]> {
+        self.entry_of(id).map(|(_, entry)| entry.name())
+    }
+
+    /// The live names of directory `directory`, in NtQueryDirectoryObject's order: bucket by
+    /// bucket, each from its head.
+    pub fn entries(&self, directory: ObjectId) -> impl Iterator<Item = (&[u16], ObjectId)> {
+        (0..HASH_BUCKETS)
+            .flat_map(move |bucket| self.chain(directory, bucket))
+            .filter_map(|(_, entry)| {
+                entry
+                    .object
+                    .filter(|&id| self.is_live(id))
+                    .map(|id| (entry.name(), id))
+            })
+    }
+
+    /// Take entry `entry` out of its directory's bucket and free it; its reference on the
+    /// directory goes with it unless `release_directory` is false (the directory's own deletion).
+    fn unbind(&mut self, entry: NameId, release_directory: bool) {
+        let Some(bound) = self.names.get(entry) else {
+            return;
+        };
+        let (parent, next, bucket) = (bound.parent, bound.next, bucket(bound.name()));
+        if let Some(parent) = parent {
+            let previous = self
+                .chain(parent, bucket)
+                .find(|(_, candidate)| candidate.next == Some(entry))
+                .map(|(id, _)| id);
+            match previous {
+                Some(previous) => {
+                    if let Some(previous) = self.names.get_mut(previous) {
+                        previous.next = next;
+                    }
+                }
+                None => {
+                    if let Some(body) = self.directory_object(parent) {
+                        if body.buckets[bucket] == Some(entry) {
+                            body.buckets[bucket] = next;
+                        }
+                    }
+                }
+            }
+        }
+        self.names.free(entry);
+        if let Some(parent) = parent.filter(|_| release_directory) {
+            let left = self.dereference(parent);
+            debug_assert!(left.is_none(), "a directory's deletion leaves nothing");
+        }
+    }
+
+    /// Forget the name bound to `id`, if any: out of its directory, whose reference it held.
     pub(super) fn forget_name(&mut self, id: ObjectId) {
+        while let Some((entry, _)) = self.entry_of(id) {
+            self.unbind(entry, true);
+        }
+    }
+
+    /// Directory `directory` is being deleted (the sweep's, whatever holds it): the names still in
+    /// it are freed, their objects nameless from here on.
+    pub(super) fn empty_directory(&mut self, directory: ObjectId) {
         loop {
-            let bound = self
+            let child = self
                 .names
                 .iter()
-                .find(|(_, entry)| entry.object == Some(id))
-                .map(|(name, _)| name);
-            match bound {
-                Some(name) => self.names.free(name),
-                None => break,
-            };
+                .find(|(_, entry)| entry.parent == Some(directory))
+                .map(|(entry, _)| entry);
+            let Some(entry) = child else { break };
+            self.names.free(entry);
         }
+        if let Some(body) = self.directory_object(directory) {
+            *body = DirectoryObject::empty();
+        }
+    }
+
+    // --- `\BaseNamedObjects`'s shorthands, for the tests
+    // ------------------------------------------------------
+
+    /// The live object `name` binds in `\BaseNamedObjects` (its session prefix aside, see
+    /// [`namespace_name`]); none before the namespace is made.
+    #[cfg(test)]
+    pub fn lookup_name(&self, name: &[u16], case_insensitive: bool) -> Option<ObjectId> {
+        let directory = self.namespace.named_objects?;
+        self.lookup_in(directory, namespace_name(name), case_insensitive)
+    }
+
+    /// Bind `name` to `id` in `\BaseNamedObjects` (its session prefix aside), the namespace made
+    /// first if it is not yet.
+    #[cfg(test)]
+    pub fn bind_name(&mut self, name: &[u16], id: ObjectId) -> Result<(), NameError> {
+        let directory = self.named_objects().ok_or(NameError::Full)?;
+        self.bind_in(directory, namespace_name(name), id)
     }
 }
 
@@ -318,8 +501,8 @@ mod tests {
             Err(NameError::Full)
         );
         // One name's room, for the second object.
-        let freed = directory.names.iter().next().map(|(name, _)| name).unwrap();
-        assert!(directory.names.free(freed));
+        let (freed, _) = directory.entry_of(first).unwrap();
+        directory.unbind(freed, true);
         directory.bind_name(&w("second"), second).unwrap();
         assert_eq!(
             directory.bind_name(&w("refused"), second),

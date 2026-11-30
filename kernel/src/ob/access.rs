@@ -126,6 +126,18 @@ pub const DIRECTORY_MAPPING: GenericMapping = GenericMapping {
     all: DIRECTORY_ALL_ACCESS,
 };
 
+/// The object type type's mapping (ObpTypeMapping): the standard rights alone, a type object's one
+/// specific right (OBJECT_TYPE_CREATE) in its all.
+pub const TYPE_MAPPING: GenericMapping = GenericMapping {
+    read: STANDARD_RIGHTS_READ,
+    write: STANDARD_RIGHTS_WRITE,
+    execute: STANDARD_RIGHTS_EXECUTE,
+    all: OBJECT_TYPE_ALL_ACCESS,
+};
+
+/// OBJECT_TYPE_ALL_ACCESS: STANDARD_RIGHTS_REQUIRED and OBJECT_TYPE_CREATE.
+pub const OBJECT_TYPE_ALL_ACCESS: u32 = 0x000F_0001;
+
 impl ObjectType {
     /// Whether this kind maps the generic rights to its own rights (a real GENERIC_MAPPING, as
     /// [`ObjectType::granted`] maps them); win32k's kinds (a window station, a desktop, the GDI
@@ -156,6 +168,7 @@ impl ObjectType {
             ObjectType::Timer => TIMER_MAPPING.map(desired),
             ObjectType::Section => SECTION_MAPPING.map(desired),
             ObjectType::Directory => DIRECTORY_MAPPING.map(desired),
+            ObjectType::Type => TYPE_MAPPING.map(desired),
             ObjectType::Process => crate::nt::object::process_access(desired),
             ObjectType::Thread => crate::nt::object::thread_access(desired),
             ObjectType::File => crate::fs::file::rights::mapped(desired),
@@ -201,7 +214,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [ObjectType; 19] = [
+    const KINDS: [ObjectType; 20] = [
         ObjectType::Event,
         ObjectType::Semaphore,
         ObjectType::Mutex,
@@ -221,6 +234,7 @@ mod tests {
         ObjectType::Font,
         ObjectType::Region,
         ObjectType::Token,
+        ObjectType::Type,
     ];
 
     #[test]

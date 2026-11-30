@@ -225,13 +225,23 @@ pub fn reference_by_handle(handle: u32, kind: Option<ObjectType>) -> Option<ObRe
     reference(id)
 }
 
-/// The live object `name` binds, referenced (the look-up and the reference in one hold of the
-/// directory, so the object cannot go between them); none when it binds none.
-pub fn reference_by_name(name: &[u16], case_insensitive: bool) -> Option<ObRef> {
-    locked(|directory| {
-        let id = directory.lookup_name(name, case_insensitive)?;
-        directory.reference(id).then(|| ObRef { id })
-    })
+/// The live object `path` names, from the root or from the directory `start` (see
+/// [`Directory::parse`]), referenced: the walk and the reference in one hold of the directory, so
+/// the object cannot go between them. The walk's status, or STATUS_OBJECT_NAME_NOT_FOUND when the
+/// last component names nothing.
+pub fn reference_by_path(
+    start: Option<ObjectId>,
+    path: &[u16],
+    case_insensitive: bool,
+) -> Result<ObRef, NtStatus> {
+    locked(
+        |directory| match directory.parse(start, path, case_insensitive)? {
+            Parsed::Found(id) if directory.reference(id) => Ok(ObRef { id }),
+            Parsed::Found(_) | Parsed::Missing { .. } => {
+                Err(crate::status::STATUS_OBJECT_NAME_NOT_FOUND)
+            }
+        },
+    )
 }
 
 /// The token of the process `process` names, referenced: the one it holds, or a new one made
