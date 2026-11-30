@@ -857,6 +857,7 @@ def boot(
     needs=None,
     check_needs: bool = True,
     firmware: str = "bios",
+    resolution: str | None = None,
 ) -> tuple[str, str]:
     """Boot `build` (`image` "kernel": the ELF through QEMU's Multiboot loader, the disk attached;
     "disk": the disk itself through Limine) and log COM1 to `log_path` until `done(log)` holds, QEMU
@@ -877,7 +878,8 @@ def boot(
     disk, by a `subsys=` kernel option (`boot_subsystems`: none under FULL_SYSTEM, or when
     `kernel_options` choose their own); with `check_needs`, a log showing a reach into a subsystem it
     left out fails the test (`undeclared_subsystem`). A disk boot runs under `firmware` (see
-    FIRMWARES). Returns the log and why the boot stopped:
+    FIRMWARES), its Limine entry asking for `resolution` when given (`write_limine_entry`).
+    Returns the log and why the boot stopped:
     "done", "timeout", "exited", or "reset" when QEMU's exit followed the kernel's restart line
     (`ended_by_reset`)."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -902,11 +904,11 @@ def boot(
         args += ["-kernel", str(build.kernel)]
         if cmdline or kernel_options:
             args += ["-append", f"{kernel_options} -- {cmdline or ''}".strip()]
-    elif (cmdline or kernel_options) and kept is not None:
-        write_limine_entry(kept, cmdline or "", kernel_options)
-    elif cmdline or kernel_options:
+    elif (cmdline or kernel_options or resolution) and kept is not None:
+        write_limine_entry(kept, cmdline or "", kernel_options, resolution)
+    elif cmdline or kernel_options or resolution:
         variant = disk = limine_disk(build, cmdline or "", WORK / "variants" / f"{log_path.stem}.img",
-                                     kernel_options)
+                                     kernel_options, resolution)
     args += [
         *storage_args(disk, storage, memory, kept=kept is not None),
         "-display", "none", "-monitor", "none", "-net", "none",
@@ -1566,23 +1568,28 @@ PARTITION = f"@@{PARTITION_OFFSET >> 20}M"
 LIMINE_CONF = REPO_ROOT / "boot" / "limine.conf"
 
 
-def limine_disk(build: Build, cmdline: str, path: Path, kernel_options: str = "") -> Path:
+def limine_disk(build: Build, cmdline: str, path: Path, kernel_options: str = "",
+                resolution: str | None = None) -> Path:
     """A copy of `build`'s disk at `path` whose Limine entry hands the kernel `cmdline` as the user
-    program's command line (after the kernel command line's "--", `kernel_options` before it)."""
+    program's command line (after the kernel command line's "--", `kernel_options` before it), and
+    with `resolution`, asks the firmware for that mode (`write_limine_entry`)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(build.disk, path)
     try:
-        write_limine_entry(path, cmdline, kernel_options)
+        write_limine_entry(path, cmdline, kernel_options, resolution)
     except (RuntimeError, ValueError):
         path.unlink(missing_ok=True)
         raise
     return path
 
 
-def write_limine_entry(disk: Path, cmdline: str, kernel_options: str = "") -> None:
+def write_limine_entry(disk: Path, cmdline: str, kernel_options: str = "",
+                       resolution: str | None = None) -> None:
     """Rewrite the Limine entry on `disk`, in place, to hand the kernel `cmdline` as the user
-    program's command line (after the kernel command line's "--", `kernel_options` before it)."""
-    if "\n" in cmdline + kernel_options:
+    program's command line (after the kernel command line's "--", `kernel_options` before it). With
+    `resolution` (WIDTHxHEIGHTxBPP), the entry also asks for that mode, which Limine sets through
+    the firmware before it hands over (under UEFI the GOP's mode, which the kernel then keeps)."""
+    if "\n" in cmdline + kernel_options + (resolution or ""):
         raise ValueError("a Limine command line is one line")
     entry = LIMINE_CONF.read_text()
     marker = "    path: boot():/f2k-kernel\n"
@@ -1590,7 +1597,8 @@ def write_limine_entry(disk: Path, cmdline: str, kernel_options: str = "") -> No
         raise ValueError(f"{LIMINE_CONF} has no kernel path line to add the command line after")
     conf = disk.with_suffix(".conf")
     line = f"{kernel_options} -- {cmdline}".strip()
-    conf.write_text(entry.replace(marker, f"{marker}    cmdline: {line}\n"))
+    mode = f"    resolution: {resolution}\n" if resolution else ""
+    conf.write_text(entry.replace(marker, f"{marker}    cmdline: {line}\n{mode}"))
     try:
         subprocess.run(
             ["mcopy", "-o", "-i", f"{disk}{PARTITION}", str(conf), "::/boot/limine/limine.conf"],

@@ -1,11 +1,12 @@
-//! The target side of the VBE driver: the real-mode trampoline the BIOS calls run through, and the
-//! graphics-mode entry that maps the framebuffer and paints the desktop.
+//! The target side of the VBE backend: the real-mode trampoline the BIOS calls run through, on a
+//! BIOS boot only ([`super::screen`] chooses; a UEFI boot never enters it). The mode set's state,
+//! the framebuffer's mapping and its pixel memory are the display driver's, in [`super::screen`].
 //!
 //! The trampoline owns one run of conventional memory, reserved at boot for it alone
 //! ([`crate::mem::bootmem::TRAMPOLINE_FIRST_FRAME`], physical 0x90000-0x9AFFF): no other owner ever
 //! holds those frames, so the blob, the BIOS and the kernel write them freely while the mode set
-//! runs (and the mode set runs once at a time, [`ModeSet`]). The run is one real-mode segment,
-//! 0x9000, which every segment register holds in real mode:
+//! runs (and the mode set runs once at a time, [`super::ModeSet`]). The run is one real-mode
+//! segment, 0x9000, which every segment register holds in real mode:
 //!
 //! | Offset   | Contents                                                                |
 //! |----------|-------------------------------------------------------------------------|
@@ -31,18 +32,14 @@
 //! hardware error (parity, a channel check) raises one, and that is fatal anyway.
 
 use core::mem::offset_of;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::Ordering;
 
+pub use super::screen::LfbMemory;
 use super::{
     Bios,
-    Entry,
-    Framebuffer,
     Geometry,
     ModeError,
-    ModeList,
     ModeRequest,
-    ModeSet,
-    PixelMemory,
     MAX_MODES,
     MODE_INFO_BYTES,
     VBE_HEADER_BYTES,
@@ -52,7 +49,6 @@ use super::{
 use crate::hal::{Hal, PLATFORM};
 use crate::mem::bootmem::{TRAMPOLINE_FIRST_FRAME, TRAMPOLINE_FRAMES};
 use crate::mem::paging::KERNEL_BASE;
-use crate::sync::InitOnce;
 
 /// The run's physical address: fixed, because the real-mode segment is derived from it.
 const RUN: u32 = TRAMPOLINE_FIRST_FRAME.addr().get();
@@ -379,7 +375,8 @@ pub struct TrampolineBios {
 
 impl TrampolineBios {
     /// The trampoline's BIOS, if its run was reserved at boot; none without it. Made only by the
-    /// caller [`STATE`] lets in, which owns the run until it finishes.
+    /// caller the mode set's state ([`super::screen`]) lets in, which owns the run until it
+    /// finishes.
     fn new() -> Option<Self> {
         crate::mem::bootmem::TRAMPOLINE_RESERVED
             .load(Ordering::Relaxed)
@@ -412,9 +409,9 @@ impl TrampolineBios {
         let page = (KERNEL_BASE + RUN) as *mut u8;
         // SAFETY: the run is reserved at boot for the trampoline alone (`new` checked) and mapped
         // in the kernel window for the kernel's lifetime; a `TrampolineBios` is made only by the
-        // caller the mode set's state lets in (`STATE`, an atomic: one caller on any processor),
-        // so nothing else reads or writes the run. The blob is `size` bytes of the kernel image,
-        // copied into the run's first page.
+        // caller the mode set's state lets in (`screen::STATE`, an atomic: one caller on any
+        // processor), so nothing else reads or writes the run. The blob is `size` bytes of the
+        // kernel image, copied into the run's first page.
         unsafe { core::ptr::copy_nonoverlapping(vbe_blob as *const u8, page, size) };
         // SAFETY: as above: the save area is in the run.
         unsafe { save_area().write_volatile(area) };
@@ -512,168 +509,30 @@ impl Bios for TrampolineBios {
     }
 }
 
-/// The framebuffer's pixel memory on target: the kernel's uncached mapping of the LFB, at `base`
-/// (the LFB's own virtual address), `bytes` long (the mode's pitch times its height).
-pub struct LfbMemory {
-    base: u32,
-    bytes: usize,
+/// The BIOS over the trampoline, when its run was reserved at boot (a BIOS boot with a memory
+/// map); none otherwise. Called only by the caller the mode set's state lets in
+/// ([`super::ModeSet`]), which owns the run until it finishes.
+pub(super) fn bios() -> Option<TrampolineBios> {
+    TrampolineBios::new()
 }
 
-impl LfbMemory {
-    /// The LFB the mode set mapped at `base` for `geometry`.
-    fn new(base: u32, geometry: &Geometry) -> Self {
-        let bytes = geometry.bytes() as usize;
-        LfbMemory { base, bytes }
-    }
-
-    /// The pixel at byte `offset`; the offset is checked against the mapping, as the
-    /// framebuffer's geometry, which clips the offsets, is public and may be changed.
-    fn pixel(&self, offset: usize) -> *mut u32 {
-        let inside = offset.checked_add(4).is_some_and(|end| end <= self.bytes);
-        let pixel = (self.base as usize).wrapping_add(offset) as *mut u32;
-        assert!(inside && pixel.is_aligned(), "a pixel outside the LFB");
-        pixel
-    }
-}
-
-impl PixelMemory for LfbMemory {
-    fn store(&mut self, offset: usize, value: u32) {
-        let pixel = self.pixel(offset);
-        // SAFETY: the LFB is mapped for the kernel's lifetime once the mode is set, `bytes`
-        // long, and `pixel` checked the offset inside it. The store is device memory: volatile.
-        unsafe { pixel.write_volatile(value) }
-    }
-
-    fn load(&mut self, offset: usize) -> u32 {
-        let pixel = self.pixel(offset);
-        // SAFETY: as for a store. The load is device memory: volatile.
-        unsafe { pixel.read_volatile() }
-    }
-}
-
-/// The graphics mode's state: set once, by the first caller to find it unset.
-static STATE: ModeSet = ModeSet::new();
-/// The mode's geometry and the LFB's virtual address, set by the caller that set the mode before
-/// [`STATE`] says set.
-static MODE: InitOnce<(Geometry, u32)> = InitOnce::new();
-
-/// Whether the graphics mode is set.
-pub fn graphics_mode_set() -> bool {
-    STATE.is_set()
-}
-
-/// The display's modes, listed once ([`super::ModeList`]): by the mode set, from the BIOS answers
-/// it reads anyway, or by a caller asking before it, through a run of the trampoline. Only the
-/// caller [`STATE`] lets set the mode lists them, so the list is set once.
-static MODES: InitOnce<ModeList> = InitOnce::new();
-/// Whether [`MODES`] is set.
-static LISTED: AtomicBool = AtomicBool::new(false);
-
-/// The display's modes ([`super::ModeList`]). A call while another caller sets the mode or lists
-/// them is answered [`ModeError::Busy`] at once, never made to wait.
-pub fn display_modes() -> Result<&'static ModeList, ModeError> {
-    if LISTED.load(Ordering::Acquire) {
-        return Ok(MODES.get());
-    }
-    match STATE.enter() {
-        // The mode set lists the modes before it sets one: none means its BIOS listed none.
-        Entry::Set => Err(ModeError::Unsupported),
-        Entry::Busy => Err(ModeError::Busy),
-        Entry::Proceed => {
-            let result = TrampolineBios::new()
-                .ok_or(ModeError::Unsupported)
-                .and_then(|mut bios| record_modes(&mut bios));
-            STATE.finish(false);
-            result
-        }
-    }
-}
-
-/// List the modes through `bios`, once: the caller is the one [`STATE`] lets set the mode.
-fn record_modes(bios: &mut TrampolineBios) -> Result<&'static ModeList, ModeError> {
-    if !LISTED.load(Ordering::Acquire) {
-        let mut list = ModeList::EMPTY;
-        super::list_modes(bios, &mut list)?;
-        MODES.set(list);
-        LISTED.store(true, Ordering::Release);
-    }
-    Ok(MODES.get())
-}
-
-/// The geometry of the mode that was set; none before it is.
-pub fn current_geometry() -> Option<Geometry> {
-    STATE.is_set().then(|| MODE.get().0)
-}
-
-/// The work of the mode set: the trampoline's BIOS, the LFB mapped into the framebuffer region,
-/// the screen cleared to the desktop color.
-fn do_set(request: &ModeRequest) -> Result<(Geometry, u32), ModeError> {
-    let mut bios = TrampolineBios::new().ok_or(ModeError::Unsupported)?;
-    // The modes are listed from the answers the mode set reads anyway (a failure leaves them for
-    // the mode set's own to report).
-    let _ = record_modes(&mut bios);
-    let (geometry, lfb_va) = super::set_graphics_mode(&mut bios, request, &mut |base, bytes| {
+/// The mode set's work on a BIOS boot: the modes listed from the answers it reads anyway (through
+/// `list`, which keeps them once), the VBE mode set through the trampoline, and the LFB mapped
+/// into the framebuffer region. The geometry and the LFB's virtual address.
+pub(super) fn set(
+    request: &ModeRequest,
+    list: impl FnOnce(&mut TrampolineBios),
+) -> Result<(Geometry, u32), ModeError> {
+    let mut bios = bios().ok_or(ModeError::Unsupported)?;
+    list(&mut bios);
+    super::set_graphics_mode(&mut bios, request, &mut |base, bytes| {
         crate::mem::paging::map_framebuffer(base, bytes)
-    })?;
-    Framebuffer::new(LfbMemory::new(lfb_va, &geometry), geometry).clear(super::DESKTOP_RGB);
-    Ok((geometry, lfb_va))
+    })
 }
 
-/// The mode that was set, if it answers `request`: the mode is set once, and no other is offered
-/// after it.
-fn set_mode_for(request: &ModeRequest) -> Result<Geometry, ModeError> {
-    let geometry = MODE.get().0;
-    if request.matches(&geometry) {
-        Ok(geometry)
-    } else {
-        Err(ModeError::Unsupported)
-    }
-}
-
-/// Set the graphics mode `request` asks for (once; later calls are answered the mode that was
-/// set, when it answers them): the VBE mode set through the trampoline, the LFB mapped, the screen
-/// cleared to the desktop color. A call while another caller sets it is answered
-/// [`ModeError::Busy`] at once, never made to wait.
-pub fn enter_graphics_mode(request: &ModeRequest) -> Result<Geometry, ModeError> {
-    match STATE.enter() {
-        Entry::Set => set_mode_for(request),
-        Entry::Busy => Err(ModeError::Busy),
-        Entry::Proceed => {
-            let result = do_set(request);
-            if let Ok(mode) = result {
-                MODE.set(mode);
-            }
-            STATE.finish(result.is_ok());
-            result.map(|(geometry, _)| geometry)
-        }
-    }
-}
-
-/// The mode [`enter_graphics_mode`] would set for `request`, nothing set: the BIOS's list is read
-/// through the trampoline, the display left as it is.
-pub fn test_graphics_mode(request: &ModeRequest) -> Result<Geometry, ModeError> {
-    match STATE.enter() {
-        Entry::Set => set_mode_for(request),
-        Entry::Busy => Err(ModeError::Busy),
-        Entry::Proceed => {
-            let result = TrampolineBios::new()
-                .ok_or(ModeError::Unsupported)
-                .and_then(|mut bios| super::choose_mode(&mut bios, request));
-            STATE.finish(false);
-            result.map(|(_, geometry)| geometry)
-        }
-    }
-}
-
-/// Run `f` against the framebuffer, when the graphics mode is set; none before it (win32k's DCs
-/// paint and read the screen through it).
-pub fn with_framebuffer<R>(f: impl FnOnce(&mut Framebuffer<LfbMemory>) -> R) -> Option<R> {
-    if !STATE.is_set() {
-        return None;
-    }
-    let &(geometry, base) = MODE.get();
-    Some(f(&mut Framebuffer::new(
-        LfbMemory::new(base, &geometry),
-        geometry,
-    )))
+/// The mode [`set`] would set for `request`, nothing set: the BIOS's list read through the
+/// trampoline.
+pub(super) fn test(request: &ModeRequest) -> Result<Geometry, ModeError> {
+    let mut bios = bios().ok_or(ModeError::Unsupported)?;
+    super::choose_mode(&mut bios, request).map(|(_, geometry)| geometry)
 }

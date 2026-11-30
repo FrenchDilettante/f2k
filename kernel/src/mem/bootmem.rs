@@ -52,7 +52,8 @@ pub const TRAMPOLINE_FRAMES: u32 = 11;
 /// Whether the trampoline's run was taken out of the free lists at boot: then no other owner ever
 /// has those frames, and the trampoline and the BIOS write them freely. False when a frame of the
 /// run was not free (a firmware reservation, or a boot without a memory map, whose low frames
-/// never enter the database), which leaves the VBE mode set unservable.
+/// never enter the database), which leaves the VBE mode set unservable, and on a UEFI boot, which
+/// has no BIOS and reserves only the run's first page.
 pub static TRAMPOLINE_RESERVED: AtomicBool = AtomicBool::new(false);
 
 /// Color chain heads, kept beside the database the same way.
@@ -214,16 +215,20 @@ pub fn boot_init(record: &BootRecord) {
         }
     }
     LOADER_MEMORY.set(loader);
-    // Reserve the trampoline's run for the real-mode VBE mode set, all or none: every byte the
-    // trampoline and the BIOS write while it runs is in it, so they write no frame another
-    // owner holds. Without a memory map the low frames never entered the database, and the
-    // mode set reports none.
-    let run = TRAMPOLINE_FIRST_FRAME..TRAMPOLINE_FIRST_FRAME + TRAMPOLINE_FRAMES;
+    // On a BIOS boot, reserve the trampoline's run for the real-mode VBE mode set, all or none:
+    // every byte the trampoline and the BIOS write while it runs is in it, so they write no frame
+    // another owner holds. Without a memory map the low frames never entered the database, and
+    // the mode set reports none. A UEFI boot has no BIOS to call (the display is the GOP's,
+    // `hw::gop`): the run stays free but for its first page, kept below 1 MiB for the real-mode
+    // start of the other processors (the multiprocessor plan's AP trampoline).
+    let bios = record.firmware == handoff::Firmware::Bios;
+    let frames = if bios { TRAMPOLINE_FRAMES } else { 1 };
+    let run = TRAMPOLINE_FIRST_FRAME..TRAMPOLINE_FIRST_FRAME + frames;
     if plan.reserves(run.clone()) {
         for frame in phys::frames(run) {
             db.take(frame);
         }
-        TRAMPOLINE_RESERVED.store(true, Ordering::Relaxed);
+        TRAMPOLINE_RESERVED.store(bios, Ordering::Relaxed);
     }
     super::with_database(|database| {
         assert!(database.frames.is_none(), "the frame database built twice");

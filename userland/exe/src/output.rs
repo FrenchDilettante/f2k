@@ -18,7 +18,7 @@ impl fmt::Display for Error {
     }
 }
 
-/// Where a writer's units go: a console, or a file or pipe (see `sys::Stream`).
+/// Where a writer's units go: a console, or a file or pipe (see `stream::Stream`).
 pub trait Sink {
     /// Write `units` (at most [`BUFFER`], whole characters) in full.
     fn write(&mut self, units: &[u16]) -> Result<(), Error>;

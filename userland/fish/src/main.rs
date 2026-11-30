@@ -1,5 +1,6 @@
 //! fish.exe (FiSH, the Fine SHell): sets the graphics mode through user32's
-//! ChangeDisplaySettingsA, then runs the program its command line names and ends with that
+//! ChangeDisplaySettingsA (640x480, or the display's current mode, EnumDisplaySettingsA's, where it
+//! has no 640x480), then runs the program its command line names and ends with that
 //! program's exit code, so a GUI test's boot runs `fish.exe <program>` and its exit-code line
 //! reports the program.
 
@@ -20,9 +21,18 @@ fn main() -> u32 {
         let _ = exe::stderr().print(format_args!("fish: the command line is too long\r\n"));
         return fish::USAGE;
     };
-    // The graphics mode, as a Windows 2000 program asks for one.
+    // The graphics mode, as a Windows 2000 program asks for one: 640x480, or, on a display without
+    // it, the mode the display is in.
     let (width, height, bits) = fish::MODE;
-    if let Err(code) = exe::change_display_mode(width, height, bits) {
+    let mut set = exe::change_display_mode(width, height, bits);
+    if let Err(code) = set {
+        if let Some((width, height, bits)) =
+            exe::current_display_mode().filter(|_| fish::takes_current_mode(code))
+        {
+            set = exe::change_display_mode(width, height, bits);
+        }
+    }
+    if let Err(code) = set {
         let _ = exe::stderr().print(format_args!(
             "fish: the graphics mode cannot be set (DISP_CHANGE {code})\r\n"
         ));

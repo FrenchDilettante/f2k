@@ -22,7 +22,8 @@
 //!   and block; the local time; whether a file exists, and its bytes; OEM text decoded; the
 //!   console's screen cleared), the system's process list ([`ProcessSnapshot`], kernel32's
 //!   ToolHelp), the child processes FiSH starts ([`create_child`] over a NUL-terminated
-//!   [`CommandLine`]), and the display mode it sets through user32 ([`change_display_mode`]);
+//!   [`CommandLine`]), and the display mode it sets through user32 ([`change_display_mode`],
+//!   [`current_display_mode`]);
 //! - the file system's calls a shell's built-ins make (src/files.rs: names made full or short,
 //!   files found by a pattern with their times, created, deleted, copied, moved and written, a
 //!   volume's label, serial number and free space, a file time made local, the local time set) and
@@ -33,10 +34,11 @@
 //!   [`sleep`];
 //! - ASCII text widened to UTF-16 ([`ascii_into`], src/text.rs).
 //!
-//! `unsafe` lives here, at the seam to the system's DLLs (src/sys.rs, src/toolhelp.rs,
-//! src/files.rs, src/console.rs, src/heap.rs, src/shutdown.rs); the programs are safe Rust. The
-//! writer's buffering and its UTF-16LE bytes (src/output.rs), the command line (src/command.rs)
-//! and the widening (src/text.rs) are host-tested; the rest is only built for F2K's target.
+//! `unsafe` lives here, at the seam to the system's DLLs (src/sys.rs, src/stream.rs, src/child.rs,
+//! src/display.rs, src/toolhelp.rs, src/files.rs, src/console.rs, src/heap.rs, src/shutdown.rs);
+//! the programs are safe Rust. The writer's buffering and its UTF-16LE bytes (src/output.rs), the
+//! command line (src/command.rs) and the widening (src/text.rs) are host-tested; the rest is only
+//! built for F2K's target.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -45,9 +47,13 @@
 // program.
 extern crate compiler_helpers as _;
 
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+mod child;
 mod command;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod console;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+mod display;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod fileapi;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
@@ -58,6 +64,8 @@ mod output;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod shutdown;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
+mod stream;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod sys;
 mod text;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
@@ -65,6 +73,8 @@ mod toolhelp;
 pub mod winerror;
 pub mod winuser;
 
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub use child::{command_line_a, create_child, Child};
 pub use command::CommandLine;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use console::{
@@ -75,6 +85,8 @@ pub use console::{
     set_title,
     window_size,
 };
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub use display::{change_display_mode, current_display_mode};
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use files::{
     attributes,
@@ -116,11 +128,10 @@ pub use shutdown::{
     TOKEN_QUERY,
 };
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub use stream::{set_unicode_output, stderr, stdout, write_stdout_bytes, Stream};
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use sys::{
-    change_display_mode,
     command_line,
-    command_line_a,
-    create_child,
     create_pipe,
     create_process,
     create_process_in,
@@ -142,15 +153,10 @@ pub use sys::{
     set_current_directory,
     set_environment_variable,
     set_standard_handle,
-    set_unicode_output,
     sleep,
     standard_handle,
     standard_input_is_console,
-    stderr,
-    stdout,
     take_interrupt,
-    write_stdout_bytes,
-    Child,
     Environment,
     File,
     Handle,
@@ -158,7 +164,6 @@ pub use sys::{
     Process,
     Redirect,
     Standard,
-    Stream,
     SystemTime,
     INFINITE,
     MAX_PATH,

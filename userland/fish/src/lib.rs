@@ -1,5 +1,6 @@
-//! FiSH (Fine SHell): the graphics shell's first form — set the graphics mode, run the one
-//! program its command line names, end with that program's exit code. The program (src/main.rs)
+//! FiSH (Fine SHell): the graphics shell's first form — set the graphics mode (640x480, or the
+//! display's current mode where it has no 640x480), run the one program its command line names,
+//! end with that program's exit code. The program (src/main.rs)
 //! makes the calls; this library states the rules, host-tested.
 
 #![cfg_attr(not(test), no_std)]
@@ -17,8 +18,19 @@ pub const USAGE: u32 = 2;
 /// See [`NO_GRAPHICS`].
 pub const NO_CHILD: u32 = 4;
 
-/// The graphics mode FiSH asks for: width, height, bits per pixel.
+/// The graphics mode FiSH asks for first: width, height, bits per pixel.
 pub const MODE: (u32, u32, u32) = (640, 480, 32);
+
+/// ChangeDisplaySettings' answer for a mode the display does not list.
+pub const DISP_CHANGE_BADMODE: i32 = -2;
+
+/// Whether FiSH, refused [`MODE`] with the DISP_CHANGE `code`, asks for the display's current mode
+/// instead: a display that does not list 640x480 answers DISP_CHANGE_BADMODE, as Windows 2000's
+/// does for a mode its driver lacks. A UEFI machine's display is one: it has only the mode the
+/// firmware left, which the desktop then takes. Any other refusal ends FiSH.
+pub fn takes_current_mode(code: i32) -> bool {
+    code == DISP_CHANGE_BADMODE
+}
 
 /// The child program's command line: everything after the first token of FiSH's own command
 /// line, blanks kept (the first token is FiSH's image path, quoted or bare, as the CRT and
@@ -67,6 +79,15 @@ mod tests {
         assert_eq!(child_command_line(b"fish.exe   "), None);
         assert_eq!(child_command_line(b"\"fish.exe\""), None);
         assert_eq!(child_command_line(b""), None);
+    }
+
+    /// Only a mode the display lacks sends FiSH to the current one.
+    #[test]
+    fn a_missing_mode_takes_the_current_one() {
+        assert!(takes_current_mode(DISP_CHANGE_BADMODE));
+        assert!(!takes_current_mode(-1), "DISP_CHANGE_FAILED");
+        assert!(!takes_current_mode(-5), "DISP_CHANGE_BADPARAM");
+        assert!(!takes_current_mode(0));
     }
 
     #[test]

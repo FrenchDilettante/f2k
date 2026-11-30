@@ -1,15 +1,23 @@
-//! The VBE framebuffer: the screen in a VESA graphics mode, which replaces the VGA text mode when
-//! the graphics mode is set — from user mode, through win32k's display service (FiSH's call), as
-//! on Windows 2000, where a display-settings change reaches the video port.
+//! The display driver: the screen in a 32-bpp graphics mode with a linear framebuffer, which
+//! replaces the VGA text mode when the graphics mode is set — from user mode, through win32k's
+//! display service (FiSH's call), as on Windows 2000, where a display-settings change reaches the
+//! video port.
 //!
-//! The mode set itself is a BIOS call (`int 10h`, `AX=4F02h`), and the BIOS is real-mode only:
-//! on target it runs through the real-mode trampoline in [`trampoline`] — a blob copied into a run
-//! of conventional memory reserved at boot for it alone (see
-//! [`crate::mem::bootmem::TRAMPOLINE_FIRST_FRAME`]), entered with paging off and back. Both boot
-//! paths are Multiboot 1, which carries no framebuffer, so the kernel issues the mode set itself,
-//! uniformly. The linear framebuffer's physical address, pitch and geometry come from the
-//! `AX=4F01h` mode-info block, never hardcoded (QEMU's PCI-variant VGA does not mirror the LFB at a
-//! fixed address), and are mapped into [`crate::mem::layout::FRAMEBUFFER`], uncached.
+//! The driver has two backends, chosen by the firmware the machine booted through ([`screen`]):
+//!
+//! - **A BIOS boot: VBE.** The mode set is a BIOS call (`int 10h`, `AX=4F02h`), and the BIOS is
+//!   real-mode only: on target it runs through the real-mode trampoline in [`trampoline`] — a blob
+//!   copied into a run of conventional memory reserved at boot for it alone (see
+//!   [`crate::mem::bootmem::TRAMPOLINE_FIRST_FRAME`]), entered with paging off and back. The linear
+//!   framebuffer's physical address, pitch and geometry come from the `AX=4F01h` mode-info block,
+//!   never hardcoded (QEMU's PCI-variant VGA does not mirror the LFB at a fixed address). The
+//!   display lists the BIOS's 32-bpp linear modes.
+//! - **A UEFI boot: the GOP's framebuffer** ([`crate::hw::gop`]), in the one mode the firmware
+//!   left: there is no BIOS to call, and `int 10h` is never issued (the trampoline's run is not
+//!   even reserved). The display lists that one mode, and a request for any other is unsupported.
+//!
+//! Either way the framebuffer is mapped into [`crate::mem::layout::FRAMEBUFFER`], uncached, and
+//! cleared to the desktop color when the mode is set.
 //!
 //! The driver's logic runs against two seams — the BIOS calls ([`Bios`]) and the pixel memory
 //! ([`PixelMemory`]) — so the host tests drive it against fakes, as the other drivers' are. The
@@ -21,10 +29,12 @@ use crate::mem::phys::PhysAddr;
 
 pub mod cells;
 #[cfg(target_arch = "x86")]
+pub mod screen;
+#[cfg(target_arch = "x86")]
 pub mod trampoline;
 
 #[cfg(target_arch = "x86")]
-pub use trampoline::{
+pub use screen::{
     current_geometry,
     display_modes,
     enter_graphics_mode,
@@ -156,6 +166,26 @@ pub struct Geometry {
 }
 
 impl Geometry {
+    /// A 32-bpp mode `width` by `height`, `pitch` bytes a scan line, its framebuffer at `lfb_phys`,
+    /// its red, green and blue channels 8 bits each at the bit positions `fields` gives.
+    pub const fn new(
+        width: usize,
+        height: usize,
+        pitch: usize,
+        lfb_phys: PhysAddr,
+        fields: (u8, u8, u8),
+    ) -> Geometry {
+        Geometry {
+            width,
+            height,
+            pitch,
+            lfb_phys,
+            red_field: fields.0,
+            green_field: fields.1,
+            blue_field: fields.2,
+        }
+    }
+
     /// The mode information block at `bytes` decoded as the graphics mode's geometry; none when the
     /// mode is not supported, has no linear framebuffer, or is not 32 bpp.
     pub fn decode(bytes: &[u8; MODE_INFO_BYTES]) -> Option<Geometry> {
@@ -208,15 +238,13 @@ impl Geometry {
     /// fakes' geometry in the host tests of the framebuffer's consumers.
     #[cfg(test)]
     pub fn packed(width: usize, height: usize) -> Geometry {
-        Geometry {
+        Geometry::new(
             width,
             height,
-            pitch: width * 4,
-            lfb_phys: PhysAddr::new(0xE000_0000),
-            red_field: 16,
-            green_field: 8,
-            blue_field: 0,
-        }
+            width * 4,
+            PhysAddr::new(0xE000_0000),
+            (16, 8, 0),
+        )
     }
 }
 
@@ -352,6 +380,14 @@ impl ModeList {
         count: 0,
     };
 
+    /// The list of one mode, `width` by `height`: a display that has no other (the GOP's).
+    pub fn one(width: usize, height: usize) -> Self {
+        let mut list = ModeList::EMPTY;
+        list.sizes[0] = (width as u16, height as u16);
+        list.count = 1;
+        list
+    }
+
     /// The resolution of the mode numbered `index`; none past the list.
     pub fn get(&self, index: usize) -> Option<(usize, usize)> {
         self.sizes[..self.count]
@@ -400,12 +436,17 @@ pub fn set_graphics_mode<B: Bios>(
     if !bios.set_mode(mode | LFB_REQUEST) {
         return Err(ModeError::Refused);
     }
-    // The LFB is page-aligned; map its whole span, rounded up to pages.
+    Ok((geometry, map_framebuffer(&geometry, map)))
+}
+
+/// Map `geometry`'s framebuffer through `map` (physical base, bytes; answers the virtual address
+/// of the base): its whole span, from its page, rounded up to pages. Answers the framebuffer's own
+/// virtual address.
+pub fn map_framebuffer(geometry: &Geometry, map: &mut impl FnMut(PhysAddr, u32) -> u32) -> u32 {
     let base = geometry.lfb_phys.pfn().addr();
     let offset = geometry.lfb_phys.page_offset();
     let bytes = (offset + geometry.bytes()).div_ceil(0x1000) * 0x1000;
-    let virtual_base = map(base, bytes);
-    Ok((geometry, virtual_base + offset))
+    map(base, bytes) + offset
 }
 
 /// The graphics mode's one-time set: who sets it, and what the callers that come meanwhile or
@@ -540,6 +581,14 @@ mod tests {
             list_modes(&mut bios, &mut list),
             Err(ModeError::Unsupported)
         );
+    }
+
+    /// A one-mode display's list (the GOP's): that mode, numbered 0, and nothing past it.
+    #[test]
+    fn a_one_mode_list_has_its_mode_alone() {
+        let list = ModeList::one(1280, 800);
+        assert_eq!(list.get(0), Some((1280, 800)));
+        assert_eq!(list.get(1), None);
     }
 
     /// The mode information block for 640x480x32 with the LFB at 0xE0000000, masks 8/8/8 at

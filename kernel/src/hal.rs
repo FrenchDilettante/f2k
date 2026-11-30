@@ -18,8 +18,9 @@
 //! - **The interval timer, the real-time clock, the display:** the rest of [`Hal`]'s methods.
 //!
 //! [`Hal`] is the platform's side, implemented on target by [`StandardPc`] — the 8259A pair, the
-//! 8254 and the CMOS clock of a PC/AT, and the VESA BIOS's mode set — over the hardware modules
-//! `hw::portio`, `hw::pic`, `hw::pit`, `hw::rtc` and `hw::vbe`. Outside this module and those, the
+//! 8254 and the CMOS clock of a PC/AT, and the display's mode (the VESA BIOS's mode set, or on a
+//! UEFI boot the GOP's framebuffer) — over the hardware modules `hw::portio`, `hw::pic`, `hw::pit`,
+//! `hw::rtc`, `hw::vbe` and `hw::gop`. Outside this module and those, the
 //! kernel names none of them, save the exceptions a host test below lists; the test holds that by
 //! reading the sources. A separate hal.dll would take [`StandardPc`]'s place behind the same
 //! interface.
@@ -497,13 +498,14 @@ mod tests {
     }
 
     /// The modules behind the seam, as a path names them.
-    const SURFACE: [&str; 5] = ["pic", "pit", "rtc", "portio", "vbe"];
+    const SURFACE: [&str; 6] = ["pic", "pit", "rtc", "portio", "vbe", "gop"];
 
     /// The files that may name them: this interface, the hardware layer's module list, and the
     /// modules themselves (paths under `kernel/src`; a trailing `/` takes a directory).
-    const BEHIND_THE_SEAM: [&str; 7] = [
+    const BEHIND_THE_SEAM: [&str; 8] = [
         "hal.rs",
         "hw/mod.rs",
+        "hw/gop.rs",
         "hw/pic.rs",
         "hw/pit.rs",
         "hw/rtc.rs",
@@ -606,10 +608,10 @@ mod tests {
     }
 
     /// The audit: outside this interface and the modules behind it, nothing in the kernel names
-    /// `hw::pic`, `hw::pit`, `hw::rtc`, `hw::portio` or `hw::vbe`, and nothing issues port I/O of
-    /// its own, save the named exceptions, each still holding. Comment lines are not code. By
-    /// hand, the first half is `grep -rnE 'hw::(pic|pit|rtc|portio|vbe)' kernel/src`, less comments
-    /// and the files behind the seam.
+    /// `hw::pic`, `hw::pit`, `hw::rtc`, `hw::portio`, `hw::vbe` or `hw::gop`, and nothing issues
+    /// port I/O of its own, save the named exceptions, each still holding. Comment lines are not
+    /// code. By hand, the first half is `grep -rnE 'hw::(pic|pit|rtc|portio|vbe|gop)' kernel/src`,
+    /// less comments and the files behind the seam.
     #[test]
     // A text scan of every kernel source, no unsafe code in it: hours under Miri.
     #[cfg_attr(miri, ignore)]

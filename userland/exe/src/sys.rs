@@ -1,22 +1,23 @@
-//! The programs' seam to the system: every call they make, imported by name from kernel32.dll (and
-//! user32.dll for the display settings, which only a program that changes them links), as Windows
-//! 2000's own programs import them, so they run on Windows 2000 unchanged; each wrapped once in a
-//! safe function. The only `unsafe` the programs reach is here.
+//! The programs' seam to the system: every call they make, imported by name from kernel32.dll, as
+//! Windows 2000's own programs import them, so they run on Windows 2000 unchanged; each wrapped
+//! once in a safe function. The only `unsafe` the programs reach is here and in the modules beside
+//! it: the standard streams (src/stream.rs), FiSH's child processes (src/child.rs), the display
+//! settings (src/display.rs, user32.dll's, which only a program that changes them links).
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use crate::command::CommandLine;
-use crate::output::{little_endian, Error, Sink, Writer, BUFFER};
+use crate::output::Error;
+use crate::stream::Stream;
 
 /// The longest path a current directory can be, its terminator included (MAX_PATH).
 pub const MAX_PATH: usize = 260;
 
 /// GetStdHandle's selectors: the standard input, output and error handles.
 const STD_INPUT_HANDLE: u32 = -10i32 as u32;
-const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
-const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+pub(crate) const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+pub(crate) const STD_ERROR_HANDLE: u32 = -12i32 as u32;
 /// WideCharToMultiByte's code page: the OEM code page, the console's.
-const CP_OEMCP: u32 = 1;
+pub(crate) const CP_OEMCP: u32 = 1;
 /// WaitForSingleObject's timeout that never expires.
 pub const INFINITE: u32 = u32::MAX;
 /// WaitForSingleObject's answer when the object is signaled.
@@ -87,36 +88,9 @@ unsafe extern "system" {
     /// does not fit, zero on failure.
     fn GetCurrentDirectoryW(size: u32, buffer: *mut u16) -> u32;
     /// A standard handle.
-    fn GetStdHandle(which: u32) -> usize;
+    pub(crate) fn GetStdHandle(which: u32) -> usize;
     /// A console handle's mode: FALSE for a handle naming no console.
-    fn GetConsoleMode(console: usize, mode: *mut u32) -> i32;
-    /// UTF-16 units to a console's screen.
-    fn WriteConsoleW(
-        console: usize,
-        buffer: *const u16,
-        count: u32,
-        written: *mut u32,
-        reserved: usize,
-    ) -> i32;
-    /// Bytes to a file or pipe.
-    fn WriteFile(
-        file: usize,
-        buffer: *const u8,
-        count: u32,
-        written: *mut u32,
-        overlapped: usize,
-    ) -> i32;
-    /// UTF-16 units converted to a code page's bytes: the count written, zero on failure.
-    fn WideCharToMultiByte(
-        code_page: u32,
-        flags: u32,
-        wide: *const u16,
-        wide_count: i32,
-        bytes: *mut u8,
-        byte_count: i32,
-        default_char: *const u8,
-        used_default: *mut i32,
-    ) -> i32;
+    pub(crate) fn GetConsoleMode(console: usize, mode: *mut u32) -> i32;
     /// Characters from a console's input buffer: in line mode (a console's default), a line as the
     /// console edits and echoes it, CR LF included.
     fn ReadConsoleW(
@@ -189,14 +163,6 @@ unsafe extern "system" {
     fn FreeEnvironmentStringsW(block: *mut u16) -> i32;
     /// The local date and time.
     fn GetLocalTime(time: *mut SystemTime);
-    /// Bytes to a console's screen, in its output code page.
-    fn WriteConsoleA(
-        console: usize,
-        buffer: *const u8,
-        count: u32,
-        written: *mut u32,
-        reserved: usize,
-    ) -> i32;
     /// A file opened (or created) by a NUL-terminated path: its handle, INVALID_HANDLE_VALUE on
     /// failure.
     fn CreateFileW(
@@ -279,7 +245,7 @@ struct ProcessInformation {
 }
 
 /// The calling thread's last error, as an [`Error`].
-fn last_error() -> Error {
+pub(crate) fn last_error() -> Error {
     // SAFETY: no arguments; it reads the thread's own TEB.
     Error(unsafe { GetLastError() })
 }
@@ -296,7 +262,7 @@ pub(crate) fn written<T: Default>(call: impl FnOnce(*mut T) -> i32) -> Result<T,
 
 /// All of `items` written by `call`, which writes those it is handed from their start and the
 /// count it took through the place it is handed.
-fn write_all_by<T>(
+pub(crate) fn write_all_by<T>(
     mut items: &[T],
     mut call: impl FnMut(&[T], *mut u32) -> i32,
 ) -> Result<(), Error> {
@@ -315,7 +281,7 @@ fn write_all_by<T>(
 /// # Safety
 ///
 /// `at` points to values of `T`, readable and unchanged for `'a`, up to and including a zero.
-unsafe fn terminated_at<'a, T: Copy + Default + PartialEq>(at: *const T) -> &'a [T] {
+pub(crate) unsafe fn terminated_at<'a, T: Copy + Default + PartialEq>(at: *const T) -> &'a [T] {
     let mut length = 0;
     // SAFETY: the values up to the zero are readable (the caller's contract).
     while unsafe { at.wrapping_add(length).read() } != T::default() {
@@ -326,13 +292,13 @@ unsafe fn terminated_at<'a, T: Copy + Default + PartialEq>(at: *const T) -> &'a 
 }
 
 /// A handle closed.
-fn close(handle: usize) {
+pub(crate) fn close(handle: usize) {
     // SAFETY: no pointers.
     unsafe { CloseHandle(handle) };
 }
 
 /// Wait for the process `process` to end: its exit code.
-fn exit_code(process: usize) -> Result<u32, Error> {
+pub(crate) fn exit_code(process: usize) -> Result<u32, Error> {
     // SAFETY: no pointers.
     if unsafe { WaitForSingleObject(process, INFINITE) } != WAIT_OBJECT_0 {
         return Err(last_error());
@@ -677,33 +643,6 @@ pub fn open_file(path: &[u16]) -> Result<File, Error> {
     Ok(File(handle))
 }
 
-/// Bytes to the standard output as they are: to a console in its output code page
-/// (WriteConsoleA), to anything else unchanged (WriteFile), or, once [`set_unicode_output`] has
-/// turned Unicode output on, read in the OEM code page and written as UTF-16LE (`cmd /u`'s `type`
-/// of a file that is not Unicode).
-pub fn write_stdout_bytes(bytes: &[u8]) -> Result<(), Error> {
-    if UNICODE_OUTPUT.load(Ordering::Relaxed) {
-        if let Stream::File(file) = Stream::standard(STD_OUTPUT_HANDLE) {
-            // An OEM code page's byte is one unit at most: a chunk's units fit a buffer of
-            // as many.
-            let mut units = [0u16; BUFFER];
-            let mut little = [0u8; 2 * BUFFER];
-            for chunk in bytes.chunks(BUFFER) {
-                let units = oem_to_wide(chunk, &mut units)?;
-                write_all(file, little_endian(units, &mut little))?;
-            }
-            return Ok(());
-        }
-    }
-    match Stream::standard(STD_OUTPUT_HANDLE) {
-        Stream::Console(console) => write_all_by(bytes, |rest, at| {
-            // SAFETY: the call reads `rest.len()` bytes of `rest` and writes a dword.
-            unsafe { WriteConsoleA(console, rest.as_ptr(), rest.len() as u32, at, 0) }
-        }),
-        Stream::File(file) => write_all(file, bytes),
-    }
-}
-
 /// A process [`create_process`] started: its handle and its first thread's, closed when the value
 /// is dropped.
 pub struct Process {
@@ -974,296 +913,5 @@ pub fn program_path(buffer: &mut [u16; MAX_PATH]) -> Result<&[u16], Error> {
         0 => Err(last_error()),
         MAX_PATH.. => Err(Error(ERROR_FILENAME_EXCED_RANGE)),
         _ => Ok(&buffer[..length]),
-    }
-}
-
-/// Whether a redirected standard stream is written as UTF-16LE rather than OEM bytes: off until
-/// [`set_unicode_output`] turns it on. The process's alone: a program it starts writes its own
-/// way.
-static UNICODE_OUTPUT: AtomicBool = AtomicBool::new(false);
-
-/// From now on, the standard output and error, and [`write_stdout_bytes`]' bytes, reach a file or
-/// a pipe as UTF-16LE without a byte-order mark (`on`, `cmd /u`), or as bytes in the OEM code page
-/// (off, the default, `cmd /a`). A console is written UTF-16 either way.
-pub fn set_unicode_output(on: bool) {
-    UNICODE_OUTPUT.store(on, Ordering::Relaxed);
-}
-
-/// A standard stream, as Windows 2000's console programs write one: UTF-16 to a console, and to
-/// anything else (a file, a pipe: the stream redirected) bytes in the OEM code page, or UTF-16LE
-/// once [`set_unicode_output`] says so.
-pub enum Stream {
-    Console(usize),
-    File(usize),
-}
-
-impl Stream {
-    /// The standard handle `which` names, a console when GetConsoleMode takes it.
-    fn standard(which: u32) -> Stream {
-        // SAFETY: no pointers.
-        let handle = unsafe { GetStdHandle(which) };
-        // SAFETY: the call writes a dword.
-        if written(|mode: *mut u32| unsafe { GetConsoleMode(handle, mode) }).is_ok() {
-            Stream::Console(handle)
-        } else {
-            Stream::File(handle)
-        }
-    }
-}
-
-impl Sink for Stream {
-    fn write(&mut self, units: &[u16]) -> Result<(), Error> {
-        match *self {
-            Stream::Console(console) => {
-                let (at, count) = (units.as_ptr(), units.len() as u32);
-                // SAFETY: the call reads `count` units of `units` and writes a dword.
-                written(|done| unsafe { WriteConsoleW(console, at, count, done, 0) }).map(drop)
-            }
-            Stream::File(file) => {
-                // Two bytes a unit at most, in a double-byte code page, and two a unit in
-                // UTF-16LE: room for the [`BUFFER`] units a writer hands on at once.
-                let mut bytes = [0u8; 2 * BUFFER];
-                if UNICODE_OUTPUT.load(Ordering::Relaxed) {
-                    return write_all(file, little_endian(units, &mut bytes));
-                }
-                // SAFETY: the call reads `units` and writes at most `bytes.len()` bytes; no
-                // default character, no report of its use.
-                let count = unsafe {
-                    WideCharToMultiByte(
-                        CP_OEMCP,
-                        0,
-                        units.as_ptr(),
-                        units.len() as i32,
-                        bytes.as_mut_ptr(),
-                        bytes.len() as i32,
-                        core::ptr::null(),
-                        core::ptr::null_mut(),
-                    )
-                };
-                if count <= 0 {
-                    return Err(last_error());
-                }
-                write_all(file, &bytes[..count as usize])
-            }
-        }
-    }
-}
-
-/// Write all of `bytes` to `file`.
-pub(crate) fn write_all(file: usize, bytes: &[u8]) -> Result<(), Error> {
-    write_all_by(bytes, |rest, at| {
-        // SAFETY: the call reads `rest.len()` bytes of `rest` and writes a dword; no OVERLAPPED.
-        unsafe { WriteFile(file, rest.as_ptr(), rest.len() as u32, at, 0) }
-    })
-}
-
-/// The standard output's writer.
-pub fn stdout() -> Writer<Stream> {
-    Writer::new(Stream::standard(STD_OUTPUT_HANDLE))
-}
-
-/// The standard error's writer.
-pub fn stderr() -> Writer<Stream> {
-    Writer::new(Stream::standard(STD_ERROR_HANDLE))
-}
-
-// --- The display settings (user32) ---------------------------------------------------------------
-
-/// DEVMODEA, Windows 2000's (156 bytes): the fields ChangeDisplaySettingsA reads for a display
-/// mode, and the printer ones it ignores.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct DevModeA {
-    device_name: [u8; 32],
-    spec_version: u16,
-    driver_version: u16,
-    size: u16,
-    driver_extra: u16,
-    fields: u32,
-    printer: [i16; 13],
-    form_name: [u8; 32],
-    log_pixels: u16,
-    bits_per_pel: u32,
-    pels_width: u32,
-    pels_height: u32,
-    display_flags: u32,
-    display_frequency: u32,
-    icm_and_panning: [u32; 8],
-}
-
-const _: () = {
-    assert!(core::mem::size_of::<DevModeA>() == 156);
-    assert!(core::mem::offset_of!(DevModeA, bits_per_pel) == 104);
-};
-
-/// dmFields' bits for the display fields asked.
-const DM_BITSPERPEL: u32 = 0x0004_0000;
-const DM_PELSWIDTH: u32 = 0x0008_0000;
-const DM_PELSHEIGHT: u32 = 0x0010_0000;
-
-#[link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated")]
-unsafe extern "system" {
-    /// Change the display's mode to the one the DEVMODEA asks: a DISP_CHANGE code.
-    fn ChangeDisplaySettingsA(dev_mode: *const DevModeA, flags: u32) -> i32;
-}
-
-/// Set the display's mode to `width` by `height` at `bits_per_pixel`, dynamically (no flags): as a
-/// Windows 2000 program asks it, through user32's ChangeDisplaySettingsA. The failure's
-/// DISP_CHANGE code (negative).
-pub fn change_display_mode(width: u32, height: u32, bits_per_pixel: u32) -> Result<(), i32> {
-    let mode = DevModeA {
-        device_name: [0; 32],
-        spec_version: 0x0401, // DM_SPECVERSION, Windows 2000's
-        driver_version: 0,
-        size: core::mem::size_of::<DevModeA>() as u16,
-        driver_extra: 0,
-        fields: DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT,
-        printer: [0; 13],
-        form_name: [0; 32],
-        log_pixels: 0,
-        bits_per_pel: bits_per_pixel,
-        pels_width: width,
-        pels_height: height,
-        display_flags: 0,
-        display_frequency: 0,
-        icm_and_panning: [0; 8],
-    };
-    // SAFETY: the call reads the DEVMODEA, as long as its dmSize says.
-    match unsafe { ChangeDisplaySettingsA(&raw const mode, 0) } {
-        0 => Ok(()),
-        code => Err(code),
-    }
-}
-
-// --- The process calls (FiSH's) ------------------------------------------------------------------
-
-/// STARTUPINFOA, as CreateProcessA takes it (68 bytes).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct StartupInfoA {
-    pub cb: u32,
-    pub reserved: *const u8,
-    pub desktop: *const u8,
-    pub title: *const u8,
-    pub values: [u32; 7],
-    pub flags: u32,
-    pub show_window: u16,
-    pub reserved2_length: u16,
-    pub reserved2: *const u8,
-    pub standard_input: u32,
-    pub standard_output: u32,
-    pub standard_error: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<StartupInfoA>() == 68);
-
-/// PROCESS_INFORMATION, as CreateProcessA fills it.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ProcessInformationA {
-    pub process: usize,
-    pub thread: usize,
-    pub process_id: u32,
-    pub thread_id: u32,
-}
-
-#[link(
-    name = "kernel32",
-    kind = "raw-dylib",
-    import_name_type = "undecorated"
-)]
-unsafe extern "system" {
-    /// The calling process's command line, NUL-terminated.
-    fn GetCommandLineA() -> *const u8;
-    /// Start a process from `command_line` (the image is its first token), inheriting the
-    /// standard handles; nonzero on success.
-    fn CreateProcessA(
-        application_name: *const u8,
-        command_line: *mut u8,
-        process_attributes: *const u8,
-        thread_attributes: *const u8,
-        inherit_handles: u32,
-        flags: u32,
-        environment_block: *const u8,
-        current_directory: *const u8,
-        startup_info: *const StartupInfoA,
-        process_information: *mut ProcessInformationA,
-    ) -> u32;
-}
-
-/// The calling process's command line as bytes up to its terminator (empty when none), as
-/// GetCommandLineA gives it.
-pub fn command_line_a() -> &'static [u8] {
-    // SAFETY: the call returns the command line's address, NUL-terminated, for the process's life.
-    let pointer = unsafe { GetCommandLineA() };
-    if pointer.is_null() {
-        return &[];
-    }
-    // SAFETY: the pointer is the command line's, NUL-terminated, unchanged for the process's life.
-    unsafe { terminated_at(pointer) }
-}
-
-/// A child process: its process and thread handles, closed when it is dropped.
-pub struct Child {
-    process: usize,
-    thread: usize,
-}
-
-/// Start the child `command_line` names (its first token is the image), inheriting the standard
-/// handles. The failure's last error.
-pub fn create_child(command_line: &mut CommandLine) -> Result<Child, Error> {
-    let startup = StartupInfoA {
-        cb: 68,
-        reserved: core::ptr::null(),
-        desktop: core::ptr::null(),
-        title: core::ptr::null(),
-        values: [0; 7],
-        flags: 0,
-        show_window: 0,
-        reserved2_length: 0,
-        reserved2: core::ptr::null(),
-        standard_input: 0,
-        standard_output: 0,
-        standard_error: 0,
-    };
-    let mut information = ProcessInformationA::default();
-    // SAFETY: the command line is a writable buffer holding its terminator (`CommandLine`'s
-    // invariant), which the call reads to and may write within; `startup` and `information` are
-    // the structures the call reads and writes; the rest are null/zero.
-    let ok = unsafe {
-        CreateProcessA(
-            core::ptr::null(),
-            command_line.as_mut_ptr(),
-            core::ptr::null(),
-            core::ptr::null(),
-            1,
-            0,
-            core::ptr::null(),
-            core::ptr::null(),
-            &raw const startup,
-            &raw mut information,
-        )
-    };
-    if ok == 0 {
-        return Err(last_error());
-    }
-    Ok(Child {
-        process: information.process,
-        thread: information.thread,
-    })
-}
-
-impl Child {
-    /// Wait for the child to end, then its exit code. The wait's or the query's last error on
-    /// failure. The handles are closed either way.
-    pub fn wait_exit_code(self) -> Result<u32, Error> {
-        exit_code(self.process)
-    }
-}
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        close(self.process);
-        close(self.thread);
     }
 }

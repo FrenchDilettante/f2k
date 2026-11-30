@@ -7,9 +7,16 @@ image's preferred place. The loader's Multiboot 2 load runs below it, and the ke
 where the memory map has room, relocated (kernel/loader/src/multiboot2.rs); the hand-off's lines
 show the firmware, the GOP framebuffer, the RSDP, the reservation and the image's place.
 
-The boot runs hello.exe and reads COM1 only: OVMF leaves its GOP framebuffer in a graphics mode, so
-the kernel's VGA text page shows nothing (the screen keeps Limine's last line). The firmware's own
-boot-manager line comes first on COM1, before the kernel's, which shows the boot came through OVMF.
+The first boot runs hello.exe and reads COM1 only: OVMF leaves its GOP framebuffer in a graphics
+mode, so the kernel's VGA text page shows nothing (the screen keeps Limine's last line). The
+firmware's own boot-manager line comes first on COM1, before the kernel's, which shows the boot came
+through OVMF.
+
+The second boots the desktop: FiSH running drawdemo. The display is the GOP's, in the one mode the
+firmware left (kernel/src/hw/gop.rs): the Limine entry asks for 640x480x32, as the screenshot tests
+keep 640x480, and FiSH's ChangeDisplaySettings for it maps the GOP's framebuffer and clears it to
+the desktop, with no `int 10h`. The screen is dumped once the boot is torn down and held to its
+baseline, tests/core/screens/uefi/desktop.png: the VBE desktop's pixels, drawn on a BGRx GOP.
 
     uv run pytest tests/core/test_uefi.py
 """
@@ -80,3 +87,49 @@ def test_uefi_hello(builder, log_path, boot_timeout, write_profile):
     if status != "pass":
         pytest.fail(f"UEFI boot ({stopped}): {status}: {detail}\n"
                     f"{f2kboot.failure_context(log_path, log)}", pytrace=False)
+
+
+# The desktop boot: FiSH running drawdemo at the GOP's mode, which the Limine entry sets to the
+# screenshots' 640x480.
+DESKTOP_CMDLINE = f"{f2kboot.FISH} \\WINNT\\system32\\drawdemo.exe"
+RESOLUTION = "640x480x32"
+SCREENS = f2kboot.TESTS / "core" / "screens" / "uefi"
+NAME = "uefi"
+# drawdemo's window's client origin and two of its sheet's pixels (tests/screens/drawdemo): its
+# red fill, which a BGRx framebuffer drawn as RGBx would show blue, and the client area's face.
+ORIGIN = (20, 20)
+SAMPLES = [((12, 72), b"\xff\x00\x00", "the red fill"), ((5, 60), f2kboot.FACE, "the face")]
+
+
+@pytest.mark.disk
+def test_uefi_desktop(builder, log_path, boot_timeout):
+    """FiSH sets the GOP's mode under OVMF (the mode line, no VBE call), drawdemo draws its sheet
+    and ends with 0, the boot tears down clean, and the screen is the baseline's."""
+    if not (f2kboot.OVMF_DIR / "edk2-x86_64-code.fd").is_file():
+        pytest.skip(f"no OVMF firmware in {f2kboot.OVMF_DIR} (F2K_OVMF_DIR)")
+    png = f2kboot.SCREENS / NAME / "desktop.png"
+    png.parent.mkdir(parents=True, exist_ok=True)
+    png.unlink(missing_ok=True)
+    log, stopped = f2kboot.boot(
+        builder([]),
+        image="disk",
+        firmware="uefi",
+        resolution=RESOLUTION,
+        cmdline=DESKTOP_CMDLINE,
+        log_path=log_path,
+        timeout=boot_timeout(TIMEOUT),
+        done=f2kboot.teardown_audited,
+        observe=lambda socket: f2kboot.screendump(socket, png),
+    )
+    context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+    assert "F2K: gop: 640x480x32 BGRx, pitch 2560, at 0x" in log, f"no GOP mode line\n{context}"
+    f2kboot.check_painted(log, context, [
+        ("(drawdemo) exited normally (exit code=0)", "drawdemo did not end with 0"),
+        (f2kboot.FISH_ENDED, "FiSH did not end with the child's 0"),
+    ])
+    image = f2kboot.read_screen(png)
+    assert image.pixel(10, 10) == f2kboot.DESKTOP, "the desktop outside the window"
+    for (x, y), colour, what in SAMPLES:
+        at = (ORIGIN[0] + x, ORIGIN[1] + y)
+        assert image.pixel(*at) == colour, f"{what} at {at}: {image.pixel(*at).hex()}"
+    f2kboot.check_screens(NAME, SCREENS, ["desktop.png"])

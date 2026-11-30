@@ -484,9 +484,11 @@ RAW_ACCESS_ALLOWED = {
     " uncached through the MMIO region: no program's memory",
     "kernel/src/hw/lapic/target.rs": "the local APIC's xAPIC register page, device memory mapped"
     " uncached through the MMIO region: no program's memory",
+    "kernel/src/hw/vbe/screen.rs": "the framebuffer (VBE's or the GOP's), device memory mapped"
+    " uncached into the framebuffer region: no program's memory",
     "kernel/src/hw/vbe/trampoline.rs": "the trampoline's run of conventional memory, taken out of"
-    " the free lists at boot (no program's page is ever there), the BIOS's mode list and the"
-    " framebuffer, through the kernel window",
+    " the free lists at boot (no program's page is ever there), and the BIOS's mode list, through"
+    " the kernel window",
     "kernel/src/hw/vga.rs": "the text screen's cells, device memory through the kernel window",
     "kernel/src/mem/bootmem.rs": "the boot memory map and the frame database, before any process",
     "kernel/src/mem/kstacks.rs": "(pool-smoke builds only) a fresh kernel stack's words, read"

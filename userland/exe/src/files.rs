@@ -401,7 +401,7 @@ pub struct OutputFile(usize);
 impl OutputFile {
     /// All of `bytes` written at the file's position.
     pub fn write(&self, bytes: &[u8]) -> Result<(), Error> {
-        crate::sys::write_all(self.0, bytes)
+        crate::stream::write_all(self.0, bytes)
     }
 
     /// What was written sent to the medium (FlushFileBuffers): the bytes, then the directory
