@@ -10,13 +10,25 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use rtl::display::{COLOR_3DFACE, COLOR_SCROLLBAR, COLOR_WINDOW, COLOR_WINDOWTEXT};
 use rtl::edge::{In, InStr, OutBuf};
+use rtl::nonclient::HTMENU;
 use rtl::user::*;
 use rtl::window::{SWP_NOCLIENTMOVE, SWP_NOCLIENTSIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED};
 
 use crate::defrecords::*;
 use crate::message::send;
 use crate::procedure;
-use crate::{focus, imports, menubar, menukeys, menuloop, mouse, nonclient, paint, window};
+use crate::{
+    focus,
+    imports,
+    menubar,
+    menukeys,
+    menuloop,
+    menumouse,
+    mouse,
+    nonclient,
+    paint,
+    window,
+};
 
 /// The default window procedure's answer to a message of the narrow (`ansi`) or wide form:
 /// WM_NCCREATE the title the CREATESTRUCT names set, TRUE (the creation goes on); WM_SETTEXT the
@@ -34,7 +46,8 @@ use crate::{focus, imports, menubar, menukeys, menuloop, mouse, nonclient, paint
 /// WM_NCCALCSIZE the frame taken off the rectangle, WM_NCHITTEST the part under the point,
 /// WM_NCPAINT the frame drawn, WM_NCACTIVATE the caption redrawn, TRUE; the system keys (Alt or
 /// F10 alone, and Alt with a character, send the top-level window SC_KEYMENU, Alt+F4 SC_CLOSE)
-/// and WM_SYSCOMMAND (SC_KEYMENU runs the keyboard menu loop, SC_CLOSE sends WM_CLOSE,
+/// and WM_SYSCOMMAND (SC_KEYMENU runs the keyboard menu loop, SC_MOUSEMENU the loop from a press on
+/// the menu bar, which WM_NCLBUTTONDOWN on HTMENU sends, SC_CLOSE sends WM_CLOSE,
 /// SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE minimize, maximize and restore the window);
 /// WM_CANCELMODE the window's menu loop ended ([`menuloop::cancel_mode`]) and its capture released;
 /// WM_SETCURSOR the cursor set, WM_MOUSEACTIVATE MA_ACTIVATE ([`mouse`]); WM_SETREDRAW the window's
@@ -119,6 +132,10 @@ pub fn default_procedure(window: usize, message: u32, wparam: u32, lparam: i32, 
         WM_NCHITTEST => nonclient::hit_test(window, lparam),
         WM_NCPAINT => nonclient::paint(window),
         WM_NCACTIVATE => nonclient::activate(window, wparam),
+        WM_NCLBUTTONDOWN => {
+            menumouse::bar_pressed(window, wparam, lparam);
+            0
+        }
         WM_SYSKEYDOWN | WM_SYSKEYUP | WM_KEYDOWN | WM_KEYUP | WM_SYSCHAR => {
             system_key(window, message, wparam, lparam, ansi);
             0
@@ -347,7 +364,8 @@ fn system_key(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool)
 }
 
 /// The default procedure's WM_SYSCOMMAND: SC_KEYMENU runs the window's keyboard menu loop
-/// ([`menukeys::track_keyboard`]), SC_CLOSE sends WM_CLOSE; SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE
+/// ([`menukeys::track_keyboard`]), SC_MOUSEMENU on HTMENU its loop from a press on the bar
+/// ([`menumouse::track_mouse`]), SC_CLOSE sends WM_CLOSE; SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE
 /// show the window SW_MINIMIZE, SW_SHOWMAXIMIZED and SW_RESTORE, as Windows 2000's xxxSysCommand
 /// does (guimsg `syscmd`: one WM_SIZE each, SIZE_MINIMIZED, SIZE_MAXIMIZED, SIZE_RESTORED); the
 /// other system commands (the system menu's moving and sizing...) are not served yet, and logged
@@ -355,6 +373,9 @@ fn system_key(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool)
 fn system_command(window: usize, wparam: u32, lparam: i32, ansi: bool) {
     match wparam & 0xFFF0 {
         SC_KEYMENU => menukeys::track_keyboard(window, lparam as u32),
+        command if command == menumouse::SC_MOUSEMENU && wparam & 0xF == HTMENU => {
+            menumouse::track_mouse(window, lparam);
+        }
         SC_CLOSE => {
             let _ = send(window, WM_CLOSE, 0, 0);
         }

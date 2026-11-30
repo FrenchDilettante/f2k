@@ -94,6 +94,18 @@ pub(crate) static BAR_OPEN: AtomicU32 = AtomicU32::new(0);
 pub(crate) static END_MENU: AtomicU32 = AtomicU32::new(0);
 /// The thread the menu loop runs on (its id), whose EndMenu alone ends it.
 pub(crate) static LOOP_THREAD: AtomicU32 = AtomicU32::new(0);
+/// The popup windows the loop shows, by level (0 for none), for GetMenuItemRect to find a popup
+/// menu's window by.
+pub(crate) static SHOWN: [AtomicU32; crate::menuloop::LEVELS] =
+    [const { AtomicU32::new(0) }; crate::menuloop::LEVELS];
+
+/// The window the running menu loop shows the popup `menu` in, if it shows it.
+fn shown_popup(menu: usize) -> Option<usize> {
+    SHOWN
+        .iter()
+        .map(|shown| shown.load(Ordering::Acquire) as usize)
+        .find(|&popup| popup != 0 && popup_state(popup).0 == menu)
+}
 
 /// The menu loop of `owner` begins on the calling thread: false while another loop runs in the
 /// process.
@@ -179,6 +191,19 @@ fn label_width(dc: usize, label: &[u16]) -> i32 {
         DT_LEFT | DT_SINGLELINE | draw::DT_CALCRECT,
     );
     rect.right - rect.left
+}
+
+/// `f`'s answer for a DC of the screen with the menu font selected (released after); none when no
+/// DC could be had.
+pub(crate) fn with_menu_dc<R>(f: impl FnOnce(usize) -> R) -> Option<R> {
+    let dc = imports::get_dc(0).ok()? as usize;
+    let previous = select_menu_font(dc);
+    let answer = f(dc);
+    if let Some(previous) = previous {
+        imports::select_object(dc, previous);
+    }
+    let _ = imports::delete_dc(dc);
+    Some(answer)
 }
 
 /// The font the menus are drawn in selected into `dc`: the DC's font before.
@@ -543,9 +568,10 @@ pub extern "system" fn get_menu_check_mark_dimensions() -> u32 {
 /// an item of `window`'s bar where the bar lies in its frame (hidden or not), as wide as its text
 /// and its room, its height the bar's less the line under it (the menus fixture's `itemrect`
 /// capture); an item of another menu (a popup) at its place in a popup window at the screen's
-/// corner (F2K does not yet find the popup window a menu loop shows it in). FALSE, the last error
-/// untouched, for a NULL window or an item past the end; with ERROR_INVALID_MENU_HANDLE for a
-/// handle naming no menu.
+/// corner. With a NULL window, a popup's item where the running menu loop shows it (Windows 2000's
+/// GetMenuPwnd finds the popup's window), FALSE for a popup not shown (`itemrect`). FALSE, the last
+/// error untouched, for a NULL window and a bar, or an item past the end; with
+/// ERROR_INVALID_MENU_HANDLE for a handle naming no menu.
 ///
 /// # Safety
 ///
@@ -557,10 +583,15 @@ pub unsafe extern "system" fn get_menu_item_rect(
     position: u32,
     rect: *mut Rect,
 ) -> i32 {
-    if crate::menu::is_menu(menu) == 0 || window == 0 {
+    if crate::menu::is_menu(menu) == 0 {
         return 0;
     }
-    let Some(found) = item_rect(window, menu, position) else {
+    let found = if window == 0 {
+        shown_popup(menu).and_then(|popup| shown_item_rect(popup, position))
+    } else {
+        item_rect(window, menu, position)
+    };
+    let Some(found) = found else {
         return 0;
     };
     // SAFETY: the caller's contract.
@@ -571,27 +602,32 @@ pub unsafe extern "system" fn get_menu_item_rect(
 /// The screen rectangle of the item at `position` of `menu`, for [`get_menu_item_rect`].
 fn item_rect(window: usize, menu: usize, position: u32) -> Option<Rect> {
     item(menu, position)?;
-    let Ok(screen_dc) = imports::get_dc(0) else {
-        return None;
-    };
-    let screen_dc = screen_dc as usize;
-    let previous = select_menu_font(screen_dc);
     let framed = Framed::of(window).filter(|framed| framed.menu == menu);
-    let found = match framed {
+    with_menu_dc(|dc| match framed {
         Some(framed) => framed
             .frame()
             .menu_bar(framed.rect)
-            .and_then(|bar| bar_item(screen_dc, menu, bar, position)),
+            .and_then(|bar| bar_item(dc, menu, bar, position)),
         None => {
-            let (width, _) = popup_size(screen_dc, menu);
-            popup_item(screen_dc, menu, position, width)
+            let (width, _) = popup_size(dc, menu);
+            popup_item(dc, menu, position, width)
         }
-    };
-    if let Some(previous) = previous {
-        imports::select_object(screen_dc, previous);
-    }
-    let _ = imports::delete_dc(screen_dc);
-    found
+    })
+    .flatten()
+}
+
+/// The screen rectangle of the item at `position` of the menu the popup window `popup` shows.
+pub(crate) fn shown_item_rect(popup: usize, position: u32) -> Option<Rect> {
+    let (menu, _) = popup_state(popup);
+    let client = window::window_info(popup).ok()?.client;
+    let width = client.right - client.left;
+    let found = with_menu_dc(|dc| popup_item(dc, menu, position, width)).flatten()?;
+    Some(Rect {
+        left: client.left + found.left,
+        top: client.top + found.top,
+        right: client.left + found.right,
+        bottom: client.top + found.bottom,
+    })
 }
 
 #[cfg(test)]

@@ -31,7 +31,11 @@
 //!   WM_CAPTURECHANGED, lParam NULL: the menus capture's keyloop, keyesc and keychar),
 //!   WM_MENUSELECT with 0xFFFF and no menu (the documented "menu closed"), WM_EXITMENULOOP (FALSE);
 //!   a command chosen is then posted to the owner as WM_COMMAND (its id, lParam 0).
-//! - The loop sends WM_ENTERIDLE (MSGF_MENU, the innermost popup's window) as the queue runs dry.
+//! - The loop sends WM_ENTERIDLE (MSGF_MENU, the innermost popup's window) each time the queue runs
+//!   dry after a message.
+//!
+//! The mouse's messages reach the loop as the capture's (client messages to the owner, their
+//! screen point in the message's `pt`); [`crate::menumouse`] serves them.
 
 use core::sync::atomic::Ordering;
 
@@ -53,7 +57,9 @@ use rtl::user::{
     WM_SYSCHAR,
     WM_SYSKEYDOWN,
     WM_SYSKEYUP,
+    WM_TIMER,
     WM_UNINITMENUPOPUP,
+    WS_CHILD,
 };
 use rtl::window::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW};
 
@@ -63,8 +69,9 @@ use crate::menukeys::LOOP_KEYS;
 use crate::nonclient::Framed;
 use crate::{message, window};
 
-/// TrackPopupMenu's flags (winuser.h's TPM_*): the popup's alignment on its point, and the
-/// command answered rather than posted.
+/// TrackPopupMenu's flags (winuser.h's TPM_*): the right button choosing too, the popup's
+/// alignment on its point, and the command answered rather than posted.
+pub const TPM_RIGHTBUTTON: u32 = 0x0002;
 pub const TPM_CENTERALIGN: u32 = 0x0004;
 pub const TPM_RIGHTALIGN: u32 = 0x0008;
 pub const TPM_VCENTERALIGN: u32 = 0x0010;
@@ -73,8 +80,10 @@ pub const TPM_RETURNCMD: u32 = 0x0100;
 
 /// WM_ENTERIDLE's MSGF_MENU.
 pub(crate) const MSGF_MENU: u32 = 2;
-/// WM_MENUSELECT's highlight flag.
+/// WM_MENUSELECT's flags: the item highlighted, and selected by the mouse (Windows 2000's
+/// xxxSendMenuSelect adds MF_MOUSESELECT while the mouse moves the menu, its MOUSEHOLD state).
 pub(crate) const MF_HILITE: u32 = 0x0080;
+pub(crate) const MF_MOUSESELECT: u32 = 0x8000;
 
 /// SetWindowPos's flags the popups are shown with, and HWND_TOPMOST.
 pub(crate) const HWND_TOPMOST: usize = usize::MAX;
@@ -84,12 +93,14 @@ pub(crate) const LEVELS: usize = 4;
 
 // --- The loop ------------------------------------------------------------------------------------
 
-/// An open popup: its menu, its window, its selected item.
+/// An open popup: its menu, its window, its selected item, and the item of the menu above it (the
+/// bar's, or the popup's one level up) that opened it.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Level {
     pub(crate) menu: usize,
     pub(crate) window: usize,
     pub(crate) selected: Option<u32>,
+    pub(crate) from: u32,
 }
 
 /// How a loop ends.
@@ -103,8 +114,8 @@ pub(crate) enum End {
     Command(u32),
 }
 
-/// A menu loop's state: the keyboard loop of a window's bar, or a popup's TrackPopupMenu runs
-/// (`bar` 0, the popup its first level, which closing ends the loop).
+/// A menu loop's state: the loop of a window's bar, or a popup's TrackPopupMenu runs (`bar` 0,
+/// the popup its first level, which closing ends the loop).
 pub(crate) struct Tracker {
     pub(crate) owner: usize,
     pub(crate) bar: usize,
@@ -114,11 +125,27 @@ pub(crate) struct Tracker {
     pub(crate) levels: [Level; LEVELS],
     pub(crate) depth: usize,
     pub(crate) end: End,
+    /// The mouse moves the menu (Windows 2000's MOUSEHOLD, KEYBDHOLD for the keys): its
+    /// selections carry MF_MOUSESELECT, a popup it opens has nothing selected.
+    pub(crate) mouse: bool,
+    /// The right button chooses too (TrackPopupMenu's TPM_RIGHTBUTTON).
+    pub(crate) right_chooses: bool,
+    /// A choosing button is down.
+    pub(crate) pressed: bool,
+    /// The press fell on the bar item whose popup was open: its release ends the loop.
+    pub(crate) toggle: bool,
+    /// The level whose popup the menu show timer settles when it comes due
+    /// ([`crate::menumouse::MENU_TIMER`]).
+    pub(crate) pending: Option<usize>,
+    /// A popup was opened from the bar: the mouse moving along the bar opens each item's.
+    pub(crate) dropped: bool,
 }
 
-/// The selection message's word for an item: its id (its position for a popup) and its flags.
-pub(crate) fn select_word(answer: &MenuItemAnswer, position: u32) -> u32 {
-    let flags = (answer.item_type | answer.state) & 0x0F7F | MF_HILITE;
+/// The selection message's word for an item: its id (its position for a popup) and its flags,
+/// with MF_MOUSESELECT when the mouse selected it.
+pub(crate) fn select_word(answer: &MenuItemAnswer, position: u32, mouse: bool) -> u32 {
+    let mouse = if mouse { MF_MOUSESELECT } else { 0 };
+    let flags = (answer.item_type | answer.state) & 0x0F7F | MF_HILITE | mouse;
     if answer.submenu != 0 {
         (position & 0xFFFF) | (flags | MF_POPUP) << 16
     } else {
@@ -127,6 +154,24 @@ pub(crate) fn select_word(answer: &MenuItemAnswer, position: u32) -> u32 {
 }
 
 impl Tracker {
+    /// The loop of `owner` over the bar `bar` (0: a popup of TrackPopupMenu's), nothing selected.
+    pub(crate) fn new(owner: usize, bar: usize) -> Self {
+        Tracker {
+            owner,
+            bar,
+            bar_selected: None,
+            levels: [Level::default(); LEVELS],
+            depth: 0,
+            end: End::Running,
+            mouse: false,
+            right_chooses: false,
+            pressed: false,
+            toggle: false,
+            pending: None,
+            dropped: false,
+        }
+    }
+
     /// The menu the keys move in: the innermost popup's, or the bar.
     pub(crate) fn current(&self) -> usize {
         if self.depth == 0 {
@@ -169,7 +214,7 @@ impl Tracker {
             let _ = message::send(
                 self.owner,
                 WM_MENUSELECT,
-                select_word(&answer, index),
+                select_word(&answer, index, self.mouse),
                 self.bar as i32,
             );
         }
@@ -177,24 +222,33 @@ impl Tracker {
 
     /// The item `index` of the innermost popup selected: WM_MENUSELECT, the popup redrawn.
     pub(crate) fn select_item(&mut self, index: u32) {
-        let level = &mut self.levels[self.depth - 1];
-        level.selected = Some(index);
+        self.select_at(self.depth - 1, Some(index));
+    }
+
+    /// The item `index` of the popup at `level` selected (none: nothing selected): WM_MENUSELECT,
+    /// the popup redrawn. A separator is selected unseen (it draws no highlight), as Windows 2000
+    /// selects it under the mouse. With nothing selected the message names the menu, item 0 and no
+    /// flags (inferred from xxxSendMenuSelect's MFMWFP_NOITEM).
+    pub(crate) fn select_at(&mut self, level: usize, index: Option<u32>) {
+        let level = &mut self.levels[level];
+        level.selected = index;
         let (menu, popup) = (level.menu, level.window);
-        window::set_window_long_w(popup, EXTRA_SELECTED, index as i32);
+        window::set_window_long_w(popup, EXTRA_SELECTED, index.map_or(-1, |i| i as i32));
         redraw_popup(popup);
-        if let Some(answer) = item(menu, index) {
-            let _ = message::send(
-                self.owner,
-                WM_MENUSELECT,
-                select_word(&answer, index),
-                menu as i32,
-            );
-        }
+        let word = match index {
+            Some(index) => match item(menu, index) {
+                Some(answer) => select_word(&answer, index, self.mouse),
+                None => return,
+            },
+            None => 0,
+        };
+        let _ = message::send(self.owner, WM_MENUSELECT, word, menu as i32);
     }
 
     /// The popup the selected item of the current menu opens, opened under the bar item or beside
-    /// the popup item: WM_INITMENUPOPUP, its window shown, its first item selected. Nothing for an
-    /// item opening none.
+    /// the popup item: WM_INITMENUPOPUP, its window shown, its first item selected unless the mouse
+    /// opened it (Windows 2000's xxxMNOpenHierarchy selects it for the keyboard only). Nothing for
+    /// an item opening none.
     pub(crate) fn open(&mut self) {
         if self.depth >= LEVELS {
             return;
@@ -223,35 +277,30 @@ impl Tracker {
         );
 
         // Its place: under the bar item, or beside the popup item.
-        let Ok(screen_dc) = imports::get_dc(0) else {
-            return;
-        };
-        let screen_dc = screen_dc as usize;
-        let previous = select_menu_font(screen_dc);
         let anchor = if self.depth == 0 {
             Framed::of(self.owner).and_then(|framed| {
                 let bar = framed.frame().menu_bar(framed.rect)?;
-                bar_item(screen_dc, self.bar, bar, position)
+                with_menu_dc(|dc| bar_item(dc, self.bar, bar, position))
+                    .flatten()
                     .map(|rect| (rect.left, bar.top + MENU - 1))
             })
         } else {
             let level = self.levels[self.depth - 1];
-            window::window_info(level.window).ok().and_then(|info| {
-                let width = info.client.right - info.client.left;
-                popup_item(screen_dc, level.menu, position, width).map(|rect| {
-                    (
-                        info.window.right - rtl::nonclient::DLG_FRAME,
-                        info.client.top + rect.top - rtl::nonclient::DLG_FRAME,
-                    )
-                })
+            shown_item_rect(level.window, position).and_then(|rect| {
+                let info = window::window_info(level.window).ok()?;
+                Some((
+                    info.window.right - rtl::nonclient::DLG_FRAME,
+                    rect.top - rtl::nonclient::DLG_FRAME,
+                ))
             })
         };
-        if let Some(previous) = previous {
-            imports::select_object(screen_dc, previous);
-        }
-        let _ = imports::delete_dc(screen_dc);
         let (x, y) = anchor.unwrap_or((0, 0));
+        self.dropped |= self.depth == 0;
         if self.show(menu, x, y, 0) {
+            self.levels[self.depth - 1].from = position;
+            if self.mouse {
+                return;
+            }
             if let Some(first) = self.next_item(None, true) {
                 self.select_item(first);
             }
@@ -262,16 +311,9 @@ impl Tracker {
     /// alignment) places it, kept on the screen: the innermost level. False when it could not be
     /// made.
     pub(crate) fn show(&mut self, menu: usize, x: i32, y: i32, align: u32) -> bool {
-        let Ok(screen_dc) = imports::get_dc(0) else {
+        let Some((cx, cy)) = with_menu_dc(|dc| popup_size(dc, menu)) else {
             return false;
         };
-        let screen_dc = screen_dc as usize;
-        let previous = select_menu_font(screen_dc);
-        let (cx, cy) = popup_size(screen_dc, menu);
-        if let Some(previous) = previous {
-            imports::select_object(screen_dc, previous);
-        }
-        let _ = imports::delete_dc(screen_dc);
         let frame = rtl::nonclient::Frame::of_styles(POPUP_STYLE, POPUP_EX_STYLE, false);
         let outer = frame.window(Rect {
             left: 0,
@@ -318,7 +360,9 @@ impl Tracker {
             menu,
             window: popup,
             selected: None,
+            from: 0,
         };
+        SHOWN[self.depth].store(popup as u32, Ordering::Release);
         self.depth += 1;
         if self.depth == 1 {
             self.show_bar();
@@ -341,6 +385,10 @@ impl Tracker {
             return;
         }
         self.depth -= 1;
+        if self.pending.is_some_and(|pending| pending >= self.depth) {
+            self.pending = None;
+        }
+        SHOWN[self.depth].store(0, Ordering::Release);
         let level = self.levels[self.depth];
         window::destroy_window(level.window);
         let _ = message::send(self.owner, WM_UNINITMENUPOPUP, level.menu as u32, 0);
@@ -412,21 +460,21 @@ impl Tracker {
                 self.end = End::Cancelled;
                 break;
             }
-            if !message::queue_holds_message() {
-                if !idle_sent {
-                    idle_sent = true;
-                    let popup = match self.depth {
-                        0 => 0,
-                        depth => self.levels[depth - 1].window,
-                    };
-                    let _ = message::send(self.owner, WM_ENTERIDLE, MSGF_MENU, popup as i32);
-                    continue;
-                }
-            } else {
-                idle_sent = false;
+            // Once each time the queue runs dry after a message (Windows 2000's xxxMNLoop sends it
+            // before each wait): one message arriving at a time gets its own.
+            if !idle_sent && !message::queue_holds_message() {
+                idle_sent = true;
+                let popup = match self.depth {
+                    0 => 0,
+                    depth => self.levels[depth - 1].window,
+                };
+                let _ = message::send(self.owner, WM_ENTERIDLE, MSGF_MENU, popup as i32);
+                continue;
             }
             let mut msg = Msg::default();
-            match message::next_message(&mut msg) {
+            let read = message::next_message(&mut msg);
+            idle_sent = false;
+            match read {
                 None => self.end = End::Cancelled,
                 Some(false) => {
                     quit = Some(msg.wparam);
@@ -439,10 +487,14 @@ impl Tracker {
                         if !LOOP_KEYS.contains(&msg.wparam) {
                             message::translate(&msg);
                         }
+                        self.mouse = false;
                         self.key(msg.wparam);
+                        self.dropped &= self.depth > 0;
                     }
                     WM_CHAR | WM_SYSCHAR => self.character(msg.wparam as u16),
                     WM_KEYUP | WM_SYSKEYUP => {}
+                    WM_TIMER if self.is_show_timer(&msg) => self.settle(msg.hwnd as usize),
+                    message if crate::menumouse::is_mouse(message) => self.mouse_message(&msg),
                     _ => {
                         message::dispatch(&msg, false);
                     }
@@ -451,6 +503,38 @@ impl Tracker {
         }
         self.finish();
         quit
+    }
+}
+
+/// The loop of `owner`'s menu bar begun: the owner takes the capture, then WM_ENTERMENULOOP
+/// (FALSE) and WM_INITMENU (the bar). None for a window without a menu bar (or a child window's),
+/// or while another loop runs in the process.
+pub(crate) fn begin_bar_loop(owner: usize) -> Option<Tracker> {
+    let framed = Framed::of(owner)?;
+    if framed.menu == 0 || framed.style & WS_CHILD != 0 || count(framed.menu) == 0 {
+        return None;
+    }
+    if !begin_loop(owner) {
+        return None;
+    }
+    END_MENU.store(0, Ordering::Release);
+    crate::mouse::set_capture(owner);
+    let _ = message::send(owner, WM_ENTERMENULOOP, 0, 0);
+    let _ = message::send(owner, WM_INITMENU, framed.menu as u32, 0);
+    Some(Tracker::new(owner, framed.menu))
+}
+
+impl Tracker {
+    /// A bar's loop run to its end ([`Tracker::run`]): the command chosen posted to the owner as
+    /// WM_COMMAND, the WM_QUIT the loop read posted again.
+    pub(crate) fn run_bar_loop(&mut self) {
+        let quit = self.run();
+        if let End::Command(id) = self.end {
+            let _ = imports::post_message(self.owner, WM_COMMAND, id & 0xFFFF, 0);
+        }
+        if let Some(code) = quit {
+            message::post_quit_message(code as i32);
+        }
     }
 }
 
@@ -465,11 +549,12 @@ pub fn cancel_mode(window: usize) {
 /// TrackPopupMenu: the popup `menu` shown at (`x`, `y`) for `owner`, and its menu loop run to its
 /// end on the calling thread, as the menus fixture's `track` capture shows Windows 2000's: the
 /// owner gets WM_ENTERMENULOOP (TRUE), WM_INITMENU and WM_INITMENUPOPUP (the popup, index 0),
-/// nothing selected until a key moves; the end closes it (WM_UNINITMENUPOPUP), sends the
-/// menu-closed WM_MENUSELECT and WM_EXITMENULOOP (TRUE). With TPM_RETURNCMD the command chosen is
-/// answered (0 for none); without it, the command is posted to the owner as WM_COMMAND and TRUE
+/// nothing selected until a key or the mouse moves; the end closes it (WM_UNINITMENUPOPUP), sends
+/// the menu-closed WM_MENUSELECT and WM_EXITMENULOOP (TRUE). With TPM_RETURNCMD the command chosen
+/// is answered (0 for none); without it, the command is posted to the owner as WM_COMMAND and TRUE
 /// answered. FALSE with ERROR_INVALID_MENU_HANDLE or ERROR_INVALID_WINDOW_HANDLE, no message sent,
-/// or while another menu loop runs in the process. The mouse is not served: the keys and
+/// or while another menu loop runs in the process. The keys, the mouse ([`crate::menumouse`]: the
+/// left button chooses, the right too with TPM_RIGHTBUTTON, a press outside the menus cancels) and
 /// WM_CANCELMODE (or EndMenu) end it. `reserved` and the rectangle are unread, as Windows 2000's
 /// are.
 #[unsafe(export_name = "f2k_export_TrackPopupMenu")]
@@ -510,14 +595,8 @@ fn track_popup(menu: usize, flags: u32, x: i32, y: i32, owner: usize) -> i32 {
         return 0;
     }
     END_MENU.store(0, Ordering::Release);
-    let mut tracker = Tracker {
-        owner,
-        bar: 0,
-        bar_selected: None,
-        levels: [Level::default(); LEVELS],
-        depth: 0,
-        end: End::Running,
-    };
+    let mut tracker = Tracker::new(owner, 0);
+    tracker.right_chooses = flags & TPM_RIGHTBUTTON != 0;
     crate::mouse::set_capture(owner);
     let _ = message::send(owner, WM_ENTERMENULOOP, 1, 0);
     let _ = message::send(owner, WM_INITMENU, menu as u32, 0);
@@ -556,15 +635,27 @@ pub(crate) mod tests {
     /// tests' threads share the process.
     pub(crate) static LOOPS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    /// A step a test takes when the loop goes idle.
+    pub(crate) type Step = std::boxed::Box<dyn FnOnce()>;
+
     std::thread_local! {
         pub(crate) static SEEN: RefCell<std::vec::Vec<(u32, u32, i32)>> = const { RefCell::new(std::vec::Vec::new()) };
+        /// The steps taken, one each time the loop sends WM_ENTERIDLE.
+        pub(crate) static IDLE: RefCell<std::collections::VecDeque<Step>> = RefCell::new(std::collections::VecDeque::new());
     }
 
-    /// A procedure recording the menu messages, every message handed on to DefWindowProc.
+    /// A procedure recording the menu messages, every message handed on to DefWindowProc; each
+    /// WM_ENTERIDLE takes the next of [`IDLE`]'s steps.
     pub(crate) fn recorder(window: u32, message: u32, wparam: u32, lparam: i32) -> i32 {
+        if message == WM_ENTERIDLE {
+            if let Some(step) = IDLE.with(|steps| steps.borrow_mut().pop_front()) {
+                step();
+            }
+        }
         if matches!(
             message,
-            WM_ENTERMENULOOP
+            rtl::user::WM_SYSCOMMAND
+                | WM_ENTERMENULOOP
                 | WM_EXITMENULOOP
                 | WM_INITMENU
                 | WM_INITMENUPOPUP
@@ -577,16 +668,24 @@ pub(crate) mod tests {
         crate::message::def_window_proc_a(window as usize, message, wparam, lparam)
     }
 
-    /// A bar of "&File" and "&View", View's popup holding "&Standard" (211) and "S&cientific"
-    /// (212), and a shown window holding it: the window, the bar, View's popup.
+    /// A bar of "&File" and "&View" (the menus fixture's menu 200 but Help), File's popup holding
+    /// "&New" (201), "&Open" (202, grayed), a separator, "&Recent" (a popup of "First", 205) and
+    /// "E&xit" (203), View's "&Standard" (211) and "S&cientific" (212); and a shown window holding
+    /// it: the window, the bar, View's popup.
     pub(crate) fn window_with_menu() -> (usize, usize, usize) {
         SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
         let bar = create_menu();
         let file = create_popup_menu();
+        let recent = create_popup_menu();
         let view = create_popup_menu();
         // SAFETY: the test's own strings.
         unsafe {
             append_menu_w(file, 0, 201, wide_z("&New").as_ptr());
+            append_menu_w(file, rtl::menu::MF_GRAYED, 202, wide_z("&Open").as_ptr());
+            append_menu_w(file, rtl::menu::MFT_SEPARATOR, 0, core::ptr::null());
+            append_menu_w(recent, 0, 205, wide_z("First").as_ptr());
+            append_menu_w(file, MF_POPUP, recent, wide_z("&Recent").as_ptr());
+            append_menu_w(file, 0, 203, wide_z("E&xit").as_ptr());
             append_menu_w(view, 0, 211, wide_z("&Standard").as_ptr());
             append_menu_w(view, 0, 212, wide_z("S&cientific").as_ptr());
             append_menu_w(bar, MF_POPUP, file, wide_z("&File").as_ptr());

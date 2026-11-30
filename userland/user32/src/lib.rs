@@ -11,7 +11,8 @@
 //! ListBox and ComboBox controls, [`button`], [`static_control`], [`edit`], [`listbox`] and
 //! [`combobox`]; the scroll bars and the ScrollBar control, [`scrollbar`]; MessageBox, [`msgbox`];
 //! the menus, [`menu`], and their MENUITEMINFO calls, [`menuinfo`]; the menu bar and its popups,
-//! [`menubar`]; the menu loop, [`menuloop`], and its keyboard half, [`menukeys`]; the non-client
+//! [`menubar`]; the menu loop, [`menuloop`], its keyboard half, [`menukeys`], and its mouse half,
+//! [`menumouse`]; the non-client
 //! area, [`nonclient`]; the caret, [`caret`]; the keyboard accelerators, [`accel`]; the icons,
 //! [`icon`]; the bitmaps, [`bitmap`]; the clipboard, [`clipboard`]; the keyboard layout,
 //! [`keyboard`]; the rectangles, [`rect`]; the records kept per window, [`records`]; the character
@@ -67,6 +68,7 @@ pub mod menubar;
 pub mod menuinfo;
 pub mod menukeys;
 pub mod menuloop;
+pub mod menumouse;
 pub mod message;
 pub mod mouse;
 pub mod msgbox;

@@ -1,8 +1,6 @@
 //! The menu loop's keyboard half ([`crate::menuloop`]): the keys and characters it acts on, and
 //! the loop the default window procedure runs for WM_SYSCOMMAND's SC_KEYMENU.
 
-use core::sync::atomic::Ordering;
-
 use rtl::menu::{MenuItemAnswer, MF_POPUP};
 use rtl::user::{
     VK_DOWN,
@@ -13,18 +11,12 @@ use rtl::user::{
     VK_RETURN,
     VK_RIGHT,
     VK_UP,
-    WM_COMMAND,
-    WM_ENTERMENULOOP,
-    WM_INITMENU,
     WM_MENUCHAR,
-    WS_CHILD,
 };
 
-use crate::imports;
 use crate::menubar::*;
 use crate::menuloop::*;
 use crate::message;
-use crate::nonclient::Framed;
 
 /// WM_MENUCHAR's answers (its high word).
 const MNC_CLOSE: u32 = 1;
@@ -206,47 +198,25 @@ impl Tracker {
 /// 0) selects the first bar item, a character the item whose mnemonic it is. Nothing for a window
 /// without a menu bar, or while another loop runs in the process.
 pub fn track_keyboard(owner: usize, character: u32) {
-    let Some(framed) = Framed::of(owner) else {
+    let Some(mut tracker) = begin_bar_loop(owner) else {
         return;
     };
-    if framed.menu == 0 || framed.style & WS_CHILD != 0 || count(framed.menu) == 0 {
-        return;
-    }
-    if !begin_loop(owner) {
-        return;
-    }
-    END_MENU.store(0, Ordering::Release);
-    let mut tracker = Tracker {
-        owner,
-        bar: framed.menu,
-        bar_selected: None,
-        levels: [Level::default(); LEVELS],
-        depth: 0,
-        end: End::Running,
-    };
-    crate::mouse::set_capture(owner);
-    let _ = message::send(owner, WM_ENTERMENULOOP, 0, 0);
-    let _ = message::send(owner, WM_INITMENU, framed.menu as u32, 0);
     if character == 0 {
         tracker.select_bar(0);
     } else {
         tracker.character(character as u16);
     }
-
-    let quit = tracker.run();
-    if let End::Command(id) = tracker.end {
-        let _ = imports::post_message(owner, WM_COMMAND, id & 0xFFFF, 0);
-    }
-    if let Some(code) = quit {
-        message::post_quit_message(code as i32);
-    }
+    tracker.run_bar_loop();
 }
 
 #[cfg(test)]
 mod tests {
     use rtl::user::{
         Msg,
+        WM_COMMAND,
+        WM_ENTERMENULOOP,
         WM_EXITMENULOOP,
+        WM_INITMENU,
         WM_INITMENUPOPUP,
         WM_KEYDOWN,
         WM_MENUSELECT,
@@ -254,6 +224,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::imports;
     use crate::menuloop::tests::*;
 
     /// The mnemonics, and the selection's word: a popup by its position with MF_POPUP, a command
@@ -267,9 +238,10 @@ mod tests {
         answer.id = 212;
         assert_eq!(mnemonic(&answer), Some(u16::from(b'c')));
         assert_eq!(parts(&answer).1, &text[12..]);
-        assert_eq!(select_word(&answer, 1), 212 | 0x0080 << 16);
+        assert_eq!(select_word(&answer, 1, false), 212 | 0x0080 << 16);
+        assert_eq!(select_word(&answer, 1, true), 212 | 0x8080 << 16);
         answer.submenu = 0x1234;
-        assert_eq!(select_word(&answer, 1), 1 | 0x0090 << 16);
+        assert_eq!(select_word(&answer, 1, false), 1 | 0x0090 << 16);
         assert_eq!(lower(u16::from(b'V')), u16::from(b'v'));
         assert_eq!(lower(0x178), 0xFF, "Y diaeresis, beyond Latin-1");
     }

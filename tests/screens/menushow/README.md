@@ -1,7 +1,7 @@
 # menushow
 
-`menushow.exe` shows a window with a caption, a border and a menu bar, and prints the menu messages the keyboard makes it receive.
-It is a test program: `test_nonclient.py`, beside it, takes screenshots of it and types into it.
+`menushow.exe` shows a window with a caption, a border and a menu bar, and prints the menu messages the keyboard or the mouse makes it receive.
+It is a test program: `test_nonclient.py`, beside it, takes screenshots of it and types into it, and `test_menumouse.py` clicks its menu bar with the mouse.
 
 ## Usage
 
@@ -26,7 +26,7 @@ Once the window shows and its queue is empty, one line:
 menushow: ready
 ```
 
-Then one line for each menu message its procedure receives, which it hands on to `DefWindowProcW` (so the default window procedure runs the keyboard menu loop):
+Then one line for each menu message its procedure receives, which it hands on to `DefWindowProcW` (so the default window procedure runs the menu loop, from the keyboard or from a press on the bar):
 
 ```text
 WM_SYSCOMMAND 0xF100 lParam=0
