@@ -17,6 +17,8 @@
 //! RtlCreateEnvironment, RtlDestroyEnvironment: `src/env.rs` over `rtl::env`); the process
 //! parameters a new process starts with (RtlCreateProcessParameters, RtlDestroyProcessParameters,
 //! RtlNormalizeProcessParams, RtlDeNormalizeProcessParams: `src/params.rs` over `rtl::params`); the
+//! processes and threads a native program makes (RtlCreateUserProcess, RtlCreateUserThread:
+//! `src/create.rs`, the stack and context over `rtl::stack`); the
 //! current directory and the DOS paths (RtlSetCurrentDirectory_U, RtlGetCurrentDirectory_U,
 //! RtlGetFullPathName_U, RtlDosPathNameToNtPathName_U, RtlDoesFileExists_U,
 //! RtlDetermineDosPathNameType_U: `src/curdir.rs` over `rtl::path`); the counted strings and the
@@ -55,6 +57,7 @@
 extern crate rtl;
 
 mod bitmap;
+mod create;
 mod curdir;
 mod dbgprint;
 mod env;

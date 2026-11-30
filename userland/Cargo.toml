@@ -2,11 +2,13 @@
 # (.cargo/config.toml). The root workspace excludes it.
 [workspace]
 members = [
-    "rtl", "ntdll", "kernel32", "msvcrt", "advapi32", "user32", "gdi32", "shell32", "compiler-helpers", "exe", "pwd", "ps", "shutdown", "cmd", "fish",
+    "rtl", "ntdll", "kernel32", "msvcrt", "advapi32", "user32", "gdi32", "shell32", "compiler-helpers", "exe", "native", "pwd", "ps", "shutdown", "cmd", "fish",
     # The screen tests' programs, each beside its test and its screenshots (tests/screens/).
     "../tests/screens/*",
-    # The core tests' native program (tests/core/nativehello: test_native.py).
+    # The core tests' native programs (tests/core/nativehello and tests/core/nativeparent:
+    # test_native.py).
     "../tests/core/nativehello",
+    "../tests/core/nativeparent",
 ]
 resolver = "2"
 

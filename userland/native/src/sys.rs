@@ -1,0 +1,440 @@
+//! ntdll's calls a native program makes, wrapped safely: the runtime's seam to the system (its only
+//! `unsafe` but the PEB's reads in `startup`). Handles close themselves ([`Handle`]); a process is
+//! made by RtlCreateProcessParameters and RtlCreateUserProcess, its first thread suspended
+//! ([`Process`]); a thread of the program's own by RtlCreateUserThread ([`Thread`]); waits, delays
+//! and ends are the Nt services'; DbgPrint carries the program's lines to the debugger ([`print`]).
+
+use core::fmt;
+use core::marker::PhantomData;
+use core::mem::size_of;
+
+use crate::text::Line;
+
+/// An NTSTATUS.
+pub type Status = u32;
+
+/// The statuses the runtime's callers meet: success, a wait's timeout, a process or thread still
+/// running (its exit status until it ends), and a name or string too long for a counted string.
+pub const STATUS_SUCCESS: Status = 0;
+pub const STATUS_TIMEOUT: Status = 0x0000_0102;
+pub const STATUS_PENDING: Status = 0x0000_0103;
+pub const STATUS_NAME_TOO_LONG: Status = 0xC000_0106;
+
+/// NtCurrentProcess and NtCurrentThread.
+const CURRENT_PROCESS: u32 = 0xFFFF_FFFF;
+const CURRENT_THREAD: u32 = 0xFFFF_FFFE;
+
+/// OBJ_CASE_INSENSITIVE: an image's name compares without regard to case, as smss opens them.
+const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+
+/// The information classes: ProcessBasicInformation and ThreadBasicInformation.
+const BASIC_INFORMATION: u32 = 0;
+
+/// A UNICODE_STRING over units borrowed for `'a`.
+#[repr(C)]
+struct UnicodeString<'a> {
+    length: u16,
+    maximum_length: u16,
+    buffer: *const u16,
+    units: PhantomData<&'a [u16]>,
+}
+
+impl<'a> UnicodeString<'a> {
+    /// The counted string over `units`; STATUS_NAME_TOO_LONG past a counted string's 32,767 units.
+    fn of(units: &'a [u16]) -> Result<Self, Status> {
+        let length = u16::try_from(2 * units.len()).map_err(|_| STATUS_NAME_TOO_LONG)?;
+        Ok(Self {
+            length,
+            maximum_length: length,
+            buffer: units.as_ptr(),
+            units: PhantomData,
+        })
+    }
+}
+
+/// CLIENT_ID: a process's id and one of its threads'.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClientId {
+    pub process: u32,
+    pub thread: u32,
+}
+
+/// SECTION_IMAGE_INFORMATION (0x30 bytes): what the image section says of the program a new
+/// process runs.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageInformation {
+    pub transfer_address: u32,
+    pub zero_bits: u32,
+    pub maximum_stack_size: u32,
+    pub committed_stack_size: u32,
+    pub subsystem: u32,
+    pub subsystem_version: u32,
+    pub gp_value: u32,
+    pub image_characteristics: u16,
+    pub dll_characteristics: u16,
+    pub machine: u16,
+    pub contains_code: u8,
+    pub spare: u8,
+    pub loader_flags: u32,
+    pub reserved: [u32; 2],
+}
+
+/// RTL_USER_PROCESS_INFORMATION (0x44 bytes): RtlCreateUserProcess's answer.
+#[repr(C)]
+#[derive(Default)]
+struct UserProcessInformation {
+    length: u32,
+    process: u32,
+    thread: u32,
+    client_id: ClientId,
+    image: ImageInformation,
+}
+
+/// PROCESS_BASIC_INFORMATION (24 bytes) and THREAD_BASIC_INFORMATION (28 bytes): the exit status
+/// first.
+#[repr(C)]
+#[derive(Default)]
+struct BasicInformation {
+    exit_status: Status,
+    rest: [u32; 6],
+}
+
+const _: () = {
+    assert!(size_of::<ImageInformation>() == 0x30);
+    assert!(size_of::<UserProcessInformation>() == 0x44);
+};
+
+#[link(name = "ntdll", kind = "raw-dylib", import_name_type = "undecorated")]
+unsafe extern "system" {
+    fn NtClose(handle: u32) -> Status;
+    fn NtTerminateProcess(process: u32, status: Status) -> Status;
+    fn NtTerminateThread(thread: u32, status: Status) -> Status;
+    fn NtDelayExecution(alertable: u32, interval: *const i64) -> Status;
+    fn NtWaitForSingleObject(handle: u32, alertable: u32, timeout: *const i64) -> Status;
+    fn NtResumeThread(thread: u32, previous: *mut u32) -> Status;
+    fn NtQueryInformationProcess(
+        process: u32,
+        class: u32,
+        information: *mut BasicInformation,
+        length: u32,
+        returned: *mut u32,
+    ) -> Status;
+    fn NtQueryInformationThread(
+        thread: u32,
+        class: u32,
+        information: *mut BasicInformation,
+        length: u32,
+        returned: *mut u32,
+    ) -> Status;
+    #[allow(clippy::too_many_arguments)]
+    fn RtlCreateProcessParameters(
+        parameters: *mut usize,
+        image_path_name: *const UnicodeString,
+        dll_path: *const UnicodeString,
+        current_directory: *const UnicodeString,
+        command_line: *const UnicodeString,
+        environment: usize,
+        window_title: *const UnicodeString,
+        desktop_info: *const UnicodeString,
+        shell_info: *const UnicodeString,
+        runtime_data: *const UnicodeString,
+    ) -> Status;
+    fn RtlDestroyProcessParameters(parameters: usize) -> Status;
+    #[allow(clippy::too_many_arguments)]
+    fn RtlCreateUserProcess(
+        name: *const UnicodeString,
+        attributes: u32,
+        parameters: usize,
+        process_security: usize,
+        thread_security: usize,
+        parent: u32,
+        inherit_handles: u32,
+        debug_port: u32,
+        exception_port: u32,
+        information: *mut UserProcessInformation,
+    ) -> Status;
+    #[allow(clippy::too_many_arguments)]
+    fn RtlCreateUserThread(
+        process: u32,
+        security: usize,
+        suspended: u32,
+        zero_bits: u32,
+        reserve: u32,
+        commit: u32,
+        start: extern "system" fn(u32) -> !,
+        parameter: u32,
+        thread: *mut u32,
+        client_id: *mut ClientId,
+    ) -> Status;
+}
+
+#[link(name = "ntdll", kind = "raw-dylib", import_name_type = "undecorated")]
+unsafe extern "C" {
+    fn DbgPrint(format: *const u8, ...) -> u32;
+}
+
+/// A status as a result.
+fn checked(status: Status) -> Result<(), Status> {
+    if status == STATUS_SUCCESS {
+        Ok(())
+    } else {
+        Err(status)
+    }
+}
+
+/// A handle the program owns, closed when dropped.
+#[derive(Debug)]
+pub struct Handle(u32);
+
+impl Handle {
+    /// The handle's value.
+    pub fn raw(&self) -> u32 {
+        self.0
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: a handle of the program's own, closed once.
+        unsafe { NtClose(self.0) };
+    }
+}
+
+/// The process ends with `status` (NtTerminateProcess on itself, which does not return).
+pub fn terminate_process(status: Status) -> ! {
+    loop {
+        // SAFETY: the current process's pseudo-handle.
+        unsafe { NtTerminateProcess(CURRENT_PROCESS, status) };
+    }
+}
+
+/// The calling thread ends with `status` (NtTerminateThread on itself), as a native thread ends:
+/// its start routine never returns.
+pub fn exit_thread(status: Status) -> ! {
+    loop {
+        // SAFETY: the current thread's pseudo-handle.
+        unsafe { NtTerminateThread(CURRENT_THREAD, status) };
+    }
+}
+
+/// A relative time of `milliseconds`, in the services' 100 ns units (negative: relative).
+fn relative(milliseconds: u32) -> i64 {
+    -i64::from(milliseconds) * 10_000
+}
+
+/// The calling thread waits `milliseconds` (NtDelayExecution, not alertable).
+pub fn delay(milliseconds: u32) {
+    let interval = relative(milliseconds);
+    // SAFETY: the interval, borrowed for the call.
+    unsafe { NtDelayExecution(0, &raw const interval) };
+}
+
+/// How a wait ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    Signaled,
+    TimedOut,
+}
+
+/// NtWaitForSingleObject on `handle`, at most `timeout` milliseconds (none: for ever), not
+/// alertable.
+pub fn wait(handle: &Handle, timeout: Option<u32>) -> Result<Wait, Status> {
+    let interval = timeout.map(relative);
+    let at = interval
+        .as_ref()
+        .map_or(core::ptr::null(), core::ptr::from_ref);
+    // SAFETY: a handle of the program's own and the timeout, borrowed for the call (null: none).
+    match unsafe { NtWaitForSingleObject(handle.0, 0, at) } {
+        STATUS_SUCCESS => Ok(Wait::Signaled),
+        STATUS_TIMEOUT => Ok(Wait::TimedOut),
+        status => Err(status),
+    }
+}
+
+/// NtResumeThread: the thread's suspend count lowered; the count it had.
+fn resume(thread: &Handle) -> Result<u32, Status> {
+    let mut previous = 0;
+    // SAFETY: a handle of the program's own and the count's slot, on this frame.
+    checked(unsafe { NtResumeThread(thread.0, &raw mut previous) })?;
+    Ok(previous)
+}
+
+/// A process's exit status (STATUS_PENDING while it runs).
+fn process_exit_status(process: &Handle) -> Result<Status, Status> {
+    let mut information = BasicInformation::default();
+    // SAFETY: the record is the class's, of its size, on this frame.
+    checked(unsafe {
+        NtQueryInformationProcess(
+            process.0,
+            BASIC_INFORMATION,
+            &raw mut information,
+            24,
+            core::ptr::null_mut(),
+        )
+    })?;
+    Ok(information.exit_status)
+}
+
+/// A thread's exit status (STATUS_PENDING while it runs).
+fn thread_exit_status(thread: &Handle) -> Result<Status, Status> {
+    let mut information = BasicInformation::default();
+    // SAFETY: the record is the class's, of its size, on this frame.
+    checked(unsafe {
+        NtQueryInformationThread(
+            thread.0,
+            BASIC_INFORMATION,
+            &raw mut information,
+            28,
+            core::ptr::null_mut(),
+        )
+    })?;
+    Ok(information.exit_status)
+}
+
+/// A process the program made, its first thread suspended until [`Process::resume`].
+#[derive(Debug)]
+pub struct Process {
+    pub process: Handle,
+    pub thread: Handle,
+    pub client_id: ClientId,
+    pub image: ImageInformation,
+}
+
+impl Process {
+    /// Its first thread resumed: the suspend count it had (1 for a thread RtlCreateUserProcess
+    /// left suspended).
+    pub fn resume(&self) -> Result<u32, Status> {
+        resume(&self.thread)
+    }
+
+    /// A wait for its end ([`wait`]).
+    pub fn wait(&self, timeout: Option<u32>) -> Result<Wait, Status> {
+        wait(&self.process, timeout)
+    }
+
+    /// Its exit status (STATUS_PENDING while it runs).
+    pub fn exit_status(&self) -> Result<Status, Status> {
+        process_exit_status(&self.process)
+    }
+}
+
+/// A new process of the image at the NT path `image` (`\??\C:\...`), its command line
+/// `command_line`, as smss makes one: its parameters (RtlCreateProcessParameters: the image's path
+/// and the command line; the DLL path, the current directory and the environment the program's
+/// own), then RtlCreateUserProcess (the name case-insensitive, the program its parent, no handles
+/// inherited, no ports); its first thread suspended.
+pub fn create_process(image: &[u16], command_line: &[u16]) -> Result<Process, Status> {
+    let name = UnicodeString::of(image)?;
+    let line = UnicodeString::of(command_line)?;
+    let mut parameters = 0usize;
+    let null = core::ptr::null();
+    // SAFETY: the slot on this frame, the two strings borrowed for the call, the rest null (the
+    // program's own).
+    checked(unsafe {
+        RtlCreateProcessParameters(
+            &raw mut parameters,
+            &raw const name,
+            null,
+            null,
+            &raw const line,
+            0,
+            null,
+            null,
+            null,
+            null,
+        )
+    })?;
+    let mut information = UserProcessInformation::default();
+    // SAFETY: the name borrowed for the call, the block ntdll just made, no descriptors, the
+    // information on this frame.
+    let status = unsafe {
+        RtlCreateUserProcess(
+            &raw const name,
+            OBJ_CASE_INSENSITIVE,
+            parameters,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            &raw mut information,
+        )
+    };
+    // SAFETY: the block RtlCreateProcessParameters made, released once.
+    unsafe { RtlDestroyProcessParameters(parameters) };
+    checked(status)?;
+    Ok(Process {
+        process: Handle(information.process),
+        thread: Handle(information.thread),
+        client_id: information.client_id,
+        image: information.image,
+    })
+}
+
+/// A thread of the program's own.
+#[derive(Debug)]
+pub struct Thread {
+    pub handle: Handle,
+    pub client_id: ClientId,
+}
+
+impl Thread {
+    /// Resumed: the suspend count it had.
+    pub fn resume(&self) -> Result<u32, Status> {
+        resume(&self.handle)
+    }
+
+    /// A wait for its end ([`wait`]).
+    pub fn wait(&self, timeout: Option<u32>) -> Result<Wait, Status> {
+        wait(&self.handle, timeout)
+    }
+
+    /// Its exit status (STATUS_PENDING while it runs).
+    pub fn exit_status(&self) -> Result<Status, Status> {
+        thread_exit_status(&self.handle)
+    }
+}
+
+/// A new thread of the program's own (RtlCreateUserThread), starting at `start` with `parameter`,
+/// its stack the image's sizes, suspended when asked. `start` ends the thread with [`exit_thread`].
+pub fn create_thread(
+    start: extern "system" fn(u32) -> !,
+    parameter: u32,
+    suspended: bool,
+) -> Result<Thread, Status> {
+    let (mut handle, mut client_id) = (0u32, ClientId::default());
+    // SAFETY: the program's own process; `start` is a function that takes its one argument as
+    // RtlCreateUserThread passes it and never returns; the handle and client id on this frame.
+    checked(unsafe {
+        RtlCreateUserThread(
+            CURRENT_PROCESS,
+            0,
+            u32::from(suspended),
+            0,
+            0,
+            0,
+            start,
+            parameter,
+            &raw mut handle,
+            &raw mut client_id,
+        )
+    })?;
+    Ok(Thread {
+        handle: Handle(handle),
+        client_id,
+    })
+}
+
+/// The bytes one debugger line holds, its terminator included: DbgPrint's own buffer.
+const LINE: usize = 512;
+
+/// `arguments` formatted and sent to the debugger (DbgPrint), cut at its 511 bytes.
+pub fn print(arguments: fmt::Arguments) {
+    let mut line = Line::<LINE>::new();
+    let _ = fmt::write(&mut line, arguments);
+    // SAFETY: a format of one %s, its string NUL-terminated.
+    unsafe { DbgPrint(c"%s".as_ptr().cast(), line.terminated().as_ptr()) };
+}

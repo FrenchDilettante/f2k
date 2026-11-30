@@ -88,6 +88,28 @@ unsafe fn with_environment<R>(environment: *mut u16, body: impl FnOnce(&mut [u16
     unsafe { with_block(environment, |block, _| body(block)) }
 }
 
+/// Run `body` over the environment block at `environment` (another process's to be, or the
+/// process's own), cut to its length, its final NUL included; under the PEB lock, so the process's
+/// own block stays as it is meanwhile (RtlCreateUserProcess copies it into the new process).
+///
+/// # Safety
+///
+/// `environment` is an environment block in committed memory, which nothing but the holder of the
+/// PEB lock changes while `body` runs.
+pub(crate) unsafe fn with_environment_block<R>(
+    environment: usize,
+    body: impl FnOnce(&[u16]) -> R,
+) -> R {
+    with_own_parameters(|_| {
+        // SAFETY: the caller's block (the function's contract), unchanged under the lock held.
+        unsafe {
+            with_block(environment as *mut u16, |block, _| {
+                body(&block[..env::block_length(block)])
+            })
+        }
+    })
+}
+
 /// The value of `name` in the process's environment, under the PEB lock, into `out` (cut to its
 /// room): its length in units, zero for an unset name.
 pub(crate) fn process_variable(name: &[u16], out: &mut [u16]) -> usize {

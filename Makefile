@@ -144,9 +144,9 @@ CMD_EXE = $(BUILD_DIR)/userland/i686-f2k-pe/release/$(CMD_PROGRAM).exe
 # shapeshow.exe: test_shapeshow.py; mapshow.exe: test_mapshow.py; textshow.exe: test_textshow.py;
 # listboxshow.exe: test_listboxes.py; comboboxshow.exe: test_comboboxes.py; clipshow.exe:
 # test_childpaint.py; mapshare.exe: test_mapshare.py; flushkept.exe: core/test_flush_kept.py;
-# nativehello.exe, a native program in tests/core/nativehello: core/test_native.py; cursorshow.exe:
-# test_cursorshow.py).
-TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello cursorshow
+# nativehello.exe and nativeparent.exe, native programs in tests/core/nativehello and
+# tests/core/nativeparent: core/test_native.py; cursorshow.exe: test_cursorshow.py).
+TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent cursorshow
 TEST_EXES = $(foreach program,$(TEST_PROGRAMS),$(BUILD_DIR)/userland/i686-f2k-pe/release/$(program).exe)
 CMD_DISK_IMG ?= $(OUT_DIR)/f2k-cmd-disk.img
 # The system's fonts (fonts/README.md), which the cmd disk carries in \WINNT\Fonts.
@@ -500,9 +500,10 @@ run-tests: userland
 	for dll in kernel32 msvcrt advapi32 user32 gdi32 shell32; do \
 		CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --manifest-path $(USERLAND_DIR)/$$dll/Cargo.toml --lib --target $(RUST_HOST_TARGET) --target-dir target/userland-host || exit 1; \
 	done
-	# The compiler's helpers, F2K's own programs' runtime, the programs' libraries (a program
-	# without one, fontshow, is passed over), and what the screen tests' programs share.
-	for crate in $(foreach crate,compiler-helpers exe $(SYSTEM_PROGRAMS) $(CMD_PROGRAM) $(TEST_PROGRAMS) common,$(call crate_dir,$(crate))); do \
+	# The compiler's helpers, F2K's own programs' runtime and the native programs', the programs'
+	# libraries (a program without one, fontshow, is passed over), and what the screen tests'
+	# programs share.
+	for crate in $(foreach crate,compiler-helpers exe native $(SYSTEM_PROGRAMS) $(CMD_PROGRAM) $(TEST_PROGRAMS) common,$(call crate_dir,$(crate))); do \
 		[ -f $$crate/src/lib.rs ] || continue; \
 		CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --manifest-path $$crate/Cargo.toml --lib --target $(RUST_HOST_TARGET) --target-dir target/userland-host || exit 1; \
 	done

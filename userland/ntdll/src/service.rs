@@ -6,8 +6,14 @@
 
 use core::mem::size_of;
 
-use rtl::nt::info::{FileBasicInformation, MemoryBasicInformation};
-use rtl::nt::IoStatusBlock;
+use rtl::nt::access::{PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS};
+use rtl::nt::info::{
+    FileBasicInformation,
+    MemoryBasicInformation,
+    ProcessBasicInformation,
+    SectionImageInformation,
+};
+use rtl::nt::{ClientId, IoStatusBlock};
 use rtl::pod::Pod;
 use rtl::status::STATUS_SUCCESS;
 use rtl::string::UnicodeString;
@@ -16,6 +22,10 @@ use rtl::sys::{nr, system_service, SYS_DEBUG_PRINT};
 /// OBJECT_ATTRIBUTES (`rtl::nt`'s): a name for the open services, borrowed for as long as the
 /// attributes are.
 pub(crate) type ObjectAttributes<'a> = rtl::nt::ObjectAttributes<u32, &'a UnicodeString, usize>;
+
+/// OBJECT_ATTRIBUTES without a name (`rtl::nt`'s): a create service's flags and security
+/// descriptor.
+pub(crate) type UnnamedAttributes = rtl::nt::ObjectAttributes<u32, u32, usize>;
 
 /// The current-process pseudo-handle.
 pub(crate) const CURRENT_PROCESS: u32 = 0xFFFF_FFFF;
@@ -209,9 +219,26 @@ pub(crate) unsafe fn protect_virtual_memory(
     size: &mut u32,
     protect: u32,
 ) -> Result<u32, u32> {
+    // SAFETY: the calling process's pages, the caller's to protect (the function's contract).
+    unsafe { protect_virtual_memory_in(CURRENT_PROCESS, base, size, protect) }
+}
+
+/// NtProtectVirtualMemory in `process`: as [`protect_virtual_memory`], in the process the handle
+/// names.
+///
+/// # Safety
+///
+/// When `process` is the calling process, no reference into the pages is in use that the new
+/// protection denies.
+pub(crate) unsafe fn protect_virtual_memory_in(
+    process: u32,
+    base: &mut u32,
+    size: &mut u32,
+    protect: u32,
+) -> Result<u32, u32> {
     let mut old = 0u32;
     let args = [
-        CURRENT_PROCESS,
+        process,
         address_of_mut(base),
         address_of_mut(size),
         protect,
@@ -222,6 +249,164 @@ pub(crate) unsafe fn protect_virtual_memory(
     // allow (the function's contract).
     match unsafe { system_service(nr::NtProtectVirtualMemory, &args) } {
         STATUS_SUCCESS => Ok(old),
+        status => Err(status),
+    }
+}
+
+/// NtAllocateVirtualMemory in `process`: a region at `base` (zero: wherever there is room) of
+/// `size` bytes, reserved or committed as `kind` says, with the protection `protect`; its base and
+/// size, or the status. New pages hold nothing anyone references yet.
+pub(crate) fn allocate_virtual_memory_in(
+    process: u32,
+    base: u32,
+    size: u32,
+    kind: u32,
+    protect: u32,
+) -> Result<(u32, u32), u32> {
+    let (mut base, mut size) = (base, size);
+    let args = [
+        process,
+        address_of_mut(&mut base),
+        0,
+        address_of_mut(&mut size),
+        kind,
+        protect,
+    ];
+    // SAFETY: NtAllocateVirtualMemory's arguments: the base and size it reads and writes, on this
+    // frame; it reserves or commits only pages nothing uses (a commit of committed pages keeps
+    // their contents).
+    match unsafe { system_service(nr::NtAllocateVirtualMemory, &args) } {
+        STATUS_SUCCESS => Ok((base, size)),
+        status => Err(status),
+    }
+}
+
+/// NtFreeVirtualMemory in `process`: the region reserved at `base` released whole; the status.
+///
+/// # Safety
+///
+/// When `process` is the calling process, nothing references the region, nor will again.
+pub(crate) unsafe fn release_virtual_memory_in(process: u32, base: u32) -> u32 {
+    const MEM_RELEASE: u32 = 0x8000;
+    let (mut base, mut size) = (base, 0u32);
+    let args = [
+        process,
+        address_of_mut(&mut base),
+        address_of_mut(&mut size),
+        MEM_RELEASE,
+    ];
+    // SAFETY: NtFreeVirtualMemory's arguments: the base and size it reads and writes, on this
+    // frame; the region is the caller's to give back (the function's contract).
+    unsafe { system_service(nr::NtFreeVirtualMemory, &args) }
+}
+
+/// NtWriteVirtualMemory: `bytes` written into `process` at `at`; the status.
+///
+/// # Safety
+///
+/// When `process` is the calling process, nothing references the bytes at `at` meanwhile.
+pub(crate) unsafe fn write_virtual_memory(process: u32, at: u32, bytes: &[u8]) -> u32 {
+    let args = [process, at, bytes.as_ptr() as u32, bytes.len() as u32, 0];
+    // SAFETY: NtWriteVirtualMemory's arguments: the bytes it reads, borrowed for the call, the
+    // target's address (the function's contract), no count asked back.
+    unsafe { system_service(nr::NtWriteVirtualMemory, &args) }
+}
+
+/// NtCreateProcess: a process of the image section `section`, its parent `parent`, the parent's
+/// inheritable handles copied when `inherit_handles`, with the debug and exception ports given
+/// (zero for none); its handle, with PROCESS_ALL_ACCESS, or the status.
+pub(crate) fn create_process(
+    attributes: &UnnamedAttributes,
+    parent: u32,
+    inherit_handles: bool,
+    section: u32,
+    ports: [u32; 2],
+) -> Result<u32, u32> {
+    let mut process = 0u32;
+    let args = [
+        address_of_mut(&mut process),
+        PROCESS_ALL_ACCESS,
+        address_of(attributes),
+        parent,
+        u32::from(inherit_handles),
+        section,
+        ports[0],
+        ports[1],
+    ];
+    // SAFETY: NtCreateProcess's arguments: the handle it writes, on this frame, the attributes it
+    // reads, and handles. The new process's address space is its own.
+    let status = unsafe { system_service(nr::NtCreateProcess, &args) };
+    handle_or(status, process)
+}
+
+/// NtQuerySection's SectionImageInformation of the image section `section`, or the status.
+pub(crate) fn query_section_image(section: u32) -> Result<SectionImageInformation, u32> {
+    const SECTION_IMAGE_INFORMATION: u32 = 1;
+    let mut information = SectionImageInformation::default();
+    let args = [
+        section,
+        SECTION_IMAGE_INFORMATION,
+        address_of_mut(&mut information),
+        size_of::<SectionImageInformation>() as u32,
+        0,
+    ];
+    // SAFETY: NtQuerySection's arguments: the information it writes, of its size, on this frame;
+    // no result length asked for.
+    match unsafe { system_service(nr::NtQuerySection, &args) } {
+        STATUS_SUCCESS => Ok(information),
+        status => Err(status),
+    }
+}
+
+/// NtQueryInformationProcess's ProcessBasicInformation of `process`, or the status.
+pub(crate) fn query_process_basic(process: u32) -> Result<ProcessBasicInformation, u32> {
+    let mut information = ProcessBasicInformation::default();
+    let args = [
+        process,
+        0,
+        address_of_mut(&mut information),
+        size_of::<ProcessBasicInformation>() as u32,
+        0,
+    ];
+    // SAFETY: NtQueryInformationProcess's arguments: the information it writes, of its size, on
+    // this frame; no result length asked for.
+    match unsafe { system_service(nr::NtQueryInformationProcess, &args) } {
+        STATUS_SUCCESS => Ok(information),
+        status => Err(status),
+    }
+}
+
+/// NtCreateThread: a thread of `process` on the stack `stack` describes, starting in `context`,
+/// suspended when asked; its handle (THREAD_ALL_ACCESS) and client id, or the status.
+///
+/// # Safety
+///
+/// The context's code and stack are the new thread's to run: when `process` is the calling
+/// process, its start address is code that takes the stack as the context leaves it.
+pub(crate) unsafe fn create_thread(
+    process: u32,
+    attributes: &UnnamedAttributes,
+    context: &rtl::seh::Context,
+    stack: &rtl::stack::InitialTeb,
+    suspended: bool,
+) -> Result<(u32, ClientId<u32>), u32> {
+    let mut thread = 0u32;
+    let mut client_id = ClientId::<u32>::default();
+    let args = [
+        address_of_mut(&mut thread),
+        THREAD_ALL_ACCESS,
+        address_of(attributes),
+        process,
+        address_of_mut(&mut client_id),
+        address_of(context),
+        address_of(stack),
+        u32::from(suspended),
+    ];
+    // SAFETY: NtCreateThread's arguments: the handle and client id it writes, on this frame; the
+    // attributes, context and INITIAL_TEB it reads; the new thread runs what the caller gave it
+    // (the function's contract).
+    match unsafe { system_service(nr::NtCreateThread, &args) } {
+        STATUS_SUCCESS => Ok((thread, client_id)),
         status => Err(status),
     }
 }

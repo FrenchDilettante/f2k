@@ -1,0 +1,16 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2021"
+
+# The runtime of F2K's native programs (smss, later csrss and the winlogon stand-in, and the native
+# test programs): their entry point, their parameters, their panic handler and the ntdll calls they
+# make, wrapped safely. A library: each program is a crate of its own whose binary links it and
+# builds with build-support/native.rs.
+[lib]
+name = "native"
+path = "src/lib.rs"
+
+# What the compiler expects of an MSVC environment without its C runtime.
+[dependencies]
+compiler-helpers = { path = "../compiler-helpers" }

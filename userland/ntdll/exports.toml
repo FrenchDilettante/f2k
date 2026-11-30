@@ -2912,7 +2912,11 @@ ordinal = 395
 
 [[export]]
 name = "RtlCreateUserProcess"
+group = "processes"
+args = ["ptr NtImagePathName", "u32 Attributes", "ptr ProcessParameters", "ptr ProcessSecurityDescriptor", "ptr ThreadSecurityDescriptor", "handle ParentProcess", "boolean InheritHandles", "handle DebugPort", "handle ExceptionPort", "ptr ProcessInformation"]
+impl = { native = "RtlCreateUserProcess" }
 ordinal = 396
+note = "src/create.rs: the image section, NtCreateProcess, the environment and the parameters block copied in denormalized, the first thread suspended at the entry point with the PEB; RTL_USER_PROCESS_INFORMATION filled"
 
 [[export]]
 name = "RtlCreateUserSecurityObject"
@@ -2923,7 +2927,11 @@ ordinal = 397
 
 [[export]]
 name = "RtlCreateUserThread"
+group = "processes"
+args = ["handle Process", "ptr ThreadSecurityDescriptor", "boolean CreateSuspended", "u32 StackZeroBits", "u32 MaximumStackSize", "u32 CommittedStackSize", "ptr StartAddress", "ptr Parameter", "ptr<u32> Thread", "ptr ClientId"]
+impl = { native = "RtlCreateUserThread" }
 ordinal = 398
+note = "src/create.rs: the stack (the calling image's sizes for zeros), RtlInitializeContext's context (the parameter under a zero return address, EAX 0), NtCreateThread"
 
 [[export]]
 name = "RtlCustomCPToUnicodeN"

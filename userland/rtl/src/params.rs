@@ -103,6 +103,10 @@ const _: () = {
 // SAFETY: integers and their arrays: u32 and u16 fields laid out without padding (the u16 pairs
 // fill whole dwords), as the layout asserts above pin.
 unsafe impl Pod for ProcessParameters<u32> {}
+// SAFETY: as above: with 32-bit pointers a usize is a u32, so the block lays out as the u32 one
+// (the DLLs' target, whose ntdll copies a block's bytes into a new process).
+#[cfg(target_pointer_width = "32")]
+unsafe impl Pod for ProcessParameters<usize> {}
 
 impl<P> ProcessParameters<P> {
     /// The block's strings, in the order the block holds their buffers.
