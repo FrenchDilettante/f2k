@@ -4,6 +4,7 @@ use super::bar::{read_bars, Bar};
 use super::config::{
     ConfigAddress,
     ConfigIo,
+    Function,
     BRIDGE_BUS_NUMBERS,
     HEADER_TYPE,
     HEADER_TYPE_MULTIFUNCTION,
@@ -39,6 +40,11 @@ pub struct Device {
 }
 
 impl Device {
+    /// The function's configuration-space address.
+    pub const fn function(&self) -> Function {
+        Function::new(self.bus, self.dev, self.func)
+    }
+
     /// The base class code.
     pub fn class(&self) -> u8 {
         (self.class_code >> 16) as u8
@@ -153,7 +159,7 @@ pub fn scan<C: ConfigIo>(cfg: &mut C) -> Devices {
     devices
 }
 
-/// Scan into an existing table. The boot scans into its static table directly: a 24 KiB
+/// Scan into an existing table. The boot scans into its static table directly: a 40 KiB
 /// [`Devices`] as a stack local would overflow the boot stack into the bss beside it.
 pub fn scan_into<C: ConfigIo>(cfg: &mut C, devices: &mut Devices) {
     let mut visited = [false; 256];
@@ -207,7 +213,8 @@ fn read_device<C: ConfigIo>(cfg: &mut C, bus: u8, dev: u8, func: u8) -> Device {
     let header = cfg.read_config(addr(HEADER_TYPE));
     let header_type = (header >> 16) as u8;
 
-    let bars = read_bars(cfg, bus, dev, func, header_type);
+    let class_code = (revision_class >> 8) & 0x00FF_FFFF;
+    let bars = read_bars(cfg, Function::new(bus, dev, func), header_type, class_code);
 
     let interrupts = cfg.read_config(addr(INTERRUPT_LINE));
     Device {
@@ -217,7 +224,7 @@ fn read_device<C: ConfigIo>(cfg: &mut C, bus: u8, dev: u8, func: u8) -> Device {
         vendor: vendor_device as u16,
         device: (vendor_device >> 16) as u16,
         revision: revision_class as u8,
-        class_code: (revision_class >> 8) & 0x00FF_FFFF,
+        class_code,
         header_type,
         bars,
         interrupt_line: interrupts as u8,
@@ -304,7 +311,7 @@ mod tests {
         assert_eq!(
             vga.bars[0],
             Bar::Memory {
-                base: 0xE200_0000,
+                base: crate::hw::pci::BusAddress::new(0xE200_0000),
                 size: 0x1000,
                 prefetchable: false,
                 wide: false

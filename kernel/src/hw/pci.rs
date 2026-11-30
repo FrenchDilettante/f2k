@@ -10,8 +10,13 @@
 //! type bit 7), function 0 only otherwise — and recurses into PCI-to-PCI bridges (class 0x06,
 //! subclass 0x04) through the secondary-bus register, so every reachable function lands in the
 //! fixed-capacity [`Devices`] table with its IDs, revision, 24-bit class code, header type,
-//! sized BARs (a 64-bit memory BAR consumes two slots), and interrupt pin/line. An empty slot
+//! sized BARs (a 64-bit memory BAR consumes two slots and keeps its 64-bit [`BusAddress`]; the
+//! function's decoding is off while they are probed), and interrupt pin/line. An empty slot
 //! reads vendor 0xFFFF and is skipped.
+//!
+//! [`capabilities`] walks a function's capability list; [`Msi`] and [`MsiX`] parse and program
+//! the two message-signalled interrupt capabilities with the [`MsiMessage`] a local APIC takes.
+//! They are the PnP and xHCI slices' helpers: nothing enables MSI at boot.
 //!
 //! Interrupt routing starts at the ISA bridge's four PIRQ route-control registers (class 0x06,
 //! subclass 0x01, config offsets 0x60-0x63): on bus 0 a device's pin selects the PIRQ line by
@@ -25,18 +30,40 @@
 
 mod bar;
 mod bus_data;
+mod caps;
 mod config;
+mod msi;
+mod msix;
 mod routing;
 mod scan;
 #[cfg(test)]
 mod testkit;
 
 pub use bar::Bar;
+#[allow(unused_imports)] // the PnP slices read memory BARs; tests only so far
+pub use bar::BusAddress;
 // The HAL exports and the IDE driver reach these; both are target-only.
 #[cfg(target_arch = "x86")]
 pub use bus_data::{get_bus_data, get_bus_data_by_offset, set_bus_data, set_bus_data_by_offset};
+// The capability list, MSI and MSI-X: the PnP and xHCI slices' seam, no caller yet.
+#[allow(unused_imports)]
+pub use caps::{
+    capabilities,
+    find_capability,
+    Capability,
+    CAP_MSI,
+    CAP_MSIX,
+    CAP_PCI_EXPRESS,
+    CAP_POWER_MANAGEMENT,
+};
+#[allow(unused_imports)]
+pub use config::Function;
 #[cfg(target_arch = "x86")]
 pub use config::{ConfigAddress, ConfigIo, PortsConfig};
+#[allow(unused_imports)]
+pub use msi::{Delivery, Destination, Msi, MsiError, MsiMessage};
+#[allow(unused_imports)]
+pub use msix::{MsiX, MsixRegion, MsixRegisters};
 #[cfg(test)] // the later slices' seam: only tests set a route so far
 pub use routing::set_route;
 pub use routing::{route, PirqRoutes};
@@ -46,7 +73,7 @@ pub use scan::{Device, Devices, MAX_DEVICES};
 
 use crate::sync::{InitOnce, StaticBuf};
 
-// The boot's scan table lives in bss, not on the boot stack (a 24 KiB stack local would
+// The boot's scan table lives in bss, not on the boot stack (a 40 KiB stack local would
 // overflow it into the frame table beside it): the scan fills the static buffer directly.
 static SCAN: StaticBuf<Devices> = StaticBuf::new(Devices::new());
 static SCAN_REF: InitOnce<&'static Devices> = InitOnce::new();

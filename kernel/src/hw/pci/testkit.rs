@@ -5,10 +5,13 @@ use super::config::{
     ConfigIo,
     BAR,
     BAR_END,
+    CAPABILITIES_POINTER,
+    COMMAND_STATUS,
     HEADER_LAYOUT_MASK,
     HEADER_TYPE,
     INTERRUPT_LINE,
     REVISION_CLASS,
+    STATUS_CAPABILITIES_LIST,
     VENDOR_DEVICE,
 };
 
@@ -108,7 +111,13 @@ impl ConfigIo for SimConfig {
             .iter_mut()
             .find(|f| f.bus == addr.bus && f.dev == addr.dev && f.func == addr.func)
         {
-            f.regs[(addr.offset / 4) as usize] = value;
+            let index = (addr.offset / 4) as usize;
+            f.regs[index] = if addr.offset & 0xFC == COMMAND_STATUS {
+                let status = (f.regs[index] >> 16) & !(value >> 16);
+                status << 16 | value & 0xFFFF
+            } else {
+                value
+            };
         }
     }
 }
@@ -156,5 +165,39 @@ pub fn set_interrupts(sim: &mut SimConfig, bus: u8, dev: u8, func: u8, line: u8,
         func,
         INTERRUPT_LINE,
         (pin as u32) << 8 | line as u32,
+    );
+}
+
+/// Give a function a capability list starting at `first`: the status register's list bit and
+/// the pointer at 0x34.
+pub fn set_capabilities(sim: &mut SimConfig, bus: u8, dev: u8, func: u8, first: u8) {
+    let status = sim.raw(bus, dev, func, COMMAND_STATUS);
+    sim.set(
+        bus,
+        dev,
+        func,
+        COMMAND_STATUS,
+        status | STATUS_CAPABILITIES_LIST,
+    );
+    sim.set(bus, dev, func, CAPABILITIES_POINTER, first as u32);
+}
+
+/// Store one capability's header dword: its ID, the next pointer and the 16 bits after them.
+pub fn set_capability(
+    sim: &mut SimConfig,
+    bus: u8,
+    dev: u8,
+    func: u8,
+    at: u8,
+    id: u8,
+    next: u8,
+    control: u16,
+) {
+    sim.set(
+        bus,
+        dev,
+        func,
+        at,
+        (control as u32) << 16 | (next as u32) << 8 | id as u32,
     );
 }

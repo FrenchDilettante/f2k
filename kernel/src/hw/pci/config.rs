@@ -8,6 +8,8 @@ use crate::sync::spin::SpinLock;
 // Configuration-space register offsets (dword-aligned unless noted).
 /// Vendor ID (0x00) and device ID (0x02) share the first dword.
 pub const VENDOR_DEVICE: u8 = 0x00;
+/// The command register (0x04) and the status register (0x06) share the second dword.
+pub const COMMAND_STATUS: u8 = 0x04;
 /// Revision ID (0x08), then the 24-bit class code (prog IF, subclass, base class) at 0x09-0x0B.
 pub const REVISION_CLASS: u8 = 0x08;
 /// Header type at 0x0E, inside the dword at 0x0C.
@@ -18,7 +20,12 @@ pub const BAR: u8 = 0x10;
 pub const BAR_END: u8 = 0x28;
 /// The bridge header's bus-number registers: primary 0x18, secondary 0x19, subordinate 0x1A.
 pub const BRIDGE_BUS_NUMBERS: u8 = 0x18;
-/// Interrupt line (0x3C) and pin (0x3D) share the dword at 0x3C.
+/// The capabilities pointer of the type-0 and type-1 layouts (0x34; a CardBus header's is 0x14).
+pub const CAPABILITIES_POINTER: u8 = 0x34;
+/// The CardBus layout's capabilities pointer.
+pub const CARDBUS_CAPABILITIES_POINTER: u8 = 0x14;
+/// Interrupt line (0x3C) and pin (0x3D) share the dword at 0x3C; a bridge's bridge-control
+/// register is the dword's upper half (0x3E).
 pub const INTERRUPT_LINE: u8 = 0x3C;
 /// The ISA bridge's PIRQ route-control registers, 0x60-0x63.
 pub const PIRQ_ROUTE_CONTROL: u8 = 0x60;
@@ -30,6 +37,45 @@ pub const INVALID_VENDOR: u16 = 0xFFFF;
 // device with six BARs, 1 = PCI-to-PCI bridge with two BARs, 2 = CardBus).
 pub(super) const HEADER_TYPE_MULTIFUNCTION: u32 = 0x80 << 16;
 pub(super) const HEADER_LAYOUT_MASK: u8 = 0x7F;
+
+// The command register: I/O-space and memory-space decoding (bits 0 and 1), and bit 10, which
+// turns the function's INTx line off. The status register's bit 4 says a capability list is there.
+// The status bits are write-one-to-clear, so a write of the command/status dword carries zero in
+// the upper half: it leaves every status bit as it was.
+pub const COMMAND_IO_SPACE: u32 = 1 << 0;
+pub const COMMAND_MEMORY_SPACE: u32 = 1 << 1;
+pub const COMMAND_INTX_DISABLE: u32 = 1 << 10;
+pub const STATUS_CAPABILITIES_LIST: u32 = 1 << (16 + 4);
+
+/// One function's address: bus, device (slot) and function, without a register offset.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Function {
+    pub bus: u8,
+    pub dev: u8,
+    pub func: u8,
+}
+
+impl Function {
+    pub const fn new(bus: u8, dev: u8, func: u8) -> Self {
+        Self { bus, dev, func }
+    }
+
+    /// The address of the function's register at `offset`.
+    pub const fn reg(self, offset: u8) -> ConfigAddress {
+        ConfigAddress::new(self.bus, self.dev, self.func, offset)
+    }
+}
+
+/// The function's command register (the low half of [`COMMAND_STATUS`]).
+pub fn read_command<C: ConfigIo>(cfg: &mut C, function: Function) -> u32 {
+    cfg.read_config(function.reg(COMMAND_STATUS)) & 0xFFFF
+}
+
+/// Write the function's command register, leaving the status register's write-one-to-clear bits
+/// alone.
+pub fn write_command<C: ConfigIo>(cfg: &mut C, function: Function, command: u32) {
+    cfg.write_config(function.reg(COMMAND_STATUS), command & 0xFFFF);
+}
 
 /// A PCI configuration-space register address: bus, device (slot), function, and the
 /// register offset within the function's 256-byte space.

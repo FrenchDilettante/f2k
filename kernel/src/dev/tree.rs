@@ -202,7 +202,7 @@ mod tests {
                 header_type: 0x00,
                 bars: [
                     Bar::Memory {
-                        base: 0xE100_0000,
+                        base: pci::BusAddress::new(0xE100_0000),
                         size: 0x2000,
                         prefetchable: false,
                         wide: false,
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(
             nic.bars[0],
             Bar::Memory {
-                base: 0xE100_0000,
+                base: pci::BusAddress::new(0xE100_0000),
                 size: 0x2000,
                 prefetchable: false,
                 wide: false
