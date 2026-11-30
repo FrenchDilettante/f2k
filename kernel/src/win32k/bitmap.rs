@@ -234,13 +234,13 @@ pub fn bitmap_surface(dc: &Dc) -> BitmapSurface<UserBits> {
 }
 
 /// Run `f` against the surface `dc` draws on: a memory DC's bitmap, or the screen once the
-/// graphics mode is set (none before it).
+/// graphics mode is set (none before it), the pointer excluded ([`super::pointer::with_screen`]).
 pub fn with_surface<R>(dc: &Dc, f: impl FnOnce(&mut dyn Surface) -> R) -> Option<R> {
     if dc.memory {
         let mut surface = bitmap_surface(dc);
         Some(f(&mut surface))
     } else {
-        super::dc::with_screen(|screen| f(screen))
+        super::pointer::with_screen(f)
     }
 }
 
@@ -269,11 +269,11 @@ fn with_two<R>(
         }
         (true, false) => {
             let mut to = bitmap_surface(destination);
-            super::dc::with_screen(|screen| f(&mut to, Source::Other(screen)))
+            super::pointer::with_screen(|screen| f(&mut to, Source::Other(screen)))
         }
         _ => {
             let mut from = bitmap_surface(source);
-            super::dc::with_screen(|screen| f(screen, Source::Other(&mut from)))
+            super::pointer::with_screen(|screen| f(screen, Source::Other(&mut from)))
         }
     }
 }

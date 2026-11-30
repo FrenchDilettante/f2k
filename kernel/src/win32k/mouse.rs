@@ -48,8 +48,8 @@
 //! code and the message); an HTERROR message is eaten after it.
 //!
 //! The capture ([`super::focus`]'s SetCapture and ReleaseCapture) is each thread's, as Windows
-//! 2000's is each queue's. Nothing draws the cursor yet: SetCursor keeps the shape
-//! ([`Cursor::shape`]).
+//! 2000's is each queue's. SetCursor keeps the shape ([`Cursor::shape`]), which
+//! [`super::pointer`] draws.
 //!
 //! The services, user32's calls (F2K's argument lists, see [`crate::win32k`]; Windows 2000's
 //! numbers): NtUserSendInput's mouse events ([`super::input`]'s service); NtUserSetCursor
@@ -599,7 +599,8 @@ mod services {
     use crate::win32k::winsta::gui_thread;
 
     /// NtUserSetCursor(Cursor, Previous): the cursor's shape set to the cursor `cursor` names (0
-    /// for none); the shape it replaces into `previous`. Nothing draws it yet.
+    /// for none), the pointer drawn with it as the session ends; the shape it replaces into
+    /// `previous`.
     pub fn set_cursor(call: &mut NtCall, cursor: Handle, previous: UserPtr<u32>) -> NtResult {
         gui_thread(call)?;
         let had = with_manager(call.passive(), |m| {

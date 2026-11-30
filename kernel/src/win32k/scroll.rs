@@ -445,7 +445,7 @@ mod services {
             background: 0,
             source_background: 0,
         };
-        crate::win32k::dc::with_screen(|screen| blit(screen, Source::Same, None, &job));
+        crate::win32k::pointer::with_screen(|screen| blit(screen, Source::Same, None, &job));
     }
 
     /// NtUserScrollWindowEx(Window, Dx, Dy, Scroll, Clip, Region, Flags, Update, Result): see

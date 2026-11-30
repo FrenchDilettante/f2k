@@ -142,6 +142,13 @@ pub fn show_cursor(windows: &mut Windows, caller: ThreadId, show: bool) -> i32 {
     queue.cursor_level
 }
 
+/// The display count of the queue of `thread` (none for a thread without one): the pointer shows
+/// while the queue the cursor is over has it at 0 or more ([`crate::win32k::pointer`]).
+pub fn cursor_level(windows: &Windows, thread: ThreadId) -> Option<i32> {
+    let id = windows.queues.queue_of(thread)?;
+    Some(windows.queues.queues[id.index as usize].cursor_level)
+}
+
 /// GetMessageTime: the time of the last message the caller's reads retrieved (PeekMessage's
 /// PM_NOREMOVE included; a sent message is not retrieved), 0 before the first.
 pub fn message_time(windows: &Windows, caller: ThreadId) -> u32 {

@@ -6,7 +6,8 @@
 //! The mouse's events reach the windows through win32k ([`crate::keyboard`]'s SendInput), which
 //! posts the mouse messages, asks the window where the point is (WM_NCHITTEST) as the thread reads
 //! them, and sends WM_MOUSEACTIVATE and WM_SETCURSOR before the thread has them, as Windows 2000's
-//! queue does. Nothing draws the cursor yet: its shape is kept for GetCursor.
+//! queue does. win32k draws the cursor (its pointer): the shape SetCursor set, at the cursor's
+//! place, while the display count of the queue it is over is 0 or more.
 
 use rtl::nonclient::{
     HTBOTTOM,
@@ -89,15 +90,16 @@ pub extern "system" fn set_cursor_pos(x: i32, y: i32) -> u32 {
     .is_some() as u32
 }
 
-/// SetCursor: the cursor's shape (NULL for none); the shape it replaces. Nothing draws it yet.
+/// SetCursor: the cursor's shape (NULL for none), drawn at once where the cursor is; the shape it
+/// replaces.
 #[unsafe(export_name = "f2k_export_SetCursor")]
 pub extern "system" fn set_cursor(cursor: usize) -> usize {
     answered(imports::set_cursor(cursor)).unwrap_or(0) as usize
 }
 
 /// ShowCursor: the calling thread's display count one up (`show`) or one down, the new count
-/// answered; the cursor shows while it is 0 or more (nothing draws it yet). The count starts at
-/// -1, F2K's machine having no mouse (SM_MOUSEPRESENT 0), as Windows 2000 starts it then.
+/// answered; the cursor shows over the thread's windows while it is 0 or more. The count starts
+/// at -1, F2K's machine having no mouse yet (SM_MOUSEPRESENT 0), as Windows 2000 starts it then.
 #[unsafe(export_name = "f2k_export_ShowCursor")]
 pub extern "system" fn show_cursor(show: u32) -> i32 {
     imports::call_one_param((show != 0) as u32, ONE_PARAM_SHOW_CURSOR).unwrap_or(0) as i32

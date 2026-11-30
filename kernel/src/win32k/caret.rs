@@ -130,13 +130,8 @@ fn invert(rect: Rect, gray: bool) {
         zero: 0,
     });
     let rop = if gray { PATINVERT } else { DSTINVERT };
-    super::dc::with_screen(|screen| {
-        let extent = Rect {
-            left: 0,
-            top: 0,
-            right: screen.geometry.width as i32,
-            bottom: screen.geometry.height as i32,
-        };
+    super::pointer::with_screen(|screen| {
+        let extent = screen.bounds();
         super::raster::pat_blt(
             screen,
             super::raster::Clip::rect(&extent),

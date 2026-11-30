@@ -11,7 +11,7 @@
 //! built-in font, [`font`], or a TrueType font, [`fonts`], which holds the faces loaded and the
 //! font objects too), the clipboard ([`clipboard`]), the windows' texts ([`text`]), and the second
 //! service table their services come through. Mouse input, the cursor and the capture are
-//! [`mouse`]'s.
+//! [`mouse`]'s; the cursor drawn on the screen is [`pointer`]'s.
 //!
 //! On Windows 2000, user32 and gdi32 enter the kernel themselves, not through ntdll: their own
 //! `NtUser*` and `NtGdi*` stubs raise the gate with win32k's numbers, table 1 in the number's bits
@@ -57,6 +57,7 @@ pub mod mouse;
 pub mod paint;
 pub mod pen;
 pub mod place;
+pub mod pointer;
 pub mod posted;
 pub mod process;
 pub mod prop;

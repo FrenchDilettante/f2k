@@ -84,9 +84,11 @@ pub fn with_manager<R>(passive: &mut At<Passive>, f: impl FnOnce(&mut WindowMana
 }
 
 /// Run `f` in a session over the locked window manager ([`QueueSession`]), the window
-/// manager's decisions' way in, then set the events of the queues it gave something, once the
-/// lock is let go, and settle the foreground processes, which a change of the foreground
-/// window moves (`crate::process::foreground`).
+/// manager's decisions' way in, the pointer made to follow what it changed (the cursor's place,
+/// its shape, the display counts, the windows under it: [`crate::win32k::pointer::follow`]), then
+/// set the events of the queues it gave something, once the lock is let go, and settle the
+/// foreground processes, which a change of the foreground window moves
+/// (`crate::process::foreground`).
 pub fn with_session<R>(
     passive: &mut At<Passive>,
     f: impl FnOnce(&mut QueueSession<Locked<'_>>) -> R,
@@ -94,6 +96,7 @@ pub fn with_session<R>(
     let (result, signals) = {
         let mut session = QueueSession::over(crate::win32k::window::lock(passive));
         let result = f(&mut session);
+        crate::win32k::pointer::follow(session.manager());
         (result, Signals::take(session.manager()))
     };
     signals.raise(passive);

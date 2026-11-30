@@ -1,6 +1,7 @@
 //! Cursors and icons: the records behind HCURSORs and HICONs, and the services LoadIcon,
 //! LoadCursor, CopyIcon and DestroyIcon come through. Data only: an icon holds its size, its depth
-//! and where it was loaded from, not its bits, and nothing draws one yet.
+//! and where it was loaded from, not its bits, and nothing draws one yet. The pointer draws a
+//! stock cursor with the image of its IDC_ id ([`super::pointer::shapes`]).
 //!
 //! A cursor or icon is a record in the table ([`CursorTable`]), named by a generation-tagged id
 //! ([`CursorId`]), the object manager's pattern, with a handle into the user handle table
@@ -20,7 +21,8 @@
 //! loads them from user32's own resources into shared objects of the system's, which LoadCursor
 //! and LoadIcon with no module find (FindExistingCursorIcon on user32's module). F2K's user32 has
 //! no such resources: the records hold no image, the module 0 names the system's, and their
-//! resource is the IDC_ or IDI_ id. No process owns them and none destroys them.
+//! resource is the IDC_ or IDI_ id (the stock cursors' images are win32k's own, found by that id).
+//! No process owns them and none destroys them.
 //!
 //! The services (F2K's argument lists, see [`crate::win32k`]; Windows 2000's numbers):
 //!
