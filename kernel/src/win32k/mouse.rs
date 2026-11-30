@@ -2,8 +2,9 @@
 //! raw input thread takes it, and the conversions a thread's read makes of the mouse messages it
 //! finds.
 //!
-//! A mouse event comes from SendInput (there is no mouse driver yet), which runs it in the
-//! caller's service, synchronously, as it runs a keystroke ([`super::input`]). Each event
+//! A mouse event comes from SendInput, which runs it in the caller's service, synchronously, as it
+//! runs a keystroke ([`super::input`]), or from the mouse class driver's records
+//! ([`crate::input::mouclass`]), which the raw input thread runs the same way. Each event
 //! ([`mouse_event`]), as Windows 2000's ProcessQueuedMouseEvents processes it:
 //!
 //! - moves the cursor: an absolute move to the place its 0-65535 coordinates name across the screen
@@ -18,7 +19,12 @@
 //!   where the move section's event left it, posts no WM_MOUSEMOVE; the capture section's press,
 //!   the cursor put elsewhere by SetCursorPos, posts one before itself);
 //! - moves the system's key state for its buttons (VK_LBUTTON, VK_RBUTTON, VK_MBUTTON) and posts
-//!   their messages, the left button's down and up, then the right's, then the middle's.
+//!   their messages, the left button's down and up, then the right's, then the middle's;
+//! - posts a turn of the wheel (MOUSEEVENTF_WHEEL, its delta in mouseData) as WM_MOUSEWHEEL to the
+//!   foreground thread, with no window: the read binds it to the thread's focus window, or its
+//!   active window with none, as a key message is bound, and sends no WM_NCHITTEST or WM_SETCURSOR
+//!   for it ([`super::queue`]'s read). wParam's high word is the delta (WHEEL_DELTA, 120, a notch,
+//!   positive away from the user), its low word the MK_ flags; lParam the screen point.
 //!
 //! A message goes to the window under the cursor, or the capture window: the foreground thread's
 //! when it has one, else the capture window of the thread whose window is under the cursor
@@ -81,6 +87,7 @@ use rtl::user::{
     MOUSEEVENTF_MOVE,
     MOUSEEVENTF_RIGHTDOWN,
     MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_WHEEL,
     NC_MOUSE_OFFSET,
     VK_CONTROL,
     VK_LBUTTON,
@@ -97,6 +104,7 @@ use rtl::user::{
     WM_MOUSEFIRST,
     WM_MOUSELAST,
     WM_MOUSEMOVE,
+    WM_MOUSEWHEEL,
     WM_RBUTTONDBLCLK,
     WM_RBUTTONDOWN,
     WM_RBUTTONUP,
@@ -226,8 +234,8 @@ const BUTTONS: [(u32, u32, u32, u32); 3] = [
 
 /// A mouse event (SendInput's MOUSEINPUT) on the screen `screen`, stamped `time`: the cursor
 /// moved, a WM_MOUSEMOVE posted when the input path last left it elsewhere, the buttons' key
-/// states moved and their messages posted (see the module's description). The wheel's turns are
-/// not served.
+/// states moved and their messages posted, a turn of the wheel posted (see the module's
+/// description).
 pub fn mouse_event(windows: &mut Windows, event: &MouseInput, screen: Rect, time: u32) {
     let mut pt = position(windows, screen);
     if event.flags & MOUSEEVENTF_MOVE != 0 {
@@ -259,6 +267,30 @@ pub fn mouse_event(windows: &mut Windows, event: &MouseInput, screen: Rect, time
             post_at(windows, press + 1, vk as u8, pt, time);
         }
     }
+    if event.flags & MOUSEEVENTF_WHEEL != 0 {
+        post_wheel(windows, event.data as i16, pt, time);
+    }
+}
+
+/// A turn of the wheel by `delta` with the cursor at `pt`, stamped `time`: WM_MOUSEWHEEL posted
+/// to the foreground thread, its window left to the read (see the module's description); nothing
+/// when there is no foreground thread.
+fn post_wheel(windows: &mut Windows, delta: i16, pt: Point, time: u32) {
+    let Some(thread) = windows
+        .foreground_thread
+        .filter(|&thread| windows.thread(thread).live)
+    else {
+        return;
+    };
+    let msg = Msg {
+        hwnd: 0,
+        message: WM_MOUSEWHEEL,
+        wparam: mk_flags(&windows.input.keys) | u32::from(delta as u16) << 16,
+        lparam: makelong(pt.x, pt.y) as i32,
+        time,
+        pt,
+    };
+    super::queue::post_mouse(windows, thread, msg, 0);
 }
 
 /// SetCursorPos: the cursor to (`x`, `y`), kept on the screen `screen`, and a WM_MOUSEMOVE posted

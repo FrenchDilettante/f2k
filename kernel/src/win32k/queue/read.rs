@@ -8,6 +8,7 @@ use rtl::user::{
     QS_INPUT,
     QS_KEY,
     QS_MOUSE,
+    QS_MOUSEBUTTON,
     QS_PAINT,
     QS_POSTMESSAGE,
     QS_SENDMESSAGE,
@@ -18,6 +19,7 @@ use rtl::user::{
     WM_KEYLAST,
     WM_MOUSEFIRST,
     WM_MOUSELAST,
+    WM_MOUSEWHEEL,
     WM_PAINT,
     WM_QUIT,
     WM_SYSTIMER,
@@ -249,6 +251,34 @@ fn read_queue(
         let mut at = windows.queues.queues[id.index as usize].input.head;
         while let Some(entry) = at {
             let Posted { msg, key, next, .. } = *windows.queues.posted.get(entry);
+            if msg.message == WM_MOUSEWHEEL {
+                // Bound as a key message is, with no hit test: Windows 2000's xxxScanSysQueue.
+                if !filter.looks_at(QS_MOUSEBUTTON) {
+                    previous = Some(entry);
+                } else {
+                    match crate::win32k::input::bind(windows, caller, msg) {
+                        None => {
+                            windows
+                                .queues
+                                .unlink_posted(id.index, Lane::Input, previous, entry)
+                        }
+                        Some(msg) if filter.takes(msg.hwnd, msg.message) => {
+                            if remove {
+                                windows.queues.unlink_posted(
+                                    id.index,
+                                    Lane::Input,
+                                    previous,
+                                    entry,
+                                );
+                            }
+                            return Ok(Taken::Message(msg));
+                        }
+                        Some(_) => previous = Some(entry),
+                    }
+                }
+                at = next;
+                continue;
+            }
             if crate::win32k::mouse::is_mouse(msg.message) {
                 match read_mouse(windows, caller, id, filter, remove, previous, entry) {
                     MouseStep::Found(taken) => return Ok(taken),

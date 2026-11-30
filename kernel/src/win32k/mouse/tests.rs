@@ -9,6 +9,7 @@ use rtl::user::{
     MOUSEEVENTF_LEFTDOWN,
     MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MOVE,
+    MOUSEEVENTF_WHEEL,
     WM_CAPTURECHANGED,
     WM_NCLBUTTONDOWN,
     WM_NCMOUSEMOVE,
@@ -522,4 +523,47 @@ fn relative_moves_accelerate_and_stay_on_the_screen() {
     assert_eq!(position(&rig.m.windows, SCREEN).x, start.x + 25);
     rig.inject(&[by(-5000, 5000)]);
     assert_eq!(position(&rig.m.windows, SCREEN), Point { x: 0, y: 479 });
+}
+
+/// A turn of the wheel goes to the focus window, or, the thread having none (as here), its active
+/// window, not the button under the cursor, with no hit test: its delta in wParam's high word, the
+/// MK_ flags in its low word, the screen point in lParam.
+#[test]
+fn a_wheel_turn_goes_to_the_focus_window() {
+    let mut rig = Rig::new();
+    rig.place(20, 20);
+    let pt = position(&rig.m.windows, SCREEN);
+    assert_eq!(
+        crate::win32k::focus::focus_window(&rig.m.windows, rig.t),
+        None
+    );
+    rig.inject(&[
+        button(MOUSEEVENTF_LEFTDOWN),
+        MouseInput {
+            flags: MOUSEEVENTF_WHEEL,
+            data: -120i32 as u32,
+            ..MouseInput::default()
+        },
+    ]);
+    let input = crate::win32k::queue::Filter::new(0, 0, 0, rtl::user::PM_QS_INPUT);
+    let mut wheels = Vec::new();
+    loop {
+        match read(rig.m, rig.t, &input, 0) {
+            Taken::Message(msg) if msg.message == WM_MOUSEWHEEL => wheels.push(msg),
+            Taken::Prepare {
+                entry, window, pt, ..
+            } => {
+                let p = prepared(&rig.m.windows, &rig.m.classes, window, pt, HTCLIENT);
+                keep_prepared(&mut rig.m.windows, rig.t, entry, p);
+            }
+            Taken::Nothing { .. } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(wheels.len(), 1);
+    let wheel = wheels[0];
+    assert_eq!(wheel.hwnd, rig.window);
+    assert_eq!(wheel.wparam, 0xFF88 << 16 | MK_LBUTTON);
+    assert_eq!(wheel.lparam as u32, makelong(pt.x, pt.y));
+    assert_eq!(wheel.pt, pt);
 }
