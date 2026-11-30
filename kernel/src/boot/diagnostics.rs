@@ -17,7 +17,8 @@ pub const NEEDS: u32 = {
     if cfg!(feature = "nest-smoke") {
         set |= Subsystem::Ide.bit() | Subsystem::Keyboard.bit();
     }
-    if cfg!(feature = "kbd-smoke") {
+    // The i8042 driver (the keyboard's subsystem) brings the mouse up too.
+    if cfg!(any(feature = "kbd-smoke", feature = "mouse-smoke")) {
         set |= Subsystem::Keyboard.bit();
     }
     // The callbacks run from winsta's first win32k service.

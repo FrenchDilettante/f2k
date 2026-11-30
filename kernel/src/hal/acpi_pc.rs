@@ -50,10 +50,10 @@ pub const ISA_LINES: usize = 16;
 pub const CLOCK_LINE: u8 = 0;
 
 /// The lines the kernel's own drivers connect, in the order their levels rank (lowest first): the
-/// IDE disk's (14), then the keyboard's (1). Their vectors are allocated at boot in the reverse
-/// order, so the keyboard takes the highest class: the level types rise Ide < Keyboard, and every
-/// compile-time raise relies on it.
-pub const DEVICE_LINES: [u8; 2] = [14, 1];
+/// IDE disk's (14), the mouse's (12), then the keyboard's (1). Their vectors are allocated at boot
+/// in the reverse order, so the keyboard takes the highest class: the level types rise Ide < Mouse
+/// < Keyboard, and every compile-time raise relies on it.
+pub const DEVICE_LINES: [u8; 3] = [14, 12, 1];
 
 /// The first and last device priority classes: IRQLs 4 to 10 ([`apic::CLASS_IRQL`]).
 const FIRST_DEVICE_CLASS: u8 = 5;
@@ -93,9 +93,9 @@ pub fn next_vector(taken: impl Fn(u8) -> bool) -> Option<u8> {
 
 /// The personality's level table: each device level the class IRQL of the vector its line was
 /// handed.
-pub fn level_irqls(ide_vector: u8, keyboard_vector: u8) -> LevelIrqls {
+pub fn level_irqls(ide_vector: u8, mouse_vector: u8, keyboard_vector: u8) -> LevelIrqls {
     let irql = |vector| apic::class_irql(vector).expect("a device vector has a class IRQL");
-    LevelIrqls::with_devices(irql(ide_vector), irql(keyboard_vector))
+    LevelIrqls::with_devices(irql(ide_vector), irql(mouse_vector), irql(keyboard_vector))
 }
 
 /// No vector handed out yet.
@@ -248,7 +248,7 @@ mod tests {
     }
 
     /// The boot's order gives the kernel's device levels a table the level types run on: the
-    /// keyboard's vector allocated first ranks above the disk's.
+    /// keyboard's vector allocated first ranks above the mouse's, the mouse's above the disk's.
     #[test]
     fn the_boot_allocation_keeps_the_level_order() {
         let lines = LineVectors::new();
@@ -256,9 +256,17 @@ mod tests {
         for line in DEVICE_LINES.iter().rev() {
             lines.allocate(*line, |_| ());
         }
-        let table = level_irqls(lines.vector(14).unwrap(), lines.vector(1).unwrap());
+        assert_eq!(lines.vector(1), Some(0xB1));
+        assert_eq!(lines.vector(12), Some(0xA1));
+        assert_eq!(lines.vector(14), Some(0x91));
+        let table = level_irqls(
+            lines.vector(14).unwrap(),
+            lines.vector(12).unwrap(),
+            lines.vector(1).unwrap(),
+        );
         assert_eq!(table.check(), Ok(()));
         assert_eq!(table.of(crate::level::LevelId::Keyboard), Irql(10));
-        assert_eq!(table.of(crate::level::LevelId::Ide), Irql(9));
+        assert_eq!(table.of(crate::level::LevelId::Mouse), Irql(9));
+        assert_eq!(table.of(crate::level::LevelId::Ide), Irql(8));
     }
 }

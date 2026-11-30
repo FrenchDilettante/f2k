@@ -7,7 +7,8 @@
 //! decodes. The keyboard's own typematic repeats are taken as they come.
 //!
 //! The interrupt object claims vector 0x31 at the [`KEYBOARD`] level. Its service routine reads the
-//! one waiting byte (the read is what ends IRQ 1), puts it in a byte ring, and defers the rest to a
+//! one waiting byte when the status says it is the keyboard's (the read is what ends IRQ 1; a mouse
+//! byte is left for the mouse's routine), puts it in a byte ring, and defers the rest to a
 //! DPC: several bytes can arrive before the DPC runs, so the ring holds them in order, a byte that
 //! finds it full lost and counted. The DPC takes them out in order. The keyboard's replies to the
 //! driver's own commands come back through the same interrupt, between key bytes, so the driver's
@@ -24,16 +25,15 @@
 //! reported) is its device extension's, which the DPC owns at the dispatch level, the console's own
 //! level too.
 //!
-//! Bring-up ([`Controller::bring_up`], run once at boot, polled, before the interrupt is
-//! connected): the keyboard interface disabled and stale bytes drained, the configuration byte
-//! read and written back with the keyboard interrupt enabled (translation and the mouse's bits as
-//! found), the interface enabled, the keyboard reset (0xFF: 0xFA, then 0xAA once its self-test
+//! Bring-up's keyboard part ([`Controller::bring_up`] runs it once at boot, polled, before the
+//! interrupt is connected, with the controller's part and the mouse's: see [`super::controller`]):
+//! the keyboard interface enabled, the keyboard reset (0xFF: 0xFA, then 0xAA once its self-test
 //! passes) and its lights set to the producer's boot toggles. A missing or silent keyboard is a
 //! normal outcome, not a failure.
 //!
 //! [`KEYBOARD`]: crate::interrupt::irql::KEYBOARD
 
-use super::controller::{Controller, ACK, RESEND, RESENDS, RESET, SELF_TEST_PASSED};
+use super::controller::{Controller, Port, ACK, RESEND, RESENDS, RESET, SELF_TEST_PASSED};
 use crate::hal::Io;
 
 /// Keyboard commands: set the lights (one argument byte follows).
@@ -118,13 +118,13 @@ impl<IoT: Io> Controller<IoT> {
         toggles: u8,
         expired: &mut impl FnMut(u32) -> bool,
     ) -> Keyboard {
-        if !self.polled_send(RESET, expired) {
+        if !self.polled_send(Port::Keyboard, RESET, expired) {
             return Keyboard::Silent;
         }
-        match self.poll(expired) {
+        match self.poll(Port::Keyboard, expired) {
             Some(SELF_TEST_PASSED) => {
-                if self.polled_send(SET_LIGHTS, expired) {
-                    self.polled_send(lights(toggles), expired);
+                if self.polled_send(Port::Keyboard, SET_LIGHTS, expired) {
+                    self.polled_send(Port::Keyboard, lights(toggles), expired);
                 }
                 Keyboard::Ready
             }
@@ -215,17 +215,13 @@ impl rtl::console::input::Lights for LightsRequest {
 
 #[cfg(target_arch = "x86")]
 mod target {
-    use super::super::controller::service as read_waiting;
+    use super::super::controller::{service as read_waiting, BringUp, Port};
     use super::super::ring::{ByteRing, DrainInterlock};
     use super::*;
     use crate::hal::Ports;
     use crate::interrupt::dpc::{self, Dpc};
     use crate::interrupt::InterruptObject;
     use crate::level::{self, At, Dispatch, Keyboard as KeyboardLevel, LevelCell};
-
-    /// How long bring-up waits for each of the keyboard's answers: 50 ticks, about half a second
-    /// (a real keyboard's self-test takes a few hundred milliseconds).
-    const ANSWER_TICKS: u64 = 50;
 
     /// The bytes the service routine reads, for the DPC: the one thing the two share.
     static RING: ByteRing = ByteRing::new();
@@ -253,7 +249,7 @@ mod target {
     /// The service routine: runs claimed at the keyboard level. The one byte read ends the
     /// interrupt; everything else is the DPC's.
     fn service(keyboard: &mut At<KeyboardLevel>, _context: usize) -> bool {
-        if let Some(byte) = read_waiting(&mut Ports) {
+        if let Some(byte) = read_waiting(&mut Ports, Port::Keyboard) {
             RING.push(byte);
             dpc::enqueue_at(keyboard, &DPC, 0, 0);
         }
@@ -305,25 +301,9 @@ mod target {
         }
     }
 
-    /// Bring the keyboard up and connect its interrupt; reports the outcome on COM1. Runs after
-    /// the interrupt core (bring-up's waits read the tick), before the first user process.
-    pub fn init() {
-        let mut until = 0;
-        let mut expired = |attempt: u32| {
-            let now = crate::interrupt::clock::ticks();
-            if attempt == 0 {
-                until = now + ANSWER_TICKS;
-            }
-            now >= until
-        };
-        // Bring-up polls on a controller of its own, at the boot's level rather than the
-        // extension's: its waits read the tick, and the deferred work the tick queues meanwhile
-        // runs as it always has.
-        let mut controller = Controller::new(Ports);
-        let Ok(found) = controller.bring_up(rtl::console::input::BOOT_TOGGLES, &mut expired) else {
-            crate::klog!(Screen, "kbd", "kbd: no i8042 controller answered");
-            return;
-        };
+    /// Take the controller bring-up left (the lights' and the reset's commands are the keyboard
+    /// DPC's from here) and connect IRQ 1; reports what bring-up found of the keyboard on COM1.
+    pub(in crate::hw::i8042) fn start(controller: Controller<Ports>, found: &BringUp) {
         // The controller, brought up, is the DPC's from here.
         level::raised::<Dispatch, _>(|dispatch| EXTENSION.get(dispatch).controller = controller);
         assert!(
@@ -379,7 +359,9 @@ mod target {
 }
 
 #[cfg(target_arch = "x86")]
-pub use target::{init, reset_machine, show_toggles};
+pub(super) use target::start;
+#[cfg(target_arch = "x86")]
+pub use target::{reset_machine, show_toggles};
 
 #[cfg(test)]
 mod tests {
@@ -409,7 +391,7 @@ mod tests {
         console: &mut Console,
     ) -> Vec<KeyEventRecord> {
         let mut records = Vec::new();
-        while let Some(byte) = service(controller.io()) {
+        while let Some(byte) = service(controller.io(), Port::Keyboard) {
             if let Received::Key(byte) = controller.receive(byte) {
                 let mut lights = LightsRequest::default();
                 console.key_byte(byte, &mut lights, &mut |_, record| records.push(record));

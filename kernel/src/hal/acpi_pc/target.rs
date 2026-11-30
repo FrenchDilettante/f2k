@@ -115,11 +115,12 @@ pub fn open() -> Result<(), Refusal> {
         Debug,
         "hal",
         "hal: acpi pc: local apic id {boot_processor} ({:?}), {} io apic(s), clock {:#04x}, \
-         keyboard {:#04x}, disk {:#04x}",
+         keyboard {:#04x}, mouse {:#04x}, disk {:#04x}",
         apics().local.mode(),
         apics().io.iter().flatten().count(),
         apic::CLOCK,
         LINES.vector(1).unwrap_or(0),
+        LINES.vector(12).unwrap_or(0),
         LINES.vector(14).unwrap_or(0),
     );
     Ok(())
@@ -216,7 +217,11 @@ impl Hal for AcpiPc {
                 .vector(line)
                 .expect("the boot handed the line a vector")
         };
-        level_irqls(vector(DEVICE_LINES[0]), vector(DEVICE_LINES[1]))
+        level_irqls(
+            vector(DEVICE_LINES[0]),
+            vector(DEVICE_LINES[1]),
+            vector(DEVICE_LINES[2]),
+        )
     }
 
     /// The local APIC's own entries and the 8259 pair (the lines were masked at [`open`]): the

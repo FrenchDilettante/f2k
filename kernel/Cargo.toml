@@ -91,6 +91,13 @@ kbd-smoke = []
 # machinery the APIC personality builds on; the feature gates only the report.
 # tests/core/test_apic.py pins the lines.
 apic-smoke = []
+# The mouse diagnostic boot: the i8042 mouse's DPC reports on COM1 each
+# packet it assembles, and the mouse class driver each MOUSE_INPUT_DATA
+# record it is handed (flags, button flags, button data, raw buttons, the
+# motion). The driver itself is default-on kernel machinery; the feature
+# gates only the diagnostic lines. tests/core/test_mouse.py drives QEMU's
+# PS/2 mouse through QMP and pins them.
+mouse-smoke = []
 # The interrupt-nesting diagnostic boot: once the disk and the keyboard are
 # up, the keyboard's line is held at the interrupt controller while the
 # harness presses a key, the disk completes a command with interrupts

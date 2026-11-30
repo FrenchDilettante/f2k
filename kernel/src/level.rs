@@ -3,13 +3,13 @@
 //! # The model
 //!
 //! A token [`At<L>`] is a zero-sized proof that the processor runs at exactly level `L` (a marker
-//! type: [`Passive`], [`Apc`], [`Dispatch`], [`Ide`], [`Keyboard`], [`Clock`], [`High`]), held by
-//! the code that put it there. It is neither `Copy` nor `Send`, so it cannot be duplicated or
-//! carried to another thread. There are two ways to get one. An entry point that the hardware or
-//! the kernel runs at a known level makes it: the interrupt dispatch after the claim, the DPC drain
-//! after its raise. Or code holding a lower token raises: [`At::raise`] borrows the lower token
-//! and returns a guard that derefs to the higher one and lowers when dropped. Raises only go up,
-//! which the compiler checks ([`Above`]).
+//! type: [`Passive`], [`Apc`], [`Dispatch`], [`Ide`], [`Mouse`], [`Keyboard`], [`Clock`],
+//! [`High`]), held by the code that put it there. It is neither `Copy` nor `Send`, so it cannot be
+//! duplicated or carried to another thread. There are two ways to get one. An entry point that the
+//! hardware or the kernel runs at a known level makes it: the interrupt dispatch after the claim,
+//! the DPC drain after its raise. Or code holding a lower token raises: [`At::raise`] borrows the
+//! lower token and returns a guard that derefs to the higher one and lowers when dropped. Raises
+//! only go up, which the compiler checks ([`Above`]).
 //!
 //! State is kept in a [`LevelCell<L, T>`]. [`LevelCell::get`] takes the cell's spin lock and hands
 //! out a guard ([`Held`]) that derefs to the value, for as long as it borrows the caller's `At<L>`
@@ -68,10 +68,10 @@
 //!
 //! The types' order is static; their values are partly the HAL's. The architectural levels
 //! (passive, APC, dispatch, clock, high) are ntddk.h's constants under every HAL. The device
-//! levels ([`Ide`], [`Keyboard`]) are the personality's IRQL mapping, which it installs at boot,
-//! before interrupts are enabled ([`install`]); the install checks the values rise in the types'
-//! order, which every [`Above`] bound relies on. Until then, and in the host tests, the table holds
-//! the standard PC's values.
+//! levels ([`Ide`], [`Mouse`], [`Keyboard`]) are the personality's IRQL mapping, which it installs
+//! at boot, before interrupts are enabled ([`install`]); the install checks the values rise in the
+//! types' order, which every [`Above`] bound relies on. Until then, and in the host tests, the
+//! table holds the standard PC's values.
 //!
 //! # The bridge
 //!
@@ -236,6 +236,8 @@ levels! {
     Dispatch = Source::Fixed(irql::DISPATCH);
     /// The IDE disk's interrupt.
     Ide = Source::Hal;
+    /// The PS/2 mouse's interrupt.
+    Mouse = Source::Hal;
     /// The PS/2 keyboard's interrupt.
     Keyboard = Source::Hal;
     /// The interval clock's interrupt.
@@ -252,12 +254,13 @@ levels! {
 pub struct LevelIrqls([Irql; LEVEL_COUNT]);
 
 impl LevelIrqls {
-    /// The standard PC's (hal.dll, the 8259 pair): the IDE disk on line 14 at 13, the keyboard on
-    /// line 1 at 26.
-    pub const STANDARD_PC: LevelIrqls = LevelIrqls::with_devices(irql::IDE, irql::KEYBOARD);
+    /// The standard PC's (hal.dll, the 8259 pair): the IDE disk on line 14 at 13, the mouse on
+    /// line 12 at 15, the keyboard on line 1 at 26.
+    pub const STANDARD_PC: LevelIrqls =
+        LevelIrqls::with_devices(irql::IDE, irql::MOUSE, irql::KEYBOARD);
 
     /// The architectural levels at their fixed values, and the device levels at the given ones.
-    pub const fn with_devices(ide: Irql, keyboard: Irql) -> LevelIrqls {
+    pub const fn with_devices(ide: Irql, mouse: Irql, keyboard: Irql) -> LevelIrqls {
         let mut irqls = [Irql(0); LEVEL_COUNT];
         let mut index = 0;
         while index < LEVEL_COUNT {
@@ -268,6 +271,7 @@ impl LevelIrqls {
             index += 1;
         }
         irqls[LevelId::Ide as usize] = ide;
+        irqls[LevelId::Mouse as usize] = mouse;
         irqls[LevelId::Keyboard as usize] = keyboard;
         LevelIrqls(irqls)
     }
@@ -339,6 +343,7 @@ pub fn install(irqls: LevelIrqls) {
 
 impl NoPreempt for Dispatch {}
 impl NoPreempt for Ide {}
+impl NoPreempt for Mouse {}
 impl NoPreempt for Keyboard {}
 impl NoPreempt for Clock {}
 impl NoPreempt for High {}
@@ -754,6 +759,7 @@ mod tests {
         assert_eq!(Apc::irql(), irql::APC);
         assert_eq!(Dispatch::irql(), irql::DISPATCH);
         assert_eq!(Ide::irql(), irql::IDE);
+        assert_eq!(Mouse::irql(), irql::MOUSE);
         assert_eq!(Keyboard::irql(), irql::KEYBOARD);
         assert_eq!(Clock::irql(), irql::CLOCK);
         assert_eq!(High::irql(), irql::HIGH);
@@ -776,19 +782,22 @@ mod tests {
     fn the_level_table_keeps_the_types_order() {
         assert_eq!(LevelIrqls::STANDARD_PC.check(), Ok(()));
         // Another personality's device levels, still in order, pass.
-        assert_eq!(LevelIrqls::with_devices(Irql(4), Irql(9)).check(), Ok(()));
+        assert_eq!(
+            LevelIrqls::with_devices(Irql(4), Irql(6), Irql(9)).check(),
+            Ok(())
+        );
         // The disk above the keyboard breaks the order `Above` was written for.
-        assert!(LevelIrqls::with_devices(Irql(20), Irql(10))
+        assert!(LevelIrqls::with_devices(Irql(20), Irql(15), Irql(10))
             .check()
             .is_err());
-        assert!(LevelIrqls::with_devices(Irql(10), Irql(10))
+        assert!(LevelIrqls::with_devices(Irql(10), Irql(10), Irql(12))
             .check()
             .is_err());
         // Device levels at the dispatch level or at the profile level are no DIRQLs.
-        assert!(LevelIrqls::with_devices(irql::DISPATCH, Irql(10))
+        assert!(LevelIrqls::with_devices(irql::DISPATCH, Irql(8), Irql(10))
             .check()
             .is_err());
-        assert!(LevelIrqls::with_devices(Irql(10), irql::PROFILE)
+        assert!(LevelIrqls::with_devices(Irql(10), Irql(12), irql::PROFILE)
             .check()
             .is_err());
         // An architectural level is the same under every HAL.
@@ -801,7 +810,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "the HAL's level table")]
     fn an_unordered_table_is_refused_at_install() {
-        install(LevelIrqls::with_devices(Irql(20), Irql(10)));
+        install(LevelIrqls::with_devices(Irql(20), Irql(15), Irql(10)));
     }
 
     /// The ids follow the types' declaration, so an id's discriminant is its place in the table.
@@ -810,7 +819,7 @@ mod tests {
         for (index, level) in LevelId::ORDER.iter().enumerate() {
             assert_eq!(*level as usize, index);
         }
-        assert_eq!(LEVEL_COUNT, 7);
+        assert_eq!(LEVEL_COUNT, 8);
     }
 
     /// The token takes no space, and the guard only what its raise found.

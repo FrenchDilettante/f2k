@@ -25,6 +25,9 @@ pub const APC: Irql = Irql(1);
 pub const DISPATCH: Irql = Irql(2);
 /// The IDE disk interrupt (IRQ 14): a device level between dispatch and the hardware levels.
 pub const IDE: Irql = Irql(13);
+/// The PS/2 mouse interrupt (IRQ 12), ranked as the keyboard's is (27 less the IRQ): above the
+/// disk, below the keyboard.
+pub const MOUSE: Irql = Irql(15);
 /// The PS/2 keyboard interrupt (IRQ 1): the device levels rank as the lines do (27 less the IRQ),
 /// so the keyboard ranks above the disk, below profiling.
 pub const KEYBOARD: Irql = Irql(26);

@@ -577,7 +577,7 @@ mod target {
     static WORK: WorkEvent = WorkEvent::new();
 
     /// Start the raw input thread: once, at boot, before the first process and before any other
-    /// processor starts.
+    /// processor starts. It opens the mouse class, whose records it reads from then on.
     pub fn start() {
         WORK.init();
         crate::sched::idle::start_system_thread(
@@ -585,6 +585,15 @@ mod target {
             raw_input_thread,
             PRIORITY,
         );
+        crate::input::mouclass::open(mouse_records);
+    }
+
+    /// The mouse class's wake for its reader: records are waiting (the class's run, at the
+    /// dispatch level).
+    fn mouse_records(dispatch: &mut At<Dispatch>) {
+        crate::sched::DISPATCHER
+            .get(dispatch)
+            .set_event(WORK.id(), EVENT_WAKE_INCREMENT);
     }
 
     /// The keyboard DPC's hand-over of a byte for win32k: kept for the raw input thread, which is
@@ -607,8 +616,9 @@ mod target {
         }
     }
 
-    /// The raw input thread's routine: wait for bytes, run each one's keystroke under the window
-    /// manager's lock, show the toggles it changed on the lights, again. Never returns.
+    /// The raw input thread's routine: wait for input; run each keyboard byte's keystroke under the
+    /// window manager's lock, showing the toggles it changed on the lights; run each mouse record
+    /// as a mouse event, as SendInput's mouse records run; again. Never returns.
     extern "C" fn raw_input_thread(_start: u32, _context: u32) -> ! {
         loop {
             crate::sched::wait::wait_current_for(WORK.id(), WaitReason::Executive, None);
@@ -619,6 +629,14 @@ mod target {
                 if let Some(toggles) = lights {
                     crate::hw::i8042::show_toggles(toggles);
                 }
+            }
+            while let Some(record) = crate::input::mouclass::read() {
+                let time = crate::win32k::queue::millis(crate::win32k::queue::now());
+                let screen = crate::win32k::display::screen_rect();
+                let event = record.mouse_input();
+                crate::win32k::queue::locked(|m| {
+                    crate::win32k::mouse::mouse_event(&mut m.windows, &event, screen, time)
+                });
             }
         }
     }

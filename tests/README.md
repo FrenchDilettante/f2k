@@ -10,8 +10,8 @@ The tests are grouped by the DLL they exercise, one directory per group:
 ```text
 tests/
 ├── core/       # the kernel's own boots (kernel/), the Limine, input, screen and shell tests
-│               # (test_limine.py, test_input.py, test_textscreen.py and its screens/hello.png,
-│               # test_bootscreen.py, test_bootlog.py, test_cmd.py, test_framebuffer.py,
+│               # (test_limine.py, test_input.py, test_mouse.py, test_textscreen.py and its
+│               # screens/hello.png, test_bootscreen.py, test_bootlog.py, test_cmd.py, test_framebuffer.py,
 │               # test_textout.py, test_shutdown.py, test_uefi.py: hello under OVMF), and the
 │               # fixtures exit0, ret0, hello and bare
 ├── screens/    # F2K's own GUI test programs, one directory each: the program's crate (a member of
@@ -570,6 +570,7 @@ The kernel cases (`core/kernel/test_kernel.py`, a case's `needs`; one whose `ker
 A chord is QEMU's key names (its qcodes: `a`, `ctrl`, `pause`, `ret`...) joined by `-`, pressed in order and released in reverse: `ctrl-c`, and `ctrl-pause` for Ctrl+Break.
 The keys go through QMP's `input-send-event`, each press and release sent explicitly, in order: the monitor's `sendkey` queues each release behind a hold time of its own, which a chord held from another command would overtake.
 As `tests/core/test_input.py` found, the emulator never repeats a held key, sends Pause's make and break together (`E1 1D 45 E1 9D C5`), and with Ctrl held sends Break's, together too (`E0 46 E0 C6`).
+`tests/core/test_mouse.py` drives the emulator's PS/2 mouse the same way (`rel` axes and `btn` events, no display or grab needed): it answers the IntelliMouse knock (4-byte packets), sends each button's press and release as packets of their own, turns the wheel away from the user on `wheel-up` (Z byte 0xff) and toward on `wheel-down`, and sends a packet that changes nothing for the wheel button's release.
 A step whose wait never comes leaves the rest of its block's keys unpressed: the block fails on its output, or its timeout.
 A `[pending]`, `[unstable]`, `[skip]`, `[masks]`, `[pins]`, `[keys]` or `separate` section with no captured block is an error, as is a mask that matches none of its block's lines.
 The fixture's `test_<name>.py` only binds `f2kboot.corpus_test("<name>")`.

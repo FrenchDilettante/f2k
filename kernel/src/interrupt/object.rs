@@ -20,7 +20,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::interrupt::irql::{Irql, OldIrql};
-use crate::level::{At, Clock, Ide, Keyboard, Level};
+use crate::level::{At, Clock, Ide, Keyboard, Level, Mouse};
 use crate::sync::spin::SpinLock;
 
 /// An interrupt service that takes no level token: `(object, service_context)`. The return value
@@ -41,6 +41,9 @@ pub type KeyboardService = TypedService<Keyboard>;
 /// An interrupt service at the IDE disk's level.
 pub type IdeService = TypedService<Ide>;
 
+/// An interrupt service at the PS/2 mouse's level.
+pub type MouseService = TypedService<Mouse>;
+
 /// What an object's claim runs. A service that takes a level token is typed by its level, so the
 /// token it is handed is the one the claim raised to.
 #[derive(Clone, Copy)]
@@ -53,6 +56,8 @@ pub(super) enum Service {
     Keyboard(KeyboardService),
     /// An IDE-level service.
     Ide(IdeService),
+    /// A mouse-level service.
+    Mouse(MouseService),
 }
 
 impl Service {
@@ -64,6 +69,7 @@ impl Service {
             Service::Clock(_) => Some(Clock::irql()),
             Service::Keyboard(_) => Some(Keyboard::irql()),
             Service::Ide(_) => Some(Ide::irql()),
+            Service::Mouse(_) => Some(Mouse::irql()),
         }
     }
 }
@@ -136,6 +142,24 @@ impl InterruptObject {
     ) -> Self {
         Self::typed::<Keyboard>(
             Service::Keyboard(service),
+            service_context,
+            vector,
+            level_triggered,
+            shareable,
+        )
+    }
+
+    /// An object whose service runs at the PS/2 mouse's level and is handed its token (see
+    /// [`InterruptObject::at_clock`]).
+    pub const fn at_mouse(
+        service: MouseService,
+        service_context: usize,
+        vector: u8,
+        level_triggered: bool,
+        shareable: bool,
+    ) -> Self {
+        Self::typed::<Mouse>(
+            Service::Mouse(service),
             service_context,
             vector,
             level_triggered,
@@ -296,6 +320,7 @@ impl InterruptObject {
                 serve_at(service, self.service_context, previous, claimed)
             }
             Service::Ide(service) => serve_at(service, self.service_context, previous, claimed),
+            Service::Mouse(service) => serve_at(service, self.service_context, previous, claimed),
         }
     }
 }

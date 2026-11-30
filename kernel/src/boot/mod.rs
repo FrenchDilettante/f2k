@@ -249,8 +249,9 @@ fn init(id: subsys::Subsystem) {
         // the interrupt core (its reads complete through IRQ 14); the first user process comes
         // after.
         S::Ide => crate::hw::ide::disk::init(),
-        // The PS/2 keyboard: reset it, connect IRQ 1, and feed its bytes to the console's input
-        // buffer. Its bring-up waits read the tick, so it comes after the interrupt core too.
+        // The i8042's PS/2 keyboard and mouse: reset them, connect IRQ 1 and IRQ 12, and feed the
+        // keyboard's bytes to the console's input buffer (or win32k), the mouse's records to the
+        // mouse class. Its bring-up waits read the tick, so it comes after the interrupt core too.
         S::Keyboard => crate::hw::i8042::init(),
         // The block devices: the RAM disk and the IDE disk, those there are (the IDE disk's only
         // when it was started), in that order, and a view per primary partition on each.
