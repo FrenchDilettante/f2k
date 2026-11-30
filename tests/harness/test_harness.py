@@ -231,6 +231,24 @@ def test_a_boots_clock_leaves_out_what_the_load_took():
         assert f2kboot.time_lost(gone.pid) is None
 
 
+def test_a_boots_time_to_its_first_program_goes_in_the_log_file_alone(tmp_path):
+    log_path = tmp_path / "boot.log"
+    log_path.write_text("F2K Booted Successfully\nC:\\>")
+    first = f2kboot.FirstProgram(f2kboot.BootClock())
+    first.look("F2K Booted Successfully\n")
+    first.record(log_path)
+    assert log_path.read_text() == "F2K Booted Successfully\nC:\\>"  # not seen: nothing written
+    time.sleep(0.02)
+    first.look("F2K: process 1 of 2: exit0\n")
+    seen = first.seen
+    first.look("F2K: process 1 of 2: exit0\nF2K: process 2 of 2: exit0\n")
+    assert first.seen == seen and seen[0] >= 0.02 and 0.0 <= seen[1] <= seen[0] + 0.01
+    first.record(log_path)  # after the unfinished prompt, on a line of its own
+    assert log_path.read_text().startswith("F2K Booted Successfully\nC:\\>\n--- f2kboot: ")
+    timing = f2kboot.FIRST_PROGRAM_TIMING.search(log_path.read_text())
+    assert timing is not None and float(timing.group(1)) == round(seen[0], 3)
+
+
 # A parent replaced by its child (_P_OVERLAY): the parent ends first, its child prints after it.
 OVERLAID = [
     "F2K: entering ring 3",

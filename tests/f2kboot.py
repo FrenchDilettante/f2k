@@ -572,6 +572,44 @@ class BootClock:
         return self.last
 
 
+# The line the kernel starts a boot's first program with (process/runner.rs): what comes before it
+# is the boot's fixed cost, timed per boot (`FirstProgram`).
+FIRST_PROGRAM = "F2K: process 1 of "
+# How often a boot's log is read until that line shows (seconds), so the time is good to about a
+# hundredth of a second; every 0.1 s after it, as before.
+FIRST_PROGRAM_POLL = 0.01
+# The line a boot's log file ends its COM1 lines with: the time to the first program.
+FIRST_PROGRAM_TIMING = re.compile(
+    r"^--- f2kboot: first program after (\d+\.\d+) s \((\d+\.\d+) s on the boot's clock\) ---$",
+    re.MULTILINE)
+
+
+class FirstProgram:
+    """A boot's time from QEMU's start to the kernel's FIRST_PROGRAM line, on the wall clock and on
+    the boot's clock (`BootClock`, made when the boot starts), as the boot's polls first see it.
+    `record` writes it into the log file after COM1's lines (a FIRST_PROGRAM_TIMING line), never
+    into the log the caller gets, so any run's logs carry each boot's fixed cost."""
+
+    def __init__(self, clock: BootClock):
+        self.clock = clock
+        self.started = time.monotonic()
+        self.on_clock = clock.elapsed()
+        self.seen: tuple[float, float] | None = None
+
+    def look(self, log: str) -> None:
+        if self.seen is None and FIRST_PROGRAM in log:
+            self.seen = (time.monotonic() - self.started, self.clock.elapsed() - self.on_clock)
+
+    def record(self, log_path: Path) -> None:
+        if self.seen is None:
+            return
+        wall, own = self.seen
+        # On a line of its own, after a last line the guest never finished (a prompt).
+        start = "" if read_log(log_path).endswith("\n") else "\n"
+        with open(log_path, "a", encoding="latin-1") as file:
+            file.write(f"{start}--- f2kboot: first program after {wall:.3f} s ({own:.3f} s on the boot's clock) ---\n")
+
+
 # --- Boots ------------------------------------------------------------------------------------
 
 # Where a kernel boot reads its disk: "ide", the image attached to the IDE controller as a snapshot;
@@ -883,12 +921,14 @@ def boot(
         args += ["-qmp", f"unix:{qmp_directory / 'qmp.sock'},server,nowait"]
     args += exit_with_parent()
     clock = clock or BootClock()
+    first = FirstProgram(clock)
     qemu = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     clock.attach(qemu.pid)
     reason = "timeout"
     try:
         while clock.elapsed() < timeout:
             log = read_log(log_path)
+            first.look(log)
             if during is not None:
                 during(qmp_directory / "qmp.sock", log)
             if done(complete_lines(log)):
@@ -899,7 +939,7 @@ def boot(
             if qemu.poll() is not None:
                 reason = "exited"
                 break
-            time.sleep(0.1)
+            time.sleep(FIRST_PROGRAM_POLL if first.seen is None and during is None else 0.1)
     finally:
         qemu.kill()
         _, stderr = qemu.communicate()
@@ -917,6 +957,7 @@ def boot(
         reason = "done"  # QEMU wrote the answer just before it stopped
     elif reason == "exited" and ended_by_reset(log):
         reason = "reset"
+    first.record(log_path)
     if stderr:
         # QEMU's own complaints (an image it could not open, an option it refused) go into the log
         # file too, after COM1's lines, so a failure read from the file shows them.
