@@ -16,7 +16,7 @@
 //! too, unmasks the keyboard's line, and lets both in at once — the keyboard's first, its line
 //! outranking the cascade.
 
-use crate::hal::{Hal, PLATFORM};
+use crate::hal::{Hal, StandardPc};
 use crate::hw::ide::disk;
 use crate::hw::kbd;
 use crate::interrupt::clock;
@@ -56,7 +56,8 @@ fn halt_while(ticks: u64, mut waiting: impl FnMut() -> bool) -> bool {
 pub fn run() {
     // The controller is the kernel's own, touched here with the line masks the diagnostic changes
     // and restores.
-    let controller = PLATFORM;
+    // The standard PC's diagnostic: its boots choose that personality (`hal=standard`).
+    let controller = StandardPc;
     controller.disable_system_interrupt(kbd::VECTOR);
     crate::klog!(
         Debug,

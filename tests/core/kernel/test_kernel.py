@@ -770,6 +770,8 @@ CASES = (
         "irq-smoke",
         "the interrupt diagnostic boot reports the PIC remap and masks, the PIT's programming, the live tick, the clock DPC, and the audit, then the default image exits 0",
         features=("irq-smoke",),
+        # The 8259 and 8254's diagnostic: the standard PC's, whatever personality the run boots.
+        kernel_options="hal=standard",
         ordered=True,
         expects=IRQ_SMOKE,
     ),
@@ -909,6 +911,8 @@ CASES = (
         image="kernel",
         storage="ide",
         features=("nest-smoke",),
+        # The 8259's in-service nesting: the standard PC's, whatever personality the run boots.
+        kernel_options="hal=standard",
         ordered=True,
         press_on="F2K: nest-smoke: keyboard line held at the controller; press a key",
         expects=(

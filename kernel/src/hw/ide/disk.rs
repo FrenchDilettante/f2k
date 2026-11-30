@@ -55,6 +55,7 @@ mod target {
         MAX_SECTORS_PER_COMMAND,
         PRIMARY_BASE,
         PRIMARY_CONTROL,
+        PRIMARY_LINE,
         PRIMARY_VECTOR,
         SECTOR_SIZE,
         SET_TRANSFER_MODE,
@@ -319,7 +320,7 @@ mod target {
             // Acknowledge anything the firmware left asserted before the line is enabled.
             channel.status();
             assert!(
-                crate::interrupt::connect(&self.interrupt),
+                crate::interrupt::connect_line(&self.interrupt, PRIMARY_LINE),
                 "connecting the IDE interrupt failed"
             );
             match identify::bring_up(channel, &self.latch, &mut EventWait(&self.event)) {

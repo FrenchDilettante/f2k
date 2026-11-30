@@ -5,8 +5,11 @@
 pub const PRIMARY_BASE: u16 = 0x1F0;
 pub const PRIMARY_CONTROL: u16 = 0x3F6;
 
-/// The primary channel's interrupt: ISA IRQ 14, vector 0x3E on the platform's band.
-pub const PRIMARY_VECTOR: u8 = crate::hal::interrupt_vector(14);
+/// The primary channel's interrupt: ISA IRQ 14.
+pub const PRIMARY_LINE: u8 = 14;
+
+/// IRQ 14's vector on the standard PC, 0x3E (the ACPI PC hands the line its own at connect).
+pub const PRIMARY_VECTOR: u8 = crate::hal::interrupt_vector(PRIMARY_LINE);
 
 // Command-block register offsets. Offsets 1 and 7 read and write different registers.
 pub(super) const DATA: u16 = 0;

@@ -45,7 +45,15 @@ pub use self::system::dispatch;
 #[cfg(target_arch = "x86")]
 // `audit` has no caller outside the irq-smoke diagnostic; the subsystem API stays complete.
 #[allow(unused_imports)]
-pub use self::system::{audit, clock_requested, connect, init, spurious_count, table};
+pub use self::system::{
+    audit,
+    clock_requested,
+    connect,
+    connect_line,
+    init,
+    spurious_count,
+    table,
+};
 // The band's last vector, its vector list and the slot states have no caller outside the core
 // yet; the table's API stays complete.
 #[allow(unused_imports)]

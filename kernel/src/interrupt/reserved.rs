@@ -8,8 +8,10 @@
 //! [`apic`], at Windows' numbers. The APIC ranks a vector by its priority class, `vector >> 4`, and
 //! the HAL ranks the classes by IRQL ([`apic::class_irql`]): a system vector sits in the class of
 //! its level, so the task-priority register that holds a level off holds its vector off too. The
-//! clock, the IPI and the profile interrupt are phase 4's (multicore.md) and slice A4's; until the
-//! ACPI personality lands nothing delivers them, and their stubs reach the core's
+//! ACPI PC personality (`hal::acpi_pc`) delivers the clock (the 8254 through the I/O APIC), the
+//! local APIC's error entry and its spurious vector, and keeps the 8259's spurious line; the IPI,
+//! the broadcast call, the reboot request and the profile interrupt are phase 4's (multicore.md)
+//! and later slices': nothing delivers them yet, and their stubs reach the core's
 //! unconnected-vector path like any other.
 
 use crate::interrupt::irql::{self, Irql};
@@ -21,7 +23,7 @@ use crate::interrupt::irql::{self, Irql};
 /// `hal!HalpClockInterrupt` at 0xD1 and so on); Windows 2000's and XP's HALs share it. Each
 /// constant says how sure it is: **settled** for what NT's MP HAL has used since NT 4 and every
 /// listing agrees on; **predicted** for what slice A5's capture on the MP VM should confirm.
-// Only the spurious vector has a reader before the ACPI personality (slice A4) programs the rest.
+// The IPI-side vectors have no reader until multicore phase 4 sends them.
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod apic {
     use super::{irql, Irql};
@@ -34,8 +36,8 @@ pub mod apic {
 
     /// The 8259's spurious line 7 while the APIC personality runs with the pair masked
     /// (`PicSpuriousService37`): the pair stays programmed at the standard PC's base, so a
-    /// spurious request from it still arrives here. Predicted (XP's listing; A4 decides whether
-    /// the pair keeps its base).
+    /// spurious request from it still arrives here. Predicted (XP's listing); the ACPI PC keeps
+    /// the pair's base, so a spurious IRQ 7 lands here.
     pub const PIC_SPURIOUS: u8 = 0x37;
 
     /// The APC software interrupt's vector (`HalpApcInterrupt`), class 3, APC_LEVEL. F2K delivers

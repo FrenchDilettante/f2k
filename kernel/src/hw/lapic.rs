@@ -30,8 +30,8 @@
 //! before it). It joins [`Registers`] as one more operation, `send(destination, low)`, each
 //! backend writing its own shape: nothing here changes around it.
 
-// The drivers' readers are the slices after this one (the APIC personality, the timers); until they
-// land, the target build reaches them only from the apic-smoke report.
+// The ACPI PC personality (hal::acpi_pc) drives most of it; the timer's registers wait for slice
+// T1, and some readers are the apic-smoke report's alone.
 #![cfg_attr(not(test), allow(dead_code, unused_imports))]
 
 use core::fmt;
@@ -45,6 +45,24 @@ pub enum Register {
     TaskPriority = 0x080,
     EndOfInterrupt = 0x0B0,
     Spurious = 0x0F0,
+    // The in-service register: 256 bits, one a vector, in eight words.
+    InService0 = 0x100,
+    InService1 = 0x110,
+    InService2 = 0x120,
+    InService3 = 0x130,
+    InService4 = 0x140,
+    InService5 = 0x150,
+    InService6 = 0x160,
+    InService7 = 0x170,
+    // The interrupt request register: accepted and not yet delivered, the same layout.
+    Request0 = 0x200,
+    Request1 = 0x210,
+    Request2 = 0x220,
+    Request3 = 0x230,
+    Request4 = 0x240,
+    Request5 = 0x250,
+    Request6 = 0x260,
+    Request7 = 0x270,
     ErrorStatus = 0x280,
     LvtTimer = 0x320,
     LvtThermal = 0x330,
@@ -68,6 +86,30 @@ impl Register {
         X2APIC_MSR_BASE + (self as u32 >> 4)
     }
 }
+
+/// The in-service register's words, vector 0-31 first.
+const IN_SERVICE: [Register; 8] = [
+    Register::InService0,
+    Register::InService1,
+    Register::InService2,
+    Register::InService3,
+    Register::InService4,
+    Register::InService5,
+    Register::InService6,
+    Register::InService7,
+];
+
+/// The interrupt request register's words, vector 0-31 first.
+const REQUEST: [Register; 8] = [
+    Register::Request0,
+    Register::Request1,
+    Register::Request2,
+    Register::Request3,
+    Register::Request4,
+    Register::Request5,
+    Register::Request6,
+    Register::Request7,
+];
 
 /// The first x2APIC MSR.
 pub const X2APIC_MSR_BASE: u32 = 0x800;
@@ -206,6 +248,20 @@ impl<R: Registers> LocalApic<R> {
     /// other is a general-protection fault.
     pub fn end_of_interrupt(&self) {
         self.registers.write(Register::EndOfInterrupt, 0);
+    }
+
+    /// Whether `vector` has been accepted and waits to be delivered: its bit in the interrupt
+    /// request register (a line's request the processor has not taken yet).
+    pub fn requested(&self, vector: u8) -> bool {
+        let word = self.registers.read(REQUEST[usize::from(vector / 32)]);
+        word >> (vector % 32) & 1 != 0
+    }
+
+    /// Whether no interrupt is in service: the in-service register clear, every end given.
+    pub fn in_service_clear(&self) -> bool {
+        IN_SERVICE
+            .iter()
+            .all(|&register| self.registers.read(register) == 0)
     }
 
     pub fn spurious(&self) -> Spurious {
@@ -532,6 +588,26 @@ mod tests {
     }
 
     /// Enabling writes the vector and the software enable alone; each flag has its bit.
+    /// The request and in-service registers: a vector's bit in its word, through either backend.
+    #[test]
+    fn the_request_and_in_service_bits_read_by_vector() {
+        for mode in [Mode::XApic, Mode::X2Apic] {
+            let sim = Sim::new(mode, 0);
+            sim.registers
+                .borrow_mut()
+                .insert(Register::Request6 as u16, 1 << (0xD1 % 32));
+            let apic = LocalApic::new(&sim);
+            assert!(apic.requested(0xD1));
+            assert!(!apic.requested(0xD0));
+            assert!(!apic.requested(0xB1));
+            assert!(apic.in_service_clear());
+            sim.registers
+                .borrow_mut()
+                .insert(Register::InService5 as u16, 1 << (0xB1 % 32));
+            assert!(!apic.in_service_clear());
+        }
+    }
+
     #[test]
     fn the_spurious_register_enables_the_apic() {
         let sim = Sim::new(Mode::XApic, 0);

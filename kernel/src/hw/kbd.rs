@@ -83,8 +83,11 @@ pub const SCROLL_LOCK_LIGHT: u8 = 1 << 0;
 pub const NUM_LOCK_LIGHT: u8 = 1 << 1;
 pub const CAPS_LOCK_LIGHT: u8 = 1 << 2;
 
-/// IRQ 1's vector.
-pub const VECTOR: u8 = crate::hal::interrupt_vector(1);
+/// The keyboard's ISA line.
+pub const LINE: u8 = 1;
+
+/// IRQ 1's vector on the standard PC (the ACPI PC hands the line its own at connect).
+pub const VECTOR: u8 = crate::hal::interrupt_vector(LINE);
 
 /// How many status reads a wait for the controller to take a byte makes before giving up.
 const INPUT_POLLS: u32 = 100_000;
@@ -590,7 +593,7 @@ mod target {
         // The controller, brought up, is the DPC's from here.
         level::raised::<Dispatch, _>(|dispatch| EXTENSION.get(dispatch).controller = controller);
         assert!(
-            crate::interrupt::connect(&OBJECT),
+            crate::interrupt::connect_line(&OBJECT, LINE),
             "connecting the keyboard interrupt failed"
         );
         let translation = if found.translation() { "on" } else { "off" };

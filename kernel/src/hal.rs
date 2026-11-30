@@ -17,13 +17,16 @@
 //!   [`Controller`] over them.
 //! - **The interval timer, the real-time clock, the display:** the rest of [`Hal`]'s methods.
 //!
-//! [`Hal`] is the platform's side, implemented on target by [`StandardPc`] — the 8259A pair, the
-//! 8254 and the CMOS clock of a PC/AT, and the display's mode (the VESA BIOS's mode set, or on a
-//! UEFI boot the GOP's framebuffer) — over the hardware modules `hw::portio`, `hw::pic`, `hw::pit`,
-//! `hw::rtc`, `hw::vbe` and `hw::gop`. Outside this module and those, the
-//! kernel names none of them, save the exceptions a host test below lists; the test holds that by
-//! reading the sources. A separate hal.dll would take [`StandardPc`]'s place behind the same
-//! interface.
+//! [`Hal`] is the platform's side, implemented on target by two personalities, one chosen at boot
+//! by the `hal=` option ([`Platform`], as boot.ini's /HAL= picks hal.dll or halmacpi.dll):
+//! [`StandardPc`] (`standard_pc`) — the 8259A pair, the 8254 and the CMOS clock of a PC/AT, and
+//! the display's mode (the VESA BIOS's mode set, or on a UEFI boot the GOP's framebuffer) — and
+//! the ACPI PC ([`acpi_pc`]) — the local APIC and the I/O APICs the MADT names, the 8259 pair
+//! masked — over the hardware modules `hw::portio`, `hw::pic`, `hw::pit`, `hw::rtc`, `hw::vbe`,
+//! `hw::gop`, `hw::lapic` and `hw::ioapic`. Outside this module and those, the kernel names none
+//! of them, save the exceptions a host test below lists; the test holds that by reading the
+//! sources. [`PLATFORM`] reaches the chosen personality by a match, never a trait object. The
+//! standard PC stays the default until the ACPI PC matches captures (slice A5).
 //!
 //! The device drivers — the IDE disk, the keyboard, the serial line, the VGA text screen — are not
 //! part of this layer. The kernel calls them directly; they reach the hardware through this
@@ -32,10 +35,15 @@
 /// The ACPI tables, read without AML: the MADT, the FADT, the HPET and MCFG tables, copied at
 /// boot for the APIC personality, the timers and the reset path.
 pub mod acpi;
+/// The ACPI PC personality (halmacpi.dll): the local APIC and the I/O APICs.
+pub mod acpi_pc;
 /// The hal.dll-named entry points over this interface ([`Hal`] and the seams around it): the
 /// export surface a driver imports from hal.dll, catalogued in `kernel/hal_exports.toml`, each
 /// record implemented here or a stub whose reason names the slice that lands it.
 pub mod exports;
+/// The standard PC personality (hal.dll): the 8259 pair.
+#[cfg(target_arch = "x86")]
+mod standard_pc;
 
 /// The interval timer's input clock, in Hz: the scale between its counts and 100 ns units.
 pub use crate::hw::pit::INPUT_FREQUENCY_HZ;
@@ -171,162 +179,224 @@ impl<H: Hal> Controller for SystemInterrupts<'_, H> {
     }
 }
 
-// --- The target's platform: a standard PC -----------------------------------------------------
+// --- The target's platform: the personality the boot chose ---------------------------------------
 
 #[cfg(target_arch = "x86")]
-pub use target::{StandardPc, PLATFORM};
+pub use platform::{
+    choose,
+    clock_vector,
+    isa_vector,
+    query_line,
+    set_priority,
+    Platform,
+    PLATFORM,
+};
+#[cfg(target_arch = "x86")]
+pub use standard_pc::StandardPc;
 
 #[cfg(target_arch = "x86")]
-mod target {
+mod platform {
+    use core::sync::atomic::{AtomicU8, Ordering};
+
+    use super::acpi_pc::{self, AcpiPc};
     use super::*;
-    use crate::hw::pic::{self, Pic, Verdict};
-    use crate::hw::{pit, rtc, vbe};
+    use crate::dev::routing::{self, LineVector};
+    use crate::interrupt::InterruptObject;
 
-    /// The platform's interrupt controller: the 8259A pair, remapped to the vector band.
-    static PIC: Pic<Ports> = Pic::new(Ports, pic::MASTER_VECTOR_BASE, pic::SLAVE_VECTOR_BASE);
-
-    /// A standard PC: the 8259A interrupt controller pair, the 8254 interval timer's channel 0,
-    /// the CMOS real-time clock, and the VESA BIOS's display modes. Its state is the chips'
-    /// (and the drivers' statics), so it is a unit: [`PLATFORM`] is the kernel's.
-    #[derive(Clone, Copy)]
-    pub struct StandardPc;
-
-    /// The kernel's platform.
-    pub const PLATFORM: StandardPc = StandardPc;
-
-    /// Whether the pair delivers `vector`: the standard PC's sixteen lines, the first of the
-    /// interrupt core's band. The rest of the band is the MP HAL's.
-    fn delivered(vector: u8) -> bool {
-        (FIRST_VECTOR..=LAST_VECTOR).contains(&vector)
+    /// The HAL personalities, as Windows 2000 ships hal.dll beside halmacpi.dll: one is chosen at
+    /// boot ([`choose`]) and every call goes to it by a match, never through a trait object.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Platform {
+        /// hal.dll: the 8259 pair, the 8254, the CMOS clock ([`StandardPc`]).
+        StandardPc,
+        /// halmacpi.dll: the local and I/O APICs the MADT names ([`AcpiPc`]).
+        AcpiPc,
     }
 
-    impl Hal for StandardPc {
+    const STANDARD: u8 = 0;
+    const ACPI: u8 = 1;
+
+    /// The kernel's platform: the personality chosen at boot, the standard PC until then.
+    /// `PLATFORM.method()` reaches the chosen one ([`Platform`]'s [`Hal`]).
+    pub static PLATFORM: Chosen = Chosen(AtomicU8::new(STANDARD));
+
+    /// The chosen personality: written once by [`choose`], at boot, before interrupts are enabled
+    /// and before any other processor starts; read with Acquire everywhere after.
+    pub struct Chosen(AtomicU8);
+
+    impl Chosen {
+        /// The chosen personality.
+        #[inline]
+        pub fn get(&self) -> Platform {
+            match self.0.load(Ordering::Acquire) {
+                ACPI => Platform::AcpiPc,
+                _ => Platform::StandardPc,
+            }
+        }
+    }
+
+    impl core::ops::Deref for Chosen {
+        type Target = Platform;
+
+        #[inline]
+        fn deref(&self) -> &Platform {
+            match self.get() {
+                Platform::StandardPc => &Platform::StandardPc,
+                Platform::AcpiPc => &Platform::AcpiPc,
+            }
+        }
+    }
+
+    /// Choose the personality from the kernel's `hal=` option, as boot.ini's /HAL= names a HAL:
+    /// `hal=acpi` the ACPI PC, when the MADT and the APICs it names can be driven (else the
+    /// standard PC, with a line saying why); `hal=standard`, no option, or any other value the
+    /// standard PC (the default until slice A5 matches the ACPI PC to captures). After the ACPI
+    /// tables are read, before the interrupt core starts; interrupts masked.
+    pub fn choose() {
+        let line = crate::boot::cmdline::kernel_command_line();
+        let wanted = crate::boot::cmdline::kernel_option_value(line, b"hal");
+        let chosen = match wanted {
+            Some(b"acpi") => match acpi_pc::open() {
+                Ok(()) => ACPI,
+                Err(refusal) => {
+                    crate::klog!(
+                        Debug,
+                        "hal",
+                        "hal: acpi pc refused ({refusal}): standard pc"
+                    );
+                    STANDARD
+                }
+            },
+            Some(b"standard") | None => STANDARD,
+            Some(_) => {
+                crate::klog!(Debug, "hal", "hal: unknown hal= value: standard pc");
+                STANDARD
+            }
+        };
+        PLATFORM.0.store(chosen, Ordering::Release);
+    }
+
+    /// The task priority for an IRQL transition (the ACPI PC's IRQL is its TPR): nothing under the
+    /// standard PC, whose levels are its ledger's and its 8259's in-service state.
+    #[inline]
+    pub fn set_priority(from: Irql, to: Irql) {
+        if PLATFORM.get() == Platform::AcpiPc {
+            acpi_pc::set_priority(from, to);
+        }
+    }
+
+    /// ISA line `line`'s vector under the chosen personality, as HalGetInterruptVector hands it to
+    /// a driver for its KeInitializeInterrupt: the standard PC's 0x30 + line, the ACPI PC's
+    /// allocated one. None for a line it does not deliver.
+    pub fn isa_vector(line: u8) -> Option<u8> {
+        match PLATFORM.get() {
+            Platform::StandardPc => {
+                (line <= LAST_VECTOR - FIRST_VECTOR).then(|| interrupt_vector(line))
+            }
+            Platform::AcpiPc => acpi_pc::line_vector(line),
+        }
+    }
+
+    /// The interval clock's vector: the standard PC's line 0 (0x30), the MP HAL's clock vector
+    /// (0xD1) under the ACPI PC.
+    pub fn clock_vector() -> u8 {
+        match PLATFORM.get() {
+            Platform::StandardPc => interrupt_vector(0),
+            Platform::AcpiPc => crate::interrupt::reserved::apic::CLOCK,
+        }
+    }
+
+    /// HalGetInterruptVector's answer for bus interrupt level `line` under the chosen personality
+    /// (the standard PC's is halvec's capture; the ACPI PC's is predicted, A5's to match).
+    pub fn query_line(line: u8) -> Option<LineVector> {
+        match PLATFORM.get() {
+            Platform::StandardPc => routing::line_vector(line),
+            Platform::AcpiPc => acpi_pc::query(line),
+        }
+    }
+
+    impl Platform {
+        /// The interrupt objects the personality connects for itself beside the clock.
+        pub fn own_objects(&self) -> &'static [&'static InterruptObject] {
+            static NONE: [&InterruptObject; 0] = [];
+            match self {
+                Platform::StandardPc => &NONE,
+                Platform::AcpiPc => &acpi_pc::OWN_OBJECTS,
+            }
+        }
+    }
+
+    /// Each [`Hal`] method, sent to the chosen personality.
+    macro_rules! chosen {
+        ($self:ident.$method:ident($($arg:expr),*)) => {
+            match $self {
+                Platform::StandardPc => StandardPc.$method($($arg),*),
+                Platform::AcpiPc => AcpiPc.$method($($arg),*),
+            }
+        };
+    }
+
+    impl Hal for Platform {
         fn level_irqls(&self) -> LevelIrqls {
-            LevelIrqls::STANDARD_PC
+            chosen!(self.level_irqls())
         }
 
         fn initialize_interrupts(&self) {
-            PIC.remap();
+            chosen!(self.initialize_interrupts())
         }
 
-        /// A vector the pair never delivers (raised by no line) is dropped as spurious, with
-        /// nothing acknowledged.
+        #[inline]
         fn begin_system_interrupt(&self, vector: u8) -> bool {
-            if !delivered(vector) {
-                return false;
-            }
-            match PIC.claim(vector) {
-                Verdict::Real => true,
-                Verdict::SpuriousNoEoi | Verdict::SpuriousCascadeEnded => false,
-            }
+            chosen!(self.begin_system_interrupt(vector))
         }
 
+        #[inline]
         fn end_system_interrupt(&self, vector: u8) {
-            PIC.end_of_interrupt(vector);
+            chosen!(self.end_system_interrupt(vector))
         }
 
         fn enable_system_interrupt(&self, vector: u8) -> bool {
-            if !delivered(vector) {
-                return false;
-            }
-            PIC.unmask(vector);
-            true
+            chosen!(self.enable_system_interrupt(vector))
         }
 
         fn disable_system_interrupt(&self, vector: u8) {
-            if delivered(vector) {
-                PIC.mask(vector);
-            }
+            chosen!(self.disable_system_interrupt(vector))
         }
 
         fn system_interrupt_enabled(&self, vector: u8) -> bool {
-            delivered(vector) && PIC.is_unmasked(vector)
+            chosen!(self.system_interrupt_enabled(vector))
         }
 
         fn system_interrupt_requested(&self, vector: u8) -> bool {
-            delivered(vector) && PIC.requested(vector)
+            chosen!(self.system_interrupt_requested(vector))
         }
 
         fn interrupts_in_service_clear(&self) -> bool {
-            PIC.in_service_clear()
+            chosen!(self.interrupts_in_service_clear())
         }
 
-        /// The real-mode BIOS calls' guard: the BIOS's vector table sends the remapped hardware
-        /// vectors to its default handlers, which end no interrupt, so no line may be taken while
-        /// it runs.
-        ///
-        /// A HAL fact: the 8259 pair is the uniprocessor HAL's, and the save and restore lean on
-        /// its one processor (a line another processor enabled or disabled during the BIOS run
-        /// would be undone by the restore, or taken by the BIOS meanwhile). Not locked here, since
-        /// no lock makes a global mask right on more processors: what the guard needs there is
-        /// only that no interrupt reaches the processor in real mode, which the MP HAL's I/O APIC
-        /// routing gives without touching the other processors' lines. Phase 4 (multicore.md),
-        /// with the VBE trampoline's low identity window in the shared boot directory.
         fn with_lines_masked<R>(&self, f: impl FnOnce() -> R) -> R {
-            let saved = PIC.line_masks();
-            PIC.mask_all();
-            let result = f();
-            PIC.set_line_masks(saved);
-            result
+            chosen!(self.with_lines_masked(f))
         }
 
         fn set_time_increment(&self, increment: u32) {
-            pit::program_interval(&mut Ports, pit::divisor_for_100ns(increment));
+            chosen!(self.set_time_increment(increment))
         }
 
         fn interval_timer_count(&self) -> u16 {
-            pit::read_count(&mut Ports)
+            chosen!(self.interval_timer_count())
         }
 
         fn interval_timer_period(&self) -> u16 {
-            pit::programmed_divisor()
+            chosen!(self.interval_timer_period())
         }
 
         fn query_real_time_clock(&self) -> Option<CivilTime> {
-            rtc::read(&mut Ports)
+            chosen!(self.query_real_time_clock())
         }
 
         fn graphics_mode_set(&self) -> bool {
-            vbe::graphics_mode_set()
-        }
-    }
-
-    /// What the irq-smoke diagnostic reports of the interval timer: the programming the boot
-    /// asks for, and the chip's own report of it.
-    #[cfg(feature = "irq-smoke")]
-    pub struct TimerProgramming {
-        /// The control word the boot programs, decoded.
-        pub programmed: pit::Programming,
-        /// The platform's default divisor.
-        pub divisor: u16,
-        /// The platform's default period, in 100 ns units.
-        pub interval: u32,
-        /// Channel 0's read-back status, decoded.
-        pub status: pit::Programming,
-    }
-
-    /// The platform's own diagnostics, beside the interface: the chips' programming as the
-    /// irq-smoke diagnostic reports it.
-    #[cfg(feature = "irq-smoke")]
-    impl StandardPc {
-        /// The vector bases the controller pair was remapped to: (master, slave).
-        pub fn vector_bases(&self) -> (u8, u8) {
-            PIC.vector_bases()
-        }
-
-        /// The pair's interrupt mask registers, (master, slave): a set bit is a disabled line.
-        pub fn line_masks(&self) -> (u8, u8) {
-            PIC.line_masks()
-        }
-
-        /// The interval timer's programming, read back from the chip where it can be.
-        pub fn timer_programming(&self) -> TimerProgramming {
-            TimerProgramming {
-                programmed: pit::Programming::decode(pit::MODE2_LO_HIBYTE),
-                divisor: pit::INTERVAL_DIVISOR,
-                interval: pit::INTERVAL_100NS,
-                status: pit::Programming::decode(pit::read_back_status(&mut Ports)),
-            }
+            chosen!(self.graphics_mode_set())
         }
     }
 }
@@ -498,14 +568,21 @@ mod tests {
     }
 
     /// The modules behind the seam, as a path names them.
-    const SURFACE: [&str; 6] = ["pic", "pit", "rtc", "portio", "vbe", "gop"];
+    const SURFACE: [&str; 8] = [
+        "pic", "pit", "rtc", "portio", "vbe", "gop", "lapic", "ioapic",
+    ];
 
-    /// The files that may name them: this interface, the hardware layer's module list, and the
-    /// modules themselves (paths under `kernel/src`; a trailing `/` takes a directory).
-    const BEHIND_THE_SEAM: [&str; 8] = [
+    /// The files that may name them: this interface and its personalities (`hal/`), the hardware
+    /// layer's module list, and the modules themselves (paths under `kernel/src`; a trailing `/`
+    /// takes a directory).
+    const BEHIND_THE_SEAM: [&str; 12] = [
         "hal.rs",
+        "hal/",
         "hw/mod.rs",
         "hw/gop.rs",
+        "hw/lapic.rs",
+        "hw/lapic/",
+        "hw/ioapic.rs",
         "hw/pic.rs",
         "hw/pit.rs",
         "hw/rtc.rs",
@@ -608,10 +685,11 @@ mod tests {
     }
 
     /// The audit: outside this interface and the modules behind it, nothing in the kernel names
-    /// `hw::pic`, `hw::pit`, `hw::rtc`, `hw::portio`, `hw::vbe` or `hw::gop`, and nothing issues
-    /// port I/O of its own, save the named exceptions, each still holding. Comment lines are not
-    /// code. By hand, the first half is `grep -rnE 'hw::(pic|pit|rtc|portio|vbe|gop)' kernel/src`,
-    /// less comments and the files behind the seam.
+    /// `hw::pic`, `hw::pit`, `hw::rtc`, `hw::portio`, `hw::vbe`, `hw::gop`, `hw::lapic` or
+    /// `hw::ioapic`, and nothing issues port I/O of its own, save the named exceptions, each still
+    /// holding. Comment lines are not code. By hand, the first half is
+    /// `grep -rnE 'hw::(pic|pit|rtc|portio|vbe|gop|lapic|ioapic)' kernel/src`, less comments and
+    /// the files behind the seam.
     #[test]
     // A text scan of every kernel source, no unsafe code in it: hours under Miri.
     #[cfg_attr(miri, ignore)]

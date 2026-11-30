@@ -170,7 +170,7 @@ impl VectorTable {
         // not undercut it, and the vector must lie in the hardware band.
         if object.level() > HIGH
             || object.synchronize_level() < object.level()
-            || Self::index_of(object.vector).is_none()
+            || Self::index_of(object.vector()).is_none()
         {
             return false;
         }
@@ -182,7 +182,7 @@ impl VectorTable {
 
         // The synchronize level (interrupts masked) for the whole state change.
         let previous = pcr().raise(SYNCH);
-        let index = Self::index_of(object.vector).unwrap();
+        let index = Self::index_of(object.vector()).unwrap();
         let slot = &self.slots[index];
         let mut connected_now = false;
 
@@ -192,7 +192,7 @@ impl VectorTable {
                 // leaves everything as it was.
                 object.connected.store(true, Ordering::SeqCst);
                 slot.store(0, Some(object));
-                if controller.enable(object.vector) {
+                if controller.enable(object.vector()) {
                     connected_now = true;
                 } else {
                     slot.store(0, None);
@@ -224,7 +224,7 @@ impl VectorTable {
         let was_connected = object.is_connected();
         if was_connected {
             let previous = pcr().raise(SYNCH);
-            let index = Self::index_of(object.vector).unwrap();
+            let index = Self::index_of(object.vector()).unwrap();
             let slot = &self.slots[index];
 
             if slot.object(1).is_some() {
@@ -236,7 +236,7 @@ impl VectorTable {
                 slot.store(1, None);
             } else if slot.holds(0, object) {
                 // The last object on the vector: mask the line and clear the slot.
-                controller.disable(object.vector);
+                controller.disable(object.vector());
                 slot.store(0, None);
             } else {
                 // The object is connected but not on this vector's slot — the state machine is

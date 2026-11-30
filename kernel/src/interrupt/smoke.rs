@@ -9,7 +9,7 @@
 
 use core::arch::asm;
 
-use crate::hal::{Hal, PLATFORM};
+use crate::hal::{Hal, StandardPc};
 use crate::interrupt::clock::{self, CLOCK_VECTOR};
 use crate::pcr::pcr;
 use crate::sched::timer::TimerId;
@@ -29,7 +29,9 @@ fn wait_for_interrupt() {
 /// Run the diagnostic. Called once, from the boot, right after `interrupt::init`, before any other
 /// driver connects a line.
 pub fn run() {
-    // The controller is the kernel's own; these reads change no state.
+    // The controller is the kernel's own; these reads change no state. The standard PC's
+    // diagnostic: its boots choose that personality (`hal=standard`).
+    const PLATFORM: StandardPc = StandardPc;
     let (master_base, slave_base) = PLATFORM.vector_bases();
     let clock_line = if PLATFORM.system_interrupt_enabled(CLOCK_VECTOR) {
         "unmasked"

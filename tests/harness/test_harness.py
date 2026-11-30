@@ -596,6 +596,32 @@ def test_a_storage_that_cannot_be_is_refused(tmp_path, monkeypatch):
         f2kboot.storage_args(tmp_path / "disk.img", "ram", "64M", kept=True)
 
 
+def test_a_run_boots_every_test_under_its_hal(tmp_path, monkeypatch):
+    """F2K_HAL adds `hal=` to every boot's kernel options, unless the test names a personality
+    itself (an 8259 diagnostic's `hal=standard`); unset, a boot names none; another value is
+    refused. The variable is not a build input."""
+    arguments = stand_in_qemu(tmp_path, monkeypatch)
+    monkeypatch.setattr(f2kboot, "FULL_SYSTEM", True)
+    build = f2kboot.Build(tmp_path / "f2k-kernel", tmp_path / "f2k-disk.img")
+
+    def appended(kernel_options: str) -> str:
+        f2kboot.boot(build, image="kernel", log_path=tmp_path / "com1.log", timeout=20,
+                     done=lambda log: False, cmdline="hello.exe", kernel_options=kernel_options)
+        given = arguments()
+        return given[given.index("-append") + 1]
+
+    monkeypatch.setattr(f2kboot, "HAL", "")
+    assert appended("") == "-- hello.exe"
+    monkeypatch.setattr(f2kboot, "HAL", "acpi")
+    assert appended("") == "hal=acpi -- hello.exe"
+    assert appended("concurrent") == "concurrent hal=acpi -- hello.exe"
+    assert appended("hal=standard") == "hal=standard -- hello.exe"
+    monkeypatch.setattr(f2kboot, "HAL", "mps")
+    with pytest.raises(ValueError, match="F2K_HAL"):
+        f2kboot.with_hal("")
+    assert "F2K_HAL" in f2kboot.RUN_ENVIRONMENT
+
+
 def test_a_fixture_declares_its_storage(tmp_path, monkeypatch):
     """A fixture's `storage` is "ide" or "ram" (none by default: the run's); anything else is
     refused."""

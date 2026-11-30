@@ -52,8 +52,9 @@ pub use rtl::time::TimeFields;
 
 // --- Interrupts ---------------------------------------------------------------------------------
 
-/// HalGetInterruptVector's core, over the routing table: the system vector, the IRQL and the
-/// affinity of bus interrupt level `level` ([`routing::line_vector`]). Every interface type
+/// HalGetInterruptVector's core, over a personality's line query: the system vector, the IRQL and
+/// the affinity of bus interrupt level `level` (the standard PC's [`routing::line_vector`], the
+/// ACPI PC's allocation, `crate::hal::query_line` choosing on target). Every interface type
 /// translates the same way, on any bus number: the level is the ISA line, and the vector argument
 /// is not consulted — a PCI driver passes its function's InterruptLine as both (halvec's capture,
 /// tests/hal/halvec/output.txt: `isa`, `internal` and `pci` map levels 0-15 alike, "the same
@@ -61,12 +62,13 @@ pub use rtl::time::TimeFields;
 /// MicroChannel level 5 all answer vector 0x35 at IRQL 22). A level past the band fails: vector
 /// 0, IRQL 0, affinity 0.
 pub fn get_interrupt_vector(
+    query: impl Fn(u8) -> Option<routing::LineVector>,
     _interface_type: i32,
     _bus: u32,
     level: u32,
     _vector: u32,
 ) -> (u8, Irql, u32) {
-    match u8::try_from(level).ok().and_then(routing::line_vector) {
+    match u8::try_from(level).ok().and_then(query) {
         Some(line) => (line.vector, line.irql, line.affinity),
         None => (0, Irql(0), 0),
     }
@@ -347,8 +349,8 @@ mod symbols {
         interface_type: i32, bus: u32, level: u32, vector: u32,
         irql: *mut u8, affinity: *mut u32,
     ) -> u32 = {
-        let (vector, line_irql, affinity_out) =
-            get_interrupt_vector(interface_type, bus, level, vector);
+        let (vector, line_irql, affinity_out) = get_interrupt_vector(
+            crate::hal::query_line, interface_type, bus, level, vector);
         if !irql.is_null() {
             // SAFETY: the caller names the out-parameter.
             unsafe { *irql = line_irql.0 };
@@ -362,13 +364,13 @@ mod symbols {
     // The level and the trigger mode are the kernel's to honor at connect; the export enables
     // the line of a connected object.
     entry!(f2k_export_HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode: i32) -> bool =
-        enable_system_interrupt(&PLATFORM, crate::interrupt::table(), vector as u8));
+        enable_system_interrupt(&*PLATFORM, crate::interrupt::table(), vector as u8));
     // VOID HalDisableSystemInterrupt(ULONG Vector, KIRQL Irql): the level by value.
     entry!(f2k_export_HalDisableSystemInterrupt(vector: u32, irql: u8) -> () =
-        disable_system_interrupt(&PLATFORM, vector as u8, Irql(irql)));
+        disable_system_interrupt(&*PLATFORM, vector as u8, Irql(irql)));
 
     entry!(f2k_export_HalQueryRealTimeClock(time_fields: *mut TimeFields) -> bool = {
-        match query_real_time_clock(&PLATFORM) {
+        match query_real_time_clock(&*PLATFORM) {
             Some(fields) => {
                 if !time_fields.is_null() {
                     // SAFETY: the caller names the out-parameter.
@@ -387,7 +389,7 @@ mod symbols {
         set_real_time_clock(unsafe { &*time_fields })
     });
     entry!(f2k_export_HalSetTimeIncrement(desired_increment: u32) -> u32 =
-        set_time_increment(&PLATFORM, desired_increment));
+        set_time_increment(&*PLATFORM, desired_increment));
 
     // One bus (the PCI bus), so the adapter names nothing; x86 bus-master DMA is coherent with
     // the caches, so the buffer stays cached and the cache flag changes nothing here.
@@ -566,7 +568,7 @@ mod tests {
             for level in 0..16u32 {
                 let expected_vector = if level == 2 { 0x00 } else { 0x30 + level as u8 };
                 assert_eq!(
-                    get_interrupt_vector(interface, 0, level, level),
+                    get_interrupt_vector(routing::line_vector, interface, 0, level, level),
                     (
                         expected_vector,
                         Irql(27 - level as u8),
@@ -583,24 +585,25 @@ mod tests {
             (MICRO_CHANNEL, 0),
         ] {
             assert_eq!(
-                get_interrupt_vector(interface, bus, 5, 5),
+                get_interrupt_vector(routing::line_vector, interface, bus, 5, 5),
                 (0x35, Irql(22), crate::processors::active()),
                 "interface {interface} bus {bus}"
             );
         }
         // The vector argument is not a slot: a PCI query by line answers for the line alone.
         assert_eq!(
-            get_interrupt_vector(INTERFACE_PCI_BUS, 0, 11, 0x0B),
-            get_interrupt_vector(INTERFACE_ISA, 0, 11, 11)
+            get_interrupt_vector(routing::line_vector, INTERFACE_PCI_BUS, 0, 11, 0x0B),
+            get_interrupt_vector(routing::line_vector, INTERFACE_ISA, 0, 11, 11)
         );
         // The boot-set active processors, as KeQueryActiveProcessors reports them: halvec's bit 0.
         assert_eq!(crate::processors::active(), 1);
 
-        let (vector, irql, affinity) = get_interrupt_vector(INTERFACE_ISA, 0, 16, 16);
+        let (vector, irql, affinity) =
+            get_interrupt_vector(routing::line_vector, INTERFACE_ISA, 0, 16, 16);
         assert_eq!((vector, affinity), (0, 0), "a line past the band fails");
         assert_eq!(irql, Irql(0));
         assert_eq!(
-            get_interrupt_vector(INTERFACE_ISA, 0, 0x100 + 5, 5).2,
+            get_interrupt_vector(routing::line_vector, INTERFACE_ISA, 0, 0x100 + 5, 5).2,
             0,
             "a level past a byte is past the band, not wrapped"
         );

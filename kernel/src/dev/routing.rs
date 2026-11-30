@@ -10,8 +10,9 @@
 //! calls [`pci::set_route`] on target today.
 //!
 //! The interrupt controller's band stays sixteen device lines: a line outside it routes
-//! nowhere. The vector is the HAL's mapping ([`hal::interrupt_vector`]); the line's IRQL is
-//! [`line_irql`], and the affinity is the started processors ([`crate::processors::active`]).
+//! nowhere. The vector is the chosen HAL's (the standard PC's [`hal::interrupt_vector`], the ACPI
+//! PC's allocation); the standard PC's line IRQL is [`line_irql`], and the affinity is the
+//! started processors ([`crate::processors::active`]).
 //! Together they are what the HAL contract's vector query reports ([`line_vector`]), save for the
 //! cascade line, which Windows 2000's query answers with vector 0.
 //!
@@ -44,11 +45,23 @@ pub fn route_interrupt(
         return None;
     }
     let line = pci::route(bus, dev, func, pin, routes?)?;
-    (line <= MAX_LINE).then(|| Interrupt {
+    if line > MAX_LINE {
+        return None;
+    }
+    Some(Interrupt {
         pin,
         isa_line: line,
-        vector: hal::interrupt_vector(line),
+        vector: platform_vector(line)?,
     })
+}
+
+/// A line's vector under the chosen HAL personality (the ACPI PC hands it one on first use); on the
+/// host, the standard PC's.
+fn platform_vector(line: u8) -> Option<u8> {
+    #[cfg(target_arch = "x86")]
+    return hal::isa_vector(line);
+    #[cfg(not(target_arch = "x86"))]
+    Some(hal::interrupt_vector(line))
 }
 
 /// The IRQL a device line runs at: the band's descending assignment, PROFILE_LEVEL (27) less the

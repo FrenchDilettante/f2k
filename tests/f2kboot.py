@@ -121,6 +121,8 @@ IGNORED_BUILD_INPUTS = ("Cargo.lock", "*/Cargo.lock", "*/*/Cargo.lock", "boot/li
                         "boot/limine/limine-bios.sys")
 # The environment a build reads besides the Makefile's own variables (`VAR ?= …`).
 BUILD_ENVIRONMENT = re.compile(r"^(RUST|CARGO|F2K_)")
+# The F2K_ variables only the boots read, never a build: changing one keeps the builds.
+RUN_ENVIRONMENT = frozenset({"F2K_HAL"})
 
 
 def source_fingerprint(root: Path = REPO_ROOT) -> str | None:
@@ -172,7 +174,7 @@ def source_fingerprint(root: Path = REPO_ROOT) -> str | None:
     makefile = read_text(root / "Makefile") or ""
     names = set(re.findall(r"^(\w+)\s*\?=", makefile, re.M))
     for name in sorted(os.environ):
-        if name in names or BUILD_ENVIRONMENT.match(name):
+        if name in names or (BUILD_ENVIRONMENT.match(name) and name not in RUN_ENVIRONMENT):
             digest.update(f"{name}={os.environ[name]}\n".encode("utf-8", "surrogateescape"))
     return digest.hexdigest()
 
@@ -815,6 +817,24 @@ def boot_subsystems(needs, *, cmdline: str | None, storage: str, kernel_options:
     return subsys_value(chosen)
 
 
+# The HAL personality a run boots every test under, F2K_HAL ("acpi" or "standard"), as the kernel's
+# `hal=` option (kernel/src/hal.rs, `choose`): unset, the kernel's default. A test whose kernel
+# options name a personality already (an 8259 diagnostic's `hal=standard`) keeps its own. Not a
+# build input: the same build boots either way.
+HAL = os.environ.get("F2K_HAL", "")
+HALS = ("acpi", "standard")
+HAL_OPTION = re.compile(r"(?:^|\s)hal=")
+
+
+def with_hal(kernel_options: str) -> str:
+    """`kernel_options` with the run's `hal=` (F2K_HAL) added, unless they name one already."""
+    if not HAL or HAL_OPTION.search(kernel_options):
+        return kernel_options
+    if HAL not in HALS:
+        raise ValueError(f"F2K_HAL is one of {HALS}, not {HAL!r}")
+    return f"{kernel_options} hal={HAL}".strip()
+
+
 # The firmwares a disk boot runs under: "bios", the machine's SeaBIOS, which runs Limine's MBR code;
 # "uefi", OVMF (Homebrew QEMU's edk2 build) on an x86-64 machine, as a recent PC, which runs Limine's
 # \EFI\BOOT\BOOTX64.EFI off the same disk. A kernel boot (`-kernel`) is always "bios": OVMF cannot
@@ -895,6 +915,7 @@ def boot(
     subsys = boot_subsystems(needs, cmdline=cmdline, storage=storage, kernel_options=kernel_options)
     if subsys is not None:
         kernel_options = f"{kernel_options} {subsys}".strip()
+    kernel_options = with_hal(kernel_options)
     variables = WORK / "variants" / f"{log_path.stem}.vars.fd" if firmware == "uefi" else None
     if variables is not None:
         variables.parent.mkdir(parents=True, exist_ok=True)

@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use super::{service_interrupt, InterruptObject, Outcome, VectorTable};
 use crate::cpu::idt::ExceptionFrame;
-use crate::hal::{Hal, StandardPc, SystemInterrupts, PLATFORM};
+use crate::hal::{Hal, Platform, SystemInterrupts, PLATFORM};
 use crate::level::{At, Clock};
 use crate::pcr::pcr;
 
@@ -15,12 +15,13 @@ static TABLE: VectorTable = VectorTable::zeroed();
 /// Spurious interrupts counted so far.
 static SPURIOUS: AtomicU32 = AtomicU32::new(0);
 
-/// The kernel's controller as the core's seam reaches it: the platform's.
-fn chip() -> SystemInterrupts<'static, StandardPc> {
+/// The kernel's controller as the core's seam reaches it: the chosen platform's.
+fn chip() -> SystemInterrupts<'static, Platform> {
     SystemInterrupts(&PLATFORM)
 }
 
-/// The interval clock's interrupt object: IRQ 0, served at the clock level.
+/// The interval clock's interrupt object: IRQ 0, served at the clock level, on the personality's
+/// clock vector ([`crate::hal::clock_vector`], bound at [`init`]).
 static CLOCK_OBJECT: InterruptObject =
     InterruptObject::at_clock(clock_service, 0, super::clock::CLOCK_VECTOR, false, false);
 
@@ -36,18 +37,19 @@ fn clock_service(at_clock: &mut At<Clock>, _context: usize) -> bool {
 /// this exit when the interrupted thread next runs.
 pub extern "C" fn dispatch(frame: &ExceptionFrame) {
     let vector = frame.vector as u8;
+    let clock = vector == CLOCK_OBJECT.vector();
     // The performance trace samples on the clock's vector: the tick is its clock. The gate
     // masked interrupts and the ledger does not know yet (the claim tells it): the sample's
     // clock read raises and lowers through the ledger, and must not enable them on its way
     // out, so the ledger is told for the sample's length.
     #[cfg(feature = "perf-trace")]
-    if vector == super::clock::CLOCK_VECTOR {
+    if clock {
         let enabled = pcr().interrupts_enabled();
         pcr().enter_gate();
         crate::perf::sample(frame);
         pcr().leave_gate(enabled);
     }
-    if vector == super::clock::CLOCK_VECTOR {
+    if clock {
         let (_, cs) = frame.interrupted_pc();
         super::clock::note_interrupted_mode(cs & 3 != 0);
     }
@@ -102,8 +104,16 @@ pub unsafe fn init() {
     // The interval clock. Connected without the dispatcher lock [`connect`] takes: the boot runs
     // alone here, before any other processor starts (Windows 2000's KiInitializeKernel connects
     // each processor's clock on that processor in the same way).
+    CLOCK_OBJECT.set_vector(crate::hal::clock_vector());
     let connected = TABLE.connect(&CLOCK_OBJECT, &mut chip());
     assert!(connected, "connecting the interval clock failed");
+    // The personality's own interrupts (the ACPI PC's local APIC error entry).
+    for object in PLATFORM.own_objects() {
+        assert!(
+            TABLE.connect(object, &mut chip()),
+            "connecting the HAL's own interrupt failed"
+        );
+    }
 
     // Interrupts fly from here on.
     pcr().unmask_interrupts();
@@ -122,6 +132,18 @@ pub fn connect(object: &'static InterruptObject) -> bool {
         let _dispatcher = crate::sched::DISPATCHER.get(dispatch);
         TABLE.connect(object, &mut chip())
     })
+}
+
+/// Connect a driver's interrupt object to ISA line `line`: bind it to the vector the HAL's query
+/// hands the line under the chosen personality (HalGetInterruptVector's answer, which a Windows
+/// driver passes to KeInitializeInterrupt), then [`connect`] it. False when the personality
+/// delivers no such line, or the connect fails.
+pub fn connect_line(object: &'static InterruptObject, line: u8) -> bool {
+    let Some(vector) = crate::hal::isa_vector(line) else {
+        return false;
+    };
+    object.set_vector(vector);
+    connect(object)
 }
 
 /// The kernel's vector table, read-only to its callers outside connect and disconnect: what
@@ -146,5 +168,5 @@ pub fn spurious_count() -> u32 {
 /// performance counter's reader must count, interrupts masked around it (no claim runs between
 /// the select and the read).
 pub fn clock_requested() -> bool {
-    PLATFORM.system_interrupt_requested(super::clock::CLOCK_VECTOR)
+    PLATFORM.system_interrupt_requested(CLOCK_OBJECT.vector())
 }

@@ -17,7 +17,7 @@
 //! panics leaves the lock held: the stop that follows freezes the machine, so nothing takes it
 //! again.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::interrupt::irql::{Irql, OldIrql};
 use crate::level::{At, Clock, Ide, Keyboard, Level};
@@ -72,7 +72,9 @@ impl Service {
 pub struct InterruptObject {
     pub(super) service: Service,
     pub(super) service_context: usize,
-    pub(super) vector: u8,
+    /// The vector the object is connected at: the one it was built with, or the one the HAL's
+    /// vector query handed its line ([`InterruptObject::set_vector`]) before it was connected.
+    vector: AtomicU8,
     /// An untyped object's level; a typed object's is its level type's, read from the level
     /// table at use ([`InterruptObject::level`]).
     pub(super) level: Irql,
@@ -94,7 +96,7 @@ impl InterruptObject {
         Self {
             service: Service::Untyped(never_service),
             service_context: 0,
-            vector: 0,
+            vector: AtomicU8::new(0),
             level: Irql(0),
             synchronize_level: Irql(0),
             shareable: false,
@@ -172,7 +174,7 @@ impl InterruptObject {
         Self {
             service,
             service_context,
-            vector,
+            vector: AtomicU8::new(vector),
             level: Irql(0),
             synchronize_level: Irql(0),
             shareable,
@@ -196,9 +198,50 @@ impl InterruptObject {
         self.service.level().unwrap_or(self.synchronize_level)
     }
 
+    /// An object whose service takes no level token, at its own `level` (also its synchronize
+    /// level): a HAL's own interrupt at a level no level type names (the local APIC's error
+    /// interrupt, at IPI_LEVEL). The object starts disconnected; validity is checked at connect.
+    pub const fn at_level(
+        service: InterruptService,
+        service_context: usize,
+        vector: u8,
+        level: Irql,
+        level_triggered: bool,
+        shareable: bool,
+    ) -> Self {
+        Self {
+            service: Service::Untyped(service),
+            service_context,
+            vector: AtomicU8::new(vector),
+            level,
+            synchronize_level: level,
+            shareable,
+            level_triggered,
+            connected: AtomicBool::new(false),
+            lock: SpinLock::new(),
+        }
+    }
+
     /// The vector this object is bound to.
     pub fn vector(&self) -> u8 {
-        self.vector
+        // Written only before the object is connected (`set_vector`), by the code that connects
+        // it; the connect's own ordering publishes it to every other reader.
+        self.vector.load(Ordering::Relaxed)
+    }
+
+    /// Bind the object to `vector`, the one the HAL's vector query handed its line
+    /// (HalGetInterruptVector's answer, which a Windows driver passes to KeInitializeInterrupt):
+    /// the personality decides a device line's vector at boot, after the object was built.
+    ///
+    /// # Panics
+    ///
+    /// The object is connected: a connected object's vector names its slot in the vector table.
+    pub fn set_vector(&self, vector: u8) {
+        assert!(
+            !self.is_connected(),
+            "a connected interrupt object's vector changed"
+        );
+        self.vector.store(vector, Ordering::Relaxed);
     }
 
     /// Whether this object is connected.
@@ -294,7 +337,7 @@ pub fn initialize(
 ) {
     object.service = Service::Untyped(service);
     object.service_context = service_context;
-    object.vector = vector;
+    object.vector = AtomicU8::new(vector);
     object.level = level;
     object.synchronize_level = synchronize_level;
     object.level_triggered = level_triggered;

@@ -135,6 +135,9 @@ impl IrqlState {
         };
         self.mask_interrupts();
         self.current = level.0;
+        // The ACPI PC's IRQL is the local APIC's task priority: written before any unmask.
+        #[cfg(target_arch = "x86")]
+        crate::hal::set_priority(found.level, level);
         if level < HARDWARE_FLOOR {
             self.unmask_interrupts();
         }
@@ -150,7 +153,12 @@ impl IrqlState {
             to.level.0 <= self.current,
             "lowering above the current level"
         );
+        #[cfg(target_arch = "x86")]
+        let from = Irql(self.current);
         self.current = to.level.0;
+        // The ACPI PC's task priority, lowered before any unmask.
+        #[cfg(target_arch = "x86")]
+        crate::hal::set_priority(from, to.level);
         if to.interrupts {
             self.unmask_interrupts();
         }

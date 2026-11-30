@@ -390,8 +390,11 @@ fn memory(magic: u32, multiboot_info: u32) {
 #[cfg(target_arch = "x86")]
 fn interrupts() {
     // The ACPI tables first, as halmacpi reads them before it programs an interrupt controller:
-    // reported on COM1 and kept; the standard PC's 8259 pair still delivers the interrupts.
+    // reported on COM1 and kept.
     crate::hal::acpi::init();
+    // The HAL personality (`hal=`): the standard PC's 8259 pair, or the ACPI PC's APICs, opened
+    // and their lines handed vectors here, before the interrupt core installs the levels.
+    crate::hal::choose();
     // The interrupt subsystem: the remapped controller behind the claim seam, the interval timer at
     // the captured platform rate, the interval clock connected to its vector — and interrupts fly
     // from here on (the idle path and ring 3 both run with them enabled; the gates mask on entry).
