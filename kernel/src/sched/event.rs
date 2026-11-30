@@ -158,9 +158,10 @@ impl Dispatcher {
 #[cfg(target_arch = "x86")]
 pub struct WorkEvent(core::cell::UnsafeCell<Event>);
 
-// SAFETY: the event is touched directly once, by `init` at boot, before its thread exists and
-// before anything sets it; from then on only the dispatcher reaches its header, by its address,
-// under the dispatcher's own serialization.
+// SAFETY: the event is touched directly once, by `init` at boot: before its thread exists,
+// before anything sets it, and before any other processor starts (the boot processor starts them
+// after the boot, which orders its writes before their first instruction). From then on only the
+// dispatcher reaches its header, by its address, under the dispatcher lock (KiDispatcherLock).
 #[cfg(target_arch = "x86")]
 unsafe impl Sync for WorkEvent {}
 
@@ -174,11 +175,12 @@ impl WorkEvent {
         )))
     }
 
-    /// Name the event by its address: once, at boot, before its thread exists.
+    /// Name the event by its address: once, at boot, before its thread exists and before any
+    /// other processor starts.
     pub fn init(&'static self) {
         let _masked = crate::pcr::pcr().mask_guard();
-        // SAFETY: the one direct reach into the event (see the `Sync` impl): nothing waits on it
-        // or sets it yet, and interrupts are masked for the reference's life.
+        // SAFETY: the one direct reach into the event (see the `Sync` impl): nothing on any
+        // processor waits on it or sets it yet, and interrupts are masked for the reference's life.
         unsafe { (*self.0.get()).init() };
     }
 

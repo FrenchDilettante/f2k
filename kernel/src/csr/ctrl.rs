@@ -467,7 +467,8 @@ mod target {
     static WORK: WorkEvent = WorkEvent::new();
 
     /// Start the control thread: its work event named, then the thread (see
-    /// `crate::sched::idle::start_system_thread`). Once, at boot, before the first process.
+    /// `crate::sched::idle::start_system_thread`). Once, at boot, before the first process and
+    /// before any other processor starts.
     pub fn start() {
         WORK.init();
         crate::sched::idle::start_system_thread(

@@ -5,7 +5,7 @@ use core::ptr::NonNull;
 
 use super::*;
 use crate::level::{At, Dispatch, Passive};
-use crate::sched::event::{Event, EventKind};
+use crate::sched::event::{Event, EventKind, WorkEvent};
 use crate::sched::thread::ThreadId;
 use crate::sched::wait::{self, WaitMode, WaitReason, WaitableId};
 use crate::slots::Record;
@@ -67,36 +67,14 @@ fn event_id(index: usize) -> WaitableId {
 
 /// The server's event: a synchronization event, set whenever a send the server waits on is
 /// answered or dropped (see [`Queues::take_server_wake`]), waited on by the console's control
-/// thread alone, which carries the session's end. Named and reached as the queues' events are.
-struct ServerEvent(UnsafeCell<Event>);
+/// thread alone, which carries the session's end. Named at boot, then reached only through the
+/// dispatcher, as the queues' events are.
+static SERVER: WorkEvent = WorkEvent::new();
 
-// SAFETY: as for `QueueEvent`: touched directly once, by `init` at boot, then only through
-// the dispatcher, by its address, under the dispatcher lock.
-unsafe impl Sync for ServerEvent {}
-
-static SERVER: ServerEvent = ServerEvent(UnsafeCell::new(Event::new(
-    EventKind::Synchronization,
-    false,
-)));
-
-impl ServerEvent {
-    /// The event's name: its header's address. No reference to the event is formed.
-    fn id(&self) -> WaitableId {
-        // SAFETY: a projection inside the static's own cell: it computes the header's address
-        // and reads nothing.
-        let header = unsafe { core::ptr::addr_of_mut!((*self.0.get()).waitable) };
-        WaitableId::Embedded(NonNull::new(header).expect("a static is not null"))
-    }
-}
-
-/// Name the server's event. Once, at boot, before the first process (the queues' are named
-/// as they are made).
+/// Name the server's event. Once, at boot, before the first process and before any other
+/// processor starts (the queues' are named as they are made).
 pub fn init() {
-    let _masked = crate::pcr::pcr().mask_guard();
-    // SAFETY: the one direct reach into the event (see the `Sync` impl): no process runs yet, so
-    // nothing on any processor waits on it or sets it, and interrupts are masked here for the
-    // reference's life.
-    unsafe { (*SERVER.0.get()).init() };
+    SERVER.init();
 }
 
 /// Run `f` on the locked window manager, then set the events of the queues it gave something,

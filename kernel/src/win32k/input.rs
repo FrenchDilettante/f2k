@@ -568,14 +568,16 @@ mod target {
     /// program's thread, so a keystroke reaches its queue before the program reads on.
     const PRIORITY: i8 = 19;
 
-    /// The keyboard's bytes for the raw input thread, in arrival order: the DPC puts them, the
-    /// thread takes them.
+    /// The keyboard's bytes for the raw input thread, in arrival order: the DPC puts them under
+    /// the dispatcher lock, the thread takes them. One producer at a time even when the DPC runs
+    /// on two processors at once (a re-inserted DPC may, as on Windows 2000), one consumer.
     static RAW: ByteRing = ByteRing::new();
 
     /// The raw input thread's work event, set by the DPC for each byte.
     static WORK: WorkEvent = WorkEvent::new();
 
-    /// Start the raw input thread: once, at boot, before the first process.
+    /// Start the raw input thread: once, at boot, before the first process and before any other
+    /// processor starts.
     pub fn start() {
         WORK.init();
         crate::sched::idle::start_system_thread(
@@ -586,19 +588,23 @@ mod target {
     }
 
     /// The keyboard DPC's hand-over of a byte for win32k: kept for the raw input thread, which is
-    /// woken. A byte that finds the ring full is lost.
+    /// woken, both under the dispatcher lock (the ring's one producer at a time). A byte that
+    /// finds the ring full is lost.
     pub fn raw_byte(dispatch: &mut At<Dispatch>, byte: u8) {
         // The thread is started with the window station: a GUI foreground without one is a bug.
         crate::boot::subsys::require(
             crate::boot::subsys::Subsystem::WinSta,
             "the keyboard's hand-over to win32k's raw input thread",
         );
-        if !RAW.push(byte) {
+        let kept = {
+            let mut dispatcher = crate::sched::DISPATCHER.get(dispatch);
+            let kept = RAW.push(byte);
+            dispatcher.set_event(WORK.id(), EVENT_WAKE_INCREMENT);
+            kept
+        };
+        if !kept {
             crate::klog!(Debug, "kbd", "kbd: raw input ring full: a byte dropped");
         }
-        crate::sched::DISPATCHER
-            .get(dispatch)
-            .set_event(WORK.id(), EVENT_WAKE_INCREMENT);
     }
 
     /// The raw input thread's routine: wait for bytes, run each one's keystroke under the window
