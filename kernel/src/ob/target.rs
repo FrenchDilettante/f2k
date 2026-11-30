@@ -226,22 +226,22 @@ pub fn reference_by_handle(handle: u32, kind: Option<ObjectType>) -> Option<ObRe
 }
 
 /// The live object `path` names, from the root or from the directory `start` (see
-/// [`Directory::parse`]), referenced: the walk and the reference in one hold of the directory, so
-/// the object cannot go between them. The walk's status, or STATUS_OBJECT_NAME_NOT_FOUND when the
-/// last component names nothing.
-pub fn reference_by_path(
+/// [`Directory::parse`], `path` left as its links made it), referenced: the walk and the reference
+/// in one hold of the directory, so the object cannot go between them. The walk's status,
+/// STATUS_OBJECT_NAME_NOT_FOUND when the last component names nothing, or
+/// STATUS_OBJECT_TYPE_MISMATCH for a device (only a file open makes something of one).
+pub fn reference_by_path<const N: usize>(
     start: Option<ObjectId>,
-    path: &[u16],
-    case_insensitive: bool,
+    path: &mut rtl::array_vec::ArrayVec<u16, N>,
+    lookup: Lookup,
 ) -> Result<ObRef, NtStatus> {
-    locked(
-        |directory| match directory.parse(start, path, case_insensitive)? {
-            Parsed::Found(id) if directory.reference(id) => Ok(ObRef { id }),
-            Parsed::Found(_) | Parsed::Missing { .. } => {
-                Err(crate::status::STATUS_OBJECT_NAME_NOT_FOUND)
-            }
-        },
-    )
+    locked(|directory| match directory.parse(start, path, lookup)? {
+        Parsed::Found(id) if directory.reference(id) => Ok(ObRef { id }),
+        Parsed::Found(_) | Parsed::Missing { .. } => {
+            Err(crate::status::STATUS_OBJECT_NAME_NOT_FOUND)
+        }
+        Parsed::Device { .. } => Err(crate::status::STATUS_OBJECT_TYPE_MISMATCH),
+    })
 }
 
 /// The token of the process `process` names, referenced: the one it holds, or a new one made

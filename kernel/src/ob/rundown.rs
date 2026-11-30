@@ -68,6 +68,7 @@ impl Directory {
             ObjectType::Font,
             ObjectType::Region,
             ObjectType::Token,
+            ObjectType::SymbolicLink,
             ObjectType::Directory,
         ] {
             // A cached image's file object is the cache's, not a leak (see
@@ -157,10 +158,11 @@ mod tests {
         let id = directory.named_objects().unwrap();
         assert_eq!(directory.named_objects(), Some(id), "one directory");
         assert_eq!(directory.waitable(id), None);
-        // An open's handle, then its close: the creator's reference stays.
+        // An open's handle, then its close: the name's reference stays, and the two its links'
+        // names (`Global`, `Local`) hold.
         assert!(directory.handle_opened(id));
         assert_eq!(closed(directory, id), vec![]);
-        assert_eq!(directory.counts(id), Some((1, 0)));
+        assert_eq!(directory.counts(id), Some((3, 0)));
         assert_eq!(sweep(directory).0, 0);
         assert!(directory.is_live(id), "it outlives every process");
         assert_eq!(directory.named_objects(), Some(id));

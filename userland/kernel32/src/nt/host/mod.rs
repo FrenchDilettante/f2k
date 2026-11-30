@@ -2,11 +2,13 @@
 //! (DbgPrint, the heap, the string conversions, the status mapping) are rtl's ([`rtl::host`]).
 
 mod console;
+mod dosdev;
 mod runtime;
 mod services;
 mod system;
 
 pub use console::*;
+pub use dosdev::*;
 pub use rtl::host::{
     DbgPrint,
     RtlAllocateHeap,

@@ -138,6 +138,19 @@ pub const TYPE_MAPPING: GenericMapping = GenericMapping {
 /// OBJECT_TYPE_ALL_ACCESS: STANDARD_RIGHTS_REQUIRED and OBJECT_TYPE_CREATE.
 pub const OBJECT_TYPE_ALL_ACCESS: u32 = 0x000F_0001;
 
+/// SYMBOLIC_LINK_QUERY: a link's one specific right, its target's query.
+pub const SYMBOLIC_LINK_QUERY: u32 = 0x0001;
+/// SYMBOLIC_LINK_ALL_ACCESS: STANDARD_RIGHTS_REQUIRED and SYMBOLIC_LINK_QUERY.
+pub const SYMBOLIC_LINK_ALL_ACCESS: u32 = 0x000F_0001;
+
+/// The symbolic link type's mapping (ObpSymbolicLinkMapping): read and execute query the target.
+pub const SYMBOLIC_LINK_MAPPING: GenericMapping = GenericMapping {
+    read: STANDARD_RIGHTS_READ | SYMBOLIC_LINK_QUERY,
+    write: STANDARD_RIGHTS_WRITE,
+    execute: STANDARD_RIGHTS_EXECUTE | SYMBOLIC_LINK_QUERY,
+    all: SYMBOLIC_LINK_ALL_ACCESS,
+};
+
 impl ObjectType {
     /// Whether this kind maps the generic rights to its own rights (a real GENERIC_MAPPING, as
     /// [`ObjectType::granted`] maps them); win32k's kinds (a window station, a desktop, the GDI
@@ -169,6 +182,8 @@ impl ObjectType {
             ObjectType::Section => SECTION_MAPPING.map(desired),
             ObjectType::Directory => DIRECTORY_MAPPING.map(desired),
             ObjectType::Type => TYPE_MAPPING.map(desired),
+            ObjectType::SymbolicLink => SYMBOLIC_LINK_MAPPING.map(desired),
+            ObjectType::Device => crate::fs::file::rights::mapped(desired),
             ObjectType::Process => crate::nt::object::process_access(desired),
             ObjectType::Thread => crate::nt::object::thread_access(desired),
             ObjectType::File => crate::fs::file::rights::mapped(desired),
@@ -214,7 +229,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [ObjectType; 20] = [
+    const KINDS: [ObjectType; 22] = [
         ObjectType::Event,
         ObjectType::Semaphore,
         ObjectType::Mutex,
@@ -235,6 +250,8 @@ mod tests {
         ObjectType::Region,
         ObjectType::Token,
         ObjectType::Type,
+        ObjectType::SymbolicLink,
+        ObjectType::Device,
     ];
 
     #[test]

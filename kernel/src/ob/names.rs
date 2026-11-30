@@ -1,5 +1,6 @@
 //! The object namespace's names: each binds one object in one object directory, kept in that
-//! directory's hash buckets as Windows 2000 keeps them, and the `\BaseNamedObjects` shorthands.
+//! directory's hash buckets as Windows 2000 keeps them, and the tests' `\BaseNamedObjects`
+//! shorthands.
 //!
 //! A directory's names hang off its 37 buckets (ObpLookupDirectoryEntry's NUMBER_HASH_BUCKETS),
 //! by the name's hash, a new name at its bucket's head (ObpInsertDirectoryEntry): a look-up walks
@@ -14,6 +15,7 @@ use super::*;
 use crate::slots::{per_page, Id, KernelId, Record, Slots};
 
 /// The units of `prefix`, an ASCII string.
+#[cfg(test)]
 const fn ascii_units<const N: usize>(prefix: &[u8; N]) -> [u16; N] {
     let mut units = [0u16; N];
     let mut index = 0;
@@ -25,7 +27,9 @@ const fn ascii_units<const N: usize>(prefix: &[u8; N]) -> [u16; N] {
 }
 
 /// The session prefixes, `Global\` and `Local\`, as units.
+#[cfg(test)]
 const GLOBAL_PREFIX: [u16; 7] = ascii_units(b"Global\\");
+#[cfg(test)]
 const LOCAL_PREFIX: [u16; 6] = ascii_units(b"Local\\");
 
 /// A program's object name as `\BaseNamedObjects` keeps it: without a `Global\` or `Local\`
@@ -37,12 +41,6 @@ pub fn namespace_name(name: &[u16]) -> &[u16] {
     name.strip_prefix(&GLOBAL_PREFIX[..])
         .or_else(|| name.strip_prefix(&LOCAL_PREFIX[..]))
         .unwrap_or(name)
-}
-
-/// Whether `component` is `Global` or `Local`, as spelled: `\BaseNamedObjects`'s links to itself
-/// (see [`namespace_name`]).
-pub fn is_session_link(component: &[u16]) -> bool {
-    component == &GLOBAL_PREFIX[..6] || component == &LOCAL_PREFIX[..5]
 }
 
 /// Whether two names are the same one: unit for unit, or, `case_insensitive` (the caller's
@@ -306,7 +304,7 @@ impl Directory {
     /// [`namespace_name`]); none before the namespace is made.
     #[cfg(test)]
     pub fn lookup_name(&self, name: &[u16], case_insensitive: bool) -> Option<ObjectId> {
-        let directory = self.namespace.named_objects?;
+        let directory = self.namespace.named_objects()?;
         self.lookup_in(directory, namespace_name(name), case_insensitive)
     }
 

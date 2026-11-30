@@ -53,32 +53,29 @@ pub fn target(attributes: UserAddr) -> Result<Target, NtStatus> {
     }
 }
 
-/// Read the OBJECT_ATTRIBUTES at `attributes` for a file service: an absolute name (a path on
-/// the boot volume, or a pipe's: see [`name::absolute`]), or one relative to a directory's file
+/// Read the OBJECT_ATTRIBUTES at `attributes` for a file service: an absolute name, or one
+/// relative to an object directory, looked up in the namespace to its device (see
+/// [`name::absolute`]: a path on the boot volume, a pipe's, the null device); a loaded driver's
+/// device (the I/O manager's own names, asked first); or a name relative to a directory's file
 /// object (ntdll names files under the current directory against its handle).
-/// STATUS_OBJECT_NAME_INVALID without a name; a root that is no file object is
-/// STATUS_OBJECT_TYPE_MISMATCH, a file's (not a directory's, or another device's than the
-/// disk) STATUS_INVALID_PARAMETER.
+/// STATUS_OBJECT_NAME_INVALID without a name; a root that is neither is
+/// STATUS_OBJECT_TYPE_MISMATCH, a file's (not a directory's, or another device's than the disk)
+/// STATUS_INVALID_PARAMETER.
 pub fn named(attributes: UserAddr) -> Result<Named, NtStatus> {
     if attributes.is_null() {
         return Err(STATUS_INVALID_PARAMETER);
     }
     let mut name = attributes::Name::new();
     let read = attributes::read(attributes, &mut name)?;
-    let units = read.units();
-    let (name, start) = match attributes::root_of(read.root)? {
-        Root::None if units.is_empty() => return Err(STATUS_OBJECT_NAME_INVALID),
-        Root::None if name::null_device(units) => return null(read.inherit()),
-        Root::None if is_device(units) => return device(units, read.inherit()),
-        Root::None => match name::absolute(units)? {
-            Absolute::Disk(name) => (name, None),
-            Absolute::Pipe(name) => {
-                return Ok(Named::Pipe {
-                    name,
-                    inherit: read.inherit(),
-                });
-            }
-        },
+    let (root, inherit) = (read.root, read.inherit());
+    let (name, start) = match attributes::root_of(root)? {
+        Root::None if name.is_empty() => return Err(STATUS_OBJECT_NAME_INVALID),
+        Root::None if is_device(&name) => return device(&name, inherit),
+        Root::None => return in_namespace(None, &mut name, inherit),
+        Root::Directory(id) => {
+            let reference = crate::ob::reference(id).ok_or(STATUS_INVALID_HANDLE)?;
+            return in_namespace(Some(reference.id()), &mut name, inherit);
+        }
         Root::File(id) => {
             let reference = crate::ob::reference(id).ok_or(STATUS_INVALID_HANDLE)?;
             let object = crate::ob::file_object(reference);
@@ -89,15 +86,34 @@ pub fn named(attributes: UserAddr) -> Result<Named, NtStatus> {
             if !directory.directory {
                 return Err(STATUS_INVALID_PARAMETER);
             }
-            (name::relative(units)?, Some(directory))
+            (name::relative(&name)?, Some(directory))
         }
-        Root::Directory(_) | Root::Other => return Err(STATUS_OBJECT_TYPE_MISMATCH),
+        Root::Other => return Err(STATUS_OBJECT_TYPE_MISMATCH),
     };
     Ok(Named::Disk(Target {
         name,
         start,
-        inherit: read.inherit(),
+        inherit,
     }))
+}
+
+/// A name looked up in the namespace, from the root or from the object directory `start`: what
+/// it names on its device. Kept out of [`named`]'s frame, which then holds no slot for the answer.
+#[inline(never)]
+fn in_namespace(
+    start: Option<crate::ob::ObjectId>,
+    path: &mut attributes::Name,
+    inherit: bool,
+) -> Result<Named, NtStatus> {
+    Ok(match name::absolute(start, path)? {
+        Absolute::Disk(name) => Named::Disk(Target {
+            name,
+            start: None,
+            inherit,
+        }),
+        Absolute::Pipe(name) => Named::Pipe { name, inherit },
+        Absolute::Null => Named::Null { inherit },
+    })
 }
 
 /// Whether a name is one of the I/O manager's (a loaded driver's device, or a link to one), not
@@ -114,12 +130,6 @@ fn device(units: &[u16], inherit: bool) -> Result<Named, NtStatus> {
         Some(Err(status)) => Err(status),
         None => Err(STATUS_OBJECT_NAME_NOT_FOUND),
     }
-}
-
-/// The null device's answer, made here so that [`named`]'s frame keeps no slot for it.
-#[inline(never)]
-fn null(inherit: bool) -> Result<Named, NtStatus> {
-    Ok(Named::Null { inherit })
 }
 
 /// What a walk found: the entry the name names, or the directory its last component would be

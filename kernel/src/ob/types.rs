@@ -46,6 +46,14 @@ pub enum ObjectType {
     /// An object type object: one per kind the object manager names, each in `\ObjectTypes`
     /// (permanent: made with the namespace).
     Type,
+    /// A symbolic link: a name in the namespace whose look-up goes on at its target, a path from
+    /// the root (see [`crate::ob::links`]): `\DosDevices`, the DOS devices in `\??`, the
+    /// session links of `\BaseNamedObjects`, or one a program made (NtCreateSymbolicLinkObject).
+    SymbolicLink,
+    /// A device in the namespace (see [`crate::ob::links`]): the boot volume, the null device,
+    /// the named-pipe file system's; a file open's look-up ends at one, and the rest of the path
+    /// is the device's own (Windows 2000's IopParseDevice).
+    Device,
 }
 
 /// An object's identity: its kind, its record in that kind's pool, and the record's generation.
@@ -83,7 +91,9 @@ impl ObjectId {
             | ObjectType::Font
             | ObjectType::Region
             | ObjectType::Token
-            | ObjectType::Type => None,
+            | ObjectType::Type
+            | ObjectType::SymbolicLink
+            | ObjectType::Device => None,
         }
     }
 

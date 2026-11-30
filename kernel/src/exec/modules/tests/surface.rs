@@ -62,9 +62,9 @@ const CORPUS: [(&str, &[u8]); 13] = [
 
 /// The exports kernel32 implements ahead of the corpus binary that imports them: a fixture
 /// declared before its real-machine build (awaited). Once its program is checked in, it joins
-/// [`CORPUS`] ([`LOADED_CORPUS`] when it imports other system DLLs too) and these leave; none
-/// waits now.
-const AWAITED: [&str; 0] = [];
+/// [`CORPUS`] ([`LOADED_CORPUS`] when it imports other system DLLs too) and these leave: the
+/// sminfo fixture's QueryDosDevice (the smss plan's).
+const AWAITED: [&str; 2] = ["QueryDosDeviceA", "QueryDosDeviceW"];
 
 /// The exports a corpus binary reaches through GetProcAddress rather than its import table: the
 /// toolhelp fixture's W walk, the locale fixture's IsValidLanguageGroup, the runtime fixture's
@@ -139,7 +139,7 @@ fn companion(module: &str) -> bool {
 #[test]
 fn the_surface_is_the_corpus_import_surface() {
     let names: Vec<&str> = DLL_EXPORTS.iter().map(|&(name, _)| name).collect();
-    assert_eq!(names.len(), 391, "the corpus's import surface");
+    assert_eq!(names.len(), 393, "the corpus's import surface");
     for (i, name) in names.iter().enumerate() {
         assert!(!names[i + 1..].contains(name), "{name} listed twice");
         assert!(

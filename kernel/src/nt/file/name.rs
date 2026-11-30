@@ -1,35 +1,31 @@
 //! The names the file services take: an NT path in an OBJECT_ATTRIBUTES, as ntdll's
-//! RtlDosPathNameToNtPathName_U makes it — absolute (`\??\C:\DIR\FILE`, or `\DosDevices\` for
-//! `\??\`), or relative to a directory's file object (the RootDirectory handle: ntdll's names under
-//! the current directory). The Win32 rules (separators, `.` and `..`, trailing dots and spaces, the
-//! current directory) are user mode's: the kernel walks the components it is given.
+//! RtlDosPathNameToNtPathName_U makes it — absolute (`\??\C:\DIR\FILE`), or relative to a
+//! directory's file object (the RootDirectory handle: ntdll's names under the current directory)
+//! or to an object directory. The Win32 rules (separators, `.` and `..`, trailing dots and spaces,
+//! the current directory) are user mode's: the kernel walks the components it is given.
 //!
-//! A name under `\Device\NamedPipe\` is a pipe's, the named-pipe file system's to look up: the
-//! rest of the name is the pipe's, whatever it holds (a pipe's name may hold separators), up to
-//! [`crate::fs::pipes::MAX_PIPE_NAME`] units (STATUS_OBJECT_NAME_INVALID past it). The file
-//! system's own root (`\Device\NamedPipe` or `\Device\NamedPipe\`) is not served
-//! (STATUS_NOT_IMPLEMENTED). No `\??\PIPE` link leads there yet: Win32's `\\.\pipe\` names
-//! come with named pipes.
+//! An absolute name is looked up in the object namespace ([`crate::ob::links`]), through its
+//! links (`\??\C:` to `\Device\HarddiskVolume1`, `\DosDevices` to `\??`, `\??\NUL` to
+//! `\Device\Null`), to the device it is on; the rest of the name is the device's ([`on_device`]):
 //!
-//! `\Device\Null`, and the DOS device `\??\NUL` that links to it (ntdll makes `nul`, in any
-//! directory and with any extension, `\??\NUL`), is the null device.
-//!
-//! The boot volume is C:; `\??\C:` alone is the volume itself. Another drive is missing, as is any
-//! other name under `\??` (STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND with more
-//! after it); a name outside `\??` is no path there. A component is a FAT long name: no control
-//! character and none of `"*/:<>?\|` (wildcards included: FastFat's open refuses them), not `.` or
-//! `..`, at most 255 units, and in code page 1252 (the volume's names are kept as its bytes:
-//! unverified); an empty component is no name either (STATUS_OBJECT_NAME_INVALID).
+//! - On the boot volume, a path below its root (none: the volume itself). A component is a FAT long
+//!   name: no control character and none of `"*/:<>?\|` (wildcards included: FastFat's open refuses
+//!   them), not `.` or `..`, at most 255 units, and in code page 1252 (the volume's names are kept
+//!   as its bytes: unverified); an empty component is no name either (STATUS_OBJECT_NAME_INVALID).
+//! - On the named-pipe file system (`\Device\NamedPipe\`), a pipe's name, the file system's to look
+//!   up: the rest of the name, whatever it holds (a pipe's name may hold separators), up to
+//!   [`crate::fs::pipes::MAX_PIPE_NAME`] units (STATUS_OBJECT_NAME_INVALID past it). The file
+//!   system's own root (`\Device\NamedPipe` or `\Device\NamedPipe\`) is not served
+//!   (STATUS_NOT_IMPLEMENTED).
+//! - The null device takes no name of its own (STATUS_OBJECT_PATH_NOT_FOUND for one).
 
 use super::super::attributes::MAX_NAME;
 use crate::fs::pipes::PipeName;
+use crate::ob::DeviceKind;
 use crate::status::*;
 
 /// The longest component, in units (a FAT long name's).
 pub const MAX_COMPONENT: usize = 255;
-
-/// The only drive: the boot volume.
-const DRIVE: u8 = b'C';
 
 const SEPARATOR: u16 = b'\\' as u16;
 
@@ -81,15 +77,6 @@ impl FileName {
     }
 }
 
-/// Whether `units` begin with `prefix` (ASCII, case-insensitively).
-fn starts_with(units: &[u16], prefix: &[u8]) -> bool {
-    units.len() >= prefix.len()
-        && units
-            .iter()
-            .zip(prefix)
-            .all(|(&unit, &byte)| unit < 0x80 && (unit as u8).eq_ignore_ascii_case(&byte))
-}
-
 /// Whether a unit may be in a component.
 fn valid_unit(unit: u16) -> bool {
     unit >= 0x20
@@ -137,80 +124,49 @@ fn components(units: &[u16], name: &mut FileName) -> Result<(), NtStatus> {
     Ok(())
 }
 
-/// What an absolute NT name names, by the device it is on: a path on the boot volume, or a pipe.
+/// What an absolute NT name names, by the device it is on: a path on the boot volume, a pipe, or
+/// the null device.
 // Made once per call and matched at once, never kept: the variants' sizes do not matter.
 #[allow(clippy::large_enum_variant)]
 pub enum Absolute {
     Disk(FileName),
     Pipe(PipeName),
+    Null,
 }
 
-/// The null device's names: its own, and the DOS device's that links to it.
-const NULL_DEVICE: [&[u8]; 3] = [b"\\Device\\Null", b"\\??\\NUL", b"\\DosDevices\\NUL"];
-
-/// Whether an absolute NT name is the null device's (see the module notes): the whole name, in any
-/// case. Asked before [`absolute`], so that the name needs no large answer of its own: the system
-/// services' frames, at opt-level 0, keep a slot for each.
-pub fn null_device(units: &[u16]) -> bool {
-    NULL_DEVICE
-        .iter()
-        .any(|name| units.len() == name.len() && starts_with(units, name))
-}
-
-/// The named-pipe file system's device.
-const NAMED_PIPE_DEVICE: &[u8] = b"\\Device\\NamedPipe";
-
-/// An absolute NT name: a pipe's under `\Device\NamedPipe\` (see the module notes), else the
-/// components below the volume's root.
-pub fn absolute(units: &[u16]) -> Result<Absolute, NtStatus> {
-    if units.first() != Some(&SEPARATOR) {
-        return Err(STATUS_OBJECT_PATH_SYNTAX_BAD);
-    }
-    if starts_with(units, NAMED_PIPE_DEVICE) {
-        match &units[NAMED_PIPE_DEVICE.len()..] {
-            [] | [SEPARATOR] => return Err(STATUS_NOT_IMPLEMENTED),
-            [SEPARATOR, name @ ..] => {
-                return PipeName::new(name)
-                    .map(Absolute::Pipe)
-                    .ok_or(STATUS_OBJECT_NAME_INVALID)
-            }
-            _ => {}
+/// What the rest of a name, after the device `kind` it is on, names there (see the module notes):
+/// `rest` is empty or starts with a separator.
+pub fn on_device(kind: DeviceKind, rest: &[u16]) -> Result<Absolute, NtStatus> {
+    match (kind, rest) {
+        (DeviceKind::Null, []) => Ok(Absolute::Null),
+        (DeviceKind::Null, _) => Err(STATUS_OBJECT_PATH_NOT_FOUND),
+        (DeviceKind::NamedPipe, [] | [SEPARATOR]) => Err(STATUS_NOT_IMPLEMENTED),
+        (DeviceKind::NamedPipe, [_, name @ ..]) => PipeName::new(name)
+            .map(Absolute::Pipe)
+            .ok_or(STATUS_OBJECT_NAME_INVALID),
+        (DeviceKind::BootVolume, []) => {
+            let mut name = FileName::empty();
+            name.volume = true;
+            Ok(Absolute::Disk(name))
+        }
+        (DeviceKind::BootVolume, [_, path @ ..]) => {
+            let mut name = FileName::empty();
+            components(path, &mut name)?;
+            Ok(Absolute::Disk(name))
         }
     }
-    disk(units).map(Absolute::Disk)
 }
 
-/// An absolute name on the boot volume: the components below its root.
-fn disk(units: &[u16]) -> Result<FileName, NtStatus> {
-    let rest = [&b"\\??\\"[..], b"\\DosDevices\\"]
-        .iter()
-        .find_map(|prefix| starts_with(units, prefix).then(|| &units[prefix.len()..]))
-        .ok_or(STATUS_OBJECT_PATH_NOT_FOUND)?;
-    // The DOS device: a drive letter and its colon, or any other name the DOS devices do not hold.
-    let device_end = rest
-        .iter()
-        .position(|&unit| unit == SEPARATOR)
-        .unwrap_or(rest.len());
-    let missing = if device_end == rest.len() {
-        STATUS_OBJECT_NAME_NOT_FOUND
-    } else {
-        STATUS_OBJECT_PATH_NOT_FOUND
-    };
-    match rest[..device_end] {
-        [letter, colon]
-            if colon == u16::from(b':')
-                && letter < 0x80
-                && (letter as u8).eq_ignore_ascii_case(&DRIVE) => {}
-        [] => return Err(STATUS_OBJECT_NAME_INVALID),
-        _ => return Err(missing),
-    }
-    let mut name = FileName::empty();
-    if device_end == rest.len() {
-        name.volume = true;
-        return Ok(name);
-    }
-    components(&rest[device_end + 1..], &mut name)?;
-    Ok(name)
+/// An absolute NT name, or one relative to the object directory `start`, looked up in the
+/// namespace (`path` left as its links made it) and taken by the device it ends at
+/// ([`on_device`]). The look-up's statuses (see [`crate::ob::Directory::parse_device`]).
+#[cfg(target_arch = "x86")]
+pub fn absolute(
+    start: Option<crate::ob::ObjectId>,
+    path: &mut super::super::attributes::Name,
+) -> Result<Absolute, NtStatus> {
+    let (kind, rest) = crate::ob::locked(|directory| directory.parse_device(start, path))?;
+    on_device(kind, &path[rest..])
 }
 
 /// A name relative to a directory: the components below it (none: the directory itself). A
@@ -243,46 +199,25 @@ mod tests {
         })
     }
 
-    /// The volume's paths, the volume itself, and the names outside it.
+    /// A path on the boot volume, below its device's name.
+    fn disk(rest: &str) -> Result<FileName, NtStatus> {
+        match on_device(DeviceKind::BootVolume, &wide(rest))? {
+            Absolute::Disk(name) => Ok(name),
+            _ => panic!("{rest} is a disk path"),
+        }
+    }
+
+    /// The volume's paths and the volume itself.
     #[test]
-    fn absolute_names_walk_the_boot_volume() {
+    fn the_boot_volume_s_paths() {
         assert_eq!(
-            path(absolute(&wide("\\??\\C:\\CORPUS\\DATA\\SMALL.TXT"))),
+            path(disk("\\CORPUS\\DATA\\SMALL.TXT")),
             Ok(("CORPUS\\DATA\\SMALL.TXT".into(), false, false))
         );
-        assert_eq!(
-            path(absolute(&wide("\\??\\c:\\CORPUS\\"))),
-            Ok(("CORPUS".into(), true, false))
-        );
-        assert_eq!(
-            path(absolute(&wide("\\DosDevices\\C:\\"))),
-            Ok(("".into(), false, false))
-        );
-        assert_eq!(
-            path(absolute(&wide("\\??\\C:"))),
-            Ok(("".into(), false, true))
-        );
-        assert_eq!(
-            path(absolute(&wide("\\??\\D:"))).err(),
-            Some(STATUS_OBJECT_NAME_NOT_FOUND)
-        );
-        assert_eq!(
-            path(absolute(&wide("\\??\\D:\\X"))).err(),
-            Some(STATUS_OBJECT_PATH_NOT_FOUND)
-        );
-        assert_eq!(
-            path(absolute(&wide("\\??\\UNC\\srv\\share"))).err(),
-            Some(STATUS_OBJECT_PATH_NOT_FOUND)
-        );
-        assert_eq!(
-            path(absolute(&wide("\\Device\\Harddisk0"))).err(),
-            Some(STATUS_OBJECT_PATH_NOT_FOUND)
-        );
-        assert_eq!(
-            path(absolute(&wide("C:\\X"))).err(),
-            Some(STATUS_OBJECT_PATH_SYNTAX_BAD)
-        );
-        let name = disk(&wide("\\??\\C:\\A\\B\\C.TXT")).unwrap();
+        assert_eq!(path(disk("\\CORPUS\\")), Ok(("CORPUS".into(), true, false)));
+        assert_eq!(path(disk("\\")), Ok(("".into(), false, false)));
+        assert_eq!(path(disk("")), Ok(("".into(), false, true)));
+        let name = disk("\\A\\B\\C.TXT").unwrap();
         assert_eq!(
             name.components().collect::<std::vec::Vec<_>>(),
             [&b"A"[..], b"B", b"C.TXT"]
@@ -290,47 +225,40 @@ mod tests {
         assert_eq!(name.last(), b"C.TXT");
     }
 
-    /// A name under `\Device\NamedPipe\` is a pipe's, all of the rest of it; the device's root is
-    /// not served, and a name past the limit is invalid.
+    /// A name on the named-pipe file system is a pipe's, all of the rest of it; the device's root
+    /// is not served, and a name past the limit is invalid.
     #[test]
     fn pipe_names_are_the_named_pipe_file_system_s() {
-        let pipe = |text: &str| match absolute(&wide(text)) {
+        let pipe = |rest: &str| match on_device(DeviceKind::NamedPipe, &wide(rest)) {
             Ok(Absolute::Pipe(name)) => Ok(std::string::String::from_utf16_lossy(name.units())),
-            Ok(Absolute::Disk(_)) => panic!("{text} is a disk path"),
+            Ok(_) => panic!("{rest} is a pipe"),
             Err(status) => Err(status),
         };
         assert_eq!(
-            pipe("\\Device\\NamedPipe\\Win32Pipes.0000001c.00000001"),
+            pipe("\\Win32Pipes.0000001c.00000001"),
             Ok("Win32Pipes.0000001c.00000001".into())
         );
-        assert_eq!(pipe("\\device\\namedpipe\\a\\b"), Ok("a\\b".into()));
-        assert_eq!(pipe("\\Device\\NamedPipe"), Err(STATUS_NOT_IMPLEMENTED));
-        assert_eq!(pipe("\\Device\\NamedPipe\\"), Err(STATUS_NOT_IMPLEMENTED));
+        assert_eq!(pipe("\\a\\b"), Ok("a\\b".into()));
+        assert_eq!(pipe(""), Err(STATUS_NOT_IMPLEMENTED));
+        assert_eq!(pipe("\\"), Err(STATUS_NOT_IMPLEMENTED));
         let long = "x".repeat(crate::fs::pipes::MAX_PIPE_NAME + 1);
         assert_eq!(
-            pipe(&std::format!("\\Device\\NamedPipe\\{long}")),
+            pipe(&std::format!("\\{long}")),
             Err(STATUS_OBJECT_NAME_INVALID)
-        );
-        assert_eq!(
-            path(absolute(&wide("\\Device\\NamedPipeX\\a"))).err(),
-            Some(STATUS_OBJECT_PATH_NOT_FOUND)
         );
     }
 
-    /// `\Device\Null` and the DOS device `NUL` are the null device, the whole name only.
+    /// The null device: its own name only.
     #[test]
-    fn the_null_device_s_names() {
-        for text in [
-            "\\Device\\Null",
-            "\\??\\NUL",
-            "\\??\\nul",
-            "\\DosDevices\\NUL",
-        ] {
-            assert!(null_device(&wide(text)), "{text}");
-        }
-        for text in ["\\??\\NUL\\x", "\\Device\\Nullx", "\\??\\C:\\NUL", "NUL"] {
-            assert!(!null_device(&wide(text)), "{text}");
-        }
+    fn the_null_device_takes_no_name() {
+        assert!(matches!(
+            on_device(DeviceKind::Null, &[]),
+            Ok(Absolute::Null)
+        ));
+        assert!(matches!(
+            on_device(DeviceKind::Null, &wide("\\x")),
+            Err(STATUS_OBJECT_PATH_NOT_FOUND)
+        ));
     }
 
     /// What no component may be.
@@ -339,26 +267,26 @@ mod tests {
         for bad in [
             "SMA*.TXT", "A?B", "A<B", "A\"B", "A|B", "A\u{9}B", "A\\\\B", ".", "..", "\u{4E2D}",
         ] {
-            let text = std::format!("\\??\\C:\\DATA\\{bad}");
+            let text = std::format!("\\DATA\\{bad}");
             assert_eq!(
-                path(absolute(&wide(&text))).err(),
+                path(disk(&text)).err(),
                 Some(STATUS_OBJECT_NAME_INVALID),
                 "{bad}"
             );
         }
         let long = "x".repeat(MAX_COMPONENT);
-        assert!(disk(&wide(&std::format!("\\??\\C:\\{long}"))).is_ok());
+        assert!(disk(&std::format!("\\{long}")).is_ok());
         assert_eq!(
-            path(absolute(&wide(&std::format!("\\??\\C:\\{long}x")))).err(),
+            path(disk(&std::format!("\\{long}x"))).err(),
             Some(STATUS_OBJECT_NAME_INVALID)
         );
         // Inside the path, `.` and `..` are names the walk will not find (the files capture).
-        let name = disk(&wide("\\??\\C:\\DATA\\..\\SMALL.TXT")).unwrap();
+        let name = disk("\\DATA\\..\\SMALL.TXT").unwrap();
         assert_eq!(
             name.components().collect::<std::vec::Vec<_>>(),
             [&b"DATA"[..], b"..", b"SMALL.TXT"]
         );
-        let name = disk(&wide("\\??\\C:\\caf\u{E9}.txt")).unwrap();
+        let name = disk("\\caf\u{E9}.txt").unwrap();
         assert_eq!(
             name.path(),
             b"caf\xE9.txt",
@@ -371,7 +299,7 @@ mod tests {
         fn from(name: Absolute) -> Self {
             match name {
                 Absolute::Disk(name) => Some(name),
-                Absolute::Pipe(_) => None,
+                Absolute::Pipe(_) | Absolute::Null => None,
             }
         }
     }

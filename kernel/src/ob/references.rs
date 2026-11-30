@@ -173,6 +173,8 @@ impl Directory {
             ObjectType::Event
             | ObjectType::Semaphore
             | ObjectType::Type
+            | ObjectType::SymbolicLink
+            | ObjectType::Device
             | ObjectType::WindowStation
             | ObjectType::Desktop
             | ObjectType::Key

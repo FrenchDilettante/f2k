@@ -154,10 +154,10 @@ fn every_export_has_its_own_code() {
     // timer, sleep, APC, affinity, thread, thread-context, TLS-index, environment,
     // computer-name, file (the write side's, the locks and the overlapped results included),
     // current-directory, binary-type, process-creation, process, ToolHelp, pipe, module,
-    // resource, profile, global-atom and debug-output calls and RaiseException its
+    // resource, profile, global-atom, DOS-device and debug-output calls and RaiseException its
     // Rust, the heap and Local/Global calls its own over ntdll's heap, GlobalCompact over its
     // RtlCompactHeap). The internal start thunks are not among them.
-    assert_eq!(NATIVE_EXPORTS.len(), 381);
+    assert_eq!(NATIVE_EXPORTS.len(), 383);
     for &(name, _) in &NATIVE_EXPORTS {
         let address = kernel32_export(name).unwrap_or_else(|| panic!("kernel32 exports no {name}"));
         addresses.push(address);

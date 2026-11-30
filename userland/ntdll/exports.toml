@@ -1981,7 +1981,12 @@ ordinal = 102
 
 [[export]]
 name = "NtCreateSymbolicLinkObject"
+group = "nt"
+args = ["ptr<u32> LinkHandle", "u32 DesiredAccess", "ptr ObjectAttributes", "ptr LinkTarget"]
+impl = { syscall = "crate::nt::symlink::create_symbolic_link_object" }
 ordinal = 105
+zw_ordinal = 751
+note = "a link anywhere in the object namespace; a look-up meeting it restarts at its target"
 
 [[export]]
 name = "NtCreateToken"
@@ -2153,7 +2158,11 @@ zw_ordinal = 813
 
 [[export]]
 name = "NtOpenSymbolicLinkObject"
+group = "nt"
+args = ["ptr<u32> LinkHandle", "u32 DesiredAccess", "ptr ObjectAttributes"]
+impl = { syscall = "crate::nt::symlink::open_symbolic_link_object" }
 ordinal = 173
+zw_ordinal = 818
 
 [[export]]
 name = "NtOpenThreadToken"
@@ -2269,7 +2278,11 @@ ordinal = 211
 
 [[export]]
 name = "NtQuerySymbolicLinkObject"
+group = "nt"
+args = ["handle LinkHandle", "ptr LinkTarget", "ptr<u32> ReturnedLength"]
+impl = { syscall = "crate::nt::symlink::query_symbolic_link_object" }
 ordinal = 212
+zw_ordinal = 857
 
 [[export]]
 name = "NtQuerySystemEnvironmentValue"
@@ -4156,10 +4169,6 @@ name = "ZwCreateProfile"
 ordinal = 748
 
 [[export]]
-name = "ZwCreateSymbolicLinkObject"
-ordinal = 751
-
-[[export]]
 name = "ZwCreateWaitablePort"
 ordinal = 755
 
@@ -4284,10 +4293,6 @@ name = "ZwOpenJobObject"
 ordinal = 810
 
 [[export]]
-name = "ZwOpenSymbolicLinkObject"
-ordinal = 818
-
-[[export]]
 name = "ZwPlugPlayControl"
 ordinal = 822
 
@@ -4350,10 +4355,6 @@ ordinal = 853
 [[export]]
 name = "ZwQuerySemaphore"
 ordinal = 856
-
-[[export]]
-name = "ZwQuerySymbolicLinkObject"
-ordinal = 857
 
 [[export]]
 name = "ZwQuerySystemEnvironmentValue"

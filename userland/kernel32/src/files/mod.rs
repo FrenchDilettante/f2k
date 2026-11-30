@@ -14,9 +14,10 @@
 //! and the rest), [`names`] those on a name (attributes, deletes, renames, directories, the full
 //! and short names), [`copy`] CopyFileA's loop, [`find`] the directory searches, [`search`]
 //! SearchPath's look through a list of directories, [`temp`] the temporary directory and file
-//! names, and [`volume`] the volume's.
+//! names, [`volume`] the volume's, and [`dosdev`] the DOS devices'.
 
 pub mod copy;
+pub mod dosdev;
 pub mod find;
 pub mod handle;
 pub mod names;

@@ -4,9 +4,9 @@ use core::mem::size_of;
 
 use rtl::pod::Pod;
 
-use super::seam::{checked, out_pointer, written, NtStatus};
+use super::seam::{answered, checked, out_pointer, written, NtStatus};
 use crate::edge::Out;
-use crate::nt::{self, ObjectAttributes};
+use crate::nt::{self, ObjectAttributes, UnicodeString};
 
 /// RtlNtStatusToDosError: the Win32 error a status maps to (ntdll keeps the status as the thread's
 /// last status).
@@ -20,6 +20,54 @@ pub fn open_directory_object(access: u32, attributes: &ObjectAttributes) -> Resu
     // SAFETY: ntdll's export, over the attributes (their name a counted string whose buffer holds
     // its length), into the local handle.
     written(|opened| unsafe { nt::NtOpenDirectoryObject(opened, access, attributes) })
+}
+
+/// NtQueryDirectoryObject: the directory's entries from `context` on (from the first under
+/// `restart`) into `buffer`, one alone under `single`; the context moved past them, the bytes
+/// needed into `returned`. The success status (STATUS_MORE_ENTRIES among them).
+pub fn query_directory_object(
+    handle: u32,
+    buffer: &mut [u8],
+    single: bool,
+    restart: bool,
+    context: &mut u32,
+    returned: &mut u32,
+) -> Result<NtStatus, NtStatus> {
+    // SAFETY: ntdll's export, into kernel32's own buffer of the length given, its context and
+    // its length.
+    answered(unsafe {
+        nt::NtQueryDirectoryObject(
+            handle,
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+            u32::from(single),
+            u32::from(restart),
+            context,
+            returned,
+        )
+    })
+}
+
+/// NtOpenSymbolicLinkObject: a handle to the link the attributes name.
+pub fn open_symbolic_link_object(
+    access: u32,
+    attributes: &ObjectAttributes,
+) -> Result<u32, NtStatus> {
+    // SAFETY: ntdll's export, over the attributes (their name a counted string whose buffer holds
+    // its length), into the local handle.
+    written(|opened| unsafe { nt::NtOpenSymbolicLinkObject(opened, access, attributes) })
+}
+
+/// NtQuerySymbolicLinkObject: the link's target into `target`'s buffer (its Length set), the
+/// target's size with its terminator into `returned`.
+pub fn query_symbolic_link_object(
+    handle: u32,
+    target: &mut UnicodeString,
+    returned: &mut u32,
+) -> Result<(), NtStatus> {
+    // SAFETY: ntdll's export, into the string's buffer of its MaximumLength (the caller's string
+    // over its own buffer) and the local length.
+    checked(unsafe { nt::NtQuerySymbolicLinkObject(handle, target, returned) })
 }
 
 /// NtClose: the handle closed (a handle is no memory: closing one kernel32 or its caller still

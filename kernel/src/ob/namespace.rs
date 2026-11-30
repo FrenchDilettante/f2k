@@ -2,9 +2,9 @@
 //! object manager keeps it.
 //!
 //! The kernel makes the root, `\ObjectTypes` (a type object per kind the object manager names, as
-//! ObInitSystem and each executive component's initialization make theirs) and
-//! `\BaseNamedObjects` (on Windows 2000 basesrv's work in csrss, the kernel's here until csrss
-//! takes it), all permanent, at the namespace's first need. Programs make directories of their
+//! ObInitSystem and each executive component's initialization make theirs), then `\??`, the
+//! devices, their links and `\BaseNamedObjects` ([`super::links::STEPS`]), all permanent, at the
+//! namespace's first need. Programs make directories of their
 //! own (NtCreateDirectoryObject), and every named object is a name in one directory, bound to it
 //! by [`Directory::bind_in`] (see the names' notes: a name holds its directory).
 //!
@@ -12,13 +12,15 @@
 //! by component ([`Directory::parse`], ObpLookupObjectName's walk): each component but the last
 //! must name a directory, the last names the object or the place a create puts it. Everything
 //! happens in one hold of the directory's lock, so a create's look-up, its creation and its name's
-//! binding are one step, and nothing in the walk outlives the hold. Links (`\??`, a symbolic link
-//! object's reparse) are not here yet: `\BaseNamedObjects`'s `Global` and `Local`, its links to
-//! itself on Windows 2000, are read as its own name by the walk.
+//! binding are one step, and nothing in the walk outlives the hold. A symbolic link on the way
+//! sends the walk back to the root at its target, and a device ends it ([`super::links`]).
 //!
 //! Permanence (OBJ_PERMANENT, NtMakeTemporaryObject) is the header's flag ([`Counts`]): a
 //! permanent object keeps its name past its last handle, its name's reference keeping it.
 
+use rtl::array_vec::ArrayVec;
+
+use super::links::{splice, Lookup, DOS_DEVICES, MAX_REPARSE, NAMED_OBJECTS, STEPS};
 use super::*;
 use crate::status::*;
 
@@ -28,35 +30,59 @@ use crate::status::*;
 pub(super) struct Namespace {
     pub(super) root: Option<ObjectId>,
     pub(super) object_types: Option<ObjectId>,
-    pub(super) named_objects: Option<ObjectId>,
     /// How many of [`TYPES`] have their type object.
     types: usize,
+    /// How many of [`STEPS`] are made, and what each made.
+    pub(super) steps: usize,
+    pub(super) made: [Option<ObjectId>; STEPS.len()],
 }
 
 impl Namespace {
     pub(super) const NONE: Namespace = Namespace {
         root: None,
         object_types: None,
-        named_objects: None,
         types: 0,
+        steps: 0,
+        made: [None; STEPS.len()],
     };
+
+    /// `\BaseNamedObjects`, once made.
+    pub(super) fn named_objects(&self) -> Option<ObjectId> {
+        self.made[NAMED_OBJECTS]
+    }
+
+    /// Everything made: the directories the kernel names.
+    fn well_known(&self) -> Option<WellKnown> {
+        if self.types != TYPES.len() || self.steps != STEPS.len() {
+            return None;
+        }
+        Some(WellKnown {
+            root: self.root?,
+            object_types: self.object_types?,
+            named_objects: self.made[NAMED_OBJECTS]?,
+            dos_devices: self.made[DOS_DEVICES]?,
+        })
+    }
 }
 
-/// The namespace's three directories, made.
+/// The namespace's directories the kernel names, made.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct WellKnown {
     pub root: ObjectId,
     pub object_types: ObjectId,
     pub named_objects: ObjectId,
+    /// `\??`, the DOS devices' directory.
+    pub dos_devices: ObjectId,
 }
 
 /// The kinds that have a type object in `\ObjectTypes`, in the order Windows 2000 makes theirs
 /// (the object manager's, then the security reference monitor's, the process manager's, the
 /// executive's, the memory manager's, the configuration manager's and the I/O manager's). win32k's
 /// GDI objects are no object manager types.
-pub const TYPES: [ObjectType; 14] = [
+pub const TYPES: [ObjectType; 16] = [
     ObjectType::Type,
     ObjectType::Directory,
+    ObjectType::SymbolicLink,
     ObjectType::Token,
     ObjectType::Process,
     ObjectType::Thread,
@@ -68,6 +94,7 @@ pub const TYPES: [ObjectType; 14] = [
     ObjectType::Desktop,
     ObjectType::Section,
     ObjectType::Key,
+    ObjectType::Device,
     ObjectType::File,
 ];
 
@@ -87,12 +114,20 @@ impl TypeObject {
     }
 }
 
-/// Where a path resolved: the object it names, or the directory its last component would be
-/// made in (the component starts at `start` in the path).
+/// Where a path resolved: the object it names, the directory its last component would be made in
+/// (the component starts at `start` in the path), or the device it ends at.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Parsed {
     Found(ObjectId),
-    Missing { parent: ObjectId, start: usize },
+    Missing {
+        parent: ObjectId,
+        start: usize,
+    },
+    /// A device, and where the rest of the path (empty, or from a separator) starts.
+    Device {
+        device: ObjectId,
+        rest: usize,
+    },
 }
 
 /// The path separator.
@@ -114,20 +149,8 @@ impl Directory {
     /// was made stays, for the next need). A create's pending descriptor is the caller's: it is
     /// kept aside meanwhile, so none of these takes it.
     pub fn namespace(&mut self) -> Option<WellKnown> {
-        if let Namespace {
-            root: Some(root),
-            object_types: Some(object_types),
-            named_objects: Some(named_objects),
-            types,
-        } = self.namespace
-        {
-            if types == TYPES.len() {
-                return Some(WellKnown {
-                    root,
-                    object_types,
-                    named_objects,
-                });
-            }
+        if let Some(made) = self.namespace.well_known() {
+            return Some(made);
         }
         let pending = security::take_pending();
         let made = self.make_namespace();
@@ -165,20 +188,8 @@ impl Directory {
             self.header(id)?.set_permanent(true);
             self.namespace.types += 1;
         }
-        let named_objects = match self.namespace.named_objects {
-            Some(directory) => directory,
-            None => {
-                let count = ascii("BaseNamedObjects", &mut units);
-                let directory = self.permanent_directory(root, &units[..count])?;
-                self.namespace.named_objects = Some(directory);
-                directory
-            }
-        };
-        Some(WellKnown {
-            root,
-            object_types,
-            named_objects,
-        })
+        self.make_steps(root)?;
+        self.namespace.well_known()
     }
 
     /// A permanent directory named `name` in `parent`, its creator's reference its name's.
@@ -201,60 +212,86 @@ impl Directory {
     /// Resolve `path` from the root (`start` none: the path must begin with a separator), or from
     /// the directory `start` (the path must not), ObpLookupObjectName's walk: each component but
     /// the last names a directory, compared without regard to case (a directory's type is a
-    /// case-insensitive one); the last compares as `case_insensitive` says. An empty path from a
-    /// directory, and the lone separator, name the directory itself.
+    /// case-insensitive one); the last compares as `lookup` says. An empty path from a directory,
+    /// and the lone separator, name the directory itself.
+    ///
+    /// A symbolic link met on the way (the last component too, unless `lookup` asks for the link
+    /// itself) is replaced in `path` by its target, and the walk starts again from the root
+    /// (see [`super::links`]); a device ends the walk, the rest of the path its own
+    /// ([`Parsed::Device`]). What the answer's offsets index is `path` as the links left it.
     ///
     /// STATUS_OBJECT_PATH_SYNTAX_BAD for a path that begins wrong, STATUS_OBJECT_NAME_INVALID for
     /// an empty component (a doubled or trailing separator) or one past [`MAX_NAME`] units,
     /// STATUS_OBJECT_PATH_NOT_FOUND for a directory component naming nothing,
-    /// STATUS_OBJECT_TYPE_MISMATCH for one naming another kind, STATUS_INSUFFICIENT_RESOURCES when
-    /// the namespace cannot be made.
-    pub fn parse(
+    /// STATUS_OBJECT_TYPE_MISMATCH for one naming another kind, STATUS_OBJECT_NAME_NOT_FOUND past
+    /// [`MAX_REPARSE`] links, STATUS_NAME_TOO_LONG for a target that leaves no room for the path,
+    /// STATUS_INSUFFICIENT_RESOURCES when the namespace cannot be made.
+    pub fn parse<const N: usize>(
         &mut self,
         start: Option<ObjectId>,
-        path: &[u16],
-        case_insensitive: bool,
+        path: &mut ArrayVec<u16, N>,
+        lookup: Lookup,
     ) -> Result<Parsed, NtStatus> {
         let namespace = self.namespace().ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
-        let (mut current, mut at) = match start {
-            Some(_) if path.first() == Some(&SEPARATOR) => {
-                return Err(STATUS_OBJECT_PATH_SYNTAX_BAD)
-            }
-            Some(directory) if path.is_empty() => return Ok(Parsed::Found(directory)),
-            Some(directory) => (directory, 0),
-            None if path.first() != Some(&SEPARATOR) => return Err(STATUS_OBJECT_PATH_SYNTAX_BAD),
-            None if path.len() == 1 => return Ok(Parsed::Found(namespace.root)),
-            None => (namespace.root, 1),
-        };
-        loop {
-            let end = path[at..]
-                .iter()
-                .position(|&unit| unit == SEPARATOR)
-                .map_or(path.len(), |offset| at + offset);
-            let component = &path[at..end];
-            let last = end == path.len();
-            if component.is_empty() || component.len() > MAX_NAME {
-                return Err(STATUS_OBJECT_NAME_INVALID);
-            }
-            if !last && current == namespace.named_objects && is_session_link(component) {
-                at = end + 1;
-                continue;
-            }
-            let found = self.lookup_in(current, component, case_insensitive || !last);
-            match found {
-                Some(id) if last => return Ok(Parsed::Found(id)),
-                None if last => {
-                    return Ok(Parsed::Missing {
-                        parent: current,
-                        start: at,
-                    })
+        let mut start = start;
+        let mut reparses = 0;
+        'walk: loop {
+            let (mut current, mut at) = match start {
+                Some(_) if path.first() == Some(&SEPARATOR) => {
+                    return Err(STATUS_OBJECT_PATH_SYNTAX_BAD)
                 }
-                None => return Err(STATUS_OBJECT_PATH_NOT_FOUND),
-                Some(id) if id.kind == ObjectType::Directory => {
-                    current = id;
-                    at = end + 1;
+                Some(directory) if path.is_empty() => return Ok(Parsed::Found(directory)),
+                Some(directory) => (directory, 0),
+                None if path.first() != Some(&SEPARATOR) => {
+                    return Err(STATUS_OBJECT_PATH_SYNTAX_BAD)
                 }
-                Some(_) => return Err(STATUS_OBJECT_TYPE_MISMATCH),
+                None if path.len() == 1 => return Ok(Parsed::Found(namespace.root)),
+                None => (namespace.root, 1),
+            };
+            loop {
+                let end = path[at..]
+                    .iter()
+                    .position(|&unit| unit == SEPARATOR)
+                    .map_or(path.len(), |offset| at + offset);
+                let component = &path[at..end];
+                let last = end == path.len();
+                if component.is_empty() || component.len() > MAX_NAME {
+                    return Err(STATUS_OBJECT_NAME_INVALID);
+                }
+                let found = self.lookup_in(current, component, lookup.case_insensitive || !last);
+                match found {
+                    None if last => {
+                        return Ok(Parsed::Missing {
+                            parent: current,
+                            start: at,
+                        })
+                    }
+                    None => return Err(STATUS_OBJECT_PATH_NOT_FOUND),
+                    Some(id)
+                        if id.kind == ObjectType::SymbolicLink && !(last && lookup.open_link) =>
+                    {
+                        reparses += 1;
+                        if reparses >= MAX_REPARSE {
+                            return Err(STATUS_OBJECT_NAME_NOT_FOUND);
+                        }
+                        let target = self.link_target(id).ok_or(STATUS_OBJECT_PATH_NOT_FOUND)?;
+                        splice(path, end, target)?;
+                        start = None;
+                        continue 'walk;
+                    }
+                    Some(id) if id.kind == ObjectType::Device => {
+                        return Ok(Parsed::Device {
+                            device: id,
+                            rest: end,
+                        })
+                    }
+                    Some(id) if last => return Ok(Parsed::Found(id)),
+                    Some(id) if id.kind == ObjectType::Directory => {
+                        current = id;
+                        at = end + 1;
+                    }
+                    Some(_) => return Err(STATUS_OBJECT_TYPE_MISMATCH),
+                }
             }
         }
     }
@@ -344,7 +381,13 @@ mod tests {
         path: &str,
         case_insensitive: bool,
     ) -> Result<Parsed, NtStatus> {
-        directory.parse(start, &w(path), case_insensitive)
+        let mut units = rtl::array_vec::ArrayVec::<u16, 1024>::new();
+        units.try_extend_from_slice(&w(path)).unwrap();
+        let lookup = Lookup {
+            case_insensitive,
+            open_link: false,
+        };
+        directory.parse(start, &mut units, lookup)
     }
 
     fn name(directory: &Directory, id: ObjectId) -> Option<String> {
@@ -633,8 +676,8 @@ mod tests {
         assert_eq!(directory.lookup_in(made.root, &w("Leak"), true), None);
         assert_eq!(
             directory.entries(made.root).count(),
-            2,
-            "ObjectTypes, BaseNamedObjects"
+            6,
+            "ObjectTypes, ??, DosDevices, Device, SystemRoot, BaseNamedObjects"
         );
         assert!(!directory.is_live(sub) && !directory.is_live(inner));
     }

@@ -25,7 +25,6 @@ use rtl::nt::info::{
     VariableSize,
 };
 
-use super::super::attributes::MAX_NAME;
 use super::super::call::{Handle, NtCall, NtResult, UserAddr};
 use super::create_checks::Existing;
 use super::info::{self, Open, QueryClass, SetClass};
@@ -212,25 +211,26 @@ fn rename_target(
     const NAME: usize = FileRenameInformation::FIXED_SIZE;
     let root = header.root_directory;
     let name_length = rename_name_length(header.file_name_length, length)?;
-    let mut units = [0u16; MAX_NAME];
-    let units = &mut units[..name_length];
+    let mut path = crate::nt::attributes::Name::new();
+    let units = path
+        .try_extend_default(name_length)
+        .map_err(|_| STATUS_INVALID_PARAMETER)?;
     information.offset(NAME as u32).read_units(units)?;
-    let units = &*units;
-    match rename_root(root, units) {
+    match rename_root(root, &path) {
         RenameRoot::Directory => {
             let directory = file_object(root)?;
             let directory = io::file_at(directory.disk().ok_or(STATUS_INVALID_PARAMETER)?);
             if !directory.directory {
                 return Err(STATUS_INVALID_PARAMETER);
             }
-            Ok((name::relative(units)?, Start::At(Some(directory))))
+            Ok((name::relative(&path)?, Start::At(Some(directory))))
         }
-        RenameRoot::Absolute => match name::absolute(units)? {
+        RenameRoot::Absolute => match name::absolute(None, &mut path)? {
             name::Absolute::Disk(name) => Ok((name, Start::At(None))),
             // A disk file's name never moves onto another device.
-            name::Absolute::Pipe(_) => Err(STATUS_NOT_SAME_DEVICE),
+            name::Absolute::Pipe(_) | name::Absolute::Null => Err(STATUS_NOT_SAME_DEVICE),
         },
-        RenameRoot::Own => Ok((name::relative(units)?, Start::Own)),
+        RenameRoot::Own => Ok((name::relative(&path)?, Start::Own)),
     }
 }
 

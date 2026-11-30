@@ -121,6 +121,8 @@ pub fn type_name(kind: ObjectType) -> &'static str {
         ObjectType::Region => "Region",
         ObjectType::Token => "Token",
         ObjectType::Type => "Type",
+        ObjectType::SymbolicLink => "SymbolicLink",
+        ObjectType::Device => "Device",
     }
 }
 

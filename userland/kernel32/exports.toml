@@ -4320,11 +4320,21 @@ ordinal = 556
 
 [[export]]
 name = "QueryDosDeviceA"
+group = "files"
+args = ["strA?[260] lpDeviceName", "ptr lpTargetPath", "u32 ucchMax"]
+impl = { native = "QueryDosDeviceA" }
 ordinal = 557
+fails = "0"
+note = "the links in \\??: a device's target, or every device's name (MULTI_SZ)"
 
 [[export]]
 name = "QueryDosDeviceW"
+group = "files"
+args = ["strW?[260] lpDeviceName", "ptr lpTargetPath", "u32 ucchMax"]
+impl = { native = "QueryDosDeviceW" }
 ordinal = 558
+fails = "0"
+note = "the links in \\??: a device's target, or every device's name (MULTI_SZ)"
 
 [[export]]
 name = "QueryInformationJobObject"

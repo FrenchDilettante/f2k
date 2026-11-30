@@ -196,6 +196,8 @@ pools! {
     Region => regions: crate::win32k::region::Region = crate::win32k::region::Region::none();
     Token => tokens: crate::se::TokenBody = crate::se::TokenBody::none();
     Type => types: TypeObject = TypeObject::none();
+    SymbolicLink => symbolic_links: SymbolicLinkObject = SymbolicLinkObject::none();
+    Device => devices: DeviceObject = DeviceObject::none();
 }
 
 // SAFETY: writes a whole record.
@@ -282,6 +284,8 @@ bodies! {
     crate::se::TokenBody => Token, tokens, token;
     DirectoryObject => Directory, directories, directory_object;
     TypeObject => Type, types, type_object;
+    SymbolicLinkObject => SymbolicLink, symbolic_links, symbolic_link;
+    DeviceObject => Device, devices, device_object;
 }
 
 impl Directory {

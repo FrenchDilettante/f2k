@@ -64,6 +64,7 @@ mod descriptors;
 mod directory;
 mod followup;
 pub mod grant;
+pub mod links;
 mod names;
 pub mod namespace;
 mod records;
@@ -90,6 +91,9 @@ use self::counts::*;
 use self::descriptors::*;
 pub use self::directory::*;
 pub use self::followup::*;
+#[cfg(target_arch = "x86")]
+pub use self::links::Lookup;
+pub use self::links::{DeviceKind, DeviceObject, SymbolicLinkObject};
 pub use self::names::*;
 use self::namespace::Namespace;
 pub use self::namespace::{Parsed, TypeObject};

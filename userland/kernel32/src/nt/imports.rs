@@ -197,6 +197,28 @@ unsafe extern "system" {
         access: u32,
         attributes: *const ObjectAttributes,
     ) -> u32;
+    /// NtQueryDirectoryObject: a directory's entries (OBJECT_DIRECTORY_INFORMATION), BOOLEANs
+    /// passed as dwords.
+    pub fn NtQueryDirectoryObject(
+        handle: u32,
+        buffer: *mut u8,
+        length: u32,
+        single: u32,
+        restart: u32,
+        context: *mut u32,
+        returned: *mut u32,
+    ) -> u32;
+    /// NtOpenSymbolicLinkObject and NtQuerySymbolicLinkObject: a link by name, and its target.
+    pub fn NtOpenSymbolicLinkObject(
+        handle: *mut u32,
+        access: u32,
+        attributes: *const ObjectAttributes,
+    ) -> u32;
+    pub fn NtQuerySymbolicLinkObject(
+        handle: u32,
+        target: *mut UnicodeString,
+        returned: *mut u32,
+    ) -> u32;
     pub fn NtCreateEvent(
         handle: *mut u32,
         access: u32,
