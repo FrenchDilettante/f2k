@@ -16,7 +16,7 @@ use rtl::window::{SWP_NOCLIENTMOVE, SWP_NOCLIENTSIZE, SW_MINIMIZE, SW_RESTORE, S
 use crate::defrecords::*;
 use crate::message::send;
 use crate::procedure;
-use crate::{focus, imports, menubar, mouse, nonclient, paint, window};
+use crate::{focus, imports, menubar, menukeys, menuloop, mouse, nonclient, paint, window};
 
 /// The default window procedure's answer to a message of the narrow (`ansi`) or wide form:
 /// WM_NCCREATE the title the CREATESTRUCT names set, TRUE (the creation goes on); WM_SETTEXT the
@@ -36,7 +36,7 @@ use crate::{focus, imports, menubar, mouse, nonclient, paint, window};
 /// F10 alone, and Alt with a character, send the top-level window SC_KEYMENU, Alt+F4 SC_CLOSE)
 /// and WM_SYSCOMMAND (SC_KEYMENU runs the keyboard menu loop, SC_CLOSE sends WM_CLOSE,
 /// SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE minimize, maximize and restore the window);
-/// WM_CANCELMODE the window's menu loop ended ([`menubar::cancel_mode`]) and its capture released;
+/// WM_CANCELMODE the window's menu loop ended ([`menuloop::cancel_mode`]) and its capture released;
 /// WM_SETCURSOR the cursor set, WM_MOUSEACTIVATE MA_ACTIVATE ([`mouse`]); WM_SETREDRAW the window's
 /// WS_VISIBLE set or cleared, 0; WM_CONTEXTMENU a child's handed to its parent, 0; WM_SETICON the
 /// window's big or small icon kept, the one it replaces answered, and WM_GETICON's answer it
@@ -128,7 +128,7 @@ pub fn default_procedure(window: usize, message: u32, wparam: u32, lparam: i32, 
             0
         }
         WM_CANCELMODE => {
-            menubar::cancel_mode(window);
+            menuloop::cancel_mode(window);
             mouse::cancel_capture(window);
             0
         }
@@ -347,14 +347,14 @@ fn system_key(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool)
 }
 
 /// The default procedure's WM_SYSCOMMAND: SC_KEYMENU runs the window's keyboard menu loop
-/// ([`menubar::track_keyboard`]), SC_CLOSE sends WM_CLOSE; SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE
+/// ([`menukeys::track_keyboard`]), SC_CLOSE sends WM_CLOSE; SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE
 /// show the window SW_MINIMIZE, SW_SHOWMAXIMIZED and SW_RESTORE, as Windows 2000's xxxSysCommand
 /// does (guimsg `syscmd`: one WM_SIZE each, SIZE_MINIMIZED, SIZE_MAXIMIZED, SIZE_RESTORED); the
 /// other system commands (the system menu's moving and sizing...) are not served yet, and logged
 /// (an application's own commands, below 0xF000, are not the default procedure's).
 fn system_command(window: usize, wparam: u32, lparam: i32, ansi: bool) {
     match wparam & 0xFFF0 {
-        SC_KEYMENU => menubar::track_keyboard(window, lparam as u32),
+        SC_KEYMENU => menukeys::track_keyboard(window, lparam as u32),
         SC_CLOSE => {
             let _ = send(window, WM_CLOSE, 0, 0);
         }
