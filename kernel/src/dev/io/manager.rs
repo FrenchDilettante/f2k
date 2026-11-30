@@ -124,12 +124,16 @@ pub(super) fn serialized<R>(body: impl FnOnce() -> R) -> R {
     })
 }
 
-/// Start the I/O manager: its arena, its load lock and its stacks' event. Once, at boot.
+/// Start the I/O manager: its stacks' event, its load lock and its arena. Once, at boot.
+///
+/// The event is named first: the load lock's `init` and the arena's borrow of the I/O manager's
+/// cell then publish it (their release), and every caller on any processor reaches the event only
+/// after taking one of the two (a load takes the lock, a driver's stack is claimed in the cell).
 pub fn init() {
+    FREED.init();
+    LOAD_LOCK.init();
     let pool = &mut ARENA_POOL.take().0;
     with_io(|io| io.heap = Some(KernelHeap::new(pool)));
-    LOAD_LOCK.init();
-    FREED.init();
 }
 
 /// A zeroed block of the arena: its address.

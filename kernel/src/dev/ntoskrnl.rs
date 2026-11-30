@@ -135,21 +135,19 @@ mod target {
         io::previous_mode()
     }
 
-    /// PsInitialSystemProcess, a variable: the System process's stand-in.
-    #[repr(transparent)]
-    pub struct ProcessPointer(core::cell::UnsafeCell<u32>);
-
-    // SAFETY: written once, at boot, before any driver loads; only read afterwards.
-    unsafe impl Sync for ProcessPointer {}
-
+    /// PsInitialSystemProcess, a variable: the System process's stand-in. An atomic with a
+    /// plain u32's layout, so a driver reads it as the DDK's `PEPROCESS` with a plain load (an
+    /// acquire load on x86); the kernel's one store publishes it with release ordering, after the
+    /// stand-in it names is made, so a driver on any processor that reads the address sees the
+    /// zeroed stand-in behind it.
     #[no_mangle]
-    pub static f2k_export_PsInitialSystemProcess: ProcessPointer =
-        ProcessPointer(core::cell::UnsafeCell::new(0));
+    pub static f2k_export_PsInitialSystemProcess: core::sync::atomic::AtomicU32 =
+        core::sync::atomic::AtomicU32::new(0);
 
     /// Point PsInitialSystemProcess at the System process's stand-in. Once, at boot.
     pub fn init() {
-        // SAFETY: the boot's one write, before any driver reads it.
-        unsafe { *f2k_export_PsInitialSystemProcess.0.get() = io::system_process() };
+        f2k_export_PsInitialSystemProcess
+            .store(io::system_process(), core::sync::atomic::Ordering::Release);
     }
 
     // --- Rtl --------------------------------------------------------------------------------

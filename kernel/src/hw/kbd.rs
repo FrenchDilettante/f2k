@@ -35,7 +35,7 @@
 //!
 //! [`KEYBOARD`]: crate::interrupt::irql::KEYBOARD
 
-use core::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU8, Ordering::SeqCst};
 
 use crate::hal::Io;
 
@@ -107,8 +107,12 @@ pub fn lights(toggles: u8) -> u8 {
 }
 
 /// The ring the service routine fills and the DPC empties: the bytes in arrival order. One
-/// processor, but the routine runs between any two of the DPC's instructions, so the indexes are
-/// atomics; each side writes only its own.
+/// producer (the service routine, which runs under its interrupt object's lock) and one consumer
+/// (the DPC's drain, which [`DrainInterlock`] keeps to one processor at a time); the routine may
+/// run between any two of the DPC's instructions, on the DPC's processor or another, so the indexes
+/// are atomics and each side writes only its own. A byte is stored before the index that hands it
+/// over, and read before the index that gives its slot back, both sequentially consistent: it holds
+/// on any number of processors.
 pub struct ByteRing {
     bytes: [AtomicU8; Self::CAPACITY],
     /// Bytes taken (the DPC's) and bytes put (the service routine's), both counting up.
@@ -155,6 +159,33 @@ impl ByteRing {
     /// Bytes lost to a full ring so far.
     pub fn lost(&self) -> u32 {
         self.lost.load(SeqCst)
+    }
+}
+
+/// The DPC's interlock, i8042prt's DpcInterlockKeyboard: a DPC is dequeued before its routine
+/// runs, so the service routine on another processor may queue it again there while it runs, and
+/// two runs at once would take the ring's bytes out of order. The first run to enter drains; a run
+/// entering meanwhile leaves at once and makes the first drain once more, so no byte waits for a
+/// next interrupt. -1 while no run drains.
+pub struct DrainInterlock(AtomicI32);
+
+impl DrainInterlock {
+    pub const fn new() -> Self {
+        DrainInterlock(AtomicI32::new(-1))
+    }
+
+    /// Run `drain` once for every DPC run that entered while it ran (itself included), or not at
+    /// all when another run is draining (that run drains for this one).
+    pub fn run(&self, mut drain: impl FnMut()) {
+        if self.0.fetch_add(1, SeqCst) != -1 {
+            return;
+        }
+        loop {
+            drain();
+            if self.0.fetch_sub(1, SeqCst) == 0 {
+                return;
+            }
+        }
     }
 }
 
@@ -479,6 +510,8 @@ mod target {
     /// The keyboard's interrupt: IRQ 1, served at the keyboard's level.
     static OBJECT: InterruptObject = InterruptObject::at_keyboard(service, 0, VECTOR, false, false);
     static DPC: Dpc = Dpc::new(input_routine, 0);
+    /// The DPC's drain, one processor at a time.
+    static DRAIN: DrainInterlock = DrainInterlock::new();
 
     /// The service routine: runs claimed at the keyboard level. The one byte read ends the
     /// interrupt; everything else is the DPC's.
@@ -493,6 +526,11 @@ mod target {
     /// The DPC: the ring's bytes in order, the keyboard's replies to the driver claimed, the rest
     /// fed to the console's producer.
     fn input_routine(dispatch: &mut At<Dispatch>, _: &Dpc, _context: usize, _: usize, _: usize) {
+        DRAIN.run(|| drain_ring(dispatch));
+    }
+
+    /// The DPC's drain: the ring's bytes in order, then the losses.
+    fn drain_ring(dispatch: &mut At<Dispatch>) {
         while let Some(byte) = RING.pop() {
             let received = EXTENSION.get(dispatch).controller.receive(byte);
             #[cfg(feature = "kbd-smoke")]
@@ -764,6 +802,55 @@ mod tests {
         let rest: Vec<u8> = core::iter::from_fn(|| ring.pop()).collect();
         assert_eq!(rest.len(), ByteRing::CAPACITY);
         assert_eq!((rest[0], rest[ByteRing::CAPACITY - 1]), (1, 0xEF));
+    }
+
+    /// The drain interlock: a run alone drains once; runs entering while one drains add a drain
+    /// each to it and drain nothing themselves; once it is over, the next run drains again.
+    #[test]
+    fn the_drain_interlock_runs_one_drain_at_a_time() {
+        let interlock = DrainInterlock::new();
+        let mut drains = 0;
+        interlock.run(|| drains += 1);
+        assert_eq!(drains, 1);
+        let mut outer = 0;
+        interlock.run(|| {
+            outer += 1;
+            if outer == 1 {
+                let mut inner = 0;
+                interlock.run(|| inner += 1);
+                interlock.run(|| inner += 1);
+                assert_eq!(inner, 0, "a run entering mid-drain drains nothing");
+            }
+        });
+        assert_eq!(outer, 3, "the first run drains for the two that entered");
+        interlock.run(|| drains += 1);
+        assert_eq!(drains, 2);
+    }
+
+    /// The drain interlock across threads standing in for processors: the drains never overlap,
+    /// and every entry is covered by a drain that starts after it.
+    #[test]
+    fn the_drain_interlock_never_overlaps_across_processors() {
+        use std::sync::atomic::AtomicBool;
+        let interlock = DrainInterlock::new();
+        let busy = AtomicBool::new(false);
+        let drained = AtomicU32::new(0);
+        let entries: u32 = if cfg!(miri) { 20 } else { 2_000 };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..entries {
+                        interlock.run(|| {
+                            assert!(!busy.swap(true, SeqCst), "two drains at once");
+                            drained.fetch_add(1, SeqCst);
+                            busy.store(false, SeqCst);
+                        });
+                    }
+                });
+            }
+        });
+        assert_eq!(drained.load(SeqCst), 4 * entries);
+        assert_eq!(interlock.0.load(SeqCst), -1);
     }
 
     /// The lights exchange: 0xED, its acknowledgment, the argument, its acknowledgment — the

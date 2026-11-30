@@ -62,8 +62,17 @@ pub enum Verdict {
 /// One 8259A pair, driven through `Io`: the vector bases it is remapped to, and its port space.
 ///
 /// Its state is all in the chips, so it is driven through `&self`: each operation works on a copy
-/// of the port space (the real one has no state of its own), and a kernel static needs no lock
-/// beyond the level discipline its callers keep.
+/// of the port space (the real one has no state of its own).
+///
+/// A HAL fact: the 8259 pair is the uniprocessor HAL's controller, and this is that HAL's
+/// discipline, which leans on its one processor. Each multi-access operation (a mask change's
+/// read and write back, a probe's register select and read) runs with interrupts masked, as
+/// halx86 brackets them with `cli`: the claim and the end in the interrupt's own masked window
+/// (the gate's), the others under their own mask (a driver's HalEnableSystemInterrupt comes at
+/// any level, preemptible). On one processor nothing else then reaches the chips between the
+/// accesses. Windows 2000's multiprocessor HAL leaves the 8259s masked and routes through the I/O
+/// APICs under its own lock: F2K's phase 2 (the HAL work) brings that controller; this one is not
+/// made shared.
 pub struct Pic<IoT: Io + Copy> {
     io: IoT,
     master_base: u8,
@@ -135,6 +144,7 @@ impl<IoT: Io + Copy> Pic<IoT> {
     /// every slave interrupt passes through.
     pub fn unmask(&self, vector: u8) {
         let (port, bit) = self.line(vector);
+        let _masked = crate::pcr::pcr().mask_guard();
         let mut io = self.io();
         let mask = io.read(port) & !bit;
         io.out(port, mask);
@@ -147,6 +157,7 @@ impl<IoT: Io + Copy> Pic<IoT> {
     /// Set (disable) one line by vector. Masking the last open slave line closes the cascade too.
     pub fn mask(&self, vector: u8) {
         let (port, bit) = self.line(vector);
+        let _masked = crate::pcr::pcr().mask_guard();
         let mut io = self.io();
         let mask = io.read(port) | bit;
         io.out(port, mask);
@@ -204,6 +215,7 @@ impl<IoT: Io + Copy> Pic<IoT> {
         } else {
             MASTER_CMD
         };
+        let _masked = crate::pcr::pcr().mask_guard();
         let mut io = self.io();
         io.out(cmd, OCW3_READ_REQUEST);
         io.read(cmd) & (1 << (vector & 7)) != 0
@@ -212,6 +224,7 @@ impl<IoT: Io + Copy> Pic<IoT> {
     /// Whether the in-service register of both chips is clear: the on-target check that no
     /// interrupt was left half-served.
     pub fn in_service_clear(&self) -> bool {
+        let _masked = crate::pcr::pcr().mask_guard();
         let master = self.read_in_service(false);
         let slave = self.read_in_service(true);
         master == 0 && slave == 0

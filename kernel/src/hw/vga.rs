@@ -133,8 +133,10 @@ impl CellMemory for VgaMemory {
         use core::sync::atomic::Ordering::Relaxed;
         assert!(index < COLUMNS * ROWS);
         // The stores are serialized (the boot console's lock until the first program takes the
-        // screen, then the console server's level, or the shutdown's masked interrupts), so the
-        // entry and the cell change together.
+        // screen, then the console server's cell lock, or the stop screen, which draws over
+        // whatever is left; phase 4 freezes the other processors before it, as KeBugCheckEx
+        // does), so the entry and the cell change together. Soundness needs none of it: two
+        // racing stores leave at worst a cell whose entry names the other's word.
         let shown = KNOWN | word as u32;
         if SHOWN[index].swap(shown, Relaxed) == shown {
             return;

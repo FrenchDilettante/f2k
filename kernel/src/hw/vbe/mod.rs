@@ -410,9 +410,13 @@ pub fn set_graphics_mode<B: Bios>(
 
 /// The graphics mode's one-time set: who sets it, and what the callers that come meanwhile or
 /// after are answered. Nobody waits on it: a caller arriving while another sets the mode is
-/// answered busy at once (a service runs masked until its first wait, and the mode set waits
-/// nowhere, so a caller spinning for it could spin forever on the one processor). A failed set
-/// leaves the mode unset, so a later call tries again.
+/// answered busy at once. The set is a BIOS run of no bounded length that signals nothing when
+/// it ends, so there is nothing to wait on, and a caller spinning for it instead would spin
+/// forever whenever the setter cannot run until the spinner gives way (both on one processor,
+/// the spinner masked or above the setter's level), which holds however many processors there
+/// are. The state is one atomic, claimed by compare-exchange, so exactly one caller on any
+/// processor sets the mode, and its release store publishes the result. A failed set leaves the
+/// mode unset, so a later call tries again.
 pub struct ModeSet(AtomicU8);
 
 /// What [`ModeSet::enter`] tells its caller.

@@ -3,6 +3,7 @@
 //! the seam's dword accesses.
 
 use crate::hal::Io;
+use crate::sync::spin::SpinLock;
 
 // Configuration-space register offsets (dword-aligned unless noted).
 /// Vendor ID (0x00) and device ID (0x02) share the first dword.
@@ -75,8 +76,14 @@ pub const CONFIG_ADDRESS_PORT: u16 = 0xCF8;
 /// The configuration mechanism's data port: the selected register's dword reads/writes here.
 pub const CONFIG_DATA_PORT: u16 = 0xCFC;
 
+/// Configuration mechanism #1's lock (Windows 2000's HAL keeps one, HalpPCIConfigLock): an
+/// access is two, the address then the data, and an access on another processor (or, on this one,
+/// after a preemption: HalGetBusData comes at any level) between them would read or write the
+/// other's register. Taken with interrupts masked over the pair; a leaf lock.
+static CONFIG_LOCK: SpinLock = SpinLock::new();
+
 /// Configuration mechanism #1's address/data port pair, reached through [`Io`] like every
-/// device's registers.
+/// device's registers; each access holds [`CONFIG_LOCK`].
 pub struct PortsConfig<IoT: Io> {
     io: IoT,
 }
@@ -89,11 +96,13 @@ impl<IoT: Io> PortsConfig<IoT> {
 
 impl<IoT: Io> ConfigIo for PortsConfig<IoT> {
     fn read_config(&mut self, addr: ConfigAddress) -> u32 {
+        let _lock = CONFIG_LOCK.acquire_masked();
         self.io.out_dword(CONFIG_ADDRESS_PORT, addr.dword());
         self.io.read_dword(CONFIG_DATA_PORT)
     }
 
     fn write_config(&mut self, addr: ConfigAddress, value: u32) {
+        let _lock = CONFIG_LOCK.acquire_masked();
         self.io.out_dword(CONFIG_ADDRESS_PORT, addr.dword());
         self.io.out_dword(CONFIG_DATA_PORT, value);
     }

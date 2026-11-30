@@ -107,7 +107,7 @@ impl Packets for Kernel {
     fn transition(&mut self, irp: u32, change: fn(Progress) -> Progress) -> Progress {
         with_io(|_| {
             // SAFETY: the IRP's record (`Kernel::new`'s contract; see `tail`); the I/O manager's
-            // level holds every other transition off.
+            // cell lock, held for the closure, holds every other transition off on any processor.
             let progress = unsafe { &mut (*tail(irp)).progress };
             let before = *progress;
             *progress = change(before);

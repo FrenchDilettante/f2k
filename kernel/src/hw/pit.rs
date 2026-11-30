@@ -62,7 +62,10 @@ pub fn programmed_divisor() -> u16 {
 }
 
 /// Channel 0's current count, latched (the divisor just after a reload, down to 1 at the end of
-/// the interval). The caller masks interrupts: the latch and its two reads are one access.
+/// the interval). The caller masks interrupts: the latch and its two reads are one access. A HAL
+/// fact: the 8254 is the uniprocessor HAL's interval timer and performance counter, and its one
+/// processor is what makes the mask enough; Windows 2000's multiprocessor HAL keeps its time
+/// elsewhere (phase 2, the HAL work), so the latch is not made shared.
 pub fn read_count<IoT: Io>(io: &mut IoT) -> u16 {
     io.out(CONTROL, LATCH_CHANNEL0);
     let low = io.read(CHANNEL0);

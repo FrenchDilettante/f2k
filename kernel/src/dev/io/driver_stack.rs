@@ -18,7 +18,8 @@ static STACKS: SyncCell<[DriverStack; DRIVER_STACKS]> =
     SyncCell::new([const { DriverStack([0; DRIVER_STACK]) }; DRIVER_STACKS]);
 
 /// The event a thread waiting for a free stack waits on, set as each is given up: named at boot
-/// ([`super::init`]), before any driver's call, then reached only through the dispatcher.
+/// ([`super::init`]) before the I/O manager's cell publishes it, then reached only through the
+/// dispatcher, under its lock, by a thread that took the cell first (the stack's claim).
 pub(super) static FREED: WorkEvent = WorkEvent::new();
 
 /// Run `body` on a drivers' stack of the running thread's own, inside a critical region,

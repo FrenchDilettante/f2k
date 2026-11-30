@@ -8,8 +8,18 @@
 //! agree.
 //!
 //! The platform keeps the clock in local time; with no time zone configured, local time is UTC.
+//!
+//! Every register read is two accesses (the index, then the data), and a read is many registers,
+//! so the whole read holds the CMOS lock (Windows 2000's HAL takes one: HalpAcquireCmosSpinLock),
+//! taken with interrupts masked: nothing on this processor (a preemption: HalQueryRealTimeClock
+//! comes at any level) and nothing on another reaches the index port until the read is done. A
+//! leaf lock.
 
 use super::portio::Io;
+use crate::sync::spin::SpinLock;
+
+/// The CMOS lock: held over a whole [`read`].
+static CMOS_LOCK: SpinLock = SpinLock::new();
 
 const INDEX: u16 = 0x70;
 const DATA: u16 = 0x71;
@@ -87,6 +97,7 @@ fn from_bcd(value: u8) -> u8 {
 /// Read the clock: two agreeing passes, decoded. None when the reading is not a valid date (no
 /// clock, or garbage in its registers).
 pub fn read<IoT: Io>(io: &mut IoT) -> Option<CivilTime> {
+    let _lock = CMOS_LOCK.acquire_masked();
     let mut raw = pass(io);
     for _ in 0..8 {
         let again = pass(io);

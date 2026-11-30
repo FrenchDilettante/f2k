@@ -27,8 +27,8 @@
 //!
 //! The event is reached only through the dispatcher (the wait, the set), as Windows 2000's
 //! KeWaitForSingleObject and KeSetEvent take KiDispatcherLock: raising the level excludes only the
-//! running processor, and the dispatcher's borrow is what excludes the others once its cell takes
-//! a spin lock (phase 1's level-cell slice).
+//! running processor, and the dispatcher's borrow, which takes its cell's spin lock, excludes the
+//! others.
 
 use core::cell::UnsafeCell;
 #[cfg(target_arch = "x86")]

@@ -491,7 +491,12 @@ mod target {
             CompletionEvent(WorkEvent::new(), AtomicU32::new(0))
         }
 
-        /// Name the event by its address; once, at bring-up, before the interrupt is connected.
+        /// Name the event by its address; once, at bring-up, before the interrupt is connected
+        /// and before the channel's lock is published ([`IdeExtension::init`]). Every processor
+        /// reaches the named event after that: a waiter through the channel's lock (its take
+        /// acquires what the lock's `init` released), the deferred completion through the latch
+        /// (the service routine's compare-exchange acquires the armed mark a waiter stored under
+        /// that lock).
         fn init(&'static self) {
             self.0.init();
         }
@@ -513,8 +518,12 @@ mod target {
         }
 
         /// The idle thread's wait (the boot context, before any user thread exists): halt between
-        /// interrupts until the event is signaled, then take the signal. Every interrupt wakes the
-        /// halt (the tick bounds the wait).
+        /// interrupts until the event is signaled, then take the signal. Every interrupt on this
+        /// processor wakes the halt, and the tick bounds it: a completion drained on another
+        /// processor (its DPC queued where the disk's interrupt landed) counts its signal there,
+        /// and this halt sees it at its next wake, the next tick at the latest. Phase 4's HAL
+        /// must keep delivering the clock's tick to every processor, as Windows 2000's MP HAL
+        /// does, or this wait waits out its timeout.
         fn halt_until_signaled(&self) -> bool {
             let deadline = crate::interrupt::clock::ticks() + COMPLETION_TIMEOUT_TICKS;
             let pcr = pcr();
@@ -535,8 +544,9 @@ mod target {
                 if self.1.load(Ordering::Acquire) != signals {
                     continue;
                 }
-                // Enable and halt as one step: a completion landing after the check above still
-                // wakes this halt.
+                // Enable and halt as one step: a completion interrupt landing on this processor
+                // after the check above still wakes this halt (one drained on another processor
+                // is seen at the next wake, above).
                 pcr.unmask_and_halt();
             }
         }
