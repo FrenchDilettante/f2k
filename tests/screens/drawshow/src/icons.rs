@@ -10,7 +10,12 @@
 //! - rows 3 and 4: DrawCaption into (8, 92)-(292, 110) with DC_ACTIVE | DC_ICON | DC_TEXT |
 //!   DC_GRADIENT, and into (8, 114)-(292, 132) with DC_ICON | DC_TEXT: the window's small icon
 //!   (WM_SETICON's IDI_APPLICATION, drawn 16x16) and its title, "Icons";
-//! - row 5 (y 140): DrawStateW's DST_ICON of IDI_APPLICATION at x 8, DSS_DISABLED at 48.
+//! - row 5 (y 140): DrawStateW's DST_ICON of IDI_APPLICATION at x 8, DSS_DISABLED at 48; then two
+//!   SS_ICON statics (children, on COLOR_3DFACE): IDI_HAND by STM_SETICON at x 96 (sized to the
+//!   icon, 32x32), and IDI_QUESTION by STM_SETIMAGE (IMAGE_ICON) in a 48x48 SS_CENTERIMAGE one at x
+//!   140, the icon centred in it.
+//!
+//! The window's own caption shows its small icon too (WM_SETICON's IDI_APPLICATION).
 
 use crate::ffi;
 
@@ -27,6 +32,13 @@ const DSS_DISABLED: u32 = 0x0020;
 const WM_SETICON: u32 = 0x0080;
 const ICON_SMALL: usize = 0;
 const IDI_APPLICATION: usize = 32512;
+const IDI_HAND: usize = 32513;
+const IDI_QUESTION: usize = 32514;
+const SS_ICON: u32 = 0x0003;
+const SS_CENTERIMAGE: u32 = 0x0200;
+const STM_SETICON: u32 = 0x0170;
+const STM_SETIMAGE: u32 = 0x0172;
+const IMAGE_ICON: usize = 1;
 
 /// The VGA's 16 colors as 0x00RRGGBB.
 const VGA: [u32; 16] = [
@@ -66,6 +78,19 @@ pub fn set_small_icon(window: usize) {
     let icon = ffi::LoadIconW(0, IDI_APPLICATION);
     // SAFETY: a handle in lParam, nothing read as memory.
     unsafe { ffi::SendMessageW(window, WM_SETICON, ICON_SMALL, icon as isize) };
+}
+
+/// The sheet's two SS_ICON statics, children of `window` (see the module notes).
+pub fn add_statics(window: &common::Window) {
+    let hand = window.child("Static", 0, SS_ICON, "", (96, 140, 0, 0), 1);
+    let hand_icon = ffi::LoadIconW(0, IDI_HAND);
+    // SAFETY: a handle in wParam, nothing read as memory.
+    unsafe { ffi::SendMessageW(hand, STM_SETICON, hand_icon, 0) };
+    let style = SS_ICON | SS_CENTERIMAGE;
+    let question = window.child("Static", 0, style, "", (140, 140, 48, 48), 2);
+    let question_icon = ffi::LoadIconW(0, IDI_QUESTION);
+    // SAFETY: a handle in lParam, nothing read as memory.
+    unsafe { ffi::SendMessageW(question, STM_SETIMAGE, IMAGE_ICON, question_icon as isize) };
 }
 
 /// The sheet (see the module notes), drawn into `dc` of `window`; `own` the program's icon.

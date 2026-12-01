@@ -56,10 +56,10 @@ use crate::{
 /// parent ([`mouse`]); WM_SETREDRAW the window's
 /// WS_VISIBLE set or cleared, 0; WM_CONTEXTMENU a child's handed to its parent, a top-level
 /// window's system menu opened on its caption, 0; WM_SETICON the
-/// window's big or small icon kept, the one it replaces answered, and WM_GETICON's answer it
-/// ([`set_icon`]); WM_WINDOWPOSCHANGING a resize's size clamped into the window's tracking sizes
-/// by win32k, which sends WM_GETMINMAXINFO for them (WM_GETMINMAXINFO itself leaves the window
-/// manager's defaults as they are); 0 to everything else,
+/// window's big or small icon kept, the one it replaces answered, the caption redrawn, and
+/// WM_GETICON's answer it ([`set_icon`]); WM_WINDOWPOSCHANGING a resize's size clamped into the
+/// window's tracking sizes by win32k, which sends WM_GETMINMAXINFO for them (WM_GETMINMAXINFO
+/// itself leaves the window manager's defaults as they are); 0 to everything else,
 /// WM_ENDSESSION included, and to a text message for a handle naming no window.
 /// The messages Windows 2000's acts on and F2K's does not yet ([`UNHANDLED_MESSAGES`]) are logged,
 /// each once per process.
@@ -114,7 +114,14 @@ pub fn default_procedure(window: usize, message: u32, wparam: u32, lparam: i32, 
             context_menu(window, wparam, lparam);
             0
         }
-        WM_SETICON => set_icon(window, wparam, lparam as u32) as i32,
+        WM_SETICON => {
+            let previous = set_icon(window, wparam, lparam as u32);
+            // The caption shows the small icon: redrawn, as Windows 2000's DefWindowProc does.
+            let error = imports::last_error();
+            crate::nonclient::redraw_caption(window);
+            imports::set_last_error(error);
+            previous as i32
+        }
         WM_GETICON => icon_of(window, wparam) as i32,
         WM_WINDOWPOSCHANGED => {
             window_pos_changed(window, lparam);

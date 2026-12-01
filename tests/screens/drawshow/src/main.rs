@@ -312,6 +312,7 @@ fn main() -> u32 {
     };
     if sheet {
         icons::set_small_icon(window.handle);
+        icons::add_statics(&window);
     }
     window.to_foreground();
     common::pump_ready(READY);

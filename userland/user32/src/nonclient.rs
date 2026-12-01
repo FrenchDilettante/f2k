@@ -21,8 +21,11 @@
 //! 2000's default has gradient captions), drawn in bands of [`GRADIENT_BAND`] pixels; the line
 //! under it is COLOR_3DFACE. Its text is the window's, in the caption font (Tahoma bold, 8 points)
 //! and COLOR_CAPTIONTEXT (COLOR_INACTIVECAPTIONTEXT), left-aligned after the system menu's box,
-//! clipped before the buttons. The box shows no icon yet (a seam: icons draw since U11's
-//! DrawIconEx, and drawing the small icon here changes every caption's screen, a slice of its own).
+//! clipped before the buttons. The system menu's box at its left shows the window's small icon
+//! (DrawCaption's choice: WM_SETICON's, the class's small icon, its icon, else IDI_WINLOGO), 16 by
+//! 16, 2 pixels in: Windows 2000 keeps the box for every window with WS_SYSMENU but a tool window,
+//! and for a WS_EX_DLGMODALFRAME one (a DS_MODALFRAME dialog, a message box) only when it has an
+//! icon of its own (rtl::nonclient's [`Caption::with_icon`]; WM_NCHITTEST answers HTSYSMENU on it).
 //! The buttons are DrawFrameControl's DFC_CAPTION ones ([`frame_control`]), a disabled one
 //! DFCS_INACTIVE, a maximized window's maximize button (a minimized one's minimize button) the
 //! restore glyph. The menus' glyphs are Marlett's; on a disk without Marlett they are drawn as
@@ -198,14 +201,29 @@ pub fn hit_test(window: usize, lparam: i32) -> i32 {
     };
     let x = lparam as i16 as i32;
     let y = (lparam >> 16) as i16 as i32;
-    rtl::nonclient::hit_test(
+    let hit = rtl::nonclient::hit_test(
         framed.style,
         framed.ex_style,
         framed.menu != 0,
         framed.rect,
         x,
         y,
-    ) as i32
+    );
+    // A WS_EX_DLGMODALFRAME window with an icon of its own keeps the system menu's box.
+    let modal = framed.ex_style & rtl::user::WS_EX_DLGMODALFRAME != 0;
+    if hit == rtl::nonclient::HTCAPTION
+        && modal
+        && crate::draw::caption::own_small_icon(window) != 0
+    {
+        let caption = Caption::with_icon(framed.style, framed.ex_style, framed.rect, true);
+        if caption
+            .and_then(|caption| caption.system_menu)
+            .is_some_and(|icon| x < icon.right)
+        {
+            return rtl::nonclient::HTSYSMENU as i32;
+        }
+    }
+    hit as i32
 }
 
 /// Whether the window's caption is drawn active: it is the foreground window, or the menu loop
@@ -285,7 +303,8 @@ fn paint_frame(framed: &Framed, active: bool, whole: bool) {
     if whole {
         draw_borders(dc, local, &frame, active);
     }
-    if let Some(caption) = Caption::of(framed.style, framed.ex_style, local) {
+    let own_icon = crate::draw::caption::own_small_icon(framed.handle);
+    if let Some(caption) = Caption::with_icon(framed.style, framed.ex_style, local, own_icon != 0) {
         draw_caption(dc, framed, &caption, active);
         let line = Rect {
             top: caption.bar.bottom,
@@ -370,6 +389,9 @@ fn draw_caption(dc: usize, framed: &Framed, caption: &Caption, active: bool) {
         crate::display::get_sys_color(from as i32),
         crate::display::get_sys_color(to as i32),
     );
+    if let Some(icon_box) = caption.system_menu {
+        draw_caption_icon(dc, window, icon_box);
+    }
     let title = message::window_text(window).unwrap_or_default();
     let font = caption_font();
     let previous = (font != 0)
@@ -389,6 +411,28 @@ fn draw_caption(dc: usize, framed: &Framed, caption: &Caption, active: bool) {
     for (button, rect, enabled) in caption.buttons.iter().flatten() {
         draw_caption_button(dc, *button, *rect, *enabled, framed.style, false);
     }
+}
+
+/// The side of the caption's icon (SM_CXSMICON by SM_CYSMICON) and its place in the system menu's
+/// box: 2 pixels in, centered vertically (the menus capture's `capicon`: rows 1 to 16 and columns
+/// 2 to 17 of the caption's 18 by 18 box).
+const ICON_SIDE: i32 = 16;
+const ICON_INSET: i32 = 2;
+
+/// The window's small icon ([`crate::draw::caption::caption_icon`]) drawn in the system menu's box.
+fn draw_caption_icon(dc: usize, window: usize, icon_box: Rect) {
+    let icon = crate::draw::caption::caption_icon(window);
+    if icon == 0 {
+        return;
+    }
+    let at = (
+        icon_box.left + ICON_INSET,
+        icon_box.top + (icon_box.bottom - icon_box.top - ICON_SIDE) / 2,
+    );
+    let error = imports::last_error();
+    let side = (ICON_SIDE, ICON_SIDE);
+    crate::icon::draw::draw_icon_in(dc, at, icon, side, 0, crate::icon::draw::DI_NORMAL);
+    imports::set_last_error(error);
 }
 
 /// A gradient across `rect` from `from` on its left to `to` on its right (COLORREFs), in bands.

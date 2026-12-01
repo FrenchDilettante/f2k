@@ -8,19 +8,20 @@
 //! - WM_GETDLGCODE is DLGC_STATIC for every kind;
 //! - a text static's WM_SETTEXT sets its text and redraws it; a frame's, a rectangle's or an etched
 //!   line's is refused (FALSE), the text it was made with kept;
-//! - STM_SETICON and STM_SETIMAGE (IMAGE_ICON) give an SS_ICON static its icon, answer the one it
-//!   had and size it to the icon (SM_CXICON by SM_CYICON); STM_GETICON and STM_GETIMAGE
-//!   (IMAGE_ICON) answer it; another kind of static has no icon (STM_SETICON answers NULL and keeps
-//!   none); STM_GETIMAGE for a bitmap answers NULL.
+//! - STM_SETICON and STM_SETIMAGE (IMAGE_ICON, IMAGE_CURSOR) give an SS_ICON static its icon,
+//!   answer the one it had and size it to the icon (SM_CXICON by SM_CYICON); STM_GETICON and
+//!   STM_GETIMAGE (IMAGE_ICON) answer it; another kind of static has no icon (STM_SETICON answers
+//!   NULL and keeps none); STM_GETIMAGE for a bitmap answers NULL.
 //!
 //! It paints in the colors its parent's WM_CTLCOLORSTATIC gives: its text through DrawText
 //! (SS_LEFT, SS_CENTER and SS_RIGHT wrapped at words, SS_LEFTNOWORDWRAP not, SS_SIMPLE on one line,
 //! SS_NOPREFIX with no mnemonic underline, SS_CENTERIMAGE on one line centred vertically, gray when
 //! disabled); SS_SUNKEN is WS_EX_STATICEDGE's sunken edge, given at the creation; its rectangles
 //! and frames in the 3D colors (black: COLOR_3DDKSHADOW, gray: COLOR_3DSHADOW, white:
-//! COLOR_3DHILIGHT); its etched lines and frame with DrawEdge. An icon is not drawn yet (a seam:
-//! icons draw since U11's DrawIconEx, and drawing them here changes the message boxes' screens, a
-//! slice of its own), so an SS_ICON static paints its background alone. Its WM_NCHITTEST is
+//! COLOR_3DHILIGHT); its etched lines and frame with DrawEdge. An SS_ICON static paints its
+//! background, then its icon (DrawIconEx) at its top left, SM_CXICON by SM_CYICON: with
+//! SS_REALSIZEIMAGE at the icon's own size, with SS_CENTERIMAGE centred; either style keeps the
+//! static's size when the icon is set (Windows 2000's documented rule). Its WM_NCHITTEST is
 //! HTTRANSPARENT unless SS_NOTIFY; an SS_NOTIFY static sends its parent STN_CLICKED at
 //! WM_LBUTTONDOWN and STN_DBLCLK at WM_LBUTTONDBLCLK.
 
@@ -117,8 +118,7 @@ const ELLIPSES: [(u32, &str); 3] = [
 static LOGGED: rtl::stub::Logged<16> = rtl::stub::Logged::new();
 
 /// The cases of the static's paint the procedure does not draw yet, logged for the message it is
-/// handling (each once per process): its kind, its style bits, an SS_ICON static's icon (not yet
-/// drawn, see the module notes).
+/// handling (each once per process): its kind, its style bits.
 fn log_undrawn(window: usize, call: (usize, u32, u32, i32)) {
     let style = window::style_of(window).unwrap_or(0);
     let kind = style & SS_TYPEMASK;
@@ -130,9 +130,6 @@ fn log_undrawn(window: usize, call: (usize, u32, u32, i32)) {
             kind,
             &format_args!("{what} are not yet drawn: the static is drawn as text"),
         );
-    }
-    if kind == SS_ICON && read(window, IMAGE) != 0 {
-        log(SS_ICON, &"an SS_ICON static's icon is not yet drawn");
     }
     if textless(kind) || matches!(kind, SS_ICON | SS_BITMAP | SS_ENHMETAFILE) {
         return;
@@ -155,12 +152,31 @@ fn textless(kind: u32) -> bool {
     )
 }
 
-/// An SS_ICON static's icon set: the one it had answered, the static sized to the icon.
+/// The size an SS_ICON static of `style` draws `icon` at: its own with SS_REALSIZEIMAGE, else
+/// SM_CXICON by SM_CYICON (as DrawIcon draws one).
+fn icon_size(style: u32, icon: usize) -> (i32, i32) {
+    if style & SS_REALSIZEIMAGE != 0 {
+        let error = imports::last_error();
+        let own = crate::icon::image::of_record(icon);
+        imports::set_last_error(error);
+        if let Some((_, image)) = own {
+            let image = image.image();
+            return (image.width(), image.height());
+        }
+    }
+    (
+        crate::display::get_system_metrics(SM_CXICON),
+        crate::display::get_system_metrics(SM_CYICON),
+    )
+}
+
+/// An SS_ICON static's icon set: the one it had answered, the static sized to the icon unless
+/// SS_CENTERIMAGE or SS_REALSIZEIMAGE keeps its size.
 fn set_icon(window: usize, icon: u32) -> i32 {
     let previous = write(window, IMAGE, icon);
-    if icon != 0 {
-        let cx = crate::display::get_system_metrics(SM_CXICON);
-        let cy = crate::display::get_system_metrics(SM_CYICON);
+    let style = style_of(window);
+    if icon != 0 && style & (SS_CENTERIMAGE | SS_REALSIZEIMAGE) == 0 {
+        let (cx, cy) = icon_size(style, icon as usize);
         window::set_window_pos(
             window,
             0,
@@ -366,6 +382,7 @@ fn draw_static(window: usize, dc: usize) {
                 },
             );
             if kind == SS_ICON {
+                draw_icon(window, dc, client, style);
                 return;
             }
             let format = match kind {
@@ -403,4 +420,25 @@ fn draw_static(window: usize, dc: usize) {
             }
         }
     }
+}
+
+/// An SS_ICON static's icon drawn into `dc`: at the client's top left, or centred in it with
+/// SS_CENTERIMAGE, at [`icon_size`]; nothing without an icon.
+fn draw_icon(window: usize, dc: usize, client: rtl::gdi::Rect, style: u32) {
+    let icon = read(window, IMAGE) as usize;
+    if icon == 0 {
+        return;
+    }
+    let (cx, cy) = icon_size(style, icon);
+    let at = if style & SS_CENTERIMAGE != 0 {
+        (
+            client.left + (client.right - client.left - cx) / 2,
+            client.top + (client.bottom - client.top - cy) / 2,
+        )
+    } else {
+        (client.left, client.top)
+    };
+    let error = imports::last_error();
+    crate::icon::draw::draw_icon_in(dc, at, icon, (cx, cy), 0, crate::icon::draw::DI_NORMAL);
+    imports::set_last_error(error);
 }

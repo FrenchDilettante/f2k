@@ -343,8 +343,17 @@ pub struct Caption {
 }
 
 impl Caption {
-    /// The caption of a window of `style` and `ex_style` at `window`; none without a caption.
+    /// The caption of a window of `style` and `ex_style` at `window`; none without a caption. A
+    /// WS_EX_DLGMODALFRAME window keeps no system menu's box (see [`Caption::with_icon`]).
     pub fn of(style: u32, ex_style: u32, window: Rect) -> Option<Caption> {
+        Caption::with_icon(style, ex_style, window, false)
+    }
+
+    /// The caption of [`Caption::of`], for a window that has an icon of its own (`own_icon`: its
+    /// own small icon or its class's): Windows 2000 keeps the system menu's box, where the icon is
+    /// drawn, for every window with WS_SYSMENU but a tool window, and for a WS_EX_DLGMODALFRAME one
+    /// only when it has an icon of its own (the default icon is not drawn there).
+    pub fn with_icon(style: u32, ex_style: u32, window: Rect, own_icon: bool) -> Option<Caption> {
         let frame = Frame::of_styles(style, ex_style, false);
         let bar = frame.caption_bar(window)?;
         let tool = ex_style & WS_EX_TOOLWINDOW != 0;
@@ -379,8 +388,8 @@ impl Caption {
                 leftmost = help.left;
             }
         }
-        let system_menu =
-            (system && !tool && ex_style & WS_EX_DLGMODALFRAME == 0).then_some(Rect {
+        let system_menu = (system && !tool && (ex_style & WS_EX_DLGMODALFRAME == 0 || own_icon))
+            .then_some(Rect {
                 left: bar.left,
                 top: bar.top,
                 right: bar.left + SIZE,
@@ -667,5 +676,15 @@ mod tests {
         let dialog = Caption::of(WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME, w).unwrap();
         assert!(dialog.system_menu.is_none());
         assert!(dialog.buttons[1].is_none());
+        assert_eq!(dialog.text.left, dialog.bar.left + 3);
+        let iconic = Caption::with_icon(WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME, w, true);
+        let iconic = iconic.unwrap();
+        assert_eq!(iconic.system_menu.unwrap().right, iconic.bar.left + SIZE);
+        assert_eq!(iconic.text.left, iconic.bar.left + SIZE + 1);
+        let tool = Caption::with_icon(WS_CAPTION | WS_SYSMENU, WS_EX_TOOLWINDOW, w, true);
+        assert!(
+            tool.unwrap().system_menu.is_none(),
+            "a tool window shows no icon"
+        );
     }
 }

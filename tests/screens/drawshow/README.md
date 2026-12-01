@@ -33,6 +33,9 @@ With `icons`, the title is "Icons" and the client area shows user32's icons:
 - `DrawIcon` of the six stock icons, `IDI_APPLICATION` to `IDI_WINLOGO`;
 - `DrawCaption` with `DC_ICON`, active with `DC_GRADIENT` and inactive: the window's small icon (`WM_SETICON`'s `IDI_APPLICATION`) and its title;
 - `DrawStateW`'s `DST_ICON` of `IDI_APPLICATION`, normal and disabled.
+- two `SS_ICON` statics: `IDI_HAND` by `STM_SETICON` (the static sized to it), and `IDI_QUESTION` by `STM_SETIMAGE` centred in a 48 by 48 `SS_CENTERIMAGE` one.
+
+Its caption shows the window's small icon, as every caption with a system menu does.
 
 It prints `drawshow: ready` once the window shows and its queue is idle.
 Closing the window (Alt+F4) ends it with exit code 0; it ends with 1 if the window cannot be made.

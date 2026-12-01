@@ -9,10 +9,11 @@
 //!   COLOR_ACTIVECAPTION to COLOR_GRADIENTACTIVECAPTION (the inactive pair without DC_ACTIVE);
 //!   otherwise COLOR_ACTIVECAPTION, or COLOR_INACTIVECAPTION without DC_ACTIVE, solid;
 //! - DC_ICON draws the window's small icon (WM_SETICON's, else its class's small icon, which the
-//!   class makes of its icon when it has none, else its class's icon) SM_CXSMICON by SM_CYSMICON, 1
-//!   pixel in and vertically centered, in the box at the left the frame keeps for the system menu
-//!   (the drawhelp capture: the application icon's gray and silver on the active caption), the text
-//!   after it; without it the text starts 3 pixels in;
+//!   class makes of its icon when it has none, else its class's icon, else the default IDI_WINLOGO:
+//!   the frame's choice, [`caption_icon`]) SM_CXSMICON by SM_CYSMICON, 1 pixel in and vertically
+//!   centered, in the box at the left the frame keeps for the system menu (the drawhelp capture:
+//!   the application icon's gray and silver on the active caption), the text after it; without it
+//!   the text starts 3 pixels in;
 //! - DC_TEXT: the window's text in the caption font (DC_SMALLCAP's too: F2K keeps no small caption
 //!   font of its own), COLOR_CAPTIONTEXT, COLOR_INACTIVECAPTIONTEXT without DC_ACTIVE, or
 //!   COLOR_BTNTEXT with DC_INBUTTON, left-aligned and vertically centered, clipped to the
@@ -101,8 +102,11 @@ const SMALL_ICON: i32 = 16;
 const GCL_HICONSM: i32 = -34;
 const GCL_HICON: i32 = -14;
 
-/// The small icon a caption shows of `window` (see the module notes); 0 for none.
-fn small_icon(window: usize) -> usize {
+/// IDI_WINLOGO: the icon a caption shows for a window with none of its own.
+const IDI_WINLOGO: u16 = 32517;
+
+/// The small icon of `window`'s own a caption shows (see the module notes); 0 for none.
+pub(crate) fn own_small_icon(window: usize) -> usize {
     let own = crate::defrecords::icon_of(window, crate::defrecords::ICON_SMALL);
     if own != 0 {
         return own as usize;
@@ -115,6 +119,21 @@ fn small_icon(window: usize) -> usize {
     };
     imports::set_last_error(error);
     icon
+}
+
+/// The small icon a caption shows of `window`: its own ([`own_small_icon`]), else the default one,
+/// the stock IDI_WINLOGO (the menus capture's caption of a window whose class has no icon), the
+/// last error untouched.
+pub(crate) fn caption_icon(window: usize) -> usize {
+    match own_small_icon(window) {
+        0 => {
+            let error = imports::last_error();
+            let icon = crate::cursor::stock(IDI_WINLOGO, rtl::icon::RT_ICON);
+            imports::set_last_error(error);
+            icon
+        }
+        own => own,
+    }
 }
 
 /// DrawCaption's work: `window`'s caption drawn into `dc` in `rect` by `flags` (see the module
@@ -137,7 +156,7 @@ pub fn draw_caption_in(window: usize, dc: usize, rect: Rect, flags: u32) -> bool
         nonclient::gradient(dc, rect, color(from), color(to));
     }
     if flags & DC_ICON != 0 {
-        let icon = small_icon(window);
+        let icon = caption_icon(window);
         let side = SMALL_ICON;
         let at = (
             rect.left + 1,

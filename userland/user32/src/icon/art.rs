@@ -2,7 +2,12 @@
 //! user32's resources, which F2K's user32 has none of. Each is drawn 16 by 16 in the VGA's colors
 //! and stretched to the size asked (32 by 32 doubles it): the window of IDI_APPLICATION, the red
 //! stop of IDI_HAND, the balloons of IDI_QUESTION and IDI_ASTERISK, the yellow triangle of
-//! IDI_EXCLAMATION, the four panes of IDI_WINLOGO.
+//! IDI_EXCLAMATION, the four panes of IDI_WINLOGO's waving flag.
+//!
+//! The menus capture's `capicon` reads the default caption icon (IDI_WINLOGO, small) of a window
+//! whose class has none: of the pure colors, 5 lime pixels (rows 4 to 6, columns 12 and 13) and 10
+//! blue ones (rows 8 to 11, columns 0 to 10); the flag's other pixels are darker. The art holds
+//! exactly those.
 //!
 //! The drawhelp capture reads the application icon's colors: its small icon drawn on an active
 //! caption (DrawCaption's DC_ICON) shows the default INACTIVECAPTION gray (0x808080) and
@@ -13,7 +18,8 @@ use rtl::dib::sample;
 use rtl::icon::image::write_image;
 
 /// The art of each stock icon, by IDI_ id: rows of `.` transparent, `#` black, `w` white, `g` gray,
-/// `s` silver, `n` navy, `b` blue, `r` red, `m` maroon, `y` yellow, `o` olive, `l` lime, `c` cyan.
+/// `s` silver, `n` navy, `b` blue, `r` red, `m` maroon, `y` yellow, `o` olive, `l` lime, `G` green,
+/// `c` cyan.
 const ART: [(u16, [&str; 16]); 6] = [
     (
         32512, // IDI_APPLICATION
@@ -124,18 +130,18 @@ const ART: [(u16, [&str; 16]); 6] = [
         32517, // IDI_WINLOGO
         [
             "................",
-            "..rrrrr.lllll...",
-            "..rrrrr.lllll...",
-            ".rrrrr.lllll....",
-            ".rrrrr.lllll....",
-            ".rrrrr.lllll....",
+            "....#rrrr#GGGG#.",
+            "...#rrrrr#GGGG#.",
+            "...#rrrrr#GGGG#.",
+            "..#rrrrr#GGGll#.",
+            "..#rrrrr#GGGll#.",
+            ".#rrrrr#GGGGGl#.",
             "................",
-            ".bbbbb.yyyyy....",
-            ".bbbbb.yyyyy....",
-            "bbbbb.yyyyy.....",
-            "bbbbb.yyyyy.....",
-            "bbbbb.yyyyy.....",
-            "................",
+            "...#nnnnbbb#yyy.",
+            "..#nnnbbbnn#yyy.",
+            ".#nbbbnnnn#yyyy.",
+            "bnnnnnnnn#yyyy..",
+            "#nnnnnnn#yyyy...",
             "................",
             "................",
             "................",
@@ -157,6 +163,7 @@ fn color(character: u8) -> Option<u32> {
         b'y' => 0xFFFF00,
         b'o' => 0x808000,
         b'l' => 0x00FF00,
+        b'G' => 0x008000,
         b'c' => 0x00FFFF,
         _ => return None,
     })
@@ -206,5 +213,32 @@ mod tests {
         assert!(colors.contains(&0x808080) && colors.contains(&0xC0C0C0));
         assert!(!colors.contains(&0xD4D0C8));
         assert!(write(1, 16, 16, &mut out).is_none());
+    }
+
+    /// The small IDI_WINLOGO holds the menus capture's pure lime and blue pixels: 5 lime at rows 4
+    /// to 6 and columns 12 and 13, 10 blue at rows 8 to 11 and columns 0 to 10.
+    #[test]
+    fn the_logo_shows_the_captured_colors() {
+        let mut out = std::vec![0u8; ImageHeader::new(16, 16, true).byte_len()];
+        write(32517, 16, 16, &mut out).unwrap();
+        let image = Image::parse(&out).unwrap();
+        let ink = |rgb: u32| {
+            let at: std::vec::Vec<(i32, i32)> = (0..256)
+                .map(|i| (i % 16, i / 16))
+                .filter(|&(x, y)| !image.and(x, y) && image.xor(x, y) == rgb)
+                .collect();
+            let rows = at.iter().map(|p| p.1);
+            let columns = at.iter().map(|p| p.0);
+            (
+                at.len(),
+                (rows.clone().min(), rows.max()),
+                (columns.clone().min(), columns.max()),
+            )
+        };
+        assert_eq!(ink(0x00FF00), (5, (Some(4), Some(6)), (Some(12), Some(13))));
+        assert_eq!(
+            ink(0x0000FF),
+            (10, (Some(8), Some(11)), (Some(0), Some(10)))
+        );
     }
 }

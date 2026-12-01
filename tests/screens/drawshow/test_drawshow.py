@@ -14,8 +14,9 @@ tests/screens/drawshow/window.png (`f2kboot.check_screens`: a changed screen rew
 and fails, committing it accepts it). Alt+F4 then closes the window, which ends drawshow with 0.
 
 `drawshow icons` shows the icons' sheet instead (src/icons.rs): DrawIconEx's flags, a stretch and
-a flicker-free brush, DrawIcon of the stock icons, DrawCaption with DC_ICON and DrawStateW's
-DST_ICON; its screen is kept as tests/screens/drawshow/icons.png the same way.
+a flicker-free brush, DrawIcon of the stock icons, DrawCaption with DC_ICON, DrawStateW's
+DST_ICON and two SS_ICON statics (one SS_CENTERIMAGE), under a caption showing its small icon; its
+screen is kept as tests/screens/drawshow/icons.png the same way.
 
     uv run pytest tests/screens/drawshow/test_drawshow.py
 """
@@ -65,6 +66,7 @@ ICONS_SCREEN = f2kboot.SCREENS / NAME / "icons.png"
 NAVY = b"\x00\x00\x80"
 RED = b"\xff\x00\x00"
 YELLOW = b"\xff\xff\x00"
+BLUE = b"\x00\x00\xff"
 # The icons' sheet: each point (client coordinates), what it shows, the colour expected.
 ICON_POINTS = [
     ((8, 8), "DI_NORMAL's transparent corner, the white client area", WHITE),
@@ -76,6 +78,11 @@ ICON_POINTS = [
     ((120, 8), "the flicker-free brush under the transparent corner, yellow", YELLOW),
     ((8, 92), "the active caption's left, COLOR_ACTIVECAPTION", ACTIVE),
     ((10, 96), "the caption's small application icon's title bar, navy", NAVY),
+    ((3, -15), "the window's own caption: its small icon's title bar, navy", NAVY),
+    ((96, 140), "the SS_ICON static's transparent corner, its COLOR_3DFACE background", FACE),
+    ((104, 148), "the SS_ICON static's IDI_HAND, red", RED),
+    ((140, 140), "the SS_CENTERIMAGE static's corner, COLOR_3DFACE", FACE),
+    ((162, 162), "the SS_CENTERIMAGE static's IDI_QUESTION centred, its blue mark", BLUE),
 ]
 
 
@@ -133,5 +140,6 @@ def test_the_drawing_helpers_on_the_screen(builder, log_path, boot_timeout):
 
 @pytest.mark.kernel
 def test_the_icons_on_the_screen(builder, log_path, boot_timeout):
-    """The icons' sheet: DrawIconEx's flags, DrawIcon, DrawCaption's DC_ICON, DST_ICON."""
+    """The icons' sheet: DrawIconEx's flags, DrawIcon, DrawCaption's DC_ICON, DST_ICON, SS_ICON
+    statics, the caption's own icon."""
     run_sheet(builder, log_path, boot_timeout, ICONS_SCREEN, f"{CMDLINE} icons", ICON_POINTS)

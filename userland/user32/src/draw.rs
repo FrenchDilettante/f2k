@@ -15,7 +15,7 @@ use rtl::gdi::*;
 use crate::imports;
 
 mod calls;
-mod caption;
+pub(crate) mod caption;
 mod edge;
 mod ellipsis;
 mod gray;

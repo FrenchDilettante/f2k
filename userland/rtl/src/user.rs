@@ -397,8 +397,11 @@ pub const SS_TYPEMASK: u32 = 0x1F;
 pub const SS_NOPREFIX: u32 = 0x80;
 /// The static notifies its parent of clicks (and is found under the mouse).
 pub const SS_NOTIFY: u32 = 0x0100;
-/// A text static's line centred vertically (one line: DrawText's DT_SINGLELINE | DT_VCENTER).
+/// A text static's line centred vertically (one line: DrawText's DT_SINGLELINE | DT_VCENTER); an
+/// SS_ICON static's icon centred in it, the static not sized to the icon.
 pub const SS_CENTERIMAGE: u32 = 0x0200;
+/// An SS_ICON static's icon drawn at its own size, the static not sized to it.
+pub const SS_REALSIZEIMAGE: u32 = 0x0800;
 /// A sunken border: WS_EX_STATICEDGE, given at creation.
 pub const SS_SUNKEN: u32 = 0x1000;
 /// The ellipsis styles, one field of two bits.
