@@ -3,7 +3,8 @@
 //! test_cursorshow.py to look at. Each key press takes the next step (src/lib.rs lays them out):
 //! the cursor shown (ShowCursor(TRUE)) and put at the spot, then each stock cursor set there
 //! (LoadCursorW, SetCursor); the arrow again and a rectangle drawn under it through a window DC;
-//! the cursor moved away; the cursor hidden; the window closed, which ends the program with 0.
+//! the cursor moved away; a cursor of the program's own set there (CreateCursor); the cursor
+//! hidden; the window closed, which ends the program with 0.
 //!
 //! The class has no cursor, so the default procedure's WM_SETCURSOR leaves the program's own.
 
@@ -33,6 +34,16 @@ mod ffi {
         pub safe fn GetDC(window: usize) -> usize;
         pub safe fn ReleaseDC(window: usize, dc: usize) -> i32;
         pub safe fn FillRect(dc: usize, rect: &Rect, brush: usize) -> i32;
+        /// CreateCursor of 32 by 32: its two planes, 128 bytes each.
+        pub safe fn CreateCursor(
+            instance: usize,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            and: &[u8; 128],
+            xor: &[u8; 128],
+        ) -> usize;
     }
 }
 
@@ -97,6 +108,13 @@ fn take(window: usize, step: Step) {
         Step::Away => {
             ffi::SetCursorPos(AWAY.0, AWAY.1);
             say(format_args!("{MOVED}"));
+        }
+        Step::Own => {
+            let (and, xor) = own_planes();
+            let (x, y) = OWN_HOTSPOT;
+            let cursor = ffi::CreateCursor(common::module(), x, y, 32, 32, &and, &xor);
+            ffi::SetCursor(cursor);
+            say(format_args!("{OWN} {}", cursor != 0));
         }
         Step::Hide => {
             let count = ffi::ShowCursor(0);

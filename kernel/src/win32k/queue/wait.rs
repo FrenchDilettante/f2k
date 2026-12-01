@@ -58,6 +58,8 @@ pub fn wait_ready_with(
     if windows.queues.timers.expire(caller, now) {
         windows.queues.queues[id.index as usize].changed |= QS_TIMER;
     }
+    // A hover come due posts its WM_MOUSEHOVER, which ends the wait.
+    crate::win32k::mouse::track::hover(windows, caller, now);
     let mask = mask & (QS_ALLINPUT | QS_ALLPOSTMESSAGE);
     if available && holds(windows, caller, id) & mask != 0 {
         windows.queues.queues[id.index as usize].idle = true;
@@ -70,14 +72,18 @@ pub fn wait_ready_with(
     }
     // The caret blinks while the thread waits, as while it reads.
     crate::win32k::caret::blink(windows, caller, now);
-    let due = match (
+    let due = earliest([
         windows.queues.timers.next_due(caller),
         crate::win32k::caret::next_due(windows, caller),
-    ) {
-        (Some(timer), Some(caret)) => Some(timer.min(caret)),
-        (timer, caret) => timer.or(caret),
-    };
+        crate::win32k::mouse::track::next_due(windows, caller, now),
+    ]);
     Waited::Wait { due }
+}
+
+/// The earliest of the dues a thread waits for (none of none): its timers', its caret's blink, its
+/// hover's.
+pub(super) fn earliest(dues: [Option<u64>; 3]) -> Option<u64> {
+    dues.into_iter().flatten().min()
 }
 
 /// The kinds of message (queue-status bits) the caller's queue `id` holds now, seen by a read or
@@ -150,11 +156,23 @@ pub fn show_cursor(windows: &mut Windows, caller: ThreadId, show: bool) -> i32 {
     queue.cursor_level
 }
 
-/// The display count of the queue of `thread` (none for a thread without one): the pointer shows
-/// while the queue the cursor is over has it at 0 or more ([`crate::win32k::pointer`]).
-pub fn cursor_level(windows: &Windows, thread: ThreadId) -> Option<i32> {
+/// The display count and the cursor of the queue of `thread` (none for a thread without one): the
+/// pointer shows that cursor while the queue the cursor is over has the count at 0 or more
+/// ([`crate::win32k::pointer`]).
+pub fn cursor_state(windows: &Windows, thread: ThreadId) -> Option<(i32, u32)> {
     let id = windows.queues.queue_of(thread)?;
-    Some(windows.queues.queues[id.index as usize].cursor_level)
+    let queue = &windows.queues.queues[id.index as usize];
+    Some((queue.cursor_level, queue.cursor))
+}
+
+/// SetCursor of `caller`: its queue's cursor set to `cursor` (a cursor's handle, 0 for none), as
+/// Windows 2000 keeps it a queue; the cursor it replaces (0 for a thread without a queue). Every
+/// queue starts with the hourglass, as the cursor capture's setget section shows.
+pub fn set_queue_cursor(windows: &mut Windows, caller: ThreadId, cursor: u32) -> u32 {
+    let Some(id) = windows.queues.queue_of(caller) else {
+        return 0;
+    };
+    core::mem::replace(&mut windows.queues.queues[id.index as usize].cursor, cursor)
 }
 
 /// GetMessageTime: the time of the last message the caller's reads retrieved (PeekMessage's

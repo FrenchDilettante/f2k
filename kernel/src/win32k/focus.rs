@@ -743,7 +743,7 @@ mod services {
     /// NtUserGetThreadState(Routine, Result): the calling thread's focus, active or capture window
     /// (0 for none), the time or the position of the last message its reads retrieved
     /// (`crate::win32k::queue::message_time`, `message_pos`), or the cursor's place (x in the low
-    /// word, y in the high) or shape ([`crate::win32k::mouse`]), into `result`;
+    /// word, y in the high) or its queue's cursor ([`crate::win32k::mouse`]), into `result`;
     /// STATUS_INVALID_PARAMETER for another routine.
     pub fn get_thread_state(call: &mut NtCall, routine: u32, result: UserPtr<u32>) -> NtResult {
         let caller = gui_thread(call)?.thread;
@@ -753,7 +753,9 @@ mod services {
                 THREAD_STATE_FOCUS_WINDOW => focus_window(&m.windows, caller),
                 THREAD_STATE_ACTIVE_WINDOW => active_window(&m.windows, caller),
                 THREAD_STATE_CAPTURE_WINDOW => crate::win32k::mouse::capture_of(&m.windows, caller),
-                THREAD_STATE_CURSOR => return Ok(m.windows.input.cursor.shape),
+                THREAD_STATE_CURSOR => {
+                    return Ok(crate::win32k::mouse::get_cursor(&m.windows, caller))
+                }
                 THREAD_STATE_CURSOR_POS => {
                     let at = crate::win32k::mouse::position(&m.windows, screen);
                     return Ok(at.x as u16 as u32 | (at.y as u16 as u32) << 16);

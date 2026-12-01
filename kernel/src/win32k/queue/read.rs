@@ -212,6 +212,8 @@ fn read_queue(
     if windows.queues.timers.expire(caller, now) {
         windows.queues.queues[id.index as usize].changed |= QS_TIMER;
     }
+    // A hover come due posts its WM_MOUSEHOVER, which this read may take.
+    crate::win32k::mouse::track::hover(windows, caller, now);
     windows.queues.queues[id.index as usize].changed &= !filter.wake_mask();
 
     // The sent messages, handed out for their callbacks one at a time ([`take_for_callback`]).
@@ -354,11 +356,11 @@ fn read_queue(
             )));
         }
     }
-    let due = match (timers.next_due(caller), caret_due) {
-        (Some(timer), Some(caret)) => Some(timer.min(caret)),
-        (timer, caret) => timer.or(caret),
-    };
-    Ok(Taken::Nothing { due })
+    let timer_due = timers.next_due(caller);
+    let hover_due = crate::win32k::mouse::track::next_due(windows, caller, now);
+    Ok(Taken::Nothing {
+        due: super::wait::earliest([timer_due, caret_due, hover_due]),
+    })
 }
 
 /// What [`read_mouse`] did with a mouse message's entry.

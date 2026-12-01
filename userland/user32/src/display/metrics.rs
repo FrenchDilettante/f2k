@@ -1,7 +1,9 @@
 //! The system metrics (GetSystemMetrics) and parameters (SystemParametersInfo): the screen and the
 //! work area from win32k's display services, the mouse's metrics from the window manager (which
-//! knows whether a mouse is present), Windows 2000's standard scheme's constants for the rest; and
-//! SystemParametersInfo's SPI_GETWORKAREA, SPI_GETKEYBOARDCUES and SPI_GETDRAGFULLWINDOWS.
+//! knows whether a mouse is present, and whether its buttons are swapped), Windows 2000's standard
+//! scheme's constants for the rest; and SystemParametersInfo's SPI_GETWORKAREA,
+//! SPI_GETKEYBOARDCUES, SPI_GETDRAGFULLWINDOWS and the mouse's hover (SPI_GETMOUSEHOVERTIME,
+//! SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT).
 
 use rtl::display::{
     SM_CMONITORS,
@@ -16,6 +18,7 @@ use rtl::display::{
     SM_CYVIRTUALSCREEN,
     SM_MOUSEPRESENT,
     SM_MOUSEWHEELPRESENT,
+    SM_SWAPBUTTON,
     SPI_GETWORKAREA,
 };
 use rtl::gdi::Rect;
@@ -34,11 +37,11 @@ const MAX_TRACK_SLACK: i32 = 2 * (nonclient::FRAME + nonclient::EDGE);
 const CAPTION: i32 = nonclient::CAPTION;
 
 /// The metrics that are constants of Windows 2000's standard scheme at 96 dpi, by index:
-/// SM_CXVSCROLL to SM_CYMENU, SM_CYVSCROLL to SM_SWAPBUTTON, the frame and the caption buttons, the
+/// SM_CXVSCROLL to SM_CYMENU, SM_CYVSCROLL to SM_DEBUG, the frame and the caption buttons, the
 /// edge, the smallest window, the small icon and caption, the menu buttons, the check mark, the
-/// virtual screen's origin and SM_SAMEDISPLAYFORMAT. The non-client ones are rtl::nonclient's, the
-/// frame win32k and the default window procedure draw.
-const METRICS: [(i32, i32); 43] = [
+/// double-click and drag rectangles, the virtual screen's origin and SM_SAMEDISPLAYFORMAT. The
+/// non-client ones are rtl::nonclient's, the frame win32k and the default window procedure draw.
+const METRICS: [(i32, i32); 46] = [
     (2, nonclient::SCROLL),      // SM_CXVSCROLL
     (3, nonclient::SCROLL),      // SM_CYHSCROLL
     (4, CAPTION),                // SM_CYCAPTION
@@ -72,7 +75,10 @@ const METRICS: [(i32, i32); 43] = [
     (20, 16),                    // SM_CYVSCROLL
     (21, 16),                    // SM_CXHSCROLL
     (22, 0),                     // SM_DEBUG
-    (23, 0),                     // SM_SWAPBUTTON
+    (36, 4),                     // SM_CXDOUBLECLK
+    (37, 4),                     // SM_CYDOUBLECLK
+    (68, 4),                     // SM_CXDRAG
+    (69, 4),                     // SM_CYDRAG
     (32, nonclient::FRAME),      // SM_CXFRAME
     (33, nonclient::FRAME),      // SM_CYFRAME
     (45, nonclient::EDGE),       // SM_CXEDGE
@@ -110,18 +116,27 @@ fn metric(index: i32) -> Option<i32> {
         SM_CMONITORS => monitors(0).1 as i32,
         SM_CXMAXTRACK => width(screen()) + MAX_TRACK_SLACK,
         SM_CYMAXTRACK => height(screen()) + MAX_TRACK_SLACK,
-        SM_MOUSEPRESENT | SM_CMOUSEBUTTONS | SM_MOUSEWHEELPRESENT => mouse_metric(index),
+        SM_MOUSEPRESENT | SM_CMOUSEBUTTONS | SM_MOUSEWHEELPRESENT | SM_SWAPBUTTON => {
+            mouse_metric(index)
+        }
         _ => METRICS.iter().find(|(i, _)| *i == index)?.1,
     })
 }
 
 /// The mouse's metric `index`, as the window manager answers it (Windows 2000's win32k keeps them
 /// in the shared server information user32 reads): SM_MOUSEPRESENT 1, SM_CMOUSEBUTTONS the mouse's
-/// buttons and SM_MOUSEWHEELPRESENT 1 for a wheel mouse when the system has a mouse; 0 each
-/// without one, or should the kernel not answer.
+/// buttons and SM_MOUSEWHEELPRESENT 1 for a wheel mouse when the system has a mouse, 0 each
+/// without one; SM_SWAPBUTTON 1 while SwapMouseButton has swapped the buttons; 0 should the kernel
+/// not answer.
 fn mouse_metric(index: i32) -> i32 {
     imports::call_one_param(index as u32, ONE_PARAM_GET_SYSTEM_METRICS)
         .map_or(0, |metric| metric as i32)
+}
+
+/// The metric `index` as GetSystemMetrics answers it, 0 for one outside the served set (user32's
+/// own reads: DragDetect's rectangle).
+pub fn system_metric(index: i32) -> i32 {
+    metric(index).unwrap_or(0)
 }
 
 /// GetSystemMetrics: the metric; an index outside the served set goes to the stub routine (0).
@@ -160,14 +175,32 @@ pub fn drag_full_windows() -> bool {
     true
 }
 
+/// SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT and SPI_GETMOUSEHOVERTIME: the hover
+/// rectangle's sides and the hover time (TrackMouseEvent's HOVER_DEFAULT), each a UINT into
+/// pvParam; Windows 2000's defaults, 4, 4 and 400 ms, which F2K keeps no setting of (win32k's
+/// tracking uses the same: kernel/src/win32k/mouse/track.rs).
+pub const SPI_GETMOUSEHOVERWIDTH: u32 = 0x0062;
+pub const SPI_GETMOUSEHOVERHEIGHT: u32 = 0x0064;
+pub const SPI_GETMOUSEHOVERTIME: u32 = 0x0066;
+
+/// The hover's parameter `action`'s value: see [`SPI_GETMOUSEHOVERTIME`].
+fn hover_parameter(action: u32) -> Option<u32> {
+    match action {
+        SPI_GETMOUSEHOVERWIDTH | SPI_GETMOUSEHOVERHEIGHT => Some(4),
+        SPI_GETMOUSEHOVERTIME => Some(400),
+        _ => None,
+    }
+}
+
 /// SystemParametersInfo's core: SPI_GETWORKAREA from the kernel (TRUE, or FALSE with the last
 /// error); SPI_GETKEYBOARDCUES [`keyboard_cues`] and SPI_GETDRAGFULLWINDOWS
-/// [`drag_full_windows`] into pvParam's BOOL (TRUE); another action to the stub routine.
+/// [`drag_full_windows`] into pvParam's BOOL, the hover's parameters ([`hover_parameter`]) into
+/// its UINT (TRUE); another action to the stub routine.
 ///
 /// # Safety
 ///
-/// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES and
-/// SPI_GETDRAGFULLWINDOWS, the caller's BOOL or null.
+/// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES,
+/// SPI_GETDRAGFULLWINDOWS and the hover's, the caller's BOOL or UINT, or null.
 unsafe fn parameters(
     entry: &rtl::stub::Entry,
     action: u32,
@@ -175,14 +208,15 @@ unsafe fn parameters(
     param: usize,
     win_ini: u32,
 ) -> u32 {
-    let flag = match action {
-        SPI_GETKEYBOARDCUES => Some(keyboard_cues()),
-        SPI_GETDRAGFULLWINDOWS => Some(drag_full_windows()),
-        _ => None,
+    let value = match action {
+        SPI_GETKEYBOARDCUES => Some(keyboard_cues() as u32),
+        SPI_GETDRAGFULLWINDOWS => Some(drag_full_windows() as u32),
+        _ => hover_parameter(action),
     };
-    if let (Some(flag), true) = (flag, param != 0) {
-        // SAFETY: SPI_GETKEYBOARDCUES's and SPI_GETDRAGFULLWINDOWS's pvParam: the caller's BOOL.
-        unsafe { crate::Out::new(param as *mut u32) }.set(flag as u32);
+    if let (Some(value), true) = (value, param != 0) {
+        // SAFETY: SPI_GETKEYBOARDCUES's, SPI_GETDRAGFULLWINDOWS's and the hover's pvParam: the
+        // caller's BOOL or UINT.
+        unsafe { crate::Out::new(param as *mut u32) }.set(value);
         return 1;
     }
     if action != SPI_GETWORKAREA {

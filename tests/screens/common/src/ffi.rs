@@ -135,6 +135,8 @@ unsafe extern "system" {
     pub fn SendMessageW(window: usize, message: u32, wparam: usize, lparam: isize) -> isize;
 
     pub fn RegisterClassExA(class: *const WndClassExA) -> u16;
+    /// LoadCursorW with no module: `name` is an IDC_ id, never read as memory.
+    pub safe fn LoadCursorW(instance: usize, name: usize) -> usize;
     pub fn CreateWindowExA(
         ex_style: u32,
         class: *const u8,

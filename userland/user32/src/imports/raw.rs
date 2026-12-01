@@ -4,9 +4,18 @@
 use rtl::accel::Accel;
 use rtl::display::DevModeW;
 use rtl::gdi::{LogFontW, Rect, Size, TextMetricW};
-use rtl::icon::CursorData;
+use rtl::icon::{CursorBits, CursorData};
 use rtl::scroll::ScrollInfo;
-use rtl::user::{GuiThreadInfo, Msg, Point, Receipt, SendTimeout};
+use rtl::user::{
+    CursorInfo,
+    GuiThreadInfo,
+    MouseMovePoint,
+    Msg,
+    Point,
+    Receipt,
+    SendTimeout,
+    TrackMouseEvent,
+};
 use rtl::window::{WindowPlacement, WindowPos};
 
 use crate::class::WndClassExW;
@@ -492,7 +501,11 @@ unsafe extern "system" {
         cursor: *mut u32,
     ) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserSetCursorIconData"]
-    pub fn NtUserSetCursorIconData(cursor: usize, data: *const CursorData) -> u32;
+    pub fn NtUserSetCursorIconData(
+        cursor: usize,
+        data: *const CursorData,
+        bits: *const CursorBits,
+    ) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserGetIconInfo"]
     pub fn NtUserGetIconInfo(cursor: usize, data: *mut CursorData) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserDestroyCursor"]
@@ -576,6 +589,23 @@ unsafe extern "system" {
     pub fn NtUserSetCapture(window: usize, previous: *mut u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserSetCursor"]
     pub fn NtUserSetCursor(cursor: usize, previous: *mut u32) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserClipCursor"]
+    pub fn NtUserClipCursor(rect: *const Rect) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserGetClipCursor"]
+    pub fn NtUserGetClipCursor(rect: *mut Rect) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserGetCursorInfo"]
+    pub fn NtUserGetCursorInfo(info: *mut CursorInfo) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserTrackMouseEvent"]
+    pub fn NtUserTrackMouseEvent(tme: *mut TrackMouseEvent) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserGetMouseMovePointsEx"]
+    pub fn NtUserGetMouseMovePointsEx(
+        size: u32,
+        point: *const MouseMovePoint,
+        points: *mut MouseMovePoint,
+        count: u32,
+        resolution: u32,
+        written: *mut u32,
+    ) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserGetForegroundWindow"]
     pub fn NtUserGetForegroundWindow(window: *mut u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserGetThreadState"]

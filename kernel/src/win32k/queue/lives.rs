@@ -8,6 +8,7 @@ use crate::win32k::window::{ThreadKey, Windows};
 /// queue, at its first service, or a fresh one when the record served another thread before (that
 /// thread's queue ends, see [`detach`]).
 pub fn attach(windows: &mut Windows, thread: ThreadId, key: ThreadKey, client_id: u32) {
+    let wait = windows.input.cursor.wait;
     let queues = &mut windows.queues;
     let index = thread.0;
     let queue = &queues.queues[index as usize];
@@ -24,6 +25,7 @@ pub fn attach(windows: &mut Windows, thread: ThreadId, key: ThreadKey, client_id
         key: Some(key),
         client_id,
         cursor_level: cursor_level_start(),
+        cursor: wait,
         ..Queue::EMPTY
     };
 }

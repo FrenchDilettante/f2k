@@ -291,6 +291,9 @@ pub(super) struct Queue {
     /// ShowCursor's display count ([`show_cursor`](super::show_cursor)), from
     /// [`cursor_level_start`](super::cursor_level_start) as the queue is made.
     pub(super) cursor_level: i32,
+    /// SetCursor's cursor (a cursor's handle, 0 for none), from the hourglass as the queue is made
+    /// ([`set_queue_cursor`](super::set_queue_cursor)).
+    pub(super) cursor: u32,
 }
 
 // SAFETY: writes a whole record.
@@ -319,6 +322,7 @@ impl Queue {
         message_pos: Point { x: 0, y: 0 },
         click: None,
         cursor_level: -1,
+        cursor: 0,
     };
 }
 

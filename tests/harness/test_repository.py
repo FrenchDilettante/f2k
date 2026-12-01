@@ -73,7 +73,7 @@ REQUIRE_SOURCE_STAMPS = False
 DECLARATION_KEYS = {"description", "kind", "gate", "timeout", "masks", "retake", "pending", "unstable", "skip",
                     "pins",
                     "keys", "system_programs", "boot_under", "data_files", "system_fonts", "storage",
-                    "memory", "section_memory", "separate", "needs"}
+                    "memory", "section_memory", "separate", "needs", "mouse"}
 # A script fixture's declaration: one block, so no per-section fields: its masks a list, its pending
 # a string (the block's reason).
 SCRIPT_DECLARATION_KEYS = {"description", "kind", "gate", "timeout", "masks", "retake", "pending", "storage",

@@ -159,17 +159,18 @@ impl WindowManager {
         if !self.classes.cursors.make_stock(&mut self.windows.handles) {
             return Err(Failure::OutOfMemory);
         }
-        // The cursor is the arrow from the boot on, as Windows 2000 shows it before any program
-        // sets one.
+        // The cursor over the desktop is the arrow from the boot on, as Windows 2000 shows it
+        // before any program sets one; every queue starts with the hourglass.
         if self.windows.input.cursor.shape == 0 {
-            let arrow = u32::from(rtl::icon::STOCK_CURSORS[0]);
-            let size = rtl::icon::ICON_SIZE;
-            let kind = u32::from(rtl::icon::RT_CURSOR);
-            self.windows.input.cursor.shape = self
-                .classes
-                .cursors
-                .find_existing(0, 0, arrow, size, size, kind)
-                .unwrap_or(0);
+            let stock = |id: u16| {
+                let (size, kind) = (rtl::icon::ICON_SIZE, u32::from(rtl::icon::RT_CURSOR));
+                let cursors = &self.classes.cursors;
+                cursors.find_existing(0, 0, u32::from(id), size, size, kind)
+            };
+            let (arrow, wait) = (stock(rtl::icon::IDC_ARROW), stock(rtl::icon::IDC_WAIT));
+            let cursor = &mut self.windows.input.cursor;
+            cursor.shape = arrow.unwrap_or(0);
+            cursor.wait = wait.unwrap_or(0);
         }
         Ok(())
     }

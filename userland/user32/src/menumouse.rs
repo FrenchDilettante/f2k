@@ -55,9 +55,6 @@ pub const SC_MOUSEMENU: u32 = 0xF090;
 /// The menu show timer's id, set on a popup's window (Windows 2000's IDSYS_MNSHOW stands for it).
 pub(crate) const MENU_TIMER: u32 = 0xFFFE;
 
-/// GetDoubleClickTime's default, in milliseconds: how soon a second press doubles the first.
-pub const DOUBLE_CLICK_TIME: u32 = 500;
-
 /// SPI_GETMENUSHOWDELAY: how long the mouse rests on an item before its popup opens, in
 /// milliseconds; Windows 2000's default, which F2K keeps no setting for.
 pub const MENU_SHOW_DELAY: u32 = 400;
@@ -162,7 +159,7 @@ impl Tracker {
         if !icon.contains(msg.pt.x, msg.pt.y) {
             return false;
         }
-        self.end = if msg.time.wrapping_sub(pressed) < DOUBLE_CLICK_TIME {
+        self.end = if msg.time.wrapping_sub(pressed) < crate::mouse::get_double_click_time() {
             End::Command(rtl::user::SC_CLOSE)
         } else {
             End::Cancelled

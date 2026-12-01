@@ -585,3 +585,7 @@ fn the_mouse_metrics_follow_the_class() {
     );
     assert_eq!(system_metric(0, None), None);
 }
+
+/// The cursor APIs' tests: the queues' cursors, the clip, the swap, the double-click time,
+/// TrackMouseEvent and the kept moves.
+mod cursor;

@@ -57,6 +57,7 @@ pub use canvas::{
 };
 
 mod caret;
+mod cursor;
 mod input;
 mod menus;
 mod messages;
@@ -67,6 +68,7 @@ mod windows;
 mod wm;
 
 pub use caret::*;
+pub use cursor::*;
 pub use input::*;
 pub use menus::*;
 pub use messages::*;

@@ -45,24 +45,24 @@
 //! client message, its lParam the point in the window's client coordinates, wParam the MK_ flags;
 //! any other code the non-client message (WM_NCMOUSEMOVE...), wParam the code, lParam the screen
 //! point. A button's press becomes its double-click when the same button was pressed on the same
-//! window within the double-click time (500 ms) and rectangle (SM_CXDOUBLECLK by SM_CYDOUBLECLK,
-//! 4 by 4, about the first press), the window's class having CS_DBLCLKS or the press being
-//! non-client ([`Click`]). The read filters the converted message. A message read out, without the
-//! capture ([`after_read`]): a press on a window whose top-level window is not the active one sends
-//! WM_MOUSEACTIVATE first, its answer activating the window (MA_ACTIVATE, MA_ACTIVATEANDEAT) and
-//! eating the press (MA_ACTIVATEANDEAT, MA_NOACTIVATEANDEAT); then WM_SETCURSOR (the window, the
-//! code and the message); an HTERROR message is eaten after it.
+//! window within the double-click time (SetDoubleClickTime's, 500 ms at first, [`settings`]) and
+//! rectangle (SM_CXDOUBLECLK by SM_CYDOUBLECLK, 4 by 4, about the first press), the window's class
+//! having CS_DBLCLKS or the press being non-client ([`Click`]). The read filters the converted
+//! message. A message read out, without the capture ([`after_read`]): a press on a window whose
+//! top-level window is not the active one sends WM_MOUSEACTIVATE first, its answer activating the
+//! window (MA_ACTIVATE, MA_ACTIVATEANDEAT) and eating the press (MA_ACTIVATEANDEAT,
+//! MA_NOACTIVATEANDEAT); then WM_SETCURSOR (the window, the code and the message); an HTERROR
+//! message is eaten after it.
 //!
 //! The capture ([`super::focus`]'s SetCapture and ReleaseCapture) is each thread's, as Windows
-//! 2000's is each queue's. SetCursor keeps the shape ([`Cursor::shape`]), which
-//! [`super::pointer`] draws.
+//! 2000's is each queue's. SetCursor's cursor is each queue's too, every queue's first the
+//! hourglass ([`set_cursor`]): the pointer ([`super::pointer`]) draws the cursor of the queue the
+//! cursor is over ([`shown`]), the arrow over the bare desktop ([`Cursor::shape`]).
 //!
-//! The services, user32's calls (F2K's argument lists, see [`crate::win32k`]; Windows 2000's
-//! numbers): NtUserSendInput's mouse events ([`super::input`]'s service); NtUserSetCursor
-//! (0x11EC)(handle Cursor, ptr<u32> Previous): the shape set, the one it replaces through the
-//! pointer; GetCursorPos and GetCapture are NtUserGetThreadState's routines, SetCapture and
-//! ReleaseCapture [`super::focus`]'s, SetCursorPos NtUserCallTwoParam's ([`super::caret`]'s
-//! service).
+//! The mouse's settings and the cursor's clip ([`settings`]: the double-click time, the buttons'
+//! swap, ClipCursor), TrackMouseEvent's tracking ([`track`]) and the moves GetMouseMovePointsEx
+//! answers ([`history`]) are the system's, beside the cursor. The services, user32's calls, are
+//! [`services`]'.
 
 use rtl::gdi::Rect;
 use rtl::nonclient::{HTCLIENT, HTERROR, HTTRANSPARENT};
@@ -119,8 +119,10 @@ use super::input::KeyState;
 use super::window::{Hwnd, Message, Payload, Session, WindowId, Windows};
 use crate::sched::thread::ThreadId;
 
-/// GetDoubleClickTime's default: how soon a second press must follow the first, in milliseconds.
-pub const DOUBLE_CLICK_TIME: u32 = 500;
+pub mod history;
+pub mod services;
+pub mod settings;
+pub mod track;
 
 /// SM_CXDOUBLECLK and SM_CYDOUBLECLK's defaults: the rectangle about the first press the second
 /// must fall in.
@@ -151,8 +153,9 @@ pub fn system_metric(
 
 // --- The cursor ----------------------------------------------------------------------------------
 
-/// The cursor: where it is, where the input path last left it, and its shape. The window
-/// manager's, in the system's input state ([`super::input::RawInput`]).
+/// The cursor: where it is, where the input path last left it, the cursor over the bare desktop
+/// and every queue's first, the mouse's settings, what TrackMouseEvent tracks and the moves kept.
+/// The window manager's, in the system's input state ([`super::input::RawInput`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cursor {
     /// Where the cursor is, in screen coordinates (GetCursorPos); none until it is first placed:
@@ -161,8 +164,13 @@ pub struct Cursor {
     /// Where the last mouse event left it (Windows 2000's ptCursorLast, the origin at first):
     /// an event that finds the cursor elsewhere posts a WM_MOUSEMOVE. SetCursorPos leaves it.
     last: Point,
-    /// The cursor's shape, as SetCursor set it (a cursor's handle, 0 for none).
+    /// The cursor over the bare desktop, the desktop thread's (a cursor's handle): the arrow.
     pub shape: u32,
+    /// Every queue's first cursor: the hourglass's handle.
+    pub wait: u32,
+    pub settings: settings::Settings,
+    pub track: track::Track,
+    pub history: history::History,
 }
 
 impl Cursor {
@@ -170,6 +178,10 @@ impl Cursor {
         at: None,
         last: Point { x: 0, y: 0 },
         shape: 0,
+        wait: 0,
+        settings: settings::Settings::DEFAULT,
+        track: track::Track::NONE,
+        history: history::History::EMPTY,
     };
 }
 
@@ -251,27 +263,32 @@ const BUTTONS: [(u32, u32, u32, u32); 3] = [
     ),
 ];
 
-/// A mouse event (SendInput's MOUSEINPUT) on the screen `screen`, stamped `time`: the cursor
-/// moved, a WM_MOUSEMOVE posted when the input path last left it elsewhere, the buttons' key
-/// states moved and their messages posted, a turn of the wheel posted (see the module's
-/// description).
+/// A mouse event (SendInput's MOUSEINPUT) on the screen `screen`, stamped `time`: its buttons
+/// exchanged while they are swapped, the cursor moved (kept in the clip, the move kept for
+/// GetMouseMovePointsEx, a tracked window left), a WM_MOUSEMOVE posted when the input path last
+/// left it elsewhere, the buttons' key states moved and their messages posted, a turn of the wheel
+/// posted (see the module's description).
 pub fn mouse_event(windows: &mut Windows, event: &MouseInput, screen: Rect, time: u32) {
+    let event = &windows.input.cursor.settings.swapped_event(event);
     let mut pt = position(windows, screen);
     if event.flags & MOUSEEVENTF_MOVE != 0 {
         pt = if event.flags & MOUSEEVENTF_ABSOLUTE != 0 {
             absolute(event.dx, event.dy, screen)
         } else {
-            clamp(
-                Point {
-                    x: pt.x.saturating_add(accelerated(event.dx)),
-                    y: pt.y.saturating_add(accelerated(event.dy)),
-                },
-                screen,
-            )
+            Point {
+                x: pt.x.saturating_add(accelerated(event.dx)),
+                y: pt.y.saturating_add(accelerated(event.dy)),
+            }
         };
     }
     let cursor = &mut windows.input.cursor;
+    let pt = cursor.settings.confine(pt, screen);
     cursor.at = Some(pt);
+    if event.flags & MOUSEEVENTF_MOVE != 0 {
+        cursor.history.keep(pt.x, pt.y, time, event.extra_info);
+    }
+    track::moved(windows, pt, time);
+    let cursor = &mut windows.input.cursor;
     if cursor.last != pt {
         cursor.last = pt;
         post_at(windows, WM_MOUSEMOVE, 0, pt, time);
@@ -312,11 +329,17 @@ fn post_wheel(windows: &mut Windows, delta: i16, pt: Point, time: u32) {
     super::queue::post_mouse(windows, thread, msg, 0);
 }
 
-/// SetCursorPos: the cursor to (`x`, `y`), kept on the screen `screen`, and a WM_MOUSEMOVE posted
-/// for its new place, stamped `time`. Where the input path last left the cursor stays as it was.
+/// SetCursorPos: the cursor to (`x`, `y`), kept in the clip on the screen `screen` (a tracked
+/// window left), and a WM_MOUSEMOVE posted for its new place, stamped `time`. Where the input path
+/// last left the cursor stays as it was.
 pub fn set_cursor_pos(windows: &mut Windows, x: i32, y: i32, screen: Rect, time: u32) {
-    let pt = clamp(Point { x, y }, screen);
+    let pt = windows
+        .input
+        .cursor
+        .settings
+        .confine(Point { x, y }, screen);
     windows.input.cursor.at = Some(pt);
+    track::moved(windows, pt, time);
     post_at(windows, WM_MOUSEMOVE, 0, pt, time);
 }
 
@@ -453,7 +476,10 @@ pub fn convert(
     let mut message = msg.message;
     if matches!(message, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN)
         && (prepared.hit != HTCLIENT || prepared.dblclks)
-        && click.is_some_and(|c| doubles(&c, message, prepared.hwnd, msg.time, msg.pt))
+        && click.is_some_and(|c| {
+            let time = windows.input.cursor.settings.double_click_time;
+            doubles(&c, message, prepared.hwnd, (msg.time, time), msg.pt)
+        })
     {
         message += WM_LBUTTONDBLCLK - WM_LBUTTONDOWN;
     }
@@ -478,12 +504,12 @@ pub fn convert(
 }
 
 /// Whether a press of `message` on `hwnd` at `time` and `pt` doubles the press `click`: the same
-/// button on the same window, within the double-click time and rectangle.
-fn doubles(click: &Click, message: u32, hwnd: Hwnd, time: u32, pt: Point) -> bool {
+/// button on the same window, within the double-click time `within` and rectangle.
+fn doubles(click: &Click, message: u32, hwnd: Hwnd, (time, within): (u32, u32), pt: Point) -> bool {
     let half = DOUBLE_CLICK_SIZE / 2;
     click.message == message
         && click.hwnd == hwnd
-        && time.wrapping_sub(click.time) < DOUBLE_CLICK_TIME
+        && time.wrapping_sub(click.time) < within
         && (click.pt.x - half..click.pt.x + half).contains(&pt.x)
         && (click.pt.y - half..click.pt.y + half).contains(&pt.y)
 }
@@ -640,40 +666,55 @@ pub fn top_level(windows: &Windows, window: WindowId) -> WindowId {
     top
 }
 
-// --- The services --------------------------------------------------------------------------------
+// --- The cursor's shape -------------------------------------------------------------------------
 
-#[cfg(target_arch = "x86")]
-mod services {
-    use crate::nt::call::{Handle, NtCall, NtResult, UserPtr};
-    use crate::status::*;
-    use crate::win32k::queue::with_manager;
-    use crate::win32k::winsta::gui_thread;
-
-    /// NtUserSetCursor(Cursor, Previous): the cursor's shape set to the cursor `cursor` names (0
-    /// for none), the pointer drawn with it as the session ends; the shape it replaces into
-    /// `previous`.
-    pub fn set_cursor(call: &mut NtCall, cursor: Handle, previous: UserPtr<u32>) -> NtResult {
-        gui_thread(call)?;
-        let had = with_manager(call.passive(), |m| {
-            core::mem::replace(&mut m.windows.input.cursor.shape, cursor.raw())
-        });
-        previous.write(had)?;
-        Ok(STATUS_SUCCESS)
-    }
+/// What the cursor shows at `at` (Windows 2000's gpqCursor's): the display count and the cursor
+/// (a handle) of the queue of the window the cursor is over ([`target`]); over the bare desktop,
+/// or a window whose thread has no queue, the desktop thread's: its count `desktop` and the arrow
+/// ([`Cursor::shape`]).
+pub fn shown(windows: &Windows, at: Point, desktop: i32) -> (i32, u32) {
+    target(windows, at)
+        .and_then(|over| super::queue::cursor_state(windows, windows.window_thread(over)))
+        .unwrap_or((desktop, windows.input.cursor.shape))
 }
 
-// The host builds have no processes and no user memory: the services answer nothing.
-#[cfg(not(target_arch = "x86"))]
-mod services {
-    use crate::nt::call::{Handle, NtCall, NtResult, UserPtr};
-    use crate::status::*;
-
-    pub fn set_cursor(_: &mut NtCall, _: Handle, _: UserPtr<u32>) -> NtResult {
-        Err(STATUS_NOT_IMPLEMENTED)
+/// SetCursor of `caller`: its queue's cursor set to `cursor` (0 for none), the cursor it replaces
+/// answered; ERROR_INVALID_CURSOR_HANDLE's status for a handle naming no cursor, the cursor left
+/// as it was (the cursor capture's destroyed cursor).
+pub fn set_cursor(
+    windows: &mut Windows,
+    classes: &class::Registry,
+    caller: ThreadId,
+    cursor: u32,
+) -> Result<u32, crate::status::NtStatus> {
+    if cursor != 0 && classes.cursors.validate(&windows.handles, cursor).is_none() {
+        return Err(super::icon::INVALID_CURSOR_HANDLE);
     }
+    Ok(super::queue::set_queue_cursor(windows, caller, cursor))
 }
 
-pub use services::set_cursor;
+/// GetCursor of `caller`: its queue's cursor (0 for none).
+pub fn get_cursor(windows: &Windows, caller: ThreadId) -> u32 {
+    super::queue::cursor_state(windows, caller).map_or(0, |(_, cursor)| cursor)
+}
+
+/// GetCursorInfo on `screen`: CURSOR_SHOWING while the queue the cursor is over shows it (its
+/// count 0 or more, [`shown`]; the desktop thread's count `desktop`), that queue's cursor and the
+/// cursor's place.
+pub fn cursor_info(windows: &Windows, screen: Rect, desktop: i32) -> rtl::user::CursorInfo {
+    let at = position(windows, screen);
+    let (level, cursor) = shown(windows, at, desktop);
+    rtl::user::CursorInfo {
+        cb_size: core::mem::size_of::<rtl::user::CursorInfo>() as u32,
+        flags: if level >= 0 {
+            rtl::user::CURSOR_SHOWING
+        } else {
+            0
+        },
+        cursor,
+        pt: at,
+    }
+}
 
 #[cfg(test)]
 mod tests;

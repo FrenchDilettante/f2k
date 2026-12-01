@@ -148,7 +148,7 @@ fn module_icon(module: usize, directory: &'static [u8]) -> Option<usize> {
         imports::dos_error,
     )? as usize;
     failed_with(
-        imports::set_cursor_icon_data(icon, &data),
+        imports::set_cursor_icon_data(icon, &data, None),
         imports::dos_error,
     )?;
     Some(icon)
@@ -172,7 +172,7 @@ fn copy(icon: usize) -> Option<usize> {
         imports::dos_error,
     )? as usize;
     failed_with(
-        imports::set_cursor_icon_data(copy, &data),
+        imports::set_cursor_icon_data(copy, &data, None),
         imports::dos_error,
     )?;
     Some(copy)

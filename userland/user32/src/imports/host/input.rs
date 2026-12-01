@@ -27,8 +27,11 @@ std::thread_local! {
     pub static KEYS: RefCell<[u8; 256]> = const { RefCell::new([0; 256]) };
     pub static INPUTS: RefCell<Vec<Input>> = const { RefCell::new(Vec::new()) };
     pub static CHARACTERS: RefCell<Vec<Msg>> = const { RefCell::new(Vec::new()) };
-    /// The cursor records NtUserSetCursorIconData filled in, by handle (index + 1, tagged).
+    /// The cursor records NtUserSetCursorIconData filled in, by handle (index + 1, tagged), and
+    /// the images it was given, by handle.
     pub static CURSORS: RefCell<Vec<rtl::icon::CursorData>> = const { RefCell::new(Vec::new()) };
+    pub static CURSOR_BITS: RefCell<Vec<(usize, rtl::icon::CursorBits)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 fn table_index(table: usize) -> Result<usize, u32> {
@@ -244,10 +247,16 @@ pub unsafe extern "system" fn NtUserDestroyCursor(cursor: usize) -> u32 {
 pub unsafe extern "system" fn NtUserSetCursorIconData(
     cursor: usize,
     data: *const rtl::icon::CursorData,
+    bits: *const rtl::icon::CursorBits,
 ) -> u32 {
     SERVICES.with(|services| services.set(services.get() + 1));
     // SAFETY: the caller's structure.
     let data = unsafe { data.read() };
+    if !bits.is_null() {
+        // SAFETY: the caller's structure.
+        let image = unsafe { bits.read() };
+        CURSOR_BITS.with(|kept| kept.borrow_mut().push((cursor, image)));
+    }
     CURSORS.with(|cursors| {
         let mut cursors = cursors.borrow_mut();
         match cursors.get_mut((cursor & 0xFFFF).wrapping_sub(1)) {

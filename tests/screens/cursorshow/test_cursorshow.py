@@ -13,6 +13,8 @@ to target/qemu/screens/cursorshow/:
   the arrow is drawn over the rectangle (`filled.png`);
 - the cursor moved away: the rectangle shows whole where the arrow was, the save-under having
   taken the rectangle's pixels (`moved.png`);
+- a cursor of the program's own (CreateCursor) set there: its own AND and XOR bits drawn about its
+  hotspot, a white-edged black square inverting the screen at its centre (`own.png`);
 - ShowCursor(FALSE): the screen is the moved one without the arrow, and the pattern but for the
   rectangle (`hidden.ppm`, checked against the others, not kept).
 The screens only checked (the shapes' and the hidden one) are dumped as PPM, which reads back in
@@ -47,9 +49,10 @@ SHAPE_LINES = [f"cursorshow: {name} true" for name in CURSORS]
 STEPS = ([("cursorshow: ready", "pattern.png")]
          + [(line, f"shape-{index:02}.ppm") for index, line in enumerate(SHAPE_LINES)]
          + [("cursorshow: filled", "filled.png"), ("cursorshow: moved", "moved.png"),
-            ("cursorshow: hidden -1", "hidden.ppm")])
+            ("cursorshow: own true", "own.png"), ("cursorshow: hidden -1", "hidden.ppm")])
 EXPECTED = (["cursorshow: ready", "ShowCursor(TRUE) = 0"] + SHAPE_LINES
-            + ["cursorshow: filled", "cursorshow: moved", "cursorshow: hidden -1"])
+            + ["cursorshow: filled", "cursorshow: moved", "cursorshow: own true",
+               "cursorshow: hidden -1"])
 # src/lib.rs's places: the spot (the hotspot's place for every shape), the place it moves away
 # to, the rectangle drawn under the arrow, its color (COLORREF 0x0080FF as RGB).
 SPOT = (300, 200)
@@ -61,7 +64,12 @@ WHITE = b"\xff\xff\xff"
 # The tile about the spot each shape's dump gives the sheet, and the sheet's layout.
 TILE = 64
 COLUMNS = 5
-KEPT = ["pattern.png", "shapes.png", "filled.png", "moved.png"]
+KEPT = ["pattern.png", "shapes.png", "filled.png", "moved.png", "own.png"]
+# The own cursor's square about its hotspot (src/lib.rs's own_pixel): its edge's top-left pixel,
+# a pixel inside it, and how far the square reaches from the hotspot.
+OWN_EDGE = (AWAY[0] - 8, AWAY[1] - 8)
+OWN_INSIDE = (AWAY[0] - 5, AWAY[1] - 5)
+OWN_REACH = 16
 
 
 class ShotAndKey:
@@ -182,6 +190,14 @@ def test_the_cursors_on_the_screen(builder, log_path, boot_timeout):
     assert all(moved.pixel(x, y) == ORANGE for y in range(top, bottom) for x in range(left, right)), \
         "the rectangle whole where the arrow was"
     assert moved.pixel(*AWAY) == BLACK, "the arrow's tip at its new place"
+
+    own = f2kboot.read_png(SCREENS / "own.png")
+    assert own.pixel(*OWN_EDGE) == WHITE, "the own cursor's edge"
+    assert own.pixel(*OWN_INSIDE) == BLACK, "the own cursor's inside"
+    assert own.pixel(*AWAY) == bytes(255 - c for c in pattern.pixel(*AWAY)), \
+        "the screen inverted at the own cursor's hotspot"
+    assert inside(differing(moved, own), AWAY[0] - OWN_REACH, AWAY[1] - OWN_REACH,
+                  AWAY[0] + 32, AWAY[1] + 32), "the own cursor drawn about the spot only"
 
     hidden = read_ppm(SCREENS / "hidden.ppm")
     assert inside(differing(moved, hidden), AWAY[0], AWAY[1], AWAY[0] + 32, AWAY[1] + 32), \

@@ -52,7 +52,8 @@ use crate::{
 /// and WM_SYSCOMMAND ([`system_command`]); the non-client mouse ([`ncmouse`]: WM_NCLBUTTONDOWN's
 /// system commands and caption buttons, WM_NCLBUTTONDBLCLK's, WM_NCRBUTTONDOWN's WM_CONTEXTMENU);
 /// WM_CANCELMODE the window's menu loop ended ([`menuloop::cancel_mode`]) and its capture released;
-/// WM_SETCURSOR the cursor set, WM_MOUSEACTIVATE MA_ACTIVATE ([`mouse`]); WM_SETREDRAW the window's
+/// WM_SETCURSOR the cursor set, WM_MOUSEACTIVATE MA_ACTIVATE, WM_MOUSEWHEEL a child's handed to its
+/// parent ([`mouse`]); WM_SETREDRAW the window's
 /// WS_VISIBLE set or cleared, 0; WM_CONTEXTMENU a child's handed to its parent, a top-level
 /// window's system menu opened on its caption, 0; WM_SETICON the
 /// window's big or small icon kept, the one it replaces answered, and WM_GETICON's answer it
@@ -162,6 +163,7 @@ pub fn default_procedure(window: usize, message: u32, wparam: u32, lparam: i32, 
         }
         WM_SETCURSOR => mouse::set_cursor_default(window, wparam, lparam),
         WM_MOUSEACTIVATE => mouse::mouse_activate_default(window, wparam, lparam),
+        WM_MOUSEWHEEL => mouse::mouse_wheel_default(window, wparam, lparam),
         WM_ACTIVATE => {
             if wparam & 0xFFFF != WA_INACTIVE && wparam >> 16 == 0 {
                 focus::activate_focus(window);

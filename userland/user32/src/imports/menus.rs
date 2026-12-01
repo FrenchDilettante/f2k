@@ -1,7 +1,7 @@
 //! win32k's menu, accelerator, cursor and icon services.
 
 use rtl::accel::Accel;
-use rtl::icon::CursorData;
+use rtl::icon::{CursorBits, CursorData};
 use rtl::menu::{MenuItemAnswer, MenuItemInfoW};
 use rtl::pod::Pod;
 use rtl::status::{checked, written, NtStatus};
@@ -186,10 +186,16 @@ pub fn find_existing_cursor_icon(
     .map(|cursor: u32| cursor as usize)
 }
 
-/// NtUserSetCursorIconData: the empty record `cursor` filled in from `data`.
-pub fn set_cursor_icon_data(cursor: usize, data: &CursorData) -> Result<(), NtStatus> {
-    // SAFETY: the kernel reads the local structure.
-    checked(unsafe { raw::NtUserSetCursorIconData(cursor, data) })
+/// NtUserSetCursorIconData: the empty record `cursor` filled in from `data`, and a cursor's image
+/// from `bits` (none for an icon, or a cursor without one).
+pub fn set_cursor_icon_data(
+    cursor: usize,
+    data: &CursorData,
+    bits: Option<&CursorBits>,
+) -> Result<(), NtStatus> {
+    let bits = bits.map_or(core::ptr::null(), core::ptr::from_ref);
+    // SAFETY: the kernel reads the local structures.
+    checked(unsafe { raw::NtUserSetCursorIconData(cursor, data, bits) })
 }
 
 /// NtUserGetIconInfo: what the cursor or icon `cursor` holds.

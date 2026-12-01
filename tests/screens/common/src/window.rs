@@ -19,6 +19,9 @@ use exe::winuser::{
 use crate::ffi::{self, WindowProc};
 use crate::Wide;
 
+/// The arrow's IDC_ id.
+const IDC_ARROW: usize = 32512;
+
 /// A top-level window of a class of its own (WNDCLASSW: no class style, icon or cursor), its
 /// client area `client` wide and high, centred on the screen.
 pub struct TopLevel<'a> {
@@ -236,8 +239,10 @@ pub fn module() -> usize {
 }
 
 /// The ANSI class `name` (NUL-terminated) registered with RegisterClassExA: `procedure`, the
-/// background brush `background` (a COLOR_* + 1, or 0 for none), no class style, icon or cursor.
-/// The program's module, which its windows name; None when the class cannot be registered.
+/// background brush `background` (a COLOR_* + 1, or 0 for none), no class style or icon, the arrow
+/// for its cursor (as a program's class names one: over a window of a class with none, the
+/// pointer shows its thread's own cursor, the hourglass until the thread sets another). The
+/// program's module, which its windows name; None when the class cannot be registered.
 pub fn register_class_a(
     name: &'static [u8],
     procedure: WindowProc,
@@ -253,7 +258,7 @@ pub fn register_class_a(
         window_extra: 0,
         instance,
         icon: 0,
-        cursor: 0,
+        cursor: ffi::LoadCursorW(0, IDC_ARROW),
         background,
         menu_name: core::ptr::null(),
         class_name: name.as_ptr(),

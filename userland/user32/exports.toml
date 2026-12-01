@@ -547,7 +547,7 @@ args = ["handle hInstance", "ptr lpCursorName"]
 impl = { native = "LoadCursorA" }
 ordinal = 415
 fails = "NULL"
-note = "the stock cursors alone, the system's records; a module's cursor is a stub"
+note = "a stock cursor by name is a stub"
 
 [[export]]
 name = "LoadCursorW"
@@ -1286,7 +1286,7 @@ internal = true
 [[export]]
 name = "NtUserSetCursorIconData"
 group = "resources"
-args = ["handle Cursor", "ptr Data"]
+args = ["handle Cursor", "ptr Data", "ptr Bits"]
 impl = { syscall = "crate::win32k::icon::set_cursor_icon_data" }
 internal = true
 
@@ -1457,7 +1457,7 @@ args = ["handle hinst", "ptr lpszName", "u32 uType", "i32 cxDesired", "i32 cyDes
 impl = { native = "LoadImageA" }
 ordinal = 421
 fails = "NULL"
-note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK; icons, cursors and files are stubs"
+note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK, IMAGE_CURSOR from the module's resources or a stock one; icons and files are stubs"
 
 [[export]]
 name = "LoadImageW"
@@ -1466,7 +1466,7 @@ args = ["handle hinst", "ptr lpszName", "u32 uType", "i32 cxDesired", "i32 cyDes
 impl = { native = "LoadImageW" }
 ordinal = 422
 fails = "NULL"
-note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK; icons, cursors and files are stubs"
+note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK, IMAGE_CURSOR from the module's resources or a stock one; icons and files are stubs"
 
 [[export]]
 name = "LoadBitmapA"
@@ -2224,7 +2224,7 @@ args = ["handle hCursor"]
 impl = { native = "SetCursor" }
 ordinal = 555
 fails = "NULL"
-note = "the shape is kept, GetCursor's to answer: nothing draws the cursor yet"
+note = "each queue keeps its own, the hourglass at first; the pointer draws the one of the queue the cursor is over"
 
 [[export]]
 name = "GetCursor"
@@ -2245,7 +2245,42 @@ internal = true
 name = "NtUserSetCursor"
 group = "input"
 args = ["handle Cursor", "ptr<u32> Previous"]
-impl = { syscall = "crate::win32k::mouse::set_cursor" }
+impl = { syscall = "crate::win32k::mouse::services::set_cursor" }
+internal = true
+
+[[export]]
+name = "NtUserClipCursor"
+group = "input"
+args = ["ptr Rect"]
+impl = { syscall = "crate::win32k::mouse::services::clip_cursor" }
+internal = true
+
+[[export]]
+name = "NtUserGetClipCursor"
+group = "input"
+args = ["ptr Rect"]
+impl = { syscall = "crate::win32k::mouse::services::get_clip_cursor" }
+internal = true
+
+[[export]]
+name = "NtUserGetCursorInfo"
+group = "input"
+args = ["ptr Info"]
+impl = { syscall = "crate::win32k::mouse::services::get_cursor_info" }
+internal = true
+
+[[export]]
+name = "NtUserTrackMouseEvent"
+group = "input"
+args = ["ptr Tme"]
+impl = { syscall = "crate::win32k::mouse::services::track_mouse_event" }
+internal = true
+
+[[export]]
+name = "NtUserGetMouseMovePointsEx"
+group = "input"
+args = ["u32 Size", "ptr Point", "ptr Points", "u32 Count", "u32 Resolution", "ptr<u32> Written"]
+impl = { syscall = "crate::win32k::mouse::services::get_mouse_move_points" }
 internal = true
 
 # --- dialog boxes and message boxes ---------------------------------------------------------------
@@ -4024,9 +4059,10 @@ ordinal = 59
 name = "ClipCursor"
 group = "input"
 args = ["ptr lpRect"]
-impl = { stub = "not yet implemented" }
+impl = { native = "ClipCursor" }
 ordinal = 61
 fails = "FALSE"
+note = "cut to the screen; every cursor move stays in it; an inverted rectangle is ERROR_ACCESS_DENIED, as the cursor capture shows"
 
 [[export]]
 name = "CloseDesktop"
@@ -4051,9 +4087,10 @@ args = [
     "handle hInst", "i32 xHotSpot", "i32 yHotSpot", "i32 nWidth", "i32 nHeight", "ptr pvANDPlane",
     "ptr pvXORPlane",
 ]
-impl = { stub = "not yet implemented" }
+impl = { native = "CreateCursor" }
 ordinal = 75
 fails = "NULL"
+note = "up to 32 by 32, monochrome; the pointer draws its bits"
 
 [[export]]
 name = "CreateDesktopA"
@@ -4259,9 +4296,10 @@ ordinal = 139
 name = "DestroyCursor"
 group = "resources"
 args = ["handle hCursor"]
-impl = { stub = "not yet implemented" }
+impl = { native = "DestroyCursor" }
 ordinal = 142
 fails = "FALSE"
+note = "a shared cursor stays"
 
 [[export]]
 name = "DeviceEventWorker"
@@ -4341,7 +4379,11 @@ note = "the selected entry as a path: [dir] as dir\\, [-x-] as x:, a file withou
 
 [[export]]
 name = "DragDetect"
+group = "input"
+args = ["handle hwnd", "i32 ptX", "i32 ptY"]
+impl = { native = "DragDetect" }
 ordinal = 162
+fails = "FALSE"
 
 [[export]]
 name = "DragObject"
@@ -4548,9 +4590,10 @@ ordinal = 243
 name = "GetClipCursor"
 group = "input"
 args = ["ptr lpRect"]
-impl = { stub = "not yet implemented" }
+impl = { native = "GetClipCursor" }
 ordinal = 245
 fails = "FALSE"
+note = "the screen when nothing clips the cursor; FALSE for a null RECT"
 
 [[export]]
 name = "GetClipboardSequenceNumber"
@@ -4575,13 +4618,17 @@ ordinal = 254
 
 [[export]]
 name = "GetCursorInfo"
+group = "input"
+args = ["ptr pci"]
+impl = { native = "GetCursorInfo" }
 ordinal = 255
+fails = "FALSE"
 
 [[export]]
 name = "GetDoubleClickTime"
 group = "input"
 args = []
-impl = { stub = "not yet implemented" }
+impl = { native = "GetDoubleClickTime" }
 ordinal = 266
 fails = "0"
 
@@ -4672,7 +4719,11 @@ ordinal = 308
 
 [[export]]
 name = "GetMouseMovePointsEx"
+group = "input"
+args = ["u32 cbSize", "ptr lppt", "ptr lpptBuf", "i32 nBufPoints", "u32 resolution"]
+impl = { native = "GetMouseMovePointsEx" }
 ordinal = 309
+fails = "-1"
 
 [[export]]
 name = "GetPriorityClipboardFormat"
@@ -5192,9 +5243,10 @@ ordinal = 559
 name = "SetDoubleClickTime"
 group = "input"
 args = ["u32 uInterval"]
-impl = { stub = "not yet implemented" }
+impl = { native = "SetDoubleClickTime" }
 ordinal = 563
 fails = "FALSE"
+note = "0 is the default, 500; at most 5,000"
 
 [[export]]
 name = "SetInternalWindowPos"
@@ -5339,7 +5391,7 @@ args = ["bool bShow"]
 impl = { native = "ShowCursor" }
 ordinal = 620
 fails = "0"
-note = "the display count kept each thread's queue, from -1 (no mouse); nothing draws the cursor yet"
+note = "the display count kept each thread's queue, from 0 with a mouse and -1 without one"
 
 [[export]]
 name = "ShowOwnedPopups"
@@ -5357,9 +5409,10 @@ ordinal = 626
 name = "SwapMouseButton"
 group = "input"
 args = ["bool fSwap"]
-impl = { stub = "not yet implemented" }
+impl = { native = "SwapMouseButton" }
 ordinal = 628
 fails = "FALSE"
+note = "swaps SendInput's and the mouse's buttons alike"
 
 [[export]]
 name = "SwitchDesktop"
@@ -5417,7 +5470,12 @@ ordinal = 640
 
 [[export]]
 name = "TrackMouseEvent"
+group = "input"
+args = ["ptr lpEventTrack"]
+impl = { native = "TrackMouseEvent" }
 ordinal = 641
+fails = "FALSE"
+note = "WM_NCMOUSEHOVER's wParam is HTNOWHERE"
 
 [[export]]
 name = "TranslateAccelerator"
@@ -5563,7 +5621,7 @@ ordinal = 690
 name = "mouse_event"
 group = "input"
 args = ["u32 dwFlags", "u32 dx", "u32 dy", "u32 dwData", "u32 dwExtraInfo"]
-impl = { stub = "not yet implemented" }
+impl = { native = "mouse_event" }
 ordinal = 691
 fails = "void"
 

@@ -11,13 +11,16 @@ use rtl::user::{
     MWMO_INPUTAVAILABLE,
     MWMO_WAITALL,
     ONE_PARAM_ENUM_CLIPBOARD_FORMATS,
+    ONE_PARAM_GET_DOUBLE_CLICK_TIME,
     ONE_PARAM_GET_QUEUE_STATUS,
     ONE_PARAM_GET_SYSTEM_METRICS,
     ONE_PARAM_IN_SEND_MESSAGE,
     ONE_PARAM_IS_HUNG_APP_WINDOW,
     ONE_PARAM_POST_QUIT_MESSAGE,
     ONE_PARAM_REPLY_MESSAGE,
+    ONE_PARAM_SET_DOUBLE_CLICK_TIME,
     ONE_PARAM_SHOW_CURSOR,
+    ONE_PARAM_SWAP_MOUSE_BUTTON,
     RECEIVED_MESSAGE,
     RECEIVED_NONE,
     SMTO_ABORTIFHUNG,
@@ -583,7 +586,10 @@ pub fn dispatch_message(call: &mut NtCall, msg: UserAddr, proc: UserPtr<u32>) ->
 /// sent the message being delivered), IsHungAppWindow, ShowCursor (the result the new display
 /// count), GetQueueStatus (the parameter the flags; the result [`queue_status`]'s),
 /// GetSystemMetrics' mouse metrics (the parameter the index, before the caller is made a GUI
-/// thread, which GetSystemMetrics never makes it: `crate::win32k::mouse::system_metric`);
+/// thread, which GetSystemMetrics never makes it: `crate::win32k::mouse::system_metric`, and
+/// SM_SWAPBUTTON from the mouse's settings), GetDoubleClickTime, SetDoubleClickTime (the result 1)
+/// and SwapMouseButton (the result whether the buttons were swapped before:
+/// `crate::win32k::mouse::settings`);
 /// STATUS_INVALID_PARAMETER for another routine.
 pub fn call_one_param(
     call: &mut NtCall,
@@ -592,9 +598,15 @@ pub fn call_one_param(
     result: UserPtr<u32>,
 ) -> NtResult {
     if routine == ONE_PARAM_GET_SYSTEM_METRICS {
-        let mouse = crate::input::mouclass::attributes();
-        let metric = crate::win32k::mouse::system_metric(param as i32, mouse)
-            .ok_or(STATUS_INVALID_PARAMETER)?;
+        let metric = match param as i32 {
+            rtl::display::SM_SWAPBUTTON => with_manager(call.passive(), |m| {
+                i32::from(m.windows.input.cursor.settings.swapped)
+            }),
+            index => {
+                let mouse = crate::input::mouclass::attributes();
+                crate::win32k::mouse::system_metric(index, mouse).ok_or(STATUS_INVALID_PARAMETER)?
+            }
+        };
         result.write(metric as u32)?;
         return Ok(STATUS_SUCCESS);
     }
@@ -616,6 +628,13 @@ pub fn call_one_param(
         }
         ONE_PARAM_SHOW_CURSOR => Ok(show_cursor(&mut m.windows, caller, param != 0) as u32),
         ONE_PARAM_GET_QUEUE_STATUS => Ok(queue_status(&mut m.windows, caller, now(), param)),
+        ONE_PARAM_SET_DOUBLE_CLICK_TIME => {
+            let settings = &mut m.windows.input.cursor.settings;
+            settings.set_double_click_time(param);
+            Ok(1)
+        }
+        ONE_PARAM_GET_DOUBLE_CLICK_TIME => Ok(m.windows.input.cursor.settings.double_click_time),
+        ONE_PARAM_SWAP_MOUSE_BUTTON => Ok(m.windows.input.cursor.settings.swap(param != 0) as u32),
         _ => Err(STATUS_INVALID_PARAMETER),
     })?;
     result.write(answer)?;

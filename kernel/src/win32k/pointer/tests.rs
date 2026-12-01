@@ -6,6 +6,7 @@ use rtl::icon::{RT_CURSOR, STOCK_CURSORS};
 use rtl::user::{WS_POPUP, WS_VISIBLE};
 
 use super::*;
+use crate::sched::thread::ThreadId;
 use crate::win32k::focus::set_foreground_window;
 use crate::win32k::queue::rig::{manager, thread, window_at};
 use crate::win32k::queue::{show_cursor, QueueSession};
@@ -69,9 +70,9 @@ fn changed(before: &Screen, screen: &Screen) -> Vec<(i32, i32)> {
         .collect()
 }
 
-fn look(shape: &'static Shape, x: i32, y: i32) -> Option<Look> {
+fn look(shape: &Shape, x: i32, y: i32) -> Option<Look> {
     Some(Look {
-        shape,
+        shape: *shape,
         at: Point { x, y },
     })
 }
@@ -248,13 +249,9 @@ fn a_move_during_a_drawing_waits_for_its_end() {
     assert_eq!(screen.at(12, 12), 0x22_2222);
 }
 
-/// The window manager's pointer: hidden while the queue under the cursor counts below 0 (every
-/// queue starts at -1, no mouse); once its program shows it, the cursor SetCursor set at the
-/// cursor's place, a stock one's own image; over the bare desktop, the desktop thread's count
-/// rules: hidden without a mouse, shown with one.
-#[test]
-fn the_window_manager_says_what_it_looks_like() {
-    const SCREEN: Rect = Rect::new(0, 0, 640, 480);
+/// A window manager with a visible popup at (100, 100), 200 by 150, of its own thread, the
+/// foreground window: the manager and the thread.
+fn foreground_popup() -> (&'static mut WindowManager, ThreadId) {
     let (m, atom) = manager();
     let t = thread(m, 1, 0x40);
     let window = window_at(m, atom, t, WS_POPUP | WS_VISIBLE, 0, 100, 100, 200, 150);
@@ -267,6 +264,17 @@ fn the_window_manager_says_what_it_looks_like() {
         t,
         id
     ));
+    (m, t)
+}
+
+/// The window manager's pointer: hidden while the queue under the cursor counts below 0 (every
+/// queue starts at -1, no mouse); once its program shows it, the cursor SetCursor set at the
+/// cursor's place, a stock one's own image; over the bare desktop, the desktop thread's count
+/// rules: hidden without a mouse, shown with one.
+#[test]
+fn the_window_manager_says_what_it_looks_like() {
+    const SCREEN: Rect = Rect::new(0, 0, 640, 480);
+    let (m, t) = foreground_popup();
     assert!(m.classes.cursors.make_stock(&mut m.windows.handles));
     let stock = |m: &WindowManager, id: u32| {
         let kind = u32::from(RT_CURSOR);
@@ -275,25 +283,28 @@ fn the_window_manager_says_what_it_looks_like() {
             .find_existing(0, 0, id, 32, 32, kind)
             .unwrap()
     };
-    m.windows.input.cursor.shape = stock(m, 32512);
+    let set = |m: &mut WindowManager, cursor: u32| {
+        crate::win32k::queue::set_queue_cursor(&mut m.windows, t, cursor);
+    };
+    set(m, stock(m, 32512));
     crate::win32k::mouse::set_cursor_pos(&mut m.windows, 150, 120, SCREEN, 0);
     assert_eq!(look_of(m, SCREEN), None, "the count starts at -1");
 
     assert_eq!(show_cursor(&mut m.windows, t, true), 0);
     assert_eq!(look_of(m, SCREEN), look(&shapes::ARROW, 150, 120));
-    m.windows.input.cursor.shape = stock(m, 32513);
+    set(m, stock(m, 32513));
     assert_eq!(look_of(m, SCREEN), look(&shapes::IBEAM, 150, 120));
-    m.windows.input.cursor.shape = 0;
+    set(m, 0);
     assert_eq!(look_of(m, SCREEN), None, "no cursor set");
 
-    m.windows.input.cursor.shape = stock(m, 32649);
+    set(m, stock(m, 32649));
     assert_eq!(look_of(m, SCREEN), look(&shapes::HAND, 150, 120));
     crate::win32k::mouse::set_cursor_pos(&mut m.windows, 500, 400, SCREEN, 0);
     assert_eq!(look_of(m, SCREEN), None, "over the desktop, no mouse");
     assert_eq!(
         look_with(m, SCREEN, 0),
-        look(&shapes::HAND, 500, 400),
-        "over the desktop, whose thread's count starts at 0 with a mouse"
+        look(&shapes::ARROW, 500, 400),
+        "over the desktop, whose thread's count starts at 0 with a mouse, its arrow"
     );
     assert_eq!(look_with(m, SCREEN, -1), None);
     crate::win32k::mouse::set_cursor_pos(&mut m.windows, 150, 120, SCREEN, 0);
@@ -303,4 +314,64 @@ fn the_window_manager_says_what_it_looks_like() {
         None,
         "over the program's window, its own count rules"
     );
+}
+
+/// A cursor of the program's own draws its own bits, its hotspot at the cursor's place; one with
+/// none draws as the arrow; a new queue's cursor is the hourglass.
+#[test]
+fn a_programs_cursor_draws_its_own_bits() {
+    const SCREEN: Rect = Rect::new(0, 0, 640, 480);
+    let (m, t) = foreground_popup();
+    crate::win32k::mouse::set_cursor_pos(&mut m.windows, 150, 120, SCREEN, 0);
+    assert_eq!(look_with(m, SCREEN, 0), None, "the count starts at -1");
+    assert_eq!(show_cursor(&mut m.windows, t, true), 0);
+    assert_eq!(
+        look_of(m, SCREEN),
+        look(&shapes::WAIT, 150, 120),
+        "a queue starts with the hourglass"
+    );
+    let owner = 0;
+    let handle = m
+        .classes
+        .cursors
+        .create_empty(&mut m.windows.handles, owner)
+        .unwrap();
+    let data = rtl::icon::CursorData {
+        width: 32,
+        height: 32,
+        hotspot_x: 3,
+        hotspot_y: 4,
+        ..rtl::icon::CursorData::default()
+    };
+    let mut bits = rtl::icon::CursorBits::CLEAR;
+    bits.and[0] = 0;
+    bits.xor[0] = 0xF0F0_F0F0;
+    let cursors = &mut m.classes.cursors;
+    cursors
+        .set_data(&m.windows.handles, owner, handle, &data, Some(&bits))
+        .unwrap();
+    crate::win32k::queue::set_queue_cursor(&mut m.windows, t, handle);
+    let own = Shape {
+        hotspot: (3, 4),
+        and: bits.and,
+        xor: bits.xor,
+    };
+    assert_eq!(look_of(m, SCREEN), look(&own, 150, 120));
+    let plain = m
+        .classes
+        .cursors
+        .create_empty(&mut m.windows.handles, owner)
+        .unwrap();
+    crate::win32k::queue::set_queue_cursor(&mut m.windows, t, plain);
+    assert_eq!(look_of(m, SCREEN), look(&shapes::ARROW, 150, 120));
+    let id = m
+        .classes
+        .cursors
+        .validate(&m.windows.handles, handle)
+        .unwrap();
+    m.classes
+        .cursors
+        .destroy_by(&mut m.windows.handles, owner, id);
+    crate::win32k::queue::set_queue_cursor(&mut m.windows, t, handle);
+    assert_eq!(look_of(m, SCREEN), None, "a destroyed cursor shows nothing");
 }

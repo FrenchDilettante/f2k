@@ -10,12 +10,14 @@
 //! What it looks like ([`Look`]) follows the window manager ([`follow`], at the end of each of its
 //! sessions, under its lock): none while the queue the cursor is over (the window under it, or the
 //! capture's: Windows 2000's gpqCursor) has a ShowCursor display count below 0, or no cursor is
-//! set; otherwise the cursor SetCursor set ([`super::mouse::Cursor::shape`]) at the cursor's place.
-//! Over the bare desktop (no window of a program's under it, or no program in the foreground yet)
-//! the queue is the desktop thread's, as on Windows 2000, whose count is never shown or hidden: it
-//! stays where every queue starts. A stock cursor draws its own image ([`shapes`]); a cursor of a
-//! program's own has no image yet (the records hold no bits), and draws as the arrow. The cursor
-//! is the arrow from the boot on, at the screen's centre.
+//! set; otherwise the cursor that queue's thread set (SetCursor's, [`super::mouse::shown`]) at the
+//! cursor's place. Over the bare desktop (no window of a program's under it, or no program in the
+//! foreground yet) the queue is the desktop thread's, as on Windows 2000, whose count is never
+//! shown or hidden: it stays where every queue starts, and whose cursor is the arrow
+//! ([`super::mouse::Cursor::shape`]). A stock cursor draws its own image ([`shapes`]); a cursor of
+//! a program's own (CreateCursor's, a module's) its own bits ([`super::icon::CursorTable::image`]),
+//! or the arrow when it was given none. The cursor is the arrow from the boot on, at the screen's
+//! centre.
 //!
 //! Every queue's count starts at 0 when the system has a mouse and at -1 without one, as Windows
 //! 2000's CreateQueue starts it (queue::cursor_level_start): with a mouse the pointer shows from
@@ -58,7 +60,7 @@ pub const SIZE: usize = 32;
 
 /// A cursor's image: its AND and XOR masks, a row each to a `u32` (bit 31 the leftmost pixel), and
 /// its hotspot, the pixel that sits at the cursor's place.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub hotspot: (i32, i32),
     pub and: [u32; SIZE],
@@ -66,6 +68,13 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// A transparent image.
+    pub const CLEAR: Shape = Shape {
+        hotspot: (0, 0),
+        and: [u32::MAX; SIZE],
+        xor: [0; SIZE],
+    };
+
     /// The image drawn by `rows` (see [`shapes`]: `.` transparent, `#` black, `o` white, `~`
     /// inverted), rows and columns past the drawing transparent. A row longer than 32 or another
     /// character fails the build.
@@ -107,16 +116,10 @@ impl Shape {
 }
 
 /// What the pointer shows: an image, its hotspot at `at` (screen coordinates).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
-    pub shape: &'static Shape,
+    pub shape: Shape,
     pub at: Point,
-}
-
-impl PartialEq for Look {
-    fn eq(&self, other: &Look) -> bool {
-        core::ptr::eq(self.shape, other.shape) && self.at == other.at
-    }
 }
 
 /// The pointer's state: what it should look like, where it is drawn and the pixels under it, and
@@ -378,22 +381,20 @@ pub fn look_of(m: &WindowManager, screen: Rect) -> Option<Look> {
 fn look_with(m: &WindowManager, screen: Rect, desktop: i32) -> Option<Look> {
     let windows = &m.windows;
     let at = super::mouse::position(windows, screen);
-    let level = super::mouse::target(windows, at)
-        .and_then(|over| super::queue::cursor_level(windows, windows.window_thread(over)))
-        .unwrap_or(desktop);
+    let (level, cursor) = super::mouse::shown(windows, at, desktop);
     if level < 0 {
         return None;
     }
     let cursors = &m.classes.cursors;
-    let id = cursors.validate(&windows.handles, windows.input.cursor.shape)?;
+    let id = cursors.validate(&windows.handles, cursor)?;
     let data = cursors.data(id);
     let stock = (data.module == 0 && data.shared != 0)
         .then(|| shapes::stock(data.resource))
         .flatten();
-    Some(Look {
-        shape: stock.unwrap_or(&shapes::ARROW),
-        at,
-    })
+    let shape = stock
+        .or_else(|| cursors.image(id))
+        .unwrap_or(&shapes::ARROW);
+    Some(Look { shape: *shape, at })
 }
 
 /// The pointer made to look as the window manager `m` says ([`look_of`]): the window manager's

@@ -220,6 +220,16 @@ pub unsafe extern "system" fn NtUserCallOneParam(
         ONE_PARAM_IS_HUNG_APP_WINDOW => wm.window(param as usize).map(|_| 0),
         // The host has no mouse: the mouse's metrics are 0.
         ONE_PARAM_GET_SYSTEM_METRICS if matches!(param, 19 | 43 | 75) => Ok(0),
+        ONE_PARAM_GET_SYSTEM_METRICS if param == 23 => Ok(wm.swapped as u32),
+        ONE_PARAM_SET_DOUBLE_CLICK_TIME => {
+            wm.double_click = param.min(5000);
+            Ok(1)
+        }
+        ONE_PARAM_GET_DOUBLE_CLICK_TIME => Ok(match wm.double_click {
+            0 => 500,
+            ms => ms,
+        }),
+        ONE_PARAM_SWAP_MOUSE_BUTTON => Ok(core::mem::replace(&mut wm.swapped, param != 0) as u32),
         _ => Err(STATUS_INVALID_PARAMETER),
     });
     match answer {

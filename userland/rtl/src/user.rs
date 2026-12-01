@@ -128,6 +128,10 @@ pub const WM_MBUTTONUP: u32 = 0x0208;
 pub const WM_MBUTTONDBLCLK: u32 = 0x0209;
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
 pub const WM_MOUSELAST: u32 = 0x020D;
+pub const WM_NCMOUSEHOVER: u32 = 0x02A0;
+pub const WM_MOUSEHOVER: u32 = 0x02A1;
+pub const WM_NCMOUSELEAVE: u32 = 0x02A2;
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
 pub const WM_PARENTNOTIFY: u32 = 0x0210;
 pub const WM_ENTERMENULOOP: u32 = 0x0211;
 pub const WM_EXITMENULOOP: u32 = 0x0212;
@@ -571,6 +575,14 @@ pub const ONE_PARAM_GET_QUEUE_STATUS: u32 = 7;
 /// metric. Only the mouse's are served: SM_MOUSEPRESENT, SM_CMOUSEBUTTONS, SM_MOUSEWHEELPRESENT.
 /// It does not make the caller a GUI thread.
 pub const ONE_PARAM_GET_SYSTEM_METRICS: u32 = 8;
+/// SetDoubleClickTime (the parameter is the time in milliseconds, 0 for the default; the result 1).
+pub const ONE_PARAM_SET_DOUBLE_CLICK_TIME: u32 = 9;
+/// SwapMouseButton (the parameter is whether the buttons are swapped; the result whether they
+/// were before).
+pub const ONE_PARAM_SWAP_MOUSE_BUTTON: u32 = 10;
+/// GetDoubleClickTime (no parameter; the result the double-click time, in milliseconds: Windows
+/// 2000's user32 reads it from the shared server information, F2K's asks).
+pub const ONE_PARAM_GET_DOUBLE_CLICK_TIME: u32 = 11;
 
 /// F2K's NtUserMessageCall's timeout, SendMessageTimeout's (none for SendMessage's): its SMTO_*
 /// flags, and how long the sender waits for another thread's answer, in milliseconds.
@@ -648,6 +660,20 @@ pub struct Input {
 unsafe impl Pod for Input {}
 
 impl Input {
+    /// The INPUT_MOUSE record of the mouse event `mouse` (mouse_event's, as SendInput takes it):
+    /// [`Input::mouse`]'s inverse.
+    pub fn of_mouse(mouse: &MouseInput) -> Input {
+        Input {
+            kind: INPUT_MOUSE,
+            vk: mouse.dx as u16,
+            scan: (mouse.dx as u32 >> 16) as u16,
+            flags: mouse.dy as u32,
+            time: mouse.data,
+            extra_info: mouse.flags,
+            rest: [mouse.time, mouse.extra_info],
+        }
+    }
+
     /// The union seen as the MOUSEINPUT it is for an INPUT_MOUSE record: dx (wVk and wScan's
     /// place), dy, mouseData, dwFlags, time, dwExtraInfo.
     pub fn mouse(&self) -> MouseInput {
@@ -661,6 +687,67 @@ impl Input {
         }
     }
 }
+
+/// CURSORINFO (20 bytes): what GetCursorInfo answers of the cursor: its flags (CURSOR_SHOWING),
+/// its handle and its place on the screen.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CursorInfo {
+    pub cb_size: u32,
+    pub flags: u32,
+    pub cursor: u32,
+    pub pt: Point,
+}
+
+// SAFETY: integers only.
+unsafe impl Pod for CursorInfo {}
+
+/// CURSORINFO's flag: the cursor shows.
+pub const CURSOR_SHOWING: u32 = 0x0000_0001;
+
+/// TRACKMOUSEEVENT (16 bytes): what TrackMouseEvent is asked, and what TME_QUERY answers.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrackMouseEvent {
+    pub cb_size: u32,
+    pub flags: u32,
+    pub hwnd: u32,
+    pub hover_time: u32,
+}
+
+// SAFETY: four integers.
+unsafe impl Pod for TrackMouseEvent {}
+
+/// TrackMouseEvent's flags (winuser.h's TME_*): WM_MOUSEHOVER after the hover time, WM_MOUSELEAVE
+/// when the cursor leaves the window, the non-client forms of both instead, what is tracked
+/// answered, the tracking of the flags given cancelled; and every flag it takes.
+pub const TME_HOVER: u32 = 0x0000_0001;
+pub const TME_LEAVE: u32 = 0x0000_0002;
+pub const TME_NONCLIENT: u32 = 0x0000_0010;
+pub const TME_QUERY: u32 = 0x4000_0000;
+pub const TME_CANCEL: u32 = 0x8000_0000;
+pub const TME_VALID: u32 = TME_HOVER | TME_LEAVE | TME_NONCLIENT | TME_QUERY | TME_CANCEL;
+/// TRACKMOUSEEVENT's dwHoverTime for the system's hover time (SPI_GETMOUSEHOVERTIME).
+pub const HOVER_DEFAULT: u32 = 0xFFFF_FFFF;
+
+/// MOUSEMOVEPOINT (16 bytes): one point of the mouse's moves GetMouseMovePointsEx answers.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MouseMovePoint {
+    pub x: i32,
+    pub y: i32,
+    pub time: u32,
+    pub extra_info: u32,
+}
+
+// SAFETY: four integers.
+unsafe impl Pod for MouseMovePoint {}
+
+/// GetMouseMovePointsEx's resolutions (GMMP_*): the screen's points, or the mouse's 0-65535
+/// across it; and how many points it keeps (and answers at most).
+pub const GMMP_USE_DISPLAY_POINTS: u32 = 1;
+pub const GMMP_USE_HIGH_RESOLUTION_POINTS: u32 = 2;
+pub const MOUSE_MOVE_POINTS: usize = 64;
 
 /// GUITHREADINFO: what GetGUIThreadInfo answers of a thread's input state.
 #[repr(C)]

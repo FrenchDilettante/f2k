@@ -1,7 +1,8 @@
 //! win32k's focus, activation, caret and keyboard input services.
 
+use rtl::gdi::Rect;
 use rtl::status::{checked, written, NtStatus};
-use rtl::user::{GuiThreadInfo, Msg, Point};
+use rtl::user::{CursorInfo, GuiThreadInfo, MouseMovePoint, Msg, Point, TrackMouseEvent};
 
 use super::{raw, UserBuffer};
 
@@ -38,6 +39,44 @@ pub fn set_capture(window: usize) -> Result<u32, NtStatus> {
 pub fn set_cursor(cursor: usize) -> Result<u32, NtStatus> {
     // SAFETY: the kernel writes the answer into the local.
     written(|previous| unsafe { raw::NtUserSetCursor(cursor, previous) })
+}
+
+/// NtUserClipCursor: the cursor kept in `rect` (none: freed).
+pub fn clip_cursor(rect: Option<&Rect>) -> Result<(), NtStatus> {
+    let rect = rect.map_or(core::ptr::null(), core::ptr::from_ref);
+    // SAFETY: the kernel reads the local rectangle, if any.
+    checked(unsafe { raw::NtUserClipCursor(rect) })
+}
+
+/// NtUserGetClipCursor: the rectangle the cursor is kept in.
+pub fn get_clip_cursor() -> Result<Rect, NtStatus> {
+    // SAFETY: the kernel writes the local.
+    written(|rect| unsafe { raw::NtUserGetClipCursor(rect) })
+}
+
+/// NtUserGetCursorInfo: the cursor's flags, handle and place, after `info`'s size.
+pub fn get_cursor_info(info: &mut CursorInfo) -> Result<(), NtStatus> {
+    // SAFETY: the kernel reads and writes the local structure.
+    checked(unsafe { raw::NtUserGetCursorInfo(info) })
+}
+
+/// NtUserTrackMouseEvent: TrackMouseEvent of `tme`, TME_QUERY's answer written back into it.
+pub fn track_mouse_event(tme: &mut TrackMouseEvent) -> Result<(), NtStatus> {
+    // SAFETY: the kernel reads and writes the local structure.
+    checked(unsafe { raw::NtUserTrackMouseEvent(tme) })
+}
+
+/// NtUserGetMouseMovePointsEx: the mouse's kept moves from `point` into `points`, in
+/// `resolution`'s points, each `size` bytes as the caller says; how many were written.
+pub fn get_mouse_move_points(
+    size: u32,
+    point: &MouseMovePoint,
+    points: &mut [MouseMovePoint],
+    resolution: u32,
+) -> Result<u32, NtStatus> {
+    let (at, count) = (points.as_mut_ptr(), points.len() as u32);
+    // SAFETY: the kernel reads the local point and writes at most `count` points into the slice.
+    written(|n| unsafe { raw::NtUserGetMouseMovePointsEx(size, point, at, count, resolution, n) })
 }
 
 /// NtUserGetThreadState: the routine `routine` (rtl::user's THREAD_STATE_*): its result.

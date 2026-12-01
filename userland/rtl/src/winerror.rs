@@ -46,6 +46,7 @@ pub const ERROR_OLD_WIN_VERSION: u32 = 1150;
 /// table at its ceiling.
 pub const ERROR_NO_MORE_USER_HANDLES: u32 = 1158;
 pub const ERROR_MESSAGE_SYNC_ONLY: u32 = 1159;
+pub const ERROR_POINT_NOT_FOUND: u32 = 1171;
 pub const ERROR_NO_IMPERSONATION_TOKEN: u32 = 1309;
 pub const ERROR_NO_SUCH_PRIVILEGE: u32 = 1313;
 pub const ERROR_INVALID_SID: u32 = 1337;

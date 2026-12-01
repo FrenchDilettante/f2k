@@ -2433,6 +2433,16 @@ def batch_of(fixture: str, section: str) -> str:
     return f"{fixture}-{re.sub(r'[^A-Za-z0-9._-]+', '_', section)}"
 
 
+def fixture_mouse(fixture: str) -> bool:
+    """Whether a fixture's boot keeps the PS/2 mouse, its declaration's `mouse` (false by default:
+    the boot has none, `NO_MOUSE_OPTION`): a fixture whose capture's machine had a mouse and whose
+    blocks show it (the cursor fixture's ShowCursor count starting at 0) declares it."""
+    mouse = declaration(fixture).get("mouse", False)
+    if not isinstance(mouse, bool):
+        raise ValueError(f"{fixture}: mouse is true or false, not {mouse!r}")
+    return mouse
+
+
 def fixture_storage(fixture: str) -> str | None:
     """Where a fixture's boot reads its disk, its declaration's `storage` (see STORAGES): "ide" for
     a fixture exercising the IDE path; None, the run's storage, by default."""
@@ -2510,7 +2520,7 @@ def fixture_needs(fixture: str) -> frozenset[str]:
     `gui` among them: OPTIONAL_SUBSYSTEMS, SUBSYSTEM_ALIASES), else what its programs import
     (`fixture_programs`, `program_needs`: user32 or gdi32 → gui; a program missing from the build
     may need anything: every subsystem); and whatever it declares, `keyboard` for its `[keys]` and
-    `fonts` for its `system_fonts`. The IDE disk's `ide` the boot adds itself (`boot`)."""
+    its `mouse` (the i8042 driver, both ports), and `fonts` for its `system_fonts`. The IDE disk's `ide` the boot adds itself (`boot`)."""
     declared = declaration(fixture)
     if "needs" in declared:
         needs = set(subsystem_names(declared["needs"], fixture))
@@ -2518,7 +2528,7 @@ def fixture_needs(fixture: str) -> frozenset[str]:
         needs = set()
         for program in fixture_programs(fixture):
             needs |= program_needs(program) if program.is_file() else EVERY_SUBSYSTEM
-    if declared.get("keys"):
+    if declared.get("keys") or fixture_mouse(fixture):
         needs.add("keyboard")
     if system_fonts(fixture):
         needs.add("fonts")
@@ -2756,7 +2766,8 @@ def boot_batch(build: Build, captured: list[Captured], *, image: str, log_path: 
     fixture's `boot_under` program where it declares one. With `keys`, each block's section's keys
     are pressed as the block asks for them (`KeyPresser`). `storage` is where the boot reads
     its disk, as `boot` takes it; `memory` is the guest memory for the IDE-disk boot (a fixture's
-    declaration; RAM_MEMORY by default). The boot starts the subsystems its blocks' fixtures need,
+    declaration; RAM_MEMORY by default). The boot keeps the PS/2 mouse when a block's fixture
+    declares `mouse` (`fixture_mouse`). The boot starts the subsystems its blocks' fixtures need,
     together (`fixture_needs`), and each block's verdict fails it for a reach into one it left out
     (`Batch.verdict`)."""
     blocks = [each.block for each in captured]
@@ -2792,6 +2803,7 @@ def boot_batch(build: Build, captured: list[Captured], *, image: str, log_path: 
         storage=storage,
         needs=batch_needs(captured),
         check_needs=False,
+        mouse=any(fixture_mouse(each.fixture) for each in captured),
     )
     if watch.overran is not None:
         stopped = "timeout"

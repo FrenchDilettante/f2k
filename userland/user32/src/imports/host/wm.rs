@@ -212,6 +212,9 @@ pub struct Wm {
     pub cursor: u32,
     /// ShowCursor's display count (the kernel's starts at -1: [`Wm::boot`]).
     pub cursor_level: i32,
+    /// The double-click time (0 for the default, 500) and the buttons' swap.
+    pub double_click: u32,
+    pub swapped: bool,
 }
 
 std::thread_local! {
