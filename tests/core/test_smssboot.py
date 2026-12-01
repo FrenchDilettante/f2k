@@ -22,6 +22,12 @@ Session Manager key (smss.md slice SM1), and waits for ever.
   SeTcbPrivilege and SeCreatePermanentPrivilege enabled by default, a copy of smss's, which is
   the System process's; started by the kernel, it runs as the administrator, as every boot's
   program does, SeTcbPrivilege not held.
+- The paging file (smss.md slice SM2): on an smss boot the kernel makes none; smss creates
+  \\??\\C:\\pagefile.sys from Memory Management\\PagingFiles (`C:\\pagefile.sys 8 64`), the commit
+  limit growing by its 2048 pages, and the kernel's line for the file follows smss's start. In a
+  boot without smss (the kernel's file in use), smcheck's `pagefile` reports NtCreatePagingFile's
+  answers: the privilege not held, then, enabled, Windows 2000's size checks, the file in use, a
+  second file, and a name on no volume.
 - smss.exe missing: 0x6F SESSION3_INITIALIZATION_FAILED, with the file's status.
 - smss ending: 0x71 SESSION5_INITIALIZATION_FAILED, with its exit status. F2K's own native test
   program nativehello.exe (tests/core/nativehello: it ends with 0x2A) stands in for smss.exe.
@@ -65,6 +71,8 @@ REPORTS = [
     re.escape(r"smss: BootExecute autocheck autochk *: \??\C:\WINNT\system32\autochk.exe not found, "
               "passed over"),
     re.escape("smss: PendingFileRenameOperations: none"),
+    re.escape(r"smss: paging file \??\C:\pagefile.sys 8 MB to 64 MB: 0x00000000, ") +
+    r"commit limit \d+ pages, was \d+",
     re.escape("smss: NtInitializeRegistry: 0x00000000"),
     re.escape(r"smss: environment ComSpec=C:\WINNT\system32\cmd.exe"),
     re.escape(r"smss: environment Os2LibPath=C:\WINNT\system32\os2\dll;"),
@@ -119,6 +127,25 @@ ADMINISTRATOR_TOKEN = [
     r"smcheck: token user S-1-5-21-\d+-\d+-\d+-1000",
     re.escape("smcheck: SeTcbPrivilege not held"),
     re.escape("smcheck: SeCreatePermanentPrivilege 0x0"),
+]
+# smss's paging file report: the commit limit after and before, in pages.
+PAGING_FILE = re.compile(r"smss: paging file .*: 0x00000000, commit limit (\d+) pages, was (\d+)")
+# The paging file's size, in pages: the seed's 8 MB.
+PAGING_FILE_PAGES = 2048
+# smcheck's `pagefile` reports in a boot without smss (the kernel's paging file in use):
+# STATUS_PRIVILEGE_NOT_HELD before the privilege is enabled; then STATUS_INVALID_PARAMETER_2 (a
+# minimum under 1 MiB), STATUS_INVALID_PARAMETER_3 (a maximum under the minimum),
+# STATUS_SHARING_VIOLATION (the paging file in use), STATUS_TOO_MANY_PAGING_FILES (F2K holds one),
+# STATUS_OBJECT_NAME_INVALID (the null device is no volume).
+PAGEFILE_COMMAND_LINE = r"WINNT\system32\smcheck.exe pagefile"
+PAGEFILE_REPORTS = [
+    r"smcheck: NtCreatePagingFile \??\C:\pagefile.sys 8192 KB to 65536 KB: 0xc0000061",
+    "smcheck: create-pagefile privilege enabled: 0x00000000",
+    r"smcheck: NtCreatePagingFile \??\C:\pagefile.sys 512 KB to 65536 KB: 0xc00000f0",
+    r"smcheck: NtCreatePagingFile \??\C:\pagefile.sys 8192 KB to 4096 KB: 0xc00000f1",
+    r"smcheck: NtCreatePagingFile \??\C:\pagefile.sys 8192 KB to 65536 KB: 0xc0000043",
+    r"smcheck: NtCreatePagingFile \??\C:\other.sys 8192 KB to 65536 KB: 0xc0000097",
+    r"smcheck: NtCreatePagingFile \??\NUL 8192 KB to 65536 KB: 0xc0000033",
 ]
 # How long the boot must stay up after smss's report, on the wall clock.
 STAYS_UP = 1.0
@@ -195,6 +222,13 @@ def test_the_kernel_hands_off_to_smss(builder, log_path, boot_timeout):
     log, stopped = boot_smss(builder, log_path, boot_timeout, SMSS, stayed_up)
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
     assert reported(reports(log), REPORTS), f"smss's reports: {reports(log)} {context}"
+    after, before = map(int, next(m for line in reports(log) if (m := PAGING_FILE.fullmatch(line))).groups())
+    assert after - before == PAGING_FILE_PAGES, f"the commit limit grew {after - before} pages {context}"
+    # The kernel made no paging file at boot: its line for the file is smss's, after smss's start.
+    lines = f2kboot.lines_of(log)
+    started = next(i for i, line in enumerate(lines) if "debug: smss: command line" in line)
+    made = [i for i, line in enumerate(lines) if "F2K: paging file: 2048 pages (8 MiB)" in line]
+    assert len(made) == 1 and made[0] > started, f"the kernel's paging file lines: {made} {context}"
     status, detail = f2kboot.Expectation(expects=[*f2kboot.BOOT_CHECKS], forbids=FORBIDS).check(log)
     assert status == "pass", f"smss's boot: {detail} {context}"
     assert stopped == "done", context
@@ -232,6 +266,25 @@ def test_the_registry_initializes_once(builder, log_path, boot_timeout):
     assert lines == INITREG_REPORTS, f"smcheck's reports: {reports(log, 'smcheck')} {context}"
     token = [line for line in reports(log, "smcheck") if "token" in line or "Privilege" in line]
     assert reported(token, ADMINISTRATOR_TOKEN), f"smcheck's token: {token} {context}"
+    assert f2kboot.teardown_audited(log), f"no teardown audit {context}"
+
+
+@pytest.mark.kernel
+def test_create_paging_file_answers(builder, log_path, boot_timeout):
+    """A boot without smss, its kernel's paging file in use: smcheck's NtCreatePagingFile calls,
+    without SeCreatePagefilePrivilege and then with it."""
+    assert SMCHECK.exists(), f"{SMCHECK} is missing: `make userland` builds and copies it"
+    log, stopped = f2kboot.boot_with_programs(
+        builder([]), [SMCHECK], log_path,
+        cmdline=PAGEFILE_COMMAND_LINE,
+        kernel_options=f2kboot.REDIRECTED_OPTION,
+        timeout=boot_timeout(TIMEOUT),
+        done=f2kboot.teardown_audited,
+    )
+    context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+    lines = [line for line in reports(log, "smcheck")
+             if line.startswith(("smcheck: NtCreatePagingFile", "smcheck: create-pagefile"))]
+    assert lines == PAGEFILE_REPORTS, f"smcheck's reports: {reports(log, 'smcheck')} {context}"
     assert f2kboot.teardown_audited(log), f"no teardown audit {context}"
 
 

@@ -71,6 +71,7 @@ pub mod memory;
 #[cfg(target_arch = "x86")]
 mod named;
 pub mod object;
+pub mod pagingfile;
 pub mod process;
 pub mod seccheck;
 pub mod secobj;

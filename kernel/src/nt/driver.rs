@@ -18,27 +18,8 @@ mod services {
 
     use super::super::call::{NtCall, NtResult, UserAddr};
     use super::MAX_SERVICE_NAME;
-    use crate::ob;
     use crate::se::SE_LOAD_DRIVER_PRIVILEGE;
     use crate::status::*;
-
-    /// Whether the calling process's token has SeLoadDriverPrivilege enabled
-    /// (SeSinglePrivilegeCheck).
-    fn privileged(call: &mut NtCall) -> Result<(), NtStatus> {
-        let process = call.process().object();
-        let token = ob::reference_process_token(process).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
-        let enabled = ob::locked(|directory| {
-            directory
-                .token(token.id())
-                .is_some_and(|body| body.enabled(SE_LOAD_DRIVER_PRIVILEGE))
-        });
-        drop(token);
-        if enabled {
-            Ok(())
-        } else {
-            Err(STATUS_PRIVILEGE_NOT_HELD)
-        }
-    }
 
     /// The DriverServiceName UNICODE_STRING at `at`, its units into `name`.
     /// STATUS_INVALID_PARAMETER past [`MAX_SERVICE_NAME`] units or an odd length.
@@ -61,7 +42,7 @@ mod services {
     /// DriverEntry run: DriverEntry's failure status, STATUS_IMAGE_ALREADY_LOADED while it is
     /// loaded, STATUS_OBJECT_NAME_NOT_FOUND for a key that does not exist.
     pub fn load_driver(call: &mut NtCall, name: UserAddr) -> NtResult {
-        privileged(call)?;
+        call.check_privilege(SE_LOAD_DRIVER_PRIVILEGE)?;
         let mut units = ArrayVec::new();
         service_name(name, &mut units)?;
         crate::dev::io::load_driver(&units)?;
@@ -74,7 +55,7 @@ mod services {
     /// when it is not loaded (or its key does not exist), STATUS_INVALID_DEVICE_REQUEST when it
     /// has no DriverUnload.
     pub fn unload_driver(call: &mut NtCall, name: UserAddr) -> NtResult {
-        privileged(call)?;
+        call.check_privilege(SE_LOAD_DRIVER_PRIVILEGE)?;
         let mut units = ArrayVec::new();
         service_name(name, &mut units)?;
         crate::dev::io::unload_driver(&units)?;

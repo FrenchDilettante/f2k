@@ -50,6 +50,22 @@ impl<'f> NtCall<'f> {
         calling_process()
     }
 
+    /// SeSinglePrivilegeCheck: the calling process's token holds the privilege of public LUID
+    /// `luid` and has it enabled; STATUS_PRIVILEGE_NOT_HELD otherwise.
+    #[cfg(target_arch = "x86")]
+    pub fn check_privilege(&mut self, luid: u32) -> Result<(), NtStatus> {
+        let process = self.process().object();
+        let token =
+            crate::ob::reference_process_token(process).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
+        let enabled = crate::ob::locked(|directory| {
+            directory
+                .token(token.id())
+                .is_some_and(|body| body.enabled(luid))
+        });
+        drop(token);
+        enabled.then_some(()).ok_or(STATUS_PRIVILEGE_NOT_HELD)
+    }
+
     /// The caller's trap frame, for the services that resume a context into it (NtContinue,
     /// NtRaiseException): what they return is EAX's value then.
     pub fn frame(&mut self) -> &mut TrapFrame {

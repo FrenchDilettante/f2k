@@ -26,131 +26,44 @@ pub fn boot_sizing(free_bytes: u64, ram_bytes: u64) -> (u64, u64) {
 }
 
 #[cfg(target_arch = "x86")]
-pub use target::boot_create;
+pub use target::boot_start;
 
 #[cfg(target_arch = "x86")]
 mod target {
-    use super::super::store::{BootVolumeStore, PAGING_FILE, PAGING_FILE_NAME, SYSTEM_ACCESS};
-    use super::super::PagingFile;
-    use super::boot_sizing;
-    use crate::fs::fat32::dirent::{ATTR_HIDDEN, ATTR_SYSTEM};
-    use crate::fs::fat32::extent::Extents;
-    use crate::fs::fat32::lookup::{self, File};
-    use crate::fs::fat32::volume::with_boot_volume;
-    use crate::fs::fat32::write;
-    use crate::fs::file::with_records;
-    use crate::status::NtStatus;
+    use super::super::open::open;
+    use super::super::rules::Sizing;
+    use super::super::store::PAGING_FILE;
+    use super::super::MAX_PAGES;
+    use super::size_from_free_space;
 
-    /// The paging file's attributes, as the memory manager's create sets them.
-    const ATTRIBUTES: u8 = ATTR_HIDDEN | ATTR_SYSTEM;
+    /// The paging file's name in the boot volume's root directory.
+    const PAGING_FILE_NAME: &[u8] = b"pagefile.sys";
 
-    /// The file named [`PAGING_FILE_NAME`] an earlier boot (or the disk's build, as Windows 2000's
-    /// setup leaves one) left on the volume, with its runs; none when there is none, or the name
-    /// is a directory's.
-    fn existing() -> Option<(File, Option<Extents>)> {
-        with_boot_volume(|volume| match lookup::lookup(volume, PAGING_FILE_NAME) {
-            Ok(file) if !file.directory => {
-                let extents = Extents::of(volume, &file).ok().flatten();
-                Some((file, extents))
-            }
-            _ => None,
-        })
-        .flatten()
+    /// The `PagingFile` row's start: the paging file's machinery prepared, and, on a boot without
+    /// smss, the boot's own paging file set up ([`boot_create`]). On an `smss` boot the system has
+    /// no paging file until smss creates one (NtCreatePagingFile), as on Windows 2000.
+    pub fn boot_start() {
+        PAGING_FILE.init();
+        if !crate::process::smss::selected() {
+            boot_create();
+        }
     }
 
-    /// Make the paging file's entry, empty, in the volume's root.
-    fn create_entry() -> Option<File> {
-        with_boot_volume(|volume| -> Result<File, NtStatus> {
-            let mut file = File::plain(0, 0, false);
-            file.attributes = ATTRIBUTES;
-            file.times = crate::fs::io::now();
-            write::create_entry(
-                volume,
-                volume.layout().root_cluster,
-                PAGING_FILE_NAME,
-                &mut file,
-            )?;
-            Ok(file)
-        })?
-        .ok()
-    }
-
-    /// Set up the paging file on the boot volume — reusing the one an earlier boot (or the disk's
+    /// Set up `\pagefile.sys` on the boot volume — reusing the one an earlier boot (or the disk's
     /// build) left, made only when there is none — sized from the volume's free space (see
     /// [`super::size_from_free_space`]; the old file's clusters count as free, being the paging
-    /// file's to keep), and set the system's commit limit to physical memory plus the file's size.
-    /// As Windows 2000's memory manager does (MmCreatePagingFile, which SMSS calls at each boot),
-    /// an old file longer than the size is cut back, a shorter one grown, and its contents are
-    /// never cleared: no slot is read before it is written. Boot context, after the volume's mount.
-    /// A boot with no volume, or whose volume cannot hold the file, leaves the limit at physical
-    /// memory.
-    pub fn boot_create() {
-        PAGING_FILE.init();
-        let existing = existing();
-        let free_bytes = with_boot_volume(|volume| {
-            let cluster = u64::from(volume.layout().sectors_per_cluster) * 512;
-            let kept = existing.as_ref().map_or(0, |(file, _)| {
-                u64::from(file.size).div_ceil(cluster) * cluster
-            });
-            volume
-                .free_clusters()
-                .map(|free| u64::from(free) * cluster + kept)
+    /// file's to keep), free to grow to the bitmap's [`MAX_PAGES`], and raise the system's commit
+    /// limit, physical memory until then, by the file's size: MmCreatePagingFile's work
+    /// (`super::super::open`), which smss asks for on Windows 2000. Boot context, after the
+    /// volume's mount. A boot with no volume, or whose volume cannot hold the file, leaves the
+    /// limit at physical memory.
+    fn boot_create() {
+        let _ = open(PAGING_FILE_NAME, |free| {
+            Ok(Sizing {
+                size: size_from_free_space(free),
+                maximum_pages: MAX_PAGES,
+            })
         });
-        let Some(Ok(free_bytes)) = free_bytes else {
-            return;
-        };
-        // Physical memory while the limit is unset: the boot's physical pages.
-        let ram_bytes = crate::mem::system_commit_limit();
-        let (size, limit) = boot_sizing(free_bytes, ram_bytes);
-
-        let (mut file, extents) = match existing {
-            Some(existing) => existing,
-            None => match create_entry() {
-                Some(file) => (file, None),
-                None => return,
-            },
-        };
-        let current = u64::from(file.size);
-        if file.attributes != ATTRIBUTES {
-            // The create's attributes, as Windows 2000's supersede of the old file sets them.
-            file.attributes = ATTRIBUTES;
-            if with_boot_volume(|volume| write::update_entry(volume, &file)) != Some(Ok(())) {
-                return;
-            }
-        }
-        // The memory manager's open of the file (IoCreateFile with SL_OPEN_PAGING_FILE), held for
-        // the system's life: no process opens the file after it.
-        let Ok(record) = with_records(|records| records.open_system(file, SYSTEM_ACCESS)) else {
-            return;
-        };
-        let store = BootVolumeStore {
-            file,
-            record,
-            extents,
-        };
-        let file = match PagingFile::reuse(store, current, size) {
-            Ok(file) => file,
-            Err(_) => {
-                with_records(|records| {
-                    let _ = records.cleanup(record, SYSTEM_ACCESS, 0, false);
-                    records.close(record);
-                });
-                return;
-            }
-        };
-        crate::mem::set_system_commit_limit(limit);
-        let (pages, mib, committed) = (file.pages(), size / (1024 * 1024), limit / 4096);
-        PAGING_FILE.with(|slot| *slot = Some(file));
-        // Leave the volume as the boot found it: the file's writes are all on disk, so the flush
-        // counts its free clusters into FSInfo and marks it clean (nothing to do when the old file
-        // was kept as it was), and a shutdown later finds nothing to write.
-        let _ = with_boot_volume(|volume| volume.flush());
-        crate::klog!(
-            File,
-            "mem",
-            sos,
-            "paging file: {pages} pages ({mib} MiB), commit limit {committed} pages"
-        );
     }
 }
 

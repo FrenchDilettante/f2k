@@ -273,10 +273,11 @@ fn init(id: subsys::Subsystem) {
             crate::log::file::open();
         }
         // The paging file — after the devices' diagnostics, whose disk smoke counts the disk's
-        // interrupts from the mount on: the boot volume's own, kept from the last boot (made when
-        // there is none), with the system's commit limit set to physical memory plus the file's
-        // size.
-        S::PagingFile => crate::mem::pagingfile::boot_create(),
+        // interrupts from the mount on: its machinery, and, on a boot without smss, the boot
+        // volume's own file, kept from the last boot (made when there is none), with the system's
+        // commit limit set to physical memory plus the file's size. On an `smss` boot smss makes
+        // it (NtCreatePagingFile), as on Windows 2000.
+        S::PagingFile => crate::mem::pagingfile::boot_start(),
         // ntdll's pages: the kernel's for the boot's life, every process one more holder of them —
         // made before the teardown audit's baseline, as the boot's other permanent pages are.
         S::SystemDlls => crate::exec::loader::prepare_system_dlls(),

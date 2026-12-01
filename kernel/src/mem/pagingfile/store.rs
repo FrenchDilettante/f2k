@@ -18,9 +18,6 @@ use crate::fs::file::{with_records, FileRecordId, ACCESS_READ, ACCESS_WRITE};
 use crate::mem::pageout::{PageIoError, PagingIo, SlotId, INVALID_SLOT};
 use crate::status::{NtStatus, STATUS_DISK_FULL};
 
-/// The paging file's name in the boot volume's root directory.
-pub const PAGING_FILE_NAME: &[u8] = b"pagefile.sys";
-
 /// The store's refusal from the file layer's status: a full volume is no room for the length
 /// asked, anything else is an I/O failure.
 fn store_error(status: NtStatus) -> StoreError {
@@ -152,15 +149,20 @@ impl PageStore for BootVolumeStore {
     }
 }
 
-/// The system's one paging file, made at boot — none before it, or on a boot with no volume
-/// or no room — behind the lock that serializes its users.
-pub(super) static PAGING_FILE: DeviceLock<Option<PagingFile<BootVolumeStore>>> =
-    DeviceLock::new(None);
+/// The system's one paging file, made in place by the boot or by NtCreatePagingFile
+/// (`super::open`): empty, with no store, until then — or for good, on a boot with no volume or no
+/// room — behind the lock that serializes its users.
+pub type SystemPagingFile = PagingFile<Option<BootVolumeStore>>;
 
-/// Run `body` on the paging file, serialized against its other users; none when the boot made
-/// none.
-pub fn with_paging_file<R>(body: impl FnOnce(&mut PagingFile<BootVolumeStore>) -> R) -> Option<R> {
-    crate::process::threads::critical_region(|| PAGING_FILE.with(|file| file.as_mut().map(body)))
+/// The system's paging file's slot (see [`SystemPagingFile`]).
+pub(super) static PAGING_FILE: DeviceLock<SystemPagingFile> =
+    DeviceLock::new(PagingFile::empty(None));
+
+/// Run `body` on the paging file, serialized against its other users; none while there is none.
+pub fn with_paging_file<R>(body: impl FnOnce(&mut SystemPagingFile) -> R) -> Option<R> {
+    crate::process::threads::critical_region(|| {
+        PAGING_FILE.with(|file| file.store().is_some().then(|| body(file)))
+    })
 }
 
 /// One store operation's outcome as the page-out slice's I/O error: no file, or the store's
@@ -214,6 +216,6 @@ impl PagingIo for PagingFileIo {
 
 /// The same store through a file the caller already holds: [`FileIo`] over it, for the paths
 /// that run inside one [`with_paging_file`] hold.
-pub fn io_of(file: &mut PagingFile<BootVolumeStore>) -> FileIo<'_, BootVolumeStore> {
+pub fn io_of(file: &mut SystemPagingFile) -> FileIo<'_, Option<BootVolumeStore>> {
     FileIo::new(file)
 }

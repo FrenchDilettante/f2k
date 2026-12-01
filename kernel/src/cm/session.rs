@@ -15,8 +15,14 @@
 //!   Windows 2000 keeps them. The processor's variables (PROCESSOR_*, NUMBER_OF_PROCESSORS) are not
 //!   seeded: smss writes them at every boot from the kernel's processor information.
 //!
-//! The KnownDLLs, the paging files and the subsystems (`KnownDLLs`, `Memory Management`,
-//! `SubSystems`) come with the smss slices that read them (SM2 to SM4).
+//! - `Memory Management`: `PagingFiles`, the paging files smss creates (NtCreatePagingFile), each
+//!   `<file> <minimum MB> <maximum MB>`: F2K's `C:\pagefile.sys 8 64` (the test disk is 64 MiB;
+//!   Windows 2000's setup writes 1.5 and 3 times the machine's memory, smss.md D14). The key's
+//!   other values (ClearPageFileAtShutdown, LargeSystemCache...) are not seeded: nothing reads
+//!   them.
+//!
+//! The KnownDLLs and the subsystems (`KnownDLLs`, `SubSystems`) come with the smss slices that read
+//! them (SM3, SM4).
 
 use rtl::cstr::ascii_units;
 
@@ -86,6 +92,10 @@ const ENVIRONMENT: [(&str, Data); 8] = [
     ("TMP", Data::Expand("%SystemRoot%\\TEMP")),
 ];
 
+/// `Memory Management`'s values: the paging files.
+const MEMORY_MANAGEMENT: [(&str, Data); 1] =
+    [("PagingFiles", Data::Multi(&["C:\\pagefile.sys 8 64"]))];
+
 /// The room a seeded value's data takes at most, in bytes.
 const ROOM: usize = 256;
 
@@ -132,6 +142,11 @@ impl Registry {
             false,
         );
         self.seed_values(key, &ENVIRONMENT);
+        let key = self.seed_key(
+            "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+            false,
+        );
+        self.seed_values(key, &MEMORY_MANAGEMENT);
     }
 
     /// `values` set on `key`, in order.
@@ -240,5 +255,16 @@ mod tests {
         );
         let key = r.open(r.root(), &wide(environment)).unwrap();
         assert!(r.query_value(key, &wide("NUMBER_OF_PROCESSORS")).is_err());
+    }
+
+    /// The paging files smss creates: F2K's one, 8 MB growing to 64 MB.
+    #[test]
+    fn the_paging_files_are_seeded() {
+        let r = registry();
+        let key = "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management";
+        assert_eq!(
+            read(r, key, "PagingFiles"),
+            (REG_MULTI_SZ, "C:\\pagefile.sys 8 64".into())
+        );
     }
 }

@@ -15,6 +15,10 @@
 //! - Run with the argument `initreg` (a boot without smss, the kernel starting it): what
 //!   NtInitializeRegistry answers smss's call made a second time (the kernel made the first) and a
 //!   condition past the last, as sminfo's `initreg` asks.
+//! - Run with the argument `pagefile` (a boot without smss, whose kernel made the paging file):
+//!   NtCreatePagingFile's answers, first with SeCreatePagefilePrivilege as the administrator holds
+//!   it (disabled), then enabled: sizes too small and inverted, the paging file in use, another
+//!   file, a name on no volume. It never makes a paging file (F2K holds one, the kernel's).
 
 #![no_std]
 #![no_main]
@@ -29,6 +33,7 @@ use native::object::{
     SYMBOLIC_LINK_QUERY,
 };
 use native::registry::initialize_registry;
+use native::system::{adjust_privilege, create_paging_file, SE_CREATE_PAGEFILE_PRIVILEGE};
 use native::token::{
     open_process_token,
     privilege_attributes,
@@ -57,6 +62,8 @@ fn main(startup: &mut Startup) -> Status {
     token();
     if command_line.ends_with(wide::<8>(" initreg").units()) {
         initreg();
+    } else if command_line.ends_with(wide::<9>(" pagefile").units()) {
+        pagefile();
     } else {
         root();
         links();
@@ -164,4 +171,38 @@ fn initreg() {
         "smcheck: NtInitializeRegistry(1002): {:#010x}\n",
         status(initialize_registry(1002))
     );
+}
+
+/// A megabyte.
+const MB: u64 = 1024 * 1024;
+
+/// NtCreatePagingFile's calls of `pagefile`, in order: the name, the minimum and the maximum.
+const PAGING_FILES: [(&str, u64, u64); 5] = [
+    ("\\??\\C:\\pagefile.sys", MB / 2, 64 * MB),
+    ("\\??\\C:\\pagefile.sys", 8 * MB, 4 * MB),
+    ("\\??\\C:\\pagefile.sys", 8 * MB, 64 * MB),
+    ("\\??\\C:\\other.sys", 8 * MB, 64 * MB),
+    ("\\??\\NUL", 8 * MB, 64 * MB),
+];
+
+/// NtCreatePagingFile's answers (see the module notes).
+fn pagefile() {
+    let call = |(name, minimum, maximum): (&str, u64, u64)| {
+        let made = create_paging_file(wide::<32>(name).units(), minimum, maximum);
+        debug!(
+            "smcheck: NtCreatePagingFile {} {} KB to {} KB: {:#010x}\n",
+            name,
+            minimum / 1024,
+            maximum / 1024,
+            status(made)
+        );
+    };
+    call(PAGING_FILES[2]);
+    debug!(
+        "smcheck: create-pagefile privilege enabled: {:#010x}\n",
+        status(adjust_privilege(SE_CREATE_PAGEFILE_PRIVILEGE, true).map(drop))
+    );
+    for paging_file in PAGING_FILES {
+        call(paging_file);
+    }
 }

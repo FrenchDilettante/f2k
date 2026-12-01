@@ -20,11 +20,15 @@ pub const SESSION_MANAGER: &str =
 /// The subkeys smss reads, below the key.
 pub const DOS_DEVICES: &str = "DOS Devices";
 pub const ENVIRONMENT: &str = "Environment";
+pub const MEMORY_MANAGEMENT: &str = "Memory Management";
 
 /// The key's own values smss reads.
 pub const BOOT_EXECUTE: &str = "BootExecute";
 pub const OBJECT_DIRECTORIES: &str = "ObjectDirectories";
 pub const PENDING_FILE_RENAME_OPERATIONS: &str = "PendingFileRenameOperations";
+
+/// `Memory Management`'s value smss reads.
+pub const PAGING_FILES: &str = "PagingFiles";
 
 /// A string's text: its units up to its first NUL (a REG_SZ's data holds its terminator).
 pub fn text(units: &[u16]) -> &[u16] {

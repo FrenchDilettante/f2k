@@ -171,6 +171,8 @@ pub const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 pub const STATUS_INVALID_IMAGE_FORMAT: u32 = 0xC000_007B;
 pub const STATUS_RANGE_NOT_LOCKED: u32 = 0xC000_007E;
 pub const STATUS_DISK_FULL: u32 = 0xC000_007F;
+/// A paging file past the system's number of them (NtCreatePagingFile).
+pub const STATUS_TOO_MANY_PAGING_FILES: u32 = 0xC000_0097;
 /// A resource that is not there: no resource directory (or a data entry where a table should be,
 /// or the reverse), no such type, no such name, no such language; a message table without the
 /// identifier.

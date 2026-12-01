@@ -17,7 +17,10 @@
 //
 // - `slots`: the file over its store, its slots' bitmap, its growth and its page I/O.
 // - `store`: the boot volume's store and the system's one paging file behind its lock (target).
-// - `boot`: the boot's sizing and its take-over of the file.
+// - `rules`: NtCreatePagingFile's size rules and the size a file is made at.
+// - `open`: the memory manager's open of a paging file, the boot's and NtCreatePagingFile's
+//   (target).
+// - `boot`: the boot's sizing and its own file, on a boot without smss.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use super::paging::PAGE_SIZE;
@@ -89,7 +92,38 @@ pub trait PageStore {
     fn set_len(&mut self, len: u64) -> Result<(), StoreError>;
 }
 
+/// A store that may be missing (the system's slot before its file is made): every operation on
+/// none fails.
+impl<S: PageStore> PageStore for Option<S> {
+    fn read_at(&mut self, offset: u64, page: &mut Page) -> Result<(), StoreError> {
+        self.as_mut().ok_or(StoreError::Io)?.read_at(offset, page)
+    }
+
+    fn write_at(&mut self, offset: u64, page: &Page) -> Result<(), StoreError> {
+        self.as_mut().ok_or(StoreError::Io)?.write_at(offset, page)
+    }
+
+    fn write_at_many(&mut self, offset: u64, data: &[u8]) -> Result<(), StoreError> {
+        self.as_mut()
+            .ok_or(StoreError::Io)?
+            .write_at_many(offset, data)
+    }
+
+    fn read_at_many(&mut self, offset: u64, data: &mut [u8]) -> Result<(), StoreError> {
+        self.as_mut()
+            .ok_or(StoreError::Io)?
+            .read_at_many(offset, data)
+    }
+
+    fn set_len(&mut self, len: u64) -> Result<(), StoreError> {
+        self.as_mut().ok_or(StoreError::NoSpace)?.set_len(len)
+    }
+}
+
 mod boot;
+#[cfg(target_arch = "x86")]
+mod open;
+mod rules;
 mod slots;
 #[cfg(target_arch = "x86")]
 mod store;
@@ -97,7 +131,11 @@ mod store;
 mod testkit;
 
 #[cfg(target_arch = "x86")]
-pub use boot::boot_create;
+pub use boot::boot_start;
+#[cfg(target_arch = "x86")]
+pub use open::create;
+#[cfg(target_arch = "x86")]
+pub use rules::check_sizes;
 // The target's store and boot use them; the host builds only the tests.
 #[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
 pub use slots::{FileIo, PagingFile};

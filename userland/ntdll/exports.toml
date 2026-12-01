@@ -1969,7 +1969,12 @@ ordinal = 96
 
 [[export]]
 name = "NtCreatePagingFile"
+group = "nt"
+args = ["ptr PageFileName", "ptr<u64> MinimumSize", "ptr<u64> MaximumSize", "u32 Priority"]
+impl = { syscall = "crate::nt::pagingfile::create_paging_file" }
 ordinal = 99
+zw_ordinal = 745
+note = "SeCreatePagefilePrivilege required; Windows 2000's size checks (1 MiB to 4095 MiB, maximum not below minimum); a file on the boot volume, bounded by its free space; one paging file in all"
 
 [[export]]
 name = "NtCreatePort"
@@ -4160,10 +4165,6 @@ ordinal = 740
 [[export]]
 name = "ZwCreateMailslotFile"
 ordinal = 742
-
-[[export]]
-name = "ZwCreatePagingFile"
-ordinal = 745
 
 [[export]]
 name = "ZwCreatePort"

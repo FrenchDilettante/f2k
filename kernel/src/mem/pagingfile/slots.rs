@@ -13,6 +13,9 @@ pub struct PagingFile<S> {
     bitmap: [u64; MAX_WORDS],
     /// The file's length in pages; the slots are `0..pages`.
     pages: u64,
+    /// The length the file may grow to, in pages (NtCreatePagingFile's MaximumSize; the bitmap's
+    /// [`MAX_PAGES`] when none was given).
+    maximum: u64,
     /// How many slots are allocated.
     used: u64,
     /// The lowest slot that may be free; every slot below it is taken.
@@ -23,6 +26,21 @@ pub struct PagingFile<S> {
 fn clear_bits(bitmap: &mut [u64], start: u64, end: u64) {
     for slot in start.max(1)..end {
         bitmap[(slot / 64) as usize] &= !(1u64 << (slot % 64));
+    }
+}
+
+impl<S> PagingFile<S> {
+    /// A file of no pages over `store`, which hands out nothing and cannot grow: the system's slot
+    /// before its file is made ([`Self::reset`]).
+    pub const fn empty(store: S) -> PagingFile<S> {
+        PagingFile {
+            store,
+            bitmap: [u64::MAX; MAX_WORDS],
+            pages: 0,
+            maximum: 0,
+            used: 0,
+            next: 1,
+        }
     }
 }
 
@@ -63,9 +81,39 @@ impl<S: PageStore> PagingFile<S> {
             store,
             bitmap,
             pages,
+            maximum: MAX_PAGES,
             used: 0,
             next: 1,
         }
+    }
+
+    /// Let the file grow to `pages` pages at most (its maximum size; capped at the bitmap's
+    /// [`MAX_PAGES`], and never below the file's length).
+    pub fn set_maximum(&mut self, pages: u64) {
+        self.maximum = pages.clamp(self.pages, MAX_PAGES);
+    }
+
+    /// Take over `store`'s file, `current` bytes long, at `size` bytes, as [`Self::reuse`] does,
+    /// in place: the file is made where it lives (the system's slot), its 8 KiB bitmap never moved
+    /// through a stack (a system service's is small). Every slot but the reserved one starts free
+    /// and the maximum is the bitmap's. On the store's refusal the file has no pages and the
+    /// caller takes its store back.
+    pub fn reset(&mut self, store: S, current: u64, size: u64) -> Result<(), StoreError> {
+        let pages = Self::pages_for(size);
+        self.store = store;
+        self.bitmap.fill(u64::MAX);
+        (self.pages, self.maximum, self.used, self.next) = (0, 0, 0, 1);
+        if current != pages * PAGE_BYTES as u64 {
+            self.store.set_len(pages * PAGE_BYTES as u64)?;
+        }
+        clear_bits(&mut self.bitmap, 1, pages);
+        (self.pages, self.maximum) = (pages, MAX_PAGES);
+        Ok(())
+    }
+
+    /// The length the file may grow to, in pages.
+    pub fn maximum(&self) -> u64 {
+        self.maximum
     }
 
     /// The file's length in pages: its size in pages for the commit limit.
@@ -214,11 +262,11 @@ impl<S: PageStore> PagingFile<S> {
         }
     }
 
-    /// Grow the file by [`EXTEND_PAGES`] pages (up to [`MAX_PAGES`]): the store is asked for the
-    /// new length first, then the new slots join the bitmap as free. Returns the file's new
-    /// length in pages, or the store's refusal — the file is then unchanged.
+    /// Grow the file by [`EXTEND_PAGES`] pages (up to its maximum, [`Self::maximum`]): the store is
+    /// asked for the new length first, then the new slots join the bitmap as free. Returns the
+    /// file's new length in pages, or the store's refusal — the file is then unchanged.
     pub fn extend(&mut self) -> Result<u64, StoreError> {
-        let grow = EXTEND_PAGES.min(MAX_PAGES - self.pages);
+        let grow = EXTEND_PAGES.min(self.maximum.saturating_sub(self.pages));
         if grow == 0 {
             return Err(StoreError::NoSpace);
         }
@@ -644,6 +692,73 @@ mod tests {
             file.extend().unwrap(),
             MAX_PAGES,
             "the growth stops at the cap"
+        );
+    }
+
+    /// A file given a maximum grows to it and no further; a maximum below the file's length is the
+    /// length, one past the bitmap's the bitmap's.
+    #[test]
+    fn extend_stops_at_the_files_maximum() {
+        let mut file = PagingFile::create(RamDisk::new(u64::MAX), 4 * PAGE_BYTES as u64).unwrap();
+        file.set_maximum(4 + EXTEND_PAGES + 10);
+        assert_eq!(file.extend().unwrap(), 4 + EXTEND_PAGES);
+        assert_eq!(
+            file.extend().unwrap(),
+            4 + EXTEND_PAGES + 10,
+            "the last growth is short"
+        );
+        assert_eq!(
+            file.extend(),
+            Err(StoreError::NoSpace),
+            "no growth past the maximum"
+        );
+        assert_eq!(file.pages(), 4 + EXTEND_PAGES + 10);
+
+        let mut file = PagingFile::create(RamDisk::new(u64::MAX), 8 * PAGE_BYTES as u64).unwrap();
+        assert_eq!(file.maximum(), MAX_PAGES, "no maximum given: the bitmap's");
+        file.set_maximum(2);
+        assert_eq!(file.maximum(), 8, "never below the length");
+        file.set_maximum(MAX_PAGES + 1);
+        assert_eq!(file.maximum(), MAX_PAGES);
+    }
+
+    /// The in-place take-over: an empty file hands out nothing and cannot grow; reset over a
+    /// store, it is the file [`PagingFile::reuse`] makes; a refused length leaves it no pages.
+    #[test]
+    fn reset_takes_a_file_over_in_place() {
+        let mut file = PagingFile::empty(RamDisk::holding(4, 0xC5));
+        assert_eq!((file.pages(), file.capacity()), (0, 0));
+        assert_eq!(file.allocate_slot(), None);
+        assert_eq!(
+            file.extend(),
+            Err(StoreError::NoSpace),
+            "an empty slot cannot grow"
+        );
+
+        let page_bytes = PAGE_BYTES as u64;
+        file.reset(RamDisk::holding(4, 0xC5), 4 * page_bytes, 8 * page_bytes)
+            .unwrap();
+        assert_eq!(
+            (file.pages(), file.free_slots(), file.maximum()),
+            (8, 7, MAX_PAGES)
+        );
+        assert_eq!(file.store().lens, [8 * page_bytes], "grown to the size");
+        assert_eq!(file.allocate_slot(), Some(1));
+
+        let mut disk = RamDisk::holding(4, 0);
+        disk.max = 6 * page_bytes;
+        assert_eq!(
+            file.reset(disk, 4 * page_bytes, 8 * page_bytes),
+            Err(StoreError::NoSpace)
+        );
+        assert_eq!(
+            (file.pages(), file.used()),
+            (0, 0),
+            "no pages after a refusal"
+        );
+        assert!(
+            file.store().lens.is_empty(),
+            "the caller has the store back to close"
         );
     }
 

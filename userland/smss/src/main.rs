@@ -5,17 +5,19 @@
 //!
 //! It reports its command line on the debugger's channel, then does its configuration's work
 //! (smss.md §2.2, the library's modules), in Windows 2000's order:
-//! 1. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories` and
-//!    `PendingFileRenameOperations` into buffers of their own, and the processors' variables
-//!    written into `Environment`;
+//! 1. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories`,
+//!    `PendingFileRenameOperations` and `Memory Management\PagingFiles` into buffers of their own,
+//!    and the processors' variables written into `Environment`;
 //! 2. `ObjectDirectories`' directories made, then `DOS Devices`' links in `\??` (permanent: smss
 //!    runs as LocalSystem, whose token holds SeCreatePermanentPrivilege enabled by default);
 //! 3. `BootExecute`'s programs run;
 //! 4. `PendingFileRenameOperations` performed, and the value deleted;
-//! 5. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
-//! 6. the system environment set from `Environment`.
+//! 5. the paging files of `Memory Management\PagingFiles` created (NtCreatePagingFile: smss runs as
+//!    LocalSystem, whose token holds SeCreatePagefilePrivilege enabled by default);
+//! 6. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
+//! 7. the system environment set from `Environment`.
 //!
-//! The KnownDLLs (SM3) and the paging files (SM2) come between 4 and 5, the subsystems and the
+//! The KnownDLLs (SM3) come between 4 and 5, the subsystems and the
 //! Initial Command (SM4, SM5) after 6. Then it waits for ever, as Windows 2000's smss ends its
 //! start by waiting on the subsystems it started. A step that fails ends it with the step's status,
 //! which the kernel stops the machine for (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss
@@ -31,11 +33,13 @@ use smss::config::{
     BOOT_EXECUTE,
     DOS_DEVICES,
     ENVIRONMENT,
+    MEMORY_MANAGEMENT,
     OBJECT_DIRECTORIES,
+    PAGING_FILES,
     PENDING_FILE_RENAME_OPERATIONS,
     REG_MULTI_SZ,
 };
-use smss::{dosdev, environ, execute, rename};
+use smss::{dosdev, environ, execute, paging, rename};
 
 native::entry!(main);
 
@@ -79,19 +83,34 @@ fn list<'o>(
     }
 }
 
-/// The configuration's work, steps 1 to 6 (see the module notes).
+/// `Memory Management\PagingFiles` read into `out`: none when the key or the value is absent.
+fn paging_files<'o>(
+    key: &native::registry::Key,
+    out: &'o mut [u16],
+) -> Result<Option<&'o [u16]>, Status> {
+    match config::subkey(key, MEMORY_MANAGEMENT) {
+        Ok(memory) => list(&memory, PAGING_FILES, out),
+        Err(config::STATUS_OBJECT_NAME_NOT_FOUND) => Ok(None),
+        Err(status) => Err(status),
+    }
+}
+
+/// The configuration's work, steps 1 to 7 (see the module notes).
 fn configure(startup: &mut Startup) -> Result<(), Status> {
     let key = config::open()?;
     let environment = config::subkey(&key, ENVIRONMENT)?;
     let (mut boot_execute, mut directories, mut renames) = ([0; LIST], [0; LIST], [0; LIST]);
+    let mut paging_files_list = [0; LIST];
     let boot_execute = list(&key, BOOT_EXECUTE, &mut boot_execute)?.unwrap_or(&[]);
     let directories = list(&key, OBJECT_DIRECTORIES, &mut directories)?.unwrap_or(&[]);
     let renames = list(&key, PENDING_FILE_RENAME_OPERATIONS, &mut renames)?;
+    let paging_files = paging_files(&key, &mut paging_files_list)?;
     environ::write_processor_variables(&environment)?;
     dosdev::create_object_directories(directories)?;
     dosdev::define_dos_devices(&config::subkey(&key, DOS_DEVICES)?)?;
     execute::boot_execute(boot_execute, startup);
     rename::pending_file_renames(&key, renames);
+    paging::create_paging_files(paging_files);
     let initialized = initialize_registry(REG_INIT_BOOT_SM);
     debug!(
         "smss: NtInitializeRegistry: {:#010x}\n",

@@ -8,6 +8,7 @@
 //!   Devices`.
 //! - [`execute`]: `BootExecute`'s programs run, each to its end.
 //! - [`rename`]: `PendingFileRenameOperations`' renames and deletes, then the value deleted.
+//! - [`paging`]: `Memory Management\PagingFiles`' paging files created.
 //! - [`environ`]: the processors' variables written into `Environment` at each boot, then the
 //!   system environment set from `Environment` in smss's own.
 //!
@@ -20,4 +21,5 @@ pub mod config;
 pub mod dosdev;
 pub mod environ;
 pub mod execute;
+pub mod paging;
 pub mod rename;

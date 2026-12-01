@@ -163,6 +163,8 @@ statuses! {
     STATUS_RANGE_NOT_LOCKED,
     /// The volume has no free cluster left.
     STATUS_DISK_FULL,
+    /// The system has as many paging files as it holds (NtCreatePagingFile).
+    STATUS_TOO_MANY_PAGING_FILES,
     /// A table the call needs is full (the handle table, a key's records).
     STATUS_INSUFFICIENT_RESOURCES,
     /// A release of memory at an address that is not its allocation's base.
