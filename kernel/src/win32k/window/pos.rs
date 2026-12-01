@@ -1,6 +1,5 @@
-//! SetWindowPos's decision, and the repaint of what a hidden window uncovers.
+//! SetWindowPos's decision (its repaint: [`super::repaint`]).
 
-use rtl::gdi::Rect;
 use rtl::user::{WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_MINIMIZE, WS_VISIBLE};
 use rtl::window::{
     SWP_FRAMECHANGED,
@@ -9,7 +8,6 @@ use rtl::window::{
     SWP_NOCLIENTMOVE,
     SWP_NOCLIENTSIZE,
     SWP_NOMOVE,
-    SWP_NOREDRAW,
     SWP_NOSENDCHANGING,
     SWP_NOSIZE,
     SWP_NOZORDER,
@@ -141,6 +139,7 @@ impl Windows {
             )
         };
         let windows = s.windows();
+        let shown_before = windows.before_change(window);
         {
             let w = windows.at_mut(window);
             w.window_rect = rect;
@@ -163,20 +162,23 @@ impl Windows {
 
         // The visibility.
         let visible = windows.at(window).is_visible();
-        let was_shown = crate::win32k::paint::is_shown(windows, window);
         if flags & SWP_SHOWWINDOW != 0 && !visible {
             windows.at_mut(window).style |= WS_VISIBLE;
             // A window shown for the first time is invalid over its whole area, to be erased.
             crate::win32k::paint::invalidate(windows, window, None, true);
         } else if flags & SWP_HIDEWINDOW != 0 && visible {
             windows.at_mut(window).style &= !WS_VISIBLE;
-            if was_shown {
-                Windows::expose(s, old, window);
-            }
         } else {
             flags &= !(SWP_SHOWWINDOW | SWP_HIDEWINDOW);
         }
-        let windows = s.windows();
+
+        // The screen: the bits kept or copied, the rest of the window invalidated, what it
+        // uncovered given to the windows beneath and the desktop.
+        let shift = (
+            rect.left.saturating_sub(old.left),
+            rect.top.saturating_sub(old.top),
+        );
+        let reframe = windows.repaint_after(window, shown_before, shift, sized, flags);
 
         // The activation.
         if flags & SWP_NOACTIVATE == 0
@@ -191,20 +193,11 @@ impl Windows {
         }
         let windows = s.windows();
 
-        // A resize of a shown window invalidates the whole client, without the erase flag, unless
-        // SWP_NOREDRAW (Windows 2000 repaints the whole client on a size change).
-        if sized
-            && flags & SWP_NOREDRAW == 0
-            && windows.pool.is_live(window)
-            && crate::win32k::paint::is_shown(windows, window)
-        {
-            crate::win32k::paint::invalidate(windows, window, None, false);
-        }
-
-        // The frame, painted where it shows anew: the window shown, sized, or its frame changed;
-        // left to the window's WM_PAINT when a parent still to paint would draw over it.
+        // The frame, painted where it shows anew: the window shown, sized, moved without its
+        // bits, or its frame changed; left to the window's WM_PAINT when a parent still to paint
+        // would draw over it.
         if windows.pool.is_live(window)
-            && (sized || flags & (SWP_SHOWWINDOW | SWP_FRAMECHANGED) != 0)
+            && (sized || reframe || flags & (SWP_SHOWWINDOW | SWP_FRAMECHANGED) != 0)
             && crate::win32k::paint::is_shown(windows, window)
             && windows.has_frame(window)
             && crate::win32k::paint::frame_now(windows, window)
@@ -266,45 +259,13 @@ impl Windows {
         );
         Ok(())
     }
-
-    /// The screen area `area` uncovered (`gone` was hidden there): every other shown window it
-    /// overlaps is invalid there, to be erased, and its frame painted. F2K's windows do not clip
-    /// one another, so every window under the area is repainted, not just what shows.
-    fn expose(s: &mut dyn Session, area: Rect, gone: WindowId) {
-        // By slot, the bound read again each turn: a frame's painting may make or destroy windows.
-        let mut index = 0;
-        while index < s.windows().pool.high_water() {
-            let windows = s.windows();
-            let at = index;
-            index += 1;
-            let Some(id) = windows.pool.id_at(at) else {
-                continue;
-            };
-            if id == gone || !crate::win32k::paint::is_shown(windows, id) {
-                continue;
-            }
-            let window_rect = windows.at(id).window_rect;
-            let over = window_rect.intersect(area);
-            if over.is_empty() {
-                continue;
-            }
-            let client = windows.at(id).client_rect;
-            let part = client.intersect(over);
-            if !part.is_empty() {
-                let local = part.saturating_offset_back(client.left, client.top);
-                crate::win32k::paint::invalidate(windows, id, Some(local), true);
-            }
-            if windows.has_frame(id) && part != over {
-                s.paint_frame(id);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use rtl::gdi::Rect;
     use rtl::user::{WM_NCCALCSIZE, WS_CHILD, WS_OVERLAPPED, WS_OVERLAPPEDWINDOW, WS_POPUP};
-    use rtl::window::{SW_HIDE, SW_SHOW};
+    use rtl::window::{SWP_NOREDRAW, SW_HIDE, SW_SHOW};
 
     use super::*;
     use crate::win32k::window::testkit::*;
@@ -704,9 +665,12 @@ mod tests {
         }
     }
 
-    /// A resize of a shown window leaves its whole client in the update region, without the erase
-    /// flag, so the next BeginPaint's rectangle is the new client; SWP_NOREDRAW keeps the client
-    /// valid, and a hidden window's resize leaves nothing (its first show invalidates then).
+    /// A resize of a shown window leaves its whole client in the update region, to be erased, so
+    /// the next BeginPaint's rectangle is the new client (Windows 2000 erases it at once, its
+    /// SetWindowPos's synchronous WM_ERASEBKGND, and the guipaint capture's BeginPaint reports
+    /// fErase 0; F2K's erase is user32's, at BeginPaint, whose fErase is 0 too once the procedure
+    /// answered WM_ERASEBKGND); SWP_NOREDRAW keeps the client valid, and a hidden window's resize
+    /// leaves nothing (its first show invalidates then).
     #[test]
     fn a_shown_windows_resize_invalidates_its_whole_client() {
         use crate::win32k::paint::{begin_validate, update_of};
@@ -747,7 +711,7 @@ mod tests {
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         )
         .unwrap();
-        // The window at 10,20 of 400x260, the client inset by 4: the whole client, no erase.
+        // The window at 10,20 of 400x260, the client inset by 4: the whole client, erased.
         assert_eq!(
             update_of(w, top),
             Some((
@@ -757,7 +721,7 @@ mod tests {
                     right: 392,
                     bottom: 252
                 },
-                false
+                true
             ))
         );
 

@@ -17,7 +17,10 @@
 //! - Each change: WM_MOVING (or WM_SIZING, its WMSZ_* edge in wParam) with the new window rectangle
 //!   on the screen, which the procedure may change, then the window moved or sized to it at once,
 //!   its contents shown as it goes (SPI_GETDRAGFULLWINDOWS on, Windows 2000's default:
-//!   WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED, WM_MOVE, WM_SIZE).
+//!   WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED, WM_MOVE, WM_SIZE). SetWindowPos repaints: the
+//!   window manager copies a moved window's bits, invalidates what it cannot copy, and gives what
+//!   the window left to the windows beneath and the desktop, as Windows 2000's move loop leaves it
+//!   to SetWindowPos.
 //! - Esc, or the capture lost (WM_CANCELMODE), puts the window back where it was.
 //! - The end: the capture released (WM_CAPTURECHANGED), WM_EXITSIZEMOVE.
 //!
@@ -25,7 +28,6 @@
 //! does not take are dropped, as Windows 2000's loop eats them. A maximized window is not moved or
 //! sized, nor is a window without a sizing border sized.
 
-use rtl::display::COLOR_DESKTOP;
 use rtl::gdi::{Point, Rect};
 use rtl::nonclient::{
     HTBOTTOM,
@@ -41,10 +43,6 @@ use rtl::nonclient::{
 use rtl::user::{
     MinMaxInfo,
     Msg,
-    RDW_ALLCHILDREN,
-    RDW_ERASE,
-    RDW_FRAME,
-    RDW_INVALIDATE,
     SC_MOVE,
     VK_DOWN,
     VK_ESCAPE,
@@ -216,48 +214,6 @@ pub fn point_of(lparam: i32) -> Point {
     }
 }
 
-/// The parts of `old` that `new` does not cover: up to four bands (above, below, left, right).
-pub fn uncovered(old: Rect, new: Rect) -> [Rect; 4] {
-    let common = old.intersect(new);
-    if common.is_empty() {
-        return [old, Rect::EMPTY, Rect::EMPTY, Rect::EMPTY];
-    }
-    [
-        Rect {
-            bottom: common.top,
-            ..old
-        },
-        Rect {
-            top: common.bottom,
-            ..old
-        },
-        Rect {
-            top: common.top,
-            bottom: common.bottom,
-            right: common.left,
-            ..old
-        },
-        Rect {
-            top: common.top,
-            bottom: common.bottom,
-            left: common.right,
-            ..old
-        },
-    ]
-}
-
-/// The screen's `parts` filled with the desktop's color (COLOR_DESKTOP).
-fn fill_desktop(parts: [Rect; 4]) {
-    let Ok(dc) = crate::imports::get_dc(0) else {
-        return;
-    };
-    let brush = crate::display::get_sys_color_brush(COLOR_DESKTOP as i32);
-    for part in parts.into_iter().filter(|part| !part.is_empty()) {
-        crate::draw::fill(dc as usize, part, brush);
-    }
-    let _ = crate::imports::delete_dc(dc as usize);
-}
-
 /// The window manager's tracking sizes for `framed` sent in WM_GETMINMAXINFO, as the procedure
 /// leaves them: the smallest and largest sizes (SM_CXMINTRACK..., SM_CXMAXTRACK...), the work area
 /// with the window's border outside it as the maximized place.
@@ -304,8 +260,6 @@ struct Drag {
     /// The window's rectangle at the start, on the screen, and its parent's client origin.
     start: Rect,
     origin: Point,
-    /// The parent of a child window, 0 for a top-level one (the desktop's).
-    parent: usize,
     /// The pointer's place the drag counts from, and where it is.
     anchor: Point,
     pointer: Point,
@@ -339,7 +293,7 @@ impl Drag {
         self.place(rect);
     }
 
-    /// The window put at `rect` (on the screen).
+    /// The window put at `rect` (on the screen), SetWindowPos repainting what the change needs.
     fn place(&mut self, rect: Rect) {
         if rect == self.now {
             return;
@@ -357,39 +311,7 @@ impl Drag {
             rect.bottom - rect.top,
             flags,
         );
-        let old = self.now;
         self.now = window::window_info(self.window).map_or(rect, |info| info.window);
-        if self.now != old {
-            self.repaint(old);
-        }
-    }
-
-    /// The window shown at its new place with its contents (SPI_GETDRAGFULLWINDOWS on): what it
-    /// left at `old` (on the screen) repainted, and itself repainted whole, frame and children
-    /// (F2K's window manager keeps no window's bits to copy, as Windows 2000's SetWindowPos does).
-    /// A child's parent repaints what it left. A top-level window leaves the desktop's color, which
-    /// the loop fills in itself (F2K's desktop window has no procedure to paint it), and the other
-    /// top-level windows over that area repaint themselves.
-    fn repaint(&self, old: Rect) {
-        if window::is_window_visible(self.window) == 0 {
-            return;
-        }
-        let flags = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN;
-        if self.parent != 0 {
-            let under = old.offset(-self.origin.x, -self.origin.y);
-            crate::paint::redraw_window(self.parent, &raw const under, 0, flags);
-        } else {
-            fill_desktop(uncovered(old, self.now));
-            let desktop = window::get_desktop_window();
-            for other in window::children(desktop) {
-                let over = window::window_info(other)
-                    .is_ok_and(|info| !info.window.intersect(old).is_empty());
-                if other != self.window && over && window::is_window_visible(other) != 0 {
-                    crate::paint::redraw_window(other, core::ptr::null(), 0, flags);
-                }
-            }
-        }
-        crate::paint::redraw_window(self.window, core::ptr::null(), 0, flags);
     }
 
     /// An arrow of the keyboard's move or size.
@@ -475,7 +397,6 @@ pub fn move_size(window: usize, command: u32, lparam: i32) {
         keyboard,
         start,
         origin,
-        parent,
         anchor,
         pointer: anchor,
         now: start,
@@ -633,26 +554,6 @@ mod tests {
             tracked(start, HTBOTTOMRIGHT, 1000, 1000, MIN, MAX),
             rect(100, 80, 752, 572)
         );
-    }
-
-    /// What a move leaves of the old rectangle: the bands the new one does not cover, the whole
-    /// old one when they do not meet.
-    #[test]
-    fn what_a_move_uncovers() {
-        let old = rect(100, 80, 400, 280);
-        let parts = uncovered(old, rect(140, 100, 440, 300));
-        assert_eq!(
-            parts,
-            [
-                rect(100, 80, 400, 100),
-                rect(100, 280, 400, 280),
-                rect(100, 100, 140, 280),
-                rect(400, 100, 400, 280),
-            ]
-        );
-        assert!(parts[1].is_empty() && parts[3].is_empty());
-        let far = rect(500, 500, 600, 600);
-        assert_eq!(uncovered(old, far)[0], old);
     }
 
     /// The keyboard's size: the first arrow picks a side, one of the other axis adds a second,

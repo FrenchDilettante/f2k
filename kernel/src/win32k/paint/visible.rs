@@ -30,11 +30,13 @@ impl Clipping {
 /// - its shown children's window rectangles, with `clip.children` (WS_CLIPCHILDREN): without it the
 ///   parent draws over its children, which paint again after it ([`invalidate_region`]);
 /// - its shown siblings' above it, with `clip.siblings` (WS_CLIPSIBLINGS), and each ancestor's
-///   shown siblings above it when that ancestor has WS_CLIPSIBLINGS, up to the top-level window.
+///   shown siblings above it when that ancestor has WS_CLIPSIBLINGS, up to the top-level window;
+/// - the shown top-level windows above its top-level window, always: Windows 2000's top-level
+///   windows clip one another. What a move, a size, a hide or a z-order change uncovers is
+///   repainted ([`crate::win32k::window`]'s SetWindowPos).
 ///
-/// Top-level windows are not cut by one another: F2K repaints nothing a z-order change uncovers
-/// yet, so a window raised over another must draw all of itself. When the pool has no room for a
-/// cut, the region is left without it (the window may draw more than it should, never less).
+/// When the pool has no room for a cut, the region is left without it (the window may draw more
+/// than it should, never less).
 pub fn visible_region(windows: &Windows, window: WindowId, clip: Clipping) -> OwnedRegion {
     let (desktop, message) = windows.desktop_roots(window);
     let own = if clip.whole {
@@ -98,6 +100,20 @@ pub fn visible_region(windows: &Windows, window: WindowId, clip: Clipping) -> Ow
         at = parent;
         siblings = windows.window_style(at) & WS_CLIPSIBLINGS != 0;
     }
+    // The top-level window it is or is in: cut by every shown top-level window above it, whatever
+    // its style (Windows 2000 gives every top-level window WS_CLIPSIBLINGS).
+    if let Some(desktop) = desktop.filter(|&d| windows.parent_of(at) == Some(d)) {
+        let mut above = windows.first_child(desktop);
+        while let Some(s) = above {
+            if s == at {
+                break;
+            }
+            if windows.window_style(s) & WS_VISIBLE != 0 {
+                cut(&mut region, windows.window_rect(s));
+            }
+            above = windows.next_sibling(s);
+        }
+    }
     region
 }
 
@@ -112,8 +128,8 @@ mod tests {
 
     /// The visible regions: a window's client area within its parent's client area; less its
     /// shown children only with WS_CLIPCHILDREN (DCX_CLIPCHILDREN); less its shown siblings
-    /// above it only with WS_CLIPSIBLINGS, never those below; top-level windows not cut by one
-    /// another; a window DC's (DCX_WINDOW) its whole rectangle.
+    /// above it only with WS_CLIPSIBLINGS, never those below; a window DC's (DCX_WINDOW) its whole
+    /// rectangle; every window less the shown top-level windows above its own, whatever its style.
     #[test]
     fn visible_regions_follow_the_clipping_styles() {
         let (m, atom) = manager();
@@ -126,7 +142,6 @@ mod tests {
         assert_eq!(m.windows.first_child(parent), Some(upper));
         let hidden = child_of(m, atom, t, ph, 0, (200, 100, 20, 20), 0);
         m.windows.set_visible_for_tests(hidden, false);
-        shown(m, atom, t, 100, 0);
         let vis = |m: &WindowManager, w, clip| visible_region(&m.windows, w, clip).rects().to_vec();
         let plain = |whole| Clipping {
             whole,
@@ -159,7 +174,7 @@ mod tests {
         assert_eq!(
             vis(m, parent, Clipping::style(&m.windows, parent, false)),
             [Rect::new(0, 0, 320, 200)],
-            "a top-level window: WS_CLIPSIBLINGS, but not cut by the other top-level window"
+            "a top-level window alone"
         );
         assert_eq!(
             vis(m, lower, Clipping::style(&m.windows, lower, false)),
@@ -179,5 +194,14 @@ mod tests {
         // A child past its parent's client area is cut to it.
         let past = child_of(m, atom, t, ph, 0, (300, 190, 50, 50), 0);
         assert_eq!(vis(m, past, plain(true)), [Rect::new(300, 190, 320, 200)]);
+
+        // Another top-level window made over it, then a hidden one: the window and its children
+        // are cut by the shown one whatever their styles, the one above by nothing.
+        let (above, _) = shown(m, atom, t, 100, 0);
+        let (gone, _) = shown(m, atom, t, 0, 100);
+        m.windows.set_visible_for_tests(gone, false);
+        assert_eq!(vis(m, parent, plain(false)), [Rect::new(0, 0, 100, 200)]);
+        assert_eq!(vis(m, upper, plain(true)), [Rect::new(60, 30, 100, 80)]);
+        assert_eq!(vis(m, above, plain(true)), [Rect::new(100, 0, 420, 200)]);
     }
 }

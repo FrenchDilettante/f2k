@@ -46,7 +46,9 @@
 //! [`Windows::default_client`]). The track sizes are WM_GETMINMAXINFO's answer
 //! ([`Session::min_max_info`]); the default WM_WINDOWPOSCHANGING clamps a resize into them
 //! ([`Windows::window_pos_changing`]). A framed window's frame shows anew with WM_NCPAINT; a
-//! hidden window uncovers the windows under it. A thread's end takes its windows and queue
+//! window moved, sized, reordered or hidden keeps or copies its bits on the screen and uncovers the
+//! windows under it and the desktop, which the window manager paints itself ([`repaint`]). A
+//! thread's end takes its windows and queue
 //! ([`WindowManager::end_thread`]); its record outlives it until the process's end
 //! ([`WindowManager::end_process`]).
 
@@ -70,6 +72,7 @@ mod pos_calls;
 mod query;
 mod record;
 mod registry;
+mod repaint;
 mod services;
 mod session;
 mod show;

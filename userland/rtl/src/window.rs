@@ -114,6 +114,8 @@ pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 pub const SWP_SHOWWINDOW: u32 = 0x0040;
 pub const SWP_HIDEWINDOW: u32 = 0x0080;
+/// The window's bits are not copied to its new place: it is painted again whole.
+pub const SWP_NOCOPYBITS: u32 = 0x0100;
 pub const SWP_NOSENDCHANGING: u32 = 0x0400;
 /// WM_WINDOWPOSCHANGED's report that the client area kept its size (Windows 2000's private bit):
 /// the default window procedure sends no WM_SIZE.

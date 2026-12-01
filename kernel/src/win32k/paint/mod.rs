@@ -554,6 +554,30 @@ pub fn invalidate_all(windows: &mut Windows, caller: ThreadId, erase: bool) {
     }
 }
 
+/// The screen region `area` (banded rectangles) of the shown window `window` to be painted again,
+/// as Windows 2000's SetWindowPos invalidates what a move, a size or a z-order change uncovers
+/// (RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN): its client part added to its
+/// update region, to be erased, the children the area reaches invalidated over their whole
+/// windows. Answers whether the area reaches outside the client area: the window's frame is then
+/// to be painted, which the caller asks ([`invalidate_frame`], or a WM_NCPAINT sent at once).
+pub fn invalidate_screen(windows: &mut Windows, window: WindowId, area: &[Rect]) -> bool {
+    let flags = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN;
+    let client = windows.client_rect(window);
+    match OwnedRegion::moved_back(area, client.left, client.top) {
+        Some(local) if local.is_empty() => {}
+        Some(local) => redraw(windows, window, Some(local.rects()), flags),
+        // No room for the region: the whole client area.
+        None => redraw(windows, window, None, flags & !RDW_FRAME),
+    }
+    !area.iter().all(|r| client.intersect(*r) == *r)
+}
+
+/// The window's frame to be painted with its next WM_PAINT (BeginPaint's fRestore, user32's
+/// WM_NCPAINT), its update region left as it is.
+pub fn invalidate_frame(windows: &mut Windows, window: WindowId) {
+    add(windows, window, OwnedRegion::empty(), false, true);
+}
+
 /// The window's update region: its box (client coordinates) and whether an erase is pending; none
 /// when it has none.
 pub fn update_of(windows: &Windows, window: WindowId) -> Option<(Rect, bool)> {

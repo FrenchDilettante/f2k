@@ -286,8 +286,9 @@ fn update_window_sends_wm_paint_when_there_is_something_to_paint() {
 fn the_update_region_goes_with_the_window() {
     let (m, atom) = manager();
     let t = thread(m, 1, 0x100);
-    let (w, h) = shown(m, atom, t, 0, 0);
+    // Made last, `w` is above `other`.
     let (other, _) = shown(m, atom, t, 0, 0);
+    let (w, h) = shown(m, atom, t, 0, 0);
     invalidate(&mut m.windows, w, None, false);
     let filter = crate::win32k::queue::Filter::new(m.windows.handle_of(other), 0, 0, 0);
     assert_eq!(read(m, t, &filter, 0), Taken::Nothing { due: None });
