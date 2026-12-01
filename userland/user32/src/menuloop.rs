@@ -139,7 +139,27 @@ pub(crate) struct Tracker {
     pub(crate) pending: Option<usize>,
     /// A popup was opened from the bar: the mouse moving along the bar opens each item's.
     pub(crate) dropped: bool,
+    /// The loop is the system menu's ([`crate::sysmenu`]): its selections carry MF_SYSMENU, its
+    /// commands are posted as WM_SYSCOMMAND.
+    pub(crate) system: Option<SystemLoop>,
 }
+
+/// What a system menu's loop knows of how it began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SystemLoop {
+    /// The system menu's box on the screen, when a press on it opened the loop (a second press on
+    /// it within the double-click time closes the window, a later one the menu); none for the
+    /// keyboard's loop or the caption's context menu.
+    pub(crate) icon: Option<Rect>,
+    /// The opening press's time (GetMessageTime's).
+    pub(crate) pressed: u32,
+    /// Opened as TrackPopupMenu opens a popup (the caption's context menu): WM_ENTERMENULOOP and
+    /// WM_EXITMENULOOP carry TRUE.
+    pub(crate) tracked: bool,
+}
+
+/// WM_MENUSELECT's flag for an item of the system menu.
+pub(crate) const MF_SYSMENU: u32 = 0x2000;
 
 /// The selection message's word for an item: its id (its position for a popup) and its flags,
 /// with MF_MOUSESELECT when the mouse selected it.
@@ -169,6 +189,7 @@ impl Tracker {
             toggle: false,
             pending: None,
             dropped: false,
+            system: None,
         }
     }
 
@@ -179,6 +200,13 @@ impl Tracker {
         } else {
             self.levels[self.depth - 1].menu
         }
+    }
+
+    /// The selection message's word for an item ([`select_word`]), with MF_SYSMENU in the system
+    /// menu's loop.
+    fn word(&self, answer: &MenuItemAnswer, position: u32) -> u32 {
+        let system = if self.system.is_some() { MF_SYSMENU } else { 0 };
+        select_word(answer, position, self.mouse) | system << 16
     }
 
     /// Whether the loop tracks a popup of its own (TrackPopupMenu's), not a bar.
@@ -214,7 +242,7 @@ impl Tracker {
             let _ = message::send(
                 self.owner,
                 WM_MENUSELECT,
-                select_word(&answer, index, self.mouse),
+                self.word(&answer, index),
                 self.bar as i32,
             );
         }
@@ -237,7 +265,7 @@ impl Tracker {
         redraw_popup(popup);
         let word = match index {
             Some(index) => match item(menu, index) {
-                Some(answer) => select_word(&answer, index, self.mouse),
+                Some(answer) => self.word(&answer, index),
                 None => return,
             },
             None => 0,
@@ -445,7 +473,10 @@ impl Tracker {
         BAR_SELECTED.store(u32::MAX, Ordering::Release);
         BAR_OPEN.store(0, Ordering::Release);
         redraw_bar(self.owner);
-        let popup = self.tracks_popup() as u32;
+        let popup = match self.system {
+            Some(system) => system.tracked,
+            None => self.tracks_popup(),
+        } as u32;
         let _ = message::send(self.owner, WM_EXITMENULOOP, popup, 0);
     }
 

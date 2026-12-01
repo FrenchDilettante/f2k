@@ -15,7 +15,9 @@ use exe::winuser::{
     WM_COMMAND,
     WM_ENTERIDLE,
     WM_ENTERMENULOOP,
+    WM_ENTERSIZEMOVE,
     WM_EXITMENULOOP,
+    WM_EXITSIZEMOVE,
     WM_INITMENU,
     WM_INITMENUPOPUP,
     WM_MENUSELECT,
@@ -136,12 +138,15 @@ impl fmt::Display for MenuLine {
             WM_MENUSELECT => write!(f, "WM_MENUSELECT {low} flags 0x{high:04X} {}", self.menu),
             WM_COMMAND => write!(f, "WM_COMMAND id={low} code={high}"),
             WM_ENTERIDLE => write!(f, "WM_ENTERIDLE {}", self.wparam),
+            WM_ENTERSIZEMOVE => write!(f, "WM_ENTERSIZEMOVE"),
+            WM_EXITSIZEMOVE => write!(f, "WM_EXITSIZEMOVE"),
             message => write!(f, "message 0x{message:04X}"),
         }
     }
 }
 
-/// Whether menushow prints a line for `message`.
+/// Whether menushow prints a line for `message`: the menu messages, and the move loop's entry and
+/// exit (WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE).
 pub fn is_menu_message(message: u32) -> bool {
     matches!(
         message,
@@ -154,6 +159,8 @@ pub fn is_menu_message(message: u32) -> bool {
             | WM_MENUSELECT
             | WM_COMMAND
             | WM_ENTERIDLE
+            | WM_ENTERSIZEMOVE
+            | WM_EXITSIZEMOVE
     )
 }
 
@@ -200,6 +207,10 @@ mod tests {
         assert_eq!(
             line(WM_COMMAND, u32::from(ID_SCIENTIFIC), 0, MenuName::Null),
             "WM_COMMAND id=304 code=0"
+        );
+        assert_eq!(
+            line(WM_EXITSIZEMOVE, 0, 0, MenuName::Null),
+            "WM_EXITSIZEMOVE"
         );
         assert_eq!(menu_parameter(WM_MENUSELECT, 1, 2), Some(2));
         assert!(!is_menu_message(WM_TIMER));

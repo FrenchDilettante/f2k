@@ -82,6 +82,8 @@ pub const WM_NCMOUSEMOVE: u32 = 0x00A0;
 pub const WM_NCLBUTTONDOWN: u32 = 0x00A1;
 pub const WM_NCLBUTTONUP: u32 = 0x00A2;
 pub const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+pub const WM_NCRBUTTONDOWN: u32 = 0x00A4;
+pub const WM_NCRBUTTONUP: u32 = 0x00A5;
 pub const WM_KEYFIRST: u32 = 0x0100;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
@@ -129,7 +131,11 @@ pub const WM_MOUSELAST: u32 = 0x020D;
 pub const WM_PARENTNOTIFY: u32 = 0x0210;
 pub const WM_ENTERMENULOOP: u32 = 0x0211;
 pub const WM_EXITMENULOOP: u32 = 0x0212;
+pub const WM_SIZING: u32 = 0x0214;
 pub const WM_CAPTURECHANGED: u32 = 0x0215;
+pub const WM_MOVING: u32 = 0x0216;
+pub const WM_ENTERSIZEMOVE: u32 = 0x0231;
+pub const WM_EXITSIZEMOVE: u32 = 0x0232;
 pub const WM_IME_CHAR: u32 = 0x0286;
 pub const WM_CUT: u32 = 0x0300;
 pub const WM_COPY: u32 = 0x0301;
@@ -403,6 +409,7 @@ pub const SC_MAXIMIZE: u32 = 0xF030;
 pub const SC_CLOSE: u32 = 0xF060;
 pub const SC_KEYMENU: u32 = 0xF100;
 pub const SC_RESTORE: u32 = 0xF120;
+pub const SC_CONTEXTHELP: u32 = 0xF180;
 
 // --- The clipboard's predefined formats (winuser.h's CF_*) ---------------------------------------
 

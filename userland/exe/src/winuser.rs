@@ -26,6 +26,8 @@ pub const WM_ENTERIDLE: u32 = 0x0121;
 pub const WM_UNINITMENUPOPUP: u32 = 0x0125;
 pub const WM_ENTERMENULOOP: u32 = 0x0211;
 pub const WM_EXITMENULOOP: u32 = 0x0212;
+pub const WM_ENTERSIZEMOVE: u32 = 0x0231;
+pub const WM_EXITSIZEMOVE: u32 = 0x0232;
 pub const WM_USER: u32 = 0x0400;
 
 /// The message stays in the queue.

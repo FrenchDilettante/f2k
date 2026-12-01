@@ -31,6 +31,7 @@ const IDC_SIZENWSE: u16 = 32642;
 const IDC_SIZENESW: u16 = 32643;
 const IDC_SIZEWE: u16 = 32644;
 const IDC_SIZENS: u16 = 32645;
+const IDC_SIZEALL: u16 = 32646;
 
 // --- The capture ---------------------------------------------------------------------------------
 
@@ -141,11 +142,7 @@ pub fn set_cursor_default(window: usize, wparam: u32, lparam: i32) -> i32 {
     }
     let cursor = match lparam as u32 & 0xFFFF {
         HTCLIENT => class::get_class_long_w(window, GCL_HCURSOR) as usize,
-        HTLEFT | HTRIGHT => stock(IDC_SIZEWE),
-        HTTOP | HTBOTTOM => stock(IDC_SIZENS),
-        HTTOPLEFT | HTBOTTOMRIGHT => stock(IDC_SIZENWSE),
-        HTTOPRIGHT | HTBOTTOMLEFT => stock(IDC_SIZENESW),
-        _ => stock(IDC_ARROW),
+        hit => cursor_for(hit),
     };
     if cursor != 0 {
         set_cursor(cursor);
@@ -153,9 +150,27 @@ pub fn set_cursor_default(window: usize, wparam: u32, lparam: i32) -> i32 {
     0
 }
 
+/// The stock cursor of the non-client hit-test code `hit`: a sizing border's arrows on the
+/// borders, the arrow elsewhere.
+pub fn cursor_for(hit: u32) -> usize {
+    match hit {
+        HTLEFT | HTRIGHT => stock(IDC_SIZEWE),
+        HTTOP | HTBOTTOM => stock(IDC_SIZENS),
+        HTTOPLEFT | HTBOTTOMRIGHT => stock(IDC_SIZENWSE),
+        HTTOPRIGHT | HTBOTTOMLEFT => stock(IDC_SIZENESW),
+        _ => stock(IDC_ARROW),
+    }
+}
+
+/// The four-headed arrow the keyboard's move and size show.
+pub fn size_all_cursor() -> usize {
+    stock(IDC_SIZEALL)
+}
+
 /// DefWindowProc's WM_MOUSEACTIVATE: a child hands it to its parent, whose nonzero answer is its
-/// own; MA_ACTIVATE otherwise. (Windows 2000's answers MA_NOACTIVATE for a press on the caption,
-/// its move loop activating the window; F2K has no move loop yet, and activates at the press.)
+/// own; MA_ACTIVATE otherwise. (Windows 2000's answers MA_NOACTIVATE for a left press on the
+/// caption, its move loop activating the window; F2K's move loop ([`crate::movesize`]) takes no
+/// part in the activation, which the press makes, the window active as the loop begins either way.)
 pub fn mouse_activate_default(window: usize, wparam: u32, lparam: i32) -> i32 {
     if let Some(parent) = child_parent(window) {
         let answer = message::send(parent, WM_MOUSEACTIVATE, wparam, lparam).unwrap_or(0);

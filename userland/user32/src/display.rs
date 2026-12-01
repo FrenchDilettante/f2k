@@ -40,7 +40,7 @@ use crate::{caller_bytes_mut, imports};
 
 mod metrics;
 
-pub use metrics::{get_system_metrics, keyboard_cues};
+pub use metrics::{get_system_metrics, keyboard_cues, work_area};
 
 /// ChangeDisplaySettingsA: ChangeDisplaySettingsExA for the primary display.
 ///

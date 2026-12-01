@@ -1,7 +1,7 @@
 # menushow
 
 `menushow.exe` shows a window with a caption, a border and a menu bar, and prints the menu messages the keyboard or the mouse makes it receive.
-It is a test program: `test_nonclient.py`, beside it, takes screenshots of it and types into it, and `test_menumouse.py` clicks its menu bar with the mouse.
+It is a test program: `test_nonclient.py`, beside it, takes screenshots of it and types into it; `test_menumouse.py` clicks its menu bar with the mouse, and `test_ncmouse.py` drags it by its caption and closes it with its close button.
 
 ## Usage
 
@@ -36,7 +36,7 @@ WM_MENUSELECT 0 flags 0x0090 the bar
 WM_ENTERIDLE 2
 ```
 
-`WM_SYSCOMMAND`, `WM_ENTERMENULOOP`, `WM_EXITMENULOOP`, `WM_INITMENU`, `WM_INITMENUPOPUP`, `WM_UNINITMENUPOPUP`, `WM_MENUSELECT`, `WM_ENTERIDLE` and `WM_COMMAND` are printed, with their parameters as numbers and the menus they name by name: "the bar", "Edit", "View", "Help", "NULL".
+`WM_SYSCOMMAND`, `WM_ENTERMENULOOP`, `WM_EXITMENULOOP`, `WM_INITMENU`, `WM_INITMENUPOPUP`, `WM_UNINITMENUPOPUP`, `WM_MENUSELECT`, `WM_ENTERIDLE`, `WM_COMMAND`, `WM_ENTERSIZEMOVE` and `WM_EXITSIZEMOVE` are printed, with their parameters as numbers and the menus they name by name: "the bar", "Edit", "View", "Help", "NULL".
 
 A command from View's radio items moves the radio check to it.
 After a command, once the queue is empty again, one line:

@@ -1,7 +1,7 @@
 //! The system metrics (GetSystemMetrics) and parameters (SystemParametersInfo): the screen and the
 //! work area from win32k's display services, the mouse's metrics from the window manager (which
 //! knows whether a mouse is present), Windows 2000's standard scheme's constants for the rest; and
-//! SystemParametersInfo's SPI_GETWORKAREA and SPI_GETKEYBOARDCUES.
+//! SystemParametersInfo's SPI_GETWORKAREA, SPI_GETKEYBOARDCUES and SPI_GETDRAGFULLWINDOWS.
 
 use rtl::display::{
     SM_CMONITORS,
@@ -84,17 +84,22 @@ const METRICS: [(i32, i32); 43] = [
     (42, 0),                     // SM_DBCSENABLED
 ];
 
+/// The primary monitor's work area, SPI_GETWORKAREA's (the screen's should the kernel not answer).
+pub fn work_area() -> Rect {
+    let mut work = Rect::default();
+    imports::system_parameters_info(SPI_GETWORKAREA, 0, &raw mut work as usize, 0).map_or_else(
+        |_| primary().map_or(Rect::default(), |(_, rect)| rect),
+        |()| work,
+    )
+}
+
 /// The metric `index`: the screen's (the primary monitor's rectangle), the work area's, the
 /// monitors' count, the largest tracking size (the screen's, [`MAX_TRACK_SLACK`] wider and
 /// taller), the mouse's ([`mouse_metric`]), or a constant ([`METRICS`]); none for an index outside
 /// the served set.
 fn metric(index: i32) -> Option<i32> {
     let screen = || primary().map_or(Rect::default(), |(_, rect)| rect);
-    let work = || {
-        let mut work = Rect::default();
-        imports::system_parameters_info(SPI_GETWORKAREA, 0, &raw mut work as usize, 0)
-            .map_or_else(|_| screen(), |()| work)
-    };
+    let work = work_area;
     let width = |rect: Rect| rect.right - rect.left;
     let height = |rect: Rect| rect.bottom - rect.top;
     Some(match index {
@@ -144,14 +149,25 @@ pub fn keyboard_cues() -> bool {
     false
 }
 
+/// SPI_GETDRAGFULLWINDOWS: whether a window moved or sized by the mouse shows its contents as it
+/// goes, a BOOL into pvParam.
+pub const SPI_GETDRAGFULLWINDOWS: u32 = 0x0026;
+
+/// SPI_GETDRAGFULLWINDOWS's answer: TRUE, predicted as Windows 2000's default (the mouse plan's
+/// decision 6; the ncmouse fixture's capture settles it); the move and size loop
+/// ([`crate::movesize`]) always shows the contents, F2K keeping no setting of it.
+pub fn drag_full_windows() -> bool {
+    true
+}
+
 /// SystemParametersInfo's core: SPI_GETWORKAREA from the kernel (TRUE, or FALSE with the last
-/// error); SPI_GETKEYBOARDCUES [`keyboard_cues`] into pvParam's BOOL (TRUE); another action to the
-/// stub routine.
+/// error); SPI_GETKEYBOARDCUES [`keyboard_cues`] and SPI_GETDRAGFULLWINDOWS
+/// [`drag_full_windows`] into pvParam's BOOL (TRUE); another action to the stub routine.
 ///
 /// # Safety
 ///
-/// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES, the caller's
-/// BOOL or null.
+/// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES and
+/// SPI_GETDRAGFULLWINDOWS, the caller's BOOL or null.
 unsafe fn parameters(
     entry: &rtl::stub::Entry,
     action: u32,
@@ -159,9 +175,14 @@ unsafe fn parameters(
     param: usize,
     win_ini: u32,
 ) -> u32 {
-    if action == SPI_GETKEYBOARDCUES && param != 0 {
-        // SAFETY: SPI_GETKEYBOARDCUES's pvParam: the caller's BOOL.
-        unsafe { crate::Out::new(param as *mut u32) }.set(keyboard_cues() as u32);
+    let flag = match action {
+        SPI_GETKEYBOARDCUES => Some(keyboard_cues()),
+        SPI_GETDRAGFULLWINDOWS => Some(drag_full_windows()),
+        _ => None,
+    };
+    if let (Some(flag), true) = (flag, param != 0) {
+        // SAFETY: SPI_GETKEYBOARDCUES's and SPI_GETDRAGFULLWINDOWS's pvParam: the caller's BOOL.
+        unsafe { crate::Out::new(param as *mut u32) }.set(flag as u32);
         return 1;
     }
     if action != SPI_GETWORKAREA {
@@ -262,5 +283,12 @@ mod tests {
         let mut cues = 7u32;
         assert_eq!(parameters(SPI_GETKEYBOARDCUES, &raw mut cues as usize), 1);
         assert_eq!(cues, 0);
+        // SPI_GETDRAGFULLWINDOWS: TRUE (predicted: ncmouse `params`).
+        let mut full = 7u32;
+        assert_eq!(
+            parameters(SPI_GETDRAGFULLWINDOWS, &raw mut full as usize),
+            1
+        );
+        assert_eq!(full, 1);
     }
 }

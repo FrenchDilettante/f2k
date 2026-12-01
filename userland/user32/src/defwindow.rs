@@ -25,8 +25,11 @@ use crate::{
     menuloop,
     menumouse,
     mouse,
+    movesize,
+    ncmouse,
     nonclient,
     paint,
+    sysmenu,
     window,
 };
 
@@ -46,12 +49,12 @@ use crate::{
 /// WM_NCCALCSIZE the frame taken off the rectangle, WM_NCHITTEST the part under the point,
 /// WM_NCPAINT the frame drawn, WM_NCACTIVATE the caption redrawn, TRUE; the system keys (Alt or
 /// F10 alone, and Alt with a character, send the top-level window SC_KEYMENU, Alt+F4 SC_CLOSE)
-/// and WM_SYSCOMMAND (SC_KEYMENU runs the keyboard menu loop, SC_MOUSEMENU the loop from a press on
-/// the menu bar, which WM_NCLBUTTONDOWN on HTMENU sends, SC_CLOSE sends WM_CLOSE,
-/// SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE minimize, maximize and restore the window);
+/// and WM_SYSCOMMAND ([`system_command`]); the non-client mouse ([`ncmouse`]: WM_NCLBUTTONDOWN's
+/// system commands and caption buttons, WM_NCLBUTTONDBLCLK's, WM_NCRBUTTONDOWN's WM_CONTEXTMENU);
 /// WM_CANCELMODE the window's menu loop ended ([`menuloop::cancel_mode`]) and its capture released;
 /// WM_SETCURSOR the cursor set, WM_MOUSEACTIVATE MA_ACTIVATE ([`mouse`]); WM_SETREDRAW the window's
-/// WS_VISIBLE set or cleared, 0; WM_CONTEXTMENU a child's handed to its parent, 0; WM_SETICON the
+/// WS_VISIBLE set or cleared, 0; WM_CONTEXTMENU a child's handed to its parent, a top-level
+/// window's system menu opened on its caption, 0; WM_SETICON the
 /// window's big or small icon kept, the one it replaces answered, and WM_GETICON's answer it
 /// ([`set_icon`]); WM_WINDOWPOSCHANGING a resize's size clamped into the window's tracking sizes
 /// by win32k, which sends WM_GETMINMAXINFO for them (WM_GETMINMAXINFO itself leaves the window
@@ -133,11 +136,19 @@ pub fn default_procedure(window: usize, message: u32, wparam: u32, lparam: i32, 
         WM_NCPAINT => nonclient::paint(window),
         WM_NCACTIVATE => nonclient::activate(window, wparam),
         WM_NCLBUTTONDOWN => {
-            menumouse::bar_pressed(window, wparam, lparam);
+            ncmouse::left_down(window, wparam, lparam);
+            0
+        }
+        WM_NCLBUTTONDBLCLK => {
+            ncmouse::left_double(window, wparam, lparam);
+            0
+        }
+        WM_NCRBUTTONDOWN => {
+            ncmouse::right_down(window, wparam);
             0
         }
         WM_SYSKEYDOWN | WM_SYSKEYUP | WM_KEYDOWN | WM_KEYUP | WM_SYSCHAR => {
-            system_key(window, message, wparam, lparam, ansi);
+            system_key(window, message, wparam, lparam);
             0
         }
         WM_SYSCOMMAND => {
@@ -236,9 +247,11 @@ const UNHANDLED_MESSAGES: [(u32, &str); 6] = [
 
 /// DefWindowProc's WM_CONTEXTMENU: a child hands it to its parent, as it came, its answer
 /// dropped (guimsg `ctxmenu`: the parent's procedure answers 5, the child's send 0); a top-level
-/// window's would open its window menu, which F2K has none of.
+/// window's opens its system menu at the point when the point is on its caption
+/// ([`sysmenu::context_menu`]).
 fn context_menu(window: usize, wparam: u32, lparam: i32) {
     if window::style_of(window).unwrap_or(0) & WS_CHILD == 0 {
+        sysmenu::context_menu(window, lparam);
         return;
     }
     if let Ok(links) = window::links(window) {
@@ -312,8 +325,8 @@ fn top_level(window: usize) -> usize {
 
 /// The default procedure's system keys: Alt or F10 pressed and released alone sends the top-level
 /// window WM_SYSCOMMAND SC_KEYMENU (lParam 0), Alt with a character SC_KEYMENU with the character
-/// (Alt+Space, the system menu's, is not served: F2K has no system menu), Alt+F4 SC_CLOSE.
-fn system_key(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool) {
+/// (a space, Alt+Space, opens the system menu), Alt+F4 SC_CLOSE.
+fn system_key(window: usize, message: u32, wparam: u32, lparam: i32) {
     let send_command = |command: u32, parameter: i32| {
         let _ = send(top_level(window), WM_SYSCOMMAND, command, parameter);
     };
@@ -346,16 +359,8 @@ fn system_key(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool)
         }
         WM_SYSCHAR => {
             MENU_KEY_ALONE.store(0, Ordering::Relaxed);
-            if lparam & KEY_CONTEXT != 0 && wparam != VK_SPACE {
+            if lparam & KEY_CONTEXT != 0 {
                 send_command(SC_KEYMENU, wparam as i32);
-            } else if lparam & KEY_CONTEXT != 0 {
-                crate::stub::message_once(
-                    &DEFAULT_LOGGED,
-                    VK_SPACE << 16 | WM_SYSCHAR,
-                    default_entry(ansi),
-                    "Alt+Space, the system menu, is not yet implemented",
-                    (window, message, wparam, lparam),
-                );
             }
         }
         WM_KEYDOWN => MENU_KEY_ALONE.store(0, Ordering::Relaxed),
@@ -364,18 +369,23 @@ fn system_key(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool)
 }
 
 /// The default procedure's WM_SYSCOMMAND: SC_KEYMENU runs the window's keyboard menu loop
-/// ([`menukeys::track_keyboard`]), SC_MOUSEMENU on HTMENU its loop from a press on the bar
-/// ([`menumouse::track_mouse`]), SC_CLOSE sends WM_CLOSE; SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE
+/// ([`menukeys::track_keyboard`]), with a space the system menu's ([`sysmenu::track_keyboard`]);
+/// SC_MOUSEMENU on HTMENU its loop from a press on the bar ([`menumouse::track_mouse`]), on
+/// HTSYSMENU the system menu's ([`sysmenu::track_mouse`]); SC_MOVE and SC_SIZE the move and size
+/// loop ([`movesize::move_size`]); SC_CLOSE sends WM_CLOSE; SC_MINIMIZE, SC_MAXIMIZE and SC_RESTORE
 /// show the window SW_MINIMIZE, SW_SHOWMAXIMIZED and SW_RESTORE, as Windows 2000's xxxSysCommand
 /// does (guimsg `syscmd`: one WM_SIZE each, SIZE_MINIMIZED, SIZE_MAXIMIZED, SIZE_RESTORED); the
-/// other system commands (the system menu's moving and sizing...) are not served yet, and logged
-/// (an application's own commands, below 0xF000, are not the default procedure's).
+/// other system commands are not served yet, and logged (an application's own commands, below
+/// 0xF000, are not the default procedure's).
 fn system_command(window: usize, wparam: u32, lparam: i32, ansi: bool) {
     match wparam & 0xFFF0 {
+        SC_KEYMENU if lparam == VK_SPACE as i32 => sysmenu::track_keyboard(window),
         SC_KEYMENU => menukeys::track_keyboard(window, lparam as u32),
         command if command == menumouse::SC_MOUSEMENU && wparam & 0xF == HTMENU => {
             menumouse::track_mouse(window, lparam);
         }
+        _ if sysmenu::is_box_press(wparam) => sysmenu::track_mouse(window),
+        SC_MOVE | SC_SIZE => movesize::move_size(window, wparam, lparam),
         SC_CLOSE => {
             let _ = send(window, WM_CLOSE, 0, 0);
         }

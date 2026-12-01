@@ -73,6 +73,7 @@ use crate::frame_control::{
     DFCS_CAPTIONMIN,
     DFCS_CAPTIONRESTORE,
     DFCS_INACTIVE,
+    DFCS_PUSHED,
 };
 use crate::{imports, menubar, message, window};
 
@@ -236,6 +237,32 @@ pub fn activate(window: usize, wparam: u32) -> i32 {
     1
 }
 
+/// The caption button of `window` whose hit-test code is `hit` (HTCLOSE, HTMAXBUTTON...) redrawn,
+/// `pushed` (DFCS_PUSHED) or not, as the default procedure's tracking of a press on it shows it.
+pub fn draw_pushed_button(window: usize, hit: u32, pushed: bool) {
+    let Some(framed) = Framed::of(window) else {
+        return;
+    };
+    let Some(caption) = Caption::of(framed.style, framed.ex_style, framed.local()) else {
+        return;
+    };
+    let Some((button, rect, enabled)) = caption
+        .buttons
+        .iter()
+        .flatten()
+        .copied()
+        .find(|b| b.0.hit() == hit)
+    else {
+        return;
+    };
+    let Ok(dc) = imports::get_window_dc(window) else {
+        return;
+    };
+    let dc = dc as usize;
+    draw_caption_button(dc, button, rect, enabled, framed.style, pushed);
+    let _ = imports::delete_dc(dc);
+}
+
 /// The caption of `window` redrawn as it stands (its text changed).
 pub fn redraw_caption(window: usize) {
     if let Some(framed) = Framed::of(window) {
@@ -359,7 +386,7 @@ fn draw_caption(dc: usize, framed: &Framed, caption: &Caption, active: bool) {
         imports::select_object(dc, previous);
     }
     for (button, rect, enabled) in caption.buttons.iter().flatten() {
-        draw_caption_button(dc, *button, *rect, *enabled, framed.style);
+        draw_caption_button(dc, *button, *rect, *enabled, framed.style, false);
     }
 }
 
@@ -393,10 +420,17 @@ fn gradient(dc: usize, rect: Rect, from: u32, to: u32) {
     }
 }
 
-/// A caption button in `rect`, as DrawFrameControl's DFC_CAPTION draws it: a disabled one
-/// DFCS_INACTIVE, the maximize button of a window of `style` WS_MAXIMIZE (the minimize button of a
-/// WS_MINIMIZE one) the restore glyph.
-fn draw_caption_button(dc: usize, button: Button, rect: Rect, enabled: bool, style: u32) {
+/// A caption button in `rect`, as DrawFrameControl's DFC_CAPTION draws it (`pushed`: DFCS_PUSHED,
+/// a press on it tracked): a disabled one DFCS_INACTIVE, the maximize button of a window of
+/// `style` WS_MAXIMIZE (the minimize button of a WS_MINIMIZE one) the restore glyph.
+fn draw_caption_button(
+    dc: usize,
+    button: Button,
+    rect: Rect,
+    enabled: bool,
+    style: u32,
+    pushed: bool,
+) {
     let restores = |bit: u32| style & bit != 0;
     let part = match button {
         Button::Close => DFCS_CAPTIONCLOSE,
@@ -406,7 +440,10 @@ fn draw_caption_button(dc: usize, button: Button, rect: Rect, enabled: bool, sty
         Button::Maximize => DFCS_CAPTIONMAX,
         Button::Help => DFCS_CAPTIONHELP,
     };
-    let state = if enabled { part } else { part | DFCS_INACTIVE };
+    let mut state = if enabled { part } else { part | DFCS_INACTIVE };
+    if pushed {
+        state |= DFCS_PUSHED;
+    }
     frame_control::draw_caption_in(dc, rect, state);
 }
 

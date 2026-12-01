@@ -29,7 +29,6 @@
 //!   press selects, and outside the menus cancels). The middle button does nothing.
 
 use rtl::gdi::{Point, Rect};
-use rtl::nonclient::HTMENU;
 use rtl::user::{
     Msg,
     NC_MOUSE_OFFSET,
@@ -55,6 +54,9 @@ pub const SC_MOUSEMENU: u32 = 0xF090;
 
 /// The menu show timer's id, set on a popup's window (Windows 2000's IDSYS_MNSHOW stands for it).
 pub(crate) const MENU_TIMER: u32 = 0xFFFE;
+
+/// GetDoubleClickTime's default, in milliseconds: how soon a second press doubles the first.
+pub const DOUBLE_CLICK_TIME: u32 = 500;
 
 /// SPI_GETMENUSHOWDELAY: how long the mouse rests on an item before its popup opens, in
 /// milliseconds; Windows 2000's default, which F2K keeps no setting for.
@@ -132,6 +134,9 @@ impl Tracker {
         } else {
             msg.message
         };
+        if matches!(client, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) && self.on_system_box(msg) {
+            return;
+        }
         match client {
             WM_MOUSEMOVE => self.mouse_move(msg.pt),
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.press(msg.pt, true),
@@ -140,6 +145,29 @@ impl Tracker {
             WM_RBUTTONUP => self.release(msg.pt, self.right_chooses),
             _ => {}
         }
+    }
+
+    /// A left press in the system menu's loop on the box whose press opened it: the loop ended,
+    /// with SC_CLOSE when the press doubles the opening one (within the double-click time), as
+    /// Windows 2000's menu loop closes the window on a double-click on the box; whether it was one.
+    fn on_system_box(&mut self, msg: &Msg) -> bool {
+        let Some(SystemLoop {
+            icon: Some(icon),
+            pressed,
+            ..
+        }) = self.system
+        else {
+            return false;
+        };
+        if !icon.contains(msg.pt.x, msg.pt.y) {
+            return false;
+        }
+        self.end = if msg.time.wrapping_sub(pressed) < DOUBLE_CLICK_TIME {
+            End::Command(rtl::user::SC_CLOSE)
+        } else {
+            End::Cancelled
+        };
+        true
     }
 
     /// The popups closed down to `levels` open (the bar's popup and those below it closed for 0),
@@ -351,22 +379,9 @@ pub fn track_mouse(owner: usize, lparam: i32) {
     tracker.run_bar_loop();
 }
 
-/// The default procedure's WM_NCLBUTTONDOWN, its menu bar part: a press on the bar (HTMENU) sends
-/// the window WM_SYSCOMMAND, SC_MOUSEMENU | HTMENU, the point as it came, as Windows 2000's
-/// xxxHandleNCMouseGuys does.
-pub fn bar_pressed(window: usize, hit: u32, lparam: i32) {
-    if hit == HTMENU {
-        let _ = message::send(
-            window,
-            rtl::user::WM_SYSCOMMAND,
-            SC_MOUSEMENU | HTMENU,
-            lparam,
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use rtl::nonclient::HTMENU;
     use rtl::user::{
         WM_COMMAND,
         WM_ENTERMENULOOP,
