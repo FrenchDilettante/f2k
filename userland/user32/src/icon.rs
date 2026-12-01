@@ -75,7 +75,7 @@ pub unsafe extern "system" fn load_icon_a(instance: usize, name: *const u8) -> u
 unsafe fn load_icon(entry: &rtl::stub::Entry, instance: usize, name: ResourceName) -> usize {
     if instance == 0 {
         return match name.id() {
-            Some(id) => crate::class::stock(id, RT_ICON),
+            Some(id) => crate::cursor::stock(id, RT_ICON),
             None => {
                 let raw = match name {
                     ResourceName::Wide(raw) | ResourceName::Narrow(raw) => raw,
@@ -220,7 +220,7 @@ mod tests {
             (
                 load_icon_w(0, 32512 as *const u16),
                 load_icon_a(0, 32513 as *const u8),
-                crate::class::load_cursor_w(0, 32512 as *const u16),
+                crate::cursor::load_cursor_w(0, 32512 as *const u16),
             )
         };
         assert!(app != 0 && hand != 0 && hand != app && app != cursor);

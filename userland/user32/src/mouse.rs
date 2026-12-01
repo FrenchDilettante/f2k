@@ -127,7 +127,7 @@ fn child_parent(window: usize) -> Option<usize> {
 
 /// The stock cursor `id`.
 fn stock(id: u16) -> usize {
-    class::load_cursor_w(0, id as usize as *const u16)
+    crate::cursor::load_cursor_w(0, id as usize as *const u16)
 }
 
 /// DefWindowProc's WM_SETCURSOR, as Windows 2000's: a child asks its parent first, and stops when

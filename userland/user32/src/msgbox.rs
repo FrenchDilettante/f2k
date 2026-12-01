@@ -419,7 +419,7 @@ extern "system" fn box_procedure(window: usize, message: u32, wparam: u32, lpara
             }
             if let Some(icon) = icon_of(lparam as u32) {
                 let control = dialog::child_by_id(window, u32::from(ICON_ID));
-                let handle = crate::class::stock(icon, rtl::icon::RT_ICON);
+                let handle = crate::cursor::stock(icon, rtl::icon::RT_ICON);
                 if control != 0 && handle != 0 {
                     let _ = crate::message::send(control, STM_SETICON, handle as u32, 0);
                 }

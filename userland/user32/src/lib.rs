@@ -1,7 +1,7 @@
 //! user32's user-mode code: the bodies of its exports (the window station and desktop calls,
 //! [`winsta`]; the display settings, devices, monitors, metrics and system colors, [`display`];
-//! MessageBeep, [`sound`]; ExitWindowsEx, [`shutdown`]; the window classes and the stock cursors,
-//! [`class`]; the windows, their geometry, coordinates, visibility, data, text and tree,
+//! MessageBeep, [`sound`]; ExitWindowsEx, [`shutdown`]; the window classes, [`class`], and the
+//! cursors, [`cursor`]; the windows, their geometry, coordinates, visibility, data, text and tree,
 //! [`window`], and their properties, [`prop`];
 //! their focus, enabling and activation, [`focus`]; the message loop, [`message`], the sends,
 //! [`send`], and the default window procedure, [`defwindow`], with its records of each window,
@@ -49,6 +49,7 @@ pub mod caret;
 pub mod class;
 pub mod clipboard;
 pub mod combobox;
+pub mod cursor;
 pub mod dc;
 pub mod defrecords;
 pub mod defwindow;
