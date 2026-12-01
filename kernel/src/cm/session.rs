@@ -21,8 +21,12 @@
 //!   other values (ClearPageFileAtShutdown, LargeSystemCache...) are not seeded: nothing reads
 //!   them.
 //!
-//! The KnownDLLs and the subsystems (`KnownDLLs`, `SubSystems`) come with the smss slices that read
-//! them (SM3, SM4).
+//! - `KnownDLLs`: the DLLs smss maps into `\KnownDlls` at every boot (smss.md SM3), Windows 2000's
+//!   twenty, each a REG_SZ of its file name under its base name, and `DllDirectory`, where they are
+//!   (`%SystemRoot%\system32`, a REG_EXPAND_SZ). The list is sminfo's `knownkey` prediction (high
+//!   confidence, uncaptured); F2K's disk carries only some of them, and smss passes over the rest.
+//!
+//! The subsystems (`SubSystems`) come with the smss slice that reads them (SM4).
 
 use rtl::cstr::ascii_units;
 
@@ -96,6 +100,31 @@ const ENVIRONMENT: [(&str, Data); 8] = [
 const MEMORY_MANAGEMENT: [(&str, Data); 1] =
     [("PagingFiles", Data::Multi(&["C:\\pagefile.sys 8 64"]))];
 
+/// `KnownDLLs`' values: each known DLL's file name under its base name, and their directory.
+const KNOWN_DLLS: [(&str, Data); 21] = [
+    ("advapi32", Data::Sz("advapi32.dll")),
+    ("comdlg32", Data::Sz("comdlg32.dll")),
+    ("DllDirectory", Data::Expand("%SystemRoot%\\system32")),
+    ("gdi32", Data::Sz("gdi32.dll")),
+    ("imagehlp", Data::Sz("imagehlp.dll")),
+    ("kernel32", Data::Sz("kernel32.dll")),
+    ("lz32", Data::Sz("lz32.dll")),
+    ("ole32", Data::Sz("ole32.dll")),
+    ("oleaut32", Data::Sz("oleaut32.dll")),
+    ("olecli32", Data::Sz("olecli32.dll")),
+    ("olecnv32", Data::Sz("olecnv32.dll")),
+    ("olesvr32", Data::Sz("olesvr32.dll")),
+    ("olethk32", Data::Sz("olethk32.dll")),
+    ("rpcrt4", Data::Sz("rpcrt4.dll")),
+    ("shell32", Data::Sz("shell32.dll")),
+    ("url", Data::Sz("url.dll")),
+    ("urlmon", Data::Sz("urlmon.dll")),
+    ("user32", Data::Sz("user32.dll")),
+    ("version", Data::Sz("version.dll")),
+    ("wininet", Data::Sz("wininet.dll")),
+    ("wldap32", Data::Sz("wldap32.dll")),
+];
+
 /// The room a seeded value's data takes at most, in bytes.
 const ROOM: usize = 256;
 
@@ -147,6 +176,11 @@ impl Registry {
             false,
         );
         self.seed_values(key, &MEMORY_MANAGEMENT);
+        let key = self.seed_key(
+            "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\KnownDLLs",
+            false,
+        );
+        self.seed_values(key, &KNOWN_DLLS);
     }
 
     /// `values` set on `key`, in order.
@@ -255,6 +289,24 @@ mod tests {
         );
         let key = r.open(r.root(), &wide(environment)).unwrap();
         assert!(r.query_value(key, &wide("NUMBER_OF_PROCESSORS")).is_err());
+    }
+
+    /// The known DLLs: Windows 2000's list, each a REG_SZ of its file name, and their directory.
+    #[test]
+    fn the_known_dlls_are_seeded() {
+        let r = registry();
+        let key = "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\KnownDLLs";
+        assert_eq!(read(r, key, "kernel32"), (REG_SZ, "kernel32.dll".into()));
+        assert_eq!(read(r, key, "URL"), (REG_SZ, "url.dll".into()));
+        assert_eq!(
+            read(r, key, "DllDirectory"),
+            (REG_EXPAND_SZ, "%SystemRoot%\\system32".into())
+        );
+        let open = r.open(r.root(), &wide(key)).unwrap();
+        let count = (0..)
+            .take_while(|&index| matches!(r.value_at(open, index), Ok(Some(_))))
+            .count();
+        assert_eq!(count, 21, "sminfo's knownkey: 21 values");
     }
 
     /// The paging files smss creates: F2K's one, 8 MB growing to 64 MB.

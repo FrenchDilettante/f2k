@@ -4,6 +4,7 @@
 
 use rtl::nt::access::{SECTION_MAP_EXECUTE, SECTION_MAP_READ, SECTION_QUERY};
 
+use super::known::{open_known, KnownSection};
 use super::search::{open_module, Found};
 use super::*;
 
@@ -28,6 +29,12 @@ fn map_image(file: u32) -> Result<(u32, u32), u32> {
         SEC_IMAGE,
         file,
     )?;
+    map_section(section)
+}
+
+/// Map the image section `section` names as a view, and close the handle: the view's base and its
+/// size.
+fn map_section(section: u32) -> Result<(u32, u32), u32> {
     let (mut base, mut size) = (0u32, 0u32);
     let status =
         service::map_view_of_section(section, &mut base, &mut size, VIEW_SHARE, PAGE_READWRITE);
@@ -104,25 +111,64 @@ fn report_unmapped(path: &[u16], status: u32) {
     });
 }
 
-/// Load the module `name` (formed: its default extension supplied) from the volume: see
-/// [`load_file`].
-pub(super) fn load(memory: &mut Mapped, name: &[u16]) -> Result<Module, u32> {
-    load_file(memory, open_module(name)?)
+/// A module's image, found: a known DLL's section, or its file, found and opened.
+pub(super) enum Image {
+    Known(KnownSection),
+    File(Found),
 }
 
-/// Load the module `name` (formed) from the volume without resolving it, as LdrLoadDll does for
-/// the IMAGE_FILE_EXECUTABLE_IMAGE characteristic (kernel32's DONT_RESOLVE_DLL_REFERENCES): its
-/// entry joins the lists, its load count 1, but its imports are not snapped, it joins no
-/// initialization order and its entry point is never called (entry processed; not marked a DLL's
-/// image, which its unload reads as no imports to release). Under the loader lock.
+impl Image {
+    /// The module's full name.
+    fn path(&self) -> &[u16] {
+        match self {
+            Image::Known(known) => known.path(),
+            Image::File(found) => found.path(),
+        }
+    }
+
+    /// The image mapped as a view, its handle closed (a file's section holds the file): the view's
+    /// base and size; a failure reported (see [`report`]).
+    fn map(&self) -> Result<(u32, u32), u32> {
+        let mapped = match self {
+            Image::Known(known) => map_section(known.section),
+            Image::File(found) => {
+                let mapped = map_image(found.file);
+                close(found.file);
+                mapped
+            }
+        };
+        mapped.inspect_err(|&status| report_unmapped(self.path(), status))
+    }
+}
+
+/// The image of the module `name` (formed: its default extension supplied), which the lists do
+/// not hold: its known DLL's section (see [`super::known`]), or else its file, found and opened
+/// (a module not found reported).
+fn locate(memory: &Mapped, name: &[u16]) -> Result<Image, u32> {
+    match open_known(memory, name)? {
+        Some(known) => Ok(Image::Known(known)),
+        None => open_module(name).map(Image::File),
+    }
+}
+
+/// Load the module `name` (formed: its default extension supplied), a known DLL's section or its
+/// file: see [`load_image`].
+pub(super) fn load(memory: &mut Mapped, name: &[u16]) -> Result<Module, u32> {
+    let image = locate(memory, name)?;
+    load_image(memory, image)
+}
+
+/// Load the module `name` (formed), a known DLL's section or its file, without resolving it, as
+/// LdrLoadDll does for the IMAGE_FILE_EXECUTABLE_IMAGE characteristic (kernel32's
+/// DONT_RESOLVE_DLL_REFERENCES): its entry joins the lists, its load count 1, but its imports are
+/// not snapped, it joins no initialization order and its entry point is never called (entry
+/// processed; not marked a DLL's image, which its unload reads as no imports to release). Under the
+/// loader lock.
 pub(super) fn load_unresolved(memory: &mut Mapped, name: &[u16]) -> Result<Module, u32> {
-    let found = open_module(name)?;
-    let mapped = map_image(found.file);
-    // The section holds the file.
-    close(found.file);
-    let (base, size) = mapped.inspect_err(|&status| report_unmapped(found.path(), status))?;
-    let added = add_entry(memory, base, Some(size), found.path());
-    drop(found);
+    let image = locate(memory, name)?;
+    let (base, size) = image.map()?;
+    let added = add_entry(memory, base, Some(size), image.path());
+    drop(image);
     let Some(module) = added else {
         unmap(base);
         return Err(STATUS_NO_MEMORY);
@@ -131,16 +177,13 @@ pub(super) fn load_unresolved(memory: &mut Mapped, name: &[u16]) -> Result<Modul
     Ok(module)
 }
 
-/// Load the module whose file `found` opened (see the module doc): its entry, its load count 1, its
+/// Load the module whose image `image` found (see the module doc): its entry, its load count 1, its
 /// imports snapped, in the initialization order (its entry point not called yet). The search's
 /// buffers go back to the heap before its imports load. Under the loader lock.
-fn load_file(memory: &mut Mapped, found: Found) -> Result<Module, u32> {
-    let mapped = map_image(found.file);
-    // The section holds the file.
-    close(found.file);
-    let (base, size) = mapped.inspect_err(|&status| report_unmapped(found.path(), status))?;
-    let added = add_entry(memory, base, Some(size), found.path());
-    drop(found);
+fn load_image(memory: &mut Mapped, image: Image) -> Result<Module, u32> {
+    let (base, size) = image.map()?;
+    let added = add_entry(memory, base, Some(size), image.path());
+    drop(image);
     let Some(module) = added else {
         unmap(base);
         return Err(STATUS_NO_MEMORY);
@@ -153,16 +196,16 @@ fn load_file(memory: &mut Mapped, found: Found) -> Result<Module, u32> {
     Ok(module)
 }
 
-/// What the lists or the volume hold for a module an image imports: its entry, or its file, found
-/// and opened.
+/// What the lists, `\KnownDlls` or the volume hold for a module an image imports: its entry, or its
+/// image, found.
 enum Located {
     Listed(Module),
-    Opened(Found),
+    Opened(Image),
 }
 
 /// The module an import descriptor names (its ANSI name at `name`, formed): its entry in the lists,
-/// or else its file, found and opened (a module not found reported). STATUS_DLL_NOT_FOUND for a
-/// name that does not fit. Never inlined: the name's buffer stays out of the recursion's frames.
+/// or else its image, a known DLL's section or its file (see [`locate`]). STATUS_DLL_NOT_FOUND for
+/// a name that does not fit. Never inlined: the name's buffer stays out of the recursion's frames.
 #[inline(never)]
 fn locate_import(memory: &Mapped, name: u32) -> Result<Located, u32> {
     let mut formed = [0u16; NAME_ROOM];
@@ -170,7 +213,7 @@ fn locate_import(memory: &Mapped, name: u32) -> Result<Located, u32> {
         modules::import_module_name(memory, name, &mut formed).ok_or(STATUS_DLL_NOT_FOUND)?;
     match find(memory, &formed[..length]) {
         Some(module) => Ok(Located::Listed(module)),
-        None => open_module(&formed[..length]).map(Located::Opened),
+        None => locate(memory, &formed[..length]).map(Located::Opened),
     }
 }
 
@@ -196,8 +239,8 @@ pub(super) fn snap(memory: &mut Mapped, base: u32) -> Result<(), (u32, usize)> {
                 change_load_count(memory, module, modules::referenced);
                 base_of(memory, module)
             }
-            Located::Opened(found) => {
-                let module = load_file(memory, found).map_err(|status| (status, index))?;
+            Located::Opened(image) => {
+                let module = load_image(memory, image).map_err(|status| (status, index))?;
                 base_of(memory, module)
             }
         };

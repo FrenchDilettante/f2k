@@ -25,8 +25,9 @@
 //! absolute against the current directory and matched against the modules' full paths, as Windows
 //! 2000 matches it (without opening the file to compare a module reached through another path).
 //!
-//! LdrLoadDll loads a module the lists do not hold: it looks for the file where Windows 2000 looks
-//! (`rtl::modules::search_place`: the program's directory, the current directory, the system
+//! LdrLoadDll loads a module the lists do not hold: a known DLL's section, for a name without a
+//! path that `\KnownDlls` holds (see [`known`]), or else it looks for the file where Windows 2000
+//! looks (`rtl::modules::search_place`: the program's directory, the current directory, the system
 //! directories under the system root, then PATH; a name with a path there alone), opens it
 //! (NtOpenFile) and maps it as an image section (NtCreateSection, NtMapViewOfSection: the kernel
 //! parses it and maps it at its preferred base, never relocating it, so a base already taken fails
@@ -60,9 +61,9 @@
 //! an import's name lives in a frame that ends before it (`snap::locate_import`); the failures'
 //! reports build their lines in frames of their own.
 //!
-//! The pieces: the search for a module, in the lists or on the volume ([`search`]), and a module
-//! mapped, snapped and unloaded ([`snap`]); the process's and the threads' notifications and the
-//! loader's exports here.
+//! The pieces: the search for a module, in the lists or on the volume ([`search`]), the known DLLs
+//! ([`known`]), and a module mapped, snapped and unloaded ([`snap`]); the process's and the
+//! threads' notifications and the loader's exports here.
 
 use core::fmt::Write;
 use core::mem::size_of;
@@ -106,6 +107,7 @@ use crate::curdir;
 use crate::params::{image_path, image_path_name};
 use crate::service::{self, ObjectAttributes, CURRENT_PROCESS};
 
+mod known;
 mod search;
 mod snap;
 
@@ -430,6 +432,9 @@ pub(crate) fn initialize_process() -> Result<(), u32> {
         let ntdll = add_ntdll(memory).ok_or(STATUS_NO_MEMORY)?;
         change_flags(memory, ntdll, flags::ENTRY_PROCESSED, 0);
         modules::insert_initialized(memory, lists, ntdll);
+
+        // The known DLLs smss mapped, when it did (see `known`).
+        known::open_known_dlls(memory);
 
         // The image's imports, then every module the process starts with made static.
         snap(memory, base).map_err(|(status, _)| status)?;

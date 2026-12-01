@@ -19,6 +19,8 @@
 //!   NtCreatePagingFile's answers, first with SeCreatePagefilePrivilege as the administrator holds
 //!   it (disabled), then enabled: sizes too small and inverted, the paging file in use, another
 //!   file, a name on no volume. It never makes a paging file (F2K holds one, the kernel's).
+//! - Run with the argument `knowndll` (a boot without smss): a `\KnownDlls` of its own, and its
+//!   children's loads through it (src/known.rs); `knownchild` is such a child.
 
 #![no_std]
 #![no_main]
@@ -45,6 +47,8 @@ use native::token::{
 };
 use native::{debug, Startup, Status, Wide, WideBuf};
 
+mod known;
+
 native::entry!(main);
 
 /// `\`'s names reported, in this order.
@@ -60,7 +64,17 @@ fn main(startup: &mut Startup) -> Status {
     let command_line = startup.command_line();
     debug!("smcheck: command line: {}\n", Wide(command_line));
     token();
-    if command_line.ends_with(wide::<8>(" initreg").units()) {
+    let has = |word: &str| {
+        let word = wide::<16>(word);
+        command_line
+            .windows(word.units().len())
+            .any(|part| part == word.units())
+    };
+    if has(" knownchild ") {
+        known::child(command_line);
+    } else if command_line.ends_with(wide::<9>(" knowndll").units()) {
+        known::parent(startup);
+    } else if command_line.ends_with(wide::<8>(" initreg").units()) {
         initreg();
     } else if command_line.ends_with(wide::<9>(" pagefile").units()) {
         pagefile();
@@ -73,7 +87,7 @@ fn main(startup: &mut Startup) -> Status {
 }
 
 /// The ASCII `text` as units.
-fn wide<const N: usize>(text: &str) -> WideBuf<N> {
+pub(crate) fn wide<const N: usize>(text: &str) -> WideBuf<N> {
     WideBuf::of(text).unwrap_or_default()
 }
 

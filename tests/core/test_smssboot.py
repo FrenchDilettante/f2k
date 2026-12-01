@@ -28,6 +28,14 @@ Session Manager key (smss.md slice SM1), and waits for ever.
   boot without smss (the kernel's file in use), smcheck's `pagefile` reports NtCreatePagingFile's
   answers: the privilege not held, then, enabled, Windows 2000's size checks, the file in use, a
   second file, and a name on no volume.
+- The known DLLs (smss.md slice SM3): smss makes \\KnownDlls, its KnownDllPath link to
+  C:\\WINNT\\system32, and an image section for each DLL of the KnownDLLs key the disk carries
+  (advapi32, gdi32, kernel32, shell32, user32; their imports add none), passing over the rest. In a
+  boot without smss, smcheck's `knowndll` makes a \\KnownDlls of its own (gdi32.dll a section of
+  shell32.dll's file, smknown.dll one of advapi32.dll's) and its children's loads show ntdll's
+  loader taking a known DLL's section before the program's own directory for a name without a path
+  (its full name KnownDllPath's), a path's file for a name with one, and the files again once the
+  directory is gone.
 - smss.exe missing: 0x6F SESSION3_INITIALIZATION_FAILED, with the file's status.
 - smss ending: 0x71 SESSION5_INITIALIZATION_FAILED, with its exit status. F2K's own native test
   program nativehello.exe (tests/core/nativehello: it ends with 0x2A) stands in for smss.exe.
@@ -41,6 +49,7 @@ disk's own is replaced or removed), and autochk.exe when the case has one. sminf
 from __future__ import annotations
 
 import re
+import struct
 import subprocess
 import time
 from pathlib import Path
@@ -55,6 +64,9 @@ SMCHECK = f2kboot.BUILT_PROGRAMS / "smcheck.exe"
 SMSS_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}smss.exe"
 AUTOCHK_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}autochk.exe"
 OPTION = "smss"
+# The known DLLs of the KnownDLLs key the disk carries (Makefile's SYSTEM_DLLS): smss maps these and
+# passes over the rest of Windows 2000's twenty.
+KNOWN_ON_DISK = {"advapi32", "gdi32", "kernel32", "shell32", "user32"}
 # smss's reports, in order: its command line (Windows 2000's), then its configuration's steps.
 # Each is a whole line; the processors' variables (PROCESSOR_*, which the kernel's processor
 # information gives) match a pattern.
@@ -71,6 +83,12 @@ REPORTS = [
     re.escape(r"smss: BootExecute autocheck autochk *: \??\C:\WINNT\system32\autochk.exe not found, "
               "passed over"),
     re.escape("smss: PendingFileRenameOperations: none"),
+    re.escape(r"smss: KnownDllPath => C:\WINNT\system32"),
+    *(re.escape(f"smss: KnownDLL {name}.dll: " +
+                ("section created" if name in KNOWN_ON_DISK else "not found, passed over"))
+      for name in ["advapi32", "comdlg32", "gdi32", "imagehlp", "kernel32", "lz32", "ole32",
+                   "oleaut32", "olecli32", "olecnv32", "olesvr32", "olethk32", "rpcrt4", "shell32",
+                   "url", "urlmon", "user32", "version", "wininet", "wldap32"]),
     re.escape(r"smss: paging file \??\C:\pagefile.sys 8 MB to 64 MB: 0x00000000, ") +
     r"commit limit \d+ pages, was \d+",
     re.escape("smss: NtInitializeRegistry: 0x00000000"),
@@ -147,6 +165,39 @@ PAGEFILE_REPORTS = [
     r"smcheck: NtCreatePagingFile \??\C:\other.sys 8192 KB to 65536 KB: 0xc0000097",
     r"smcheck: NtCreatePagingFile \??\NUL 8192 KB to 65536 KB: 0xc0000033",
 ]
+# smcheck's `knowndll` in a boot without smss (tests/core/smcheck/src/known.rs): its children's
+# loads, each its handle (the image's base: the DLL whose file the section maps) or its status.
+KNOWNDLL_COMMAND_LINE = r"WINNT\system32\smcheck.exe knowndll"
+KNOWN_FULL_NAME = r"C:\WINNT\system32\smknown.dll"
+
+
+def image_base(dll: str) -> int:
+    """The preferred base of the built system DLL `dll` (its optional header's ImageBase)."""
+    data = (f2kboot.BUILT_PROGRAMS / f"{dll}.dll").read_bytes()
+    nt = struct.unpack_from("<I", data, 0x3C)[0]
+    return struct.unpack_from("<I", data, nt + 24 + 28)[0]
+
+
+def knowndll_reports() -> list[str]:
+    """smcheck's `knowndll` lines, in order: with \\KnownDlls, `GDI32` takes the section of
+    shell32.dll's file and `smknown.dll` advapi32.dll's, named under KnownDllPath; by its path
+    gdi32.dll is its own file, and smknown.dll no file; without \\KnownDlls, the files again."""
+    def handle(dll: str) -> str:
+        return f"handle {image_base(dll):#010x}"
+    not_found = "0xc0000135"
+    return [
+        f"smcheck: LdrLoadDll(GDI32): {handle('shell32')}",
+        f"smcheck: LdrLoadDll(smknown.dll): {handle('advapi32')}",
+        f"smcheck: LdrGetDllHandle({KNOWN_FULL_NAME}): {handle('advapi32')}",
+        rf"smcheck: LdrLoadDll(C:\WINNT\system32\gdi32.dll): {handle('gdi32')}",
+        f"smcheck: LdrLoadDll({KNOWN_FULL_NAME}): {not_found}",
+        r"smcheck: \KnownDlls let go",
+        f"smcheck: LdrLoadDll(GDI32): {handle('gdi32')}",
+        f"smcheck: LdrLoadDll(smknown.dll): {not_found}",
+        f"smcheck: LdrGetDllHandle({KNOWN_FULL_NAME}): {not_found}",
+    ]
+
+
 # How long the boot must stay up after smss's report, on the wall clock.
 STAYS_UP = 1.0
 TIMEOUT = 20.0
@@ -285,6 +336,24 @@ def test_create_paging_file_answers(builder, log_path, boot_timeout):
     lines = [line for line in reports(log, "smcheck")
              if line.startswith(("smcheck: NtCreatePagingFile", "smcheck: create-pagefile"))]
     assert lines == PAGEFILE_REPORTS, f"smcheck's reports: {reports(log, 'smcheck')} {context}"
+    assert f2kboot.teardown_audited(log), f"no teardown audit {context}"
+
+
+@pytest.mark.kernel
+def test_the_loader_takes_known_dlls(builder, log_path, boot_timeout):
+    """A boot without smss: smcheck's own \\KnownDlls, and its children's loads through it."""
+    assert SMCHECK.exists(), f"{SMCHECK} is missing: `make userland` builds and copies it"
+    log, stopped = f2kboot.boot_with_programs(
+        builder([]), [SMCHECK], log_path,
+        cmdline=KNOWNDLL_COMMAND_LINE,
+        kernel_options=f2kboot.REDIRECTED_OPTION,
+        timeout=boot_timeout(TIMEOUT),
+        done=f2kboot.teardown_audited,
+    )
+    context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+    lines = [line for line in reports(log, "smcheck")
+             if line.startswith(("smcheck: Ldr", "smcheck: \\KnownDlls", "smcheck: knownchild"))]
+    assert lines == knowndll_reports(), f"smcheck's reports: {reports(log, 'smcheck')} {context}"
     assert f2kboot.teardown_audited(log), f"no teardown audit {context}"
 
 

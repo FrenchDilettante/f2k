@@ -145,6 +145,48 @@ pub(crate) fn query_virtual_memory(address: usize) -> Result<MemoryBasicInformat
     }
 }
 
+/// The open services that take a handle's slot, the access asked and the attributes naming the
+/// object (NtOpenDirectoryObject, NtOpenSymbolicLinkObject, NtOpenSection): its handle, or the
+/// status.
+fn open_object(service: u32, attributes: &ObjectAttributes, access: u32) -> Result<u32, u32> {
+    let mut handle = 0u32;
+    let args = [address_of_mut(&mut handle), access, address_of(attributes)];
+    // SAFETY: an open service's arguments: the handle it writes, on this frame, and the attributes
+    // and the name they borrow, which it reads.
+    let status = unsafe { system_service(service, &args) };
+    handle_or(status, handle)
+}
+
+/// NtOpenDirectoryObject: the object directory `attributes` name, opened with `access`.
+pub(crate) fn open_directory_object(
+    attributes: &ObjectAttributes,
+    access: u32,
+) -> Result<u32, u32> {
+    open_object(nr::NtOpenDirectoryObject, attributes, access)
+}
+
+/// NtOpenSymbolicLinkObject: the symbolic link `attributes` name, itself, opened with `access`.
+pub(crate) fn open_symbolic_link_object(
+    attributes: &ObjectAttributes,
+    access: u32,
+) -> Result<u32, u32> {
+    open_object(nr::NtOpenSymbolicLinkObject, attributes, access)
+}
+
+/// NtOpenSection: the named section `attributes` name, opened with `access`.
+pub(crate) fn open_section(attributes: &ObjectAttributes, access: u32) -> Result<u32, u32> {
+    open_object(nr::NtOpenSection, attributes, access)
+}
+
+/// NtQuerySymbolicLinkObject: the target of the link `link` names into `target` (its buffer and
+/// MaximumLength the room; its Length set); the status.
+pub(crate) fn query_symbolic_link_object(link: u32, target: &mut UnicodeString) -> u32 {
+    let args = [link, address_of_mut(target), 0];
+    // SAFETY: NtQuerySymbolicLinkObject's arguments: the string it writes, borrowed for the call,
+    // whose buffer holds its MaximumLength (the caller's string's own); no returned length asked.
+    unsafe { system_service(nr::NtQuerySymbolicLinkObject, &args) }
+}
+
 /// NtCreateSection: an unnamed section over `file` (no maximum size: the file's), with `access`,
 /// the page protection `protection` and the allocation attributes `kind` (SEC_IMAGE); its handle,
 /// or the status.

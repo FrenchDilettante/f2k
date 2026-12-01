@@ -17,8 +17,9 @@
 //!   thread's end;
 //! - the calls smss's configuration makes: object directories and symbolic links (src/object.rs),
 //!   registry keys and values and NtInitializeRegistry (src/registry.rs, its answers' parsing
-//!   host-tested), files renamed and deleted (src/file.rs), a privilege, the processors'
-//!   information and the process's own environment (src/system.rs);
+//!   host-tested), files renamed and deleted (src/file.rs), image sections made and views read
+//!   (src/section.rs), a privilege, the processors' information and the process's own environment
+//!   (src/system.rs);
 //! - the process's own token looked at: its user and a privilege's state (src/token.rs, its
 //!   answers' parsing host-tested);
 //! - UTF-16 text without an allocator (src/text.rs: a string of fixed room, units shown as text, a
@@ -37,6 +38,8 @@ pub mod file;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub mod object;
 pub mod registry;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub mod section;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod startup;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]

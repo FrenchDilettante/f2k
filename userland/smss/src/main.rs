@@ -6,22 +6,24 @@
 //! It reports its command line on the debugger's channel, then does its configuration's work
 //! (smss.md §2.2, the library's modules), in Windows 2000's order:
 //! 1. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories`,
-//!    `PendingFileRenameOperations` and `Memory Management\PagingFiles` into buffers of their own,
-//!    and the processors' variables written into `Environment`;
+//!    `PendingFileRenameOperations`, `ExcludeFromKnownDlls`, `KnownDLLs` (its DLLs and its
+//!    `DllDirectory`, expanded) and `Memory Management\PagingFiles` into buffers of their own, and
+//!    the processors' variables written into `Environment`;
 //! 2. `ObjectDirectories`' directories made, then `DOS Devices`' links in `\??` (permanent: smss
 //!    runs as LocalSystem, whose token holds SeCreatePermanentPrivilege enabled by default);
 //! 3. `BootExecute`'s programs run;
 //! 4. `PendingFileRenameOperations` performed, and the value deleted;
-//! 5. the paging files of `Memory Management\PagingFiles` created (NtCreatePagingFile: smss runs as
+//! 5. the known DLLs: `\KnownDlls`, its `KnownDllPath` link, and an image section per known DLL and
+//!    per module they import;
+//! 6. the paging files of `Memory Management\PagingFiles` created (NtCreatePagingFile: smss runs as
 //!    LocalSystem, whose token holds SeCreatePagefilePrivilege enabled by default);
-//! 6. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
-//! 7. the system environment set from `Environment`.
+//! 7. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
+//! 8. the system environment set from `Environment`.
 //!
-//! The KnownDLLs (SM3) come between 4 and 5, the subsystems and the
-//! Initial Command (SM4, SM5) after 6. Then it waits for ever, as Windows 2000's smss ends its
-//! start by waiting on the subsystems it started. A step that fails ends it with the step's status,
-//! which the kernel stops the machine for (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss
-//! raises 0xC000021A, SM7's).
+//! The subsystems and the Initial Command (SM4, SM5) come after 7. Then it waits for ever, as
+//! Windows 2000's smss ends its start by waiting on the subsystems it started. A step that fails
+//! ends it with the step's status, which the kernel stops the machine for
+//! (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss raises 0xC000021A, SM7's).
 
 #![no_std]
 #![no_main]
@@ -33,12 +35,15 @@ use smss::config::{
     BOOT_EXECUTE,
     DOS_DEVICES,
     ENVIRONMENT,
+    EXCLUDE_FROM_KNOWN_DLLS,
+    KNOWN_DLLS,
     MEMORY_MANAGEMENT,
     OBJECT_DIRECTORIES,
     PAGING_FILES,
     PENDING_FILE_RENAME_OPERATIONS,
     REG_MULTI_SZ,
 };
+use smss::knowndll::{self, KnownList};
 use smss::{dosdev, environ, execute, paging, rename};
 
 native::entry!(main);
@@ -95,7 +100,7 @@ fn paging_files<'o>(
     }
 }
 
-/// The configuration's work, steps 1 to 7 (see the module notes).
+/// The configuration's work, steps 1 to 8 (see the module notes).
 fn configure(startup: &mut Startup) -> Result<(), Status> {
     let key = config::open()?;
     let environment = config::subkey(&key, ENVIRONMENT)?;
@@ -105,11 +110,24 @@ fn configure(startup: &mut Startup) -> Result<(), Status> {
     let directories = list(&key, OBJECT_DIRECTORIES, &mut directories)?.unwrap_or(&[]);
     let renames = list(&key, PENDING_FILE_RENAME_OPERATIONS, &mut renames)?;
     let paging_files = paging_files(&key, &mut paging_files_list)?;
+    let mut excluded = [0; LIST];
+    let excluded = list(&key, EXCLUDE_FROM_KNOWN_DLLS, &mut excluded)?.unwrap_or(&[]);
+    let mut known = KnownList::new();
+    let known_path = match config::subkey(&key, KNOWN_DLLS) {
+        Ok(dlls) => knowndll::read_known_dlls(&dlls, excluded, startup, &mut known)?,
+        Err(config::STATUS_OBJECT_NAME_NOT_FOUND) => None,
+        Err(status) => return Err(status),
+    };
     environ::write_processor_variables(&environment)?;
     dosdev::create_object_directories(directories)?;
     dosdev::define_dos_devices(&config::subkey(&key, DOS_DEVICES)?)?;
     execute::boot_execute(boot_execute, startup);
     rename::pending_file_renames(&key, renames);
+    knowndll::initialize_known_dlls(
+        known_path.as_ref().map(|path| path.units()),
+        &mut known,
+        excluded,
+    )?;
     paging::create_paging_files(paging_files);
     let initialized = initialize_registry(REG_INIT_BOOT_SM);
     debug!(
