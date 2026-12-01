@@ -15,7 +15,8 @@ Its behaviour is checked against the real thing: every test program is also run 
 
 F2K provides its own versions of seven of Windows 2000's system DLLs: ntdll, kernel32, msvcrt, advapi32, user32, gdi32 and shell32.
 None of them is complete yet: a function F2K doesn't have is either absent or a stub that logs its call, and the [compatibility report](#the-compatibility-report) shows which.
-The mouse, networking, sound, printing and multiple processors are not there yet.
+A PS/2 mouse works, wheel included: the cursor, clicks and drags in windows, menus, edit controls and the window frame (moving, sizing, closing).
+USB devices, networking, sound, printing and running on more than one processor are not there yet.
 
 F2K also has a few programs of its own, under `userland/`: [`cmd.exe`](userland/cmd/README.md), [`pwd`](userland/pwd/README.md), [`ps`](userland/ps/README.md), [`shutdown`](userland/shutdown/README.md), `fish` (which switches to graphics mode and starts a GUI program), and small demos and test programs (under `tests/screens/`, beside the tests that run them).
 
