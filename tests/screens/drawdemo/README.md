@@ -26,12 +26,12 @@ A borderless window at (20, 20), 600 by 440 pixels, its client area filled with 
 - `DrawText`'s alignments in a framed box (top left, centered, bottom right), a paragraph `DT_WORDBREAK` wraps with an underlined mnemonic, tabs `DT_EXPANDTABS` expands, and a line in the rectangle `DT_CALCRECT` bounds, framed;
 - a dialog's two push buttons: the default one framed in black with the focus inside, and a plain one.
 
-The window paints once, in its `WM_PAINT`, through `BeginPaint`'s DC, then quits.
-The screen keeps the drawing after it ends.
+The window paints in its `WM_PAINT`, through `BeginPaint`'s DC; once its queue is idle the program prints `drawdemo: ready`, the moment to look at the screen.
+Closing the window (Alt+F4) ends it; the desktop then shows where the window was.
 
 ## Exit status
 
 | Code | When                                                                       |
 | ---- | -------------------------------------------------------------------------- |
-| 0    | The sheet was drawn.                                                       |
+| 0    | The sheet was drawn and the window closed.                                 |
 | 1    | The window class could not be registered, or the window could not be made. |

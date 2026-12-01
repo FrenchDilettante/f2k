@@ -1,7 +1,9 @@
 //! drawdemo.exe: a window of user32's drawing calls (src/lib.rs lays the sheet out). Run under
 //! FiSH, which sets the graphics mode: `fish.exe \WINNT\system32\drawdemo.exe`. The window paints
-//! once, in its WM_PAINT, through BeginPaint's DC, one sample through GetDC's, then quits; the
-//! screen keeps the drawing for its screenshot.
+//! in its WM_PAINT, through BeginPaint's DC, one sample through GetDC's; once the queue is idle the
+//! program prints `drawdemo: ready`, for the screenshot to be taken while the window shows (the
+//! window manager repaints the desktop where a window ends). Closing the window (Alt+F4) ends it
+//! with 0.
 
 #![no_std]
 #![no_main]
@@ -24,6 +26,7 @@ use exe::winuser::{
     EDGE_RAISED,
     EDGE_SUNKEN,
     SW_SHOW,
+    WM_DESTROY,
     WM_PAINT,
     WS_POPUP,
 };
@@ -195,8 +198,13 @@ fn paint_through_get_dc(window: usize) {
     ffi::ReleaseDC(window, dc.0);
 }
 
-/// The window's procedure: WM_PAINT paints the sheet and quits; the rest is DefWindowProc's.
+/// The window's procedure: WM_PAINT paints the sheet, WM_DESTROY quits; the rest is
+/// DefWindowProc's.
 extern "system" fn window_proc(window: usize, message: u32, wparam: usize, lparam: isize) -> isize {
+    if message == WM_DESTROY {
+        ffi::PostQuitMessage(0);
+        return 0;
+    }
     if message != WM_PAINT {
         // SAFETY: the message as it came.
         return unsafe { ffi::DefWindowProcA(window, message, wparam, lparam) };
@@ -206,7 +214,6 @@ extern "system" fn window_proc(window: usize, message: u32, wparam: usize, lpara
     paint(&dc);
     ffi::EndPaint(window, &ps);
     paint_through_get_dc(window);
-    ffi::PostQuitMessage(0);
     0
 }
 
@@ -239,10 +246,6 @@ fn main() -> u32 {
     }
     ffi::ShowWindow(window, SW_SHOW);
     ffi::UpdateWindow(window);
-    let mut msg = ffi::Msg::default();
-    while ffi::GetMessageA(&mut msg, 0, 0, 0) > 0 {
-        // SAFETY: the MSG GetMessageA filled.
-        unsafe { ffi::DispatchMessageA(&raw const msg) };
-    }
-    msg.wparam as u32
+    common::pump_ready("drawdemo: ready");
+    0
 }

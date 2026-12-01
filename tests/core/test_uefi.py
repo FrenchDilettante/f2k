@@ -15,8 +15,9 @@ through OVMF.
 The second boots the desktop: FiSH running drawdemo. The display is the GOP's, in the one mode the
 firmware left (kernel/src/hw/gop.rs): the Limine entry asks for 640x480x32, as the screenshot tests
 keep 640x480, and FiSH's ChangeDisplaySettings for it maps the GOP's framebuffer and clears it to
-the desktop, with no `int 10h`. The screen is dumped once the boot is torn down and held to its
-baseline, tests/core/screens/uefi/desktop.png: the VBE desktop's pixels, drawn on a BGRx GOP.
+the desktop, with no `int 10h`. The screen is dumped once drawdemo says it is ready (Alt+F4 then
+closes its window, which ends it) and held to its baseline, tests/core/screens/uefi/desktop.png:
+the VBE desktop's pixels, drawn on a BGRx GOP.
 
     uv run pytest tests/core/test_uefi.py
 """
@@ -104,12 +105,13 @@ SAMPLES = [((12, 72), b"\xff\x00\x00", "the red fill"), ((5, 60), f2kboot.FACE, 
 @pytest.mark.disk
 def test_uefi_desktop(builder, log_path, boot_timeout):
     """FiSH sets the GOP's mode under OVMF (the mode line, no VBE call), drawdemo draws its sheet
-    and ends with 0, the boot tears down clean, and the screen is the baseline's."""
+    and, its window closed, ends with 0, the boot tears down clean, and the screen is the baseline's."""
     if not (f2kboot.OVMF_DIR / "edk2-x86_64-code.fd").is_file():
         pytest.skip(f"no OVMF firmware in {f2kboot.OVMF_DIR} (F2K_OVMF_DIR)")
     png = f2kboot.SCREENS / NAME / "desktop.png"
     png.parent.mkdir(parents=True, exist_ok=True)
     png.unlink(missing_ok=True)
+    step = f2kboot.ShotAndClose("drawdemo: ready", png)
     log, stopped = f2kboot.boot(
         builder([]),
         image="disk",
@@ -119,9 +121,12 @@ def test_uefi_desktop(builder, log_path, boot_timeout):
         log_path=log_path,
         timeout=boot_timeout(TIMEOUT),
         done=f2kboot.teardown_audited,
-        observe=lambda socket: f2kboot.screendump(socket, png),
+        during=step,
+        kernel_options=f2kboot.REDIRECTED_OPTION,
+        needs=f2kboot.command_needs(DESKTOP_CMDLINE, "keyboard"),
     )
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+    assert step.done, f"drawdemo never said it was ready {context}"
     assert "F2K: gop: 640x480x32 BGRx, pitch 2560, at 0x" in log, f"no GOP mode line\n{context}"
     f2kboot.check_painted(log, context, [
         ("(drawdemo) exited normally (exit code=0)", "drawdemo did not end with 0"),

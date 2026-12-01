@@ -30,7 +30,8 @@ Three pieces the test modules share:
   `pixels_not`; the colours `DESKTOP` and `FACE`);
 - the keyboard: a fixture declaring `keys` has its interactive blocks' keys pressed through QMP as
   each block asks for them (`KeyPresser`); a core test presses its own chords (`press`), or sends
-  the monitor's `sendkey` (`sendkey`);
+  the monitor's `sendkey` (`sendkey`); a screen test's program that says it is ready has the screen
+  dumped, then its window closed by Alt+F4 (`ShotAndClose`);
 - the core tests' boots: a copy of the disk with programs added, booted, then removed
   (`boot_with_programs`), and the lines a failure's message ends with (`failure_context`).
 """
@@ -1239,6 +1240,24 @@ def press(socket: Path, chords) -> None:
     """Press then release each of `chords` in turn, one QMP command each."""
     for chord in chords:
         qmp_command(socket, [key_events(chord, True), key_events(chord, False)])
+
+
+class ShotAndClose:
+    """A boot's `during` step for a program that shows its windows, prints `ready` and waits: once
+    `ready` is a line on COM1, the screen saved to `screen`, then Alt+F4 typed (the program's window
+    closed, which ends it). `done` says whether the screen was saved."""
+
+    def __init__(self, ready: str, screen: Path) -> None:
+        self.ready = ready
+        self.screen = screen
+        self.done = False
+
+    def __call__(self, socket: Path, log: str) -> None:
+        if self.done or self.ready not in lines_of(log):
+            return
+        screendump(socket, self.screen)
+        press(socket, ["alt-f4"])
+        self.done = True
 
 
 def sendkey(keys: str) -> dict:
