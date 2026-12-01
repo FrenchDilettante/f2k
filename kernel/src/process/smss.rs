@@ -7,10 +7,11 @@
 //! What smss sees is Windows 2000's: its command line the text `\SystemRoot\System32\smss.exe`
 //! ([`COMMAND_LINE`]), its parent the System process, its environment Path (the system directory)
 //! and SystemRoot alone (`crate::user::params::SESSION_MANAGER_ENVIRONMENT`), its base priority 11
-//! ([`BASE_PRIORITY`]). The kernel loads it through its own loader (`exec::loader::load_path`), the
-//! boot's way of starting a program (smss.md D2): no kernel-mode RtlCreateUserProcess. Its image
-//! path is the boot's programs' DOS path (`C:\WINNT\system32\smss.exe`): `\SystemRoot` names
-//! nothing yet (smss.md N2).
+//! ([`BASE_PRIORITY`]), its token a copy of the System process's: LocalSystem
+//! (`crate::se::system`), which the processes it creates inherit. The kernel loads it through its
+//! own loader (`exec::loader::load_path`), the boot's way of starting a program (smss.md D2): no
+//! kernel-mode RtlCreateUserProcess. Its image path is the boot's programs' DOS path
+//! (`C:\WINNT\system32\smss.exe`): `\SystemRoot` names nothing yet (smss.md N2).
 //!
 //! Before it starts, the kernel writes what Windows 2000's CmpSetSystemValues writes at every boot,
 //! `Control\SystemStartOptions` and `Control\SystemBootDevice` ([`write_system_values`]): every
@@ -130,6 +131,18 @@ pub fn start() {
         crate::user::params::replace_environment(&crate::user::params::SESSION_MANAGER_ENVIRONMENT);
     }
     process.adopt_by_system();
+    // The System process's token, copied (PspInitializeProcessSecurity's): smss runs as SYSTEM.
+    let token = crate::se::system::system_token().subprocess(process.object());
+    if crate::ob::locked(|directory| directory.give_process_token(process.object(), token))
+        .is_none()
+    {
+        crate::stop!(
+            SESSION3_INITIALIZATION_FAILED,
+            [crate::status::STATUS_INSUFFICIENT_RESOURCES.0, 0, 0, 0],
+            "process",
+            "session manager not started: no token"
+        )
+    }
     process.set_priority_by_class(false, Some(BASE_PRIORITY));
     SERIAL.store(process.serial() + 1, Ordering::Relaxed);
     STARTED_MS.store(now_ms(), Ordering::Relaxed);

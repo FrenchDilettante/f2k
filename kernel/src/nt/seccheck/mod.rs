@@ -60,7 +60,7 @@ use crate::sec::{
     Subject,
     TokenView,
     ACCESS_SYSTEM_SECURITY,
-    HELD,
+    MOST_HELD,
     SE_PRIVILEGE_USED_FOR_ACCESS,
     SE_SECURITY_PRIVILEGE,
     SE_TAKE_OWNERSHIP_PRIVILEGE,
@@ -97,7 +97,7 @@ fn reply_sid(reply: &[u8], at: usize) -> &[u8] {
 }
 
 /// The privileges of a TOKEN_PRIVILEGES answer (its count, then its entries).
-fn parse_privileges(reply: &[u8]) -> ArrayVec<LuidAndAttributes, { HELD }> {
+fn parse_privileges(reply: &[u8]) -> ArrayVec<LuidAndAttributes, { MOST_HELD }> {
     let mut out = ArrayVec::new();
     for i in 0..word(reply, 0) as usize {
         let at = 4 + 12 * i;
@@ -427,7 +427,7 @@ mod tests {
     }
 
     /// The token's privileges, parsed from its answer.
-    fn privileges_of(token: &se::TokenBody) -> ArrayVec<LuidAndAttributes, { HELD }> {
+    fn privileges_of(token: &se::TokenBody) -> ArrayVec<LuidAndAttributes, { MOST_HELD }> {
         parse_privileges(&token.information(se::Class::Privileges, 0).unwrap())
     }
 

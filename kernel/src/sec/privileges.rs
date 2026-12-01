@@ -26,7 +26,7 @@
 //! reported with their attributes before the change; when the caller's PreviousState buffer is
 //! too short for that report, nothing changes and the size the report takes is the answer.
 //!
-//! [`DEFAULT_PRIVILEGES`] is the set a token holds when it is made: an administrator's, in the
+//! [`DEFAULT_PRIVILEGES`] is the set an administrator's token holds when it is made, in the
 //! order its token lists them.
 
 // The name<->LUID lookups and the well-known LUIDs a token never holds stay unwired until their
@@ -216,8 +216,11 @@ pub fn held_enabled(set: &[LuidAndAttributes], privilege: Luid) -> bool {
     })
 }
 
-/// How many privileges a token holds.
+/// How many privileges an administrator's token holds.
 pub const HELD: usize = 19;
+
+/// The most privileges a token holds: the SYSTEM token's (`crate::se::SYSTEM_HELD`).
+pub const MOST_HELD: usize = 22;
 
 /// TOKEN_PRIVILEGES' size for `count` entries: the count, then the entries.
 pub const fn privileges_size(count: usize) -> u32 {
@@ -272,34 +275,55 @@ pub const DEFAULT_PRIVILEGES: [LuidAndAttributes; HELD] = [
     privilege(SE_UNDOCK_PRIVILEGE, 0),
 ];
 
-/// What a NewState asks of a set, folded from its entries in their order: for each privilege the
-/// set holds, whether to enable it (the last entry naming it decides), and whether an entry
-/// names a privilege the set does not hold.
+/// What a NewState asks of a set, folded from its entries in their order: for each well-known
+/// privilege, by its LUID's low part, whether to enable it (the last entry naming it decides), and
+/// whether an entry names a LUID no well-known privilege has. Which of them the set holds is the
+/// adjustment's to say ([`adjust`]): a set holds the privileges its logon gave it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Requests {
-    wanted: [Option<bool>; HELD],
-    unheld: bool,
+    wanted: [Option<bool>; SE_MAX_WELL_KNOWN_PRIVILEGE as usize + 1],
+    unknown: bool,
 }
 
 impl Requests {
     /// No entry yet.
     pub const fn new() -> Self {
         Requests {
-            wanted: [None; HELD],
-            unheld: false,
+            wanted: [None; SE_MAX_WELL_KNOWN_PRIVILEGE as usize + 1],
+            unknown: false,
         }
     }
 
     /// One more of NewState's entries: its privilege enabled when its attributes carry
     /// SE_PRIVILEGE_ENABLED, disabled otherwise.
     pub fn add(&mut self, entry: LuidAndAttributes) {
-        let slot = DEFAULT_PRIVILEGES
-            .iter()
-            .position(|held| held.luid == entry.luid);
-        match slot {
+        match self.slot(entry.luid) {
             Some(index) => self.wanted[index] = Some(entry.attributes & SE_PRIVILEGE_ENABLED != 0),
-            None => self.unheld = true,
+            None => self.unknown = true,
         }
+    }
+
+    /// The slot of the well-known privilege `privilege` names; None for any other LUID.
+    fn slot(&self, privilege: Luid) -> Option<usize> {
+        let low = privilege.low_part;
+        (privilege.high_part == 0
+            && (SE_MIN_WELL_KNOWN_PRIVILEGE..=SE_MAX_WELL_KNOWN_PRIVILEGE).contains(&low))
+        .then_some(low as usize)
+    }
+
+    /// What the entries ask of the privilege `privilege`: None when no entry names it.
+    fn wanted(&self, privilege: Luid) -> Option<bool> {
+        self.slot(privilege).and_then(|index| self.wanted[index])
+    }
+
+    /// Whether an entry names a privilege `set` does not hold.
+    fn unheld(&self, set: &[LuidAndAttributes]) -> bool {
+        self.unknown
+            || self
+                .wanted
+                .iter()
+                .enumerate()
+                .any(|(low, wanted)| wanted.is_some() && !held(set, luid(low as u32)))
     }
 }
 
@@ -317,7 +341,7 @@ pub enum Change {
 /// (not all assigned: the others are changed all the same).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Adjusted {
-    pub previous: ArrayVec<LuidAndAttributes, HELD>,
+    pub previous: ArrayVec<LuidAndAttributes, MOST_HELD>,
     pub not_all_assigned: bool,
 }
 
@@ -328,29 +352,28 @@ impl Adjusted {
     }
 }
 
-/// Apply `change` to a privilege set held in the default order (the order [`DEFAULT_PRIVILEGES`]
-/// lists them, as a token holds them), as an adjust-privileges call does: each entry the change
-/// addresses gets its enabled bit set or cleared — only SE_PRIVILEGE_ENABLED of a NewState
-/// entry's attributes is read — and each entry whose enabled bit actually changes is reported in
-/// the answer, with its attributes before the change, in the set's order. A NewState entry
-/// naming a privilege the set does not hold is not assigned: the answer says so, and the held
-/// privileges change all the same. With `room` (PreviousState's buffer length, when the caller
-/// gives one), a change whose report would not fit makes no change at all: the error is the size
-/// the report takes.
+/// Apply `change` to a privilege set, as an adjust-privileges call does: each entry the change
+/// addresses gets its enabled bit set or cleared — only SE_PRIVILEGE_ENABLED of a NewState entry's
+/// attributes is read — and each entry whose enabled bit actually changes is reported in the
+/// answer, with its attributes before the change, in the set's order. A NewState entry naming a
+/// privilege the set does not hold is not assigned: the answer says so, and the held privileges
+/// change all the same. With `room` (PreviousState's buffer length, when the caller gives one), a
+/// change whose report would not fit makes no change at all: the error is the size the report
+/// takes.
 pub fn adjust(
     set: &mut [LuidAndAttributes],
     change: &Change,
     room: Option<u32>,
 ) -> Result<Adjusted, u32> {
-    // What each entry's enabled bit becomes: None where the change does not address it.
-    let wanted = |index: usize| match change {
+    // What an entry's enabled bit becomes: None where the change does not address it.
+    let wanted = |entry: &LuidAndAttributes| match change {
         Change::DisableAll => Some(false),
-        Change::Set(requests) => requests.wanted.get(index).copied().flatten(),
+        Change::Set(requests) => requests.wanted(entry.luid),
     };
     // First pass: what changes, each change's old entry recorded in the set's order.
     let mut previous = ArrayVec::new();
-    for (index, entry) in set.iter().enumerate() {
-        if let Some(enable) = wanted(index) {
+    for entry in set.iter() {
+        if let Some(enable) = wanted(entry) {
             if enable != (entry.attributes & SE_PRIVILEGE_ENABLED != 0) {
                 previous.push(*entry);
             }
@@ -358,15 +381,15 @@ pub fn adjust(
     }
     let adjusted = Adjusted {
         previous,
-        not_all_assigned: matches!(change, Change::Set(requests) if requests.unheld),
+        not_all_assigned: matches!(change, Change::Set(requests) if requests.unheld(set)),
     };
     // A PreviousState too short for the report changes nothing, and asks for the report's size.
     if room.is_some_and(|room| room < adjusted.length()) {
         return Err(adjusted.length());
     }
     // Second pass: make the changes.
-    for (index, entry) in set.iter_mut().enumerate() {
-        match wanted(index) {
+    for entry in set.iter_mut() {
+        match wanted(entry) {
             Some(true) => entry.attributes |= SE_PRIVILEGE_ENABLED,
             Some(false) => entry.attributes &= !SE_PRIVILEGE_ENABLED,
             None => {}

@@ -2,9 +2,13 @@
 //! configuration left in the object namespace, the way the basket's sminfo fixture reads it on
 //! Windows 2000 (`rootdir`, `dosdir`, `dosdev`), for test_smssboot.py.
 //!
+//! - Either way, first: its command line, then its token's user (TokenUser, as text) and the state
+//!   of its SeTcbPrivilege and SeCreatePermanentPrivilege (TokenPrivileges' attributes, or not
+//!   held): LocalSystem's, enabled by default, when smss started it; the administrator's, the first
+//!   not held, when the kernel did.
 //! - Run by smss as `BootExecute`'s program (the test's disk holds it as system32's autochk.exe, so
 //!   `autocheck autochk *` starts it after the directories and the DOS devices' links, before the
-//!   renames and NtInitializeRegistry): its command line; the types of a fixed list of `\`'s names
+//!   renames and NtInitializeRegistry): the types of a fixed list of `\`'s names
 //!   (NtQueryDirectoryObject); the targets of `\??`'s links (NtQuerySymbolicLinkObject); and
 //!   NtOpenFile's status for `\??\NUL` (smss's link to the null device) and `\??\AUX` (a link to
 //!   `\DosDevices\COM1`, which names nothing). It ends with 0.
@@ -25,6 +29,15 @@ use native::object::{
     SYMBOLIC_LINK_QUERY,
 };
 use native::registry::initialize_registry;
+use native::token::{
+    open_process_token,
+    privilege_attributes,
+    query,
+    user_sid,
+    SidText,
+    TOKEN_PRIVILEGES,
+    TOKEN_USER,
+};
 use native::{debug, Startup, Status, Wide, WideBuf};
 
 native::entry!(main);
@@ -35,11 +48,14 @@ const ROOT_NAMES: [&str; 5] = ["??", "DosDevices", "RPC Control", "Windows", "Sy
 const LINKS: [&str; 7] = ["AUX", "C:", "MAILSLOT", "NUL", "PIPE", "PRN", "UNC"];
 /// The files opened.
 const OPENS: [&str; 2] = ["\\??\\NUL", "\\??\\AUX"];
+/// The privileges whose state is reported, with their LUIDs' low parts.
+const PRIVILEGES: [(&str, u32); 2] = [("SeTcbPrivilege", 7), ("SeCreatePermanentPrivilege", 16)];
 
 fn main(startup: &mut Startup) -> Status {
     let command_line = startup.command_line();
     debug!("smcheck: command line: {}\n", Wide(command_line));
-    if command_line.ends_with(&wide::<8>(" initreg").units()[..]) {
+    token();
+    if command_line.ends_with(wide::<8>(" initreg").units()) {
         initreg();
     } else {
         root();
@@ -57,6 +73,38 @@ fn wide<const N: usize>(text: &str) -> WideBuf<N> {
 /// A status, 0 for none.
 fn status(result: Result<(), Status>) -> Status {
     result.err().unwrap_or(0)
+}
+
+/// The process's token: its user, and [`PRIVILEGES`]' state.
+fn token() {
+    let token = match open_process_token() {
+        Ok(token) => token,
+        Err(status) => {
+            debug!("smcheck: token not opened ({:#010x})\n", status);
+            return;
+        }
+    };
+    let mut buffer = [0u8; 512];
+    match query(&token, TOKEN_USER, &mut buffer) {
+        Ok(answer) => match user_sid(answer) {
+            Some(sid) => debug!("smcheck: token user {}\n", SidText(sid)),
+            None => debug!("smcheck: token user unreadable\n"),
+        },
+        Err(status) => debug!("smcheck: token user: {:#010x}\n", status),
+    }
+    let answer = match query(&token, TOKEN_PRIVILEGES, &mut buffer) {
+        Ok(answer) => answer,
+        Err(status) => {
+            debug!("smcheck: token privileges: {:#010x}\n", status);
+            return;
+        }
+    };
+    for (name, low) in PRIVILEGES {
+        match privilege_attributes(answer, low) {
+            Some(attributes) => debug!("smcheck: {} {:#x}\n", name, attributes),
+            None => debug!("smcheck: {} not held\n", name),
+        }
+    }
 }
 
 /// `\`'s names of [`ROOT_NAMES`]: each one's type, or absent.

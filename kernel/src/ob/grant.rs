@@ -71,29 +71,6 @@ fn sid_bytes(sid: &crate::se::Sid, out: &mut ArrayVec<u8, 72>) {
     }
 }
 
-/// The token's privilege set, as its TokenPrivileges information answers it.
-fn privileges_of(token: &crate::se::TokenBody) -> [LuidAndAttributes; crate::sec::HELD] {
-    use rtl::pod::Pod;
-    let mut out = crate::sec::DEFAULT_PRIVILEGES;
-    if let Ok(reply) = token.information(crate::se::Class::Privileges, 0) {
-        let bytes = &reply[..];
-        let count = bytes
-            .get(..4)
-            .map(|word| u32::from_le_bytes(word.try_into().unwrap()) as usize)
-            .unwrap_or(0);
-        for (index, slot) in out.iter_mut().enumerate().take(count.min(crate::sec::HELD)) {
-            let at = 4 + core::mem::size_of::<LuidAndAttributes>() * index;
-            if let Some(entry) = bytes
-                .get(at..at + 12)
-                .and_then(LuidAndAttributes::from_bytes)
-            {
-                *slot = entry;
-            }
-        }
-    }
-    out
-}
-
 /// The subject of a handle grant's check, in owned form, from the calling process's token: the
 /// user, the groups with their attributes, the owner, and the privilege set. F2K has one token
 /// per process and no impersonation, so the effective and the primary token are the same one.
@@ -101,30 +78,38 @@ pub struct SubjectParts {
     /// The user SID's bytes (index 0 of the token's SIDs, always matching).
     pub user: ArrayVec<u8, 72>,
     /// Each group's SID bytes and its SE_GROUP_* attributes, in the token's order.
-    pub groups: ArrayVec<(ArrayVec<u8, 72>, u32), 9>,
+    pub groups: ArrayVec<(ArrayVec<u8, 72>, u32), { crate::se::MOST_GROUPS }>,
     /// The token's owner SID's bytes.
     pub owner: ArrayVec<u8, 72>,
     /// The token's privilege set.
-    pub privileges: [LuidAndAttributes; crate::sec::HELD],
+    pub privileges: ArrayVec<LuidAndAttributes, { crate::sec::MOST_HELD }>,
 }
 
-/// The subject of a handle grant's check, from the process's token `token` (see [`SubjectParts`]).
+/// The subject of a handle grant's check, from the process's token `token` (see [`SubjectParts`]):
+/// its user, its logon's groups, its default owner, its privileges as they stand.
 pub fn subject_parts(token: &crate::se::TokenBody) -> SubjectParts {
     let mut user = ArrayVec::new();
-    sid_bytes(&crate::se::USER, &mut user);
+    user.try_extend_from_slice(token.user.as_slice())
+        .expect("a SID's bytes fit");
     let mut groups = ArrayVec::new();
-    for (sid, attributes) in crate::se::GROUPS {
+    for (sid, attributes) in token.logon.groups {
         let mut bytes = ArrayVec::new();
-        sid_bytes(&sid, &mut bytes);
-        groups.push((bytes, attributes));
+        sid_bytes(sid, &mut bytes);
+        groups.push((bytes, *attributes));
     }
     let mut owner = ArrayVec::new();
-    sid_bytes(&crate::se::ADMINISTRATORS, &mut owner);
+    owner
+        .try_extend_from_slice(token.owner_sid.as_slice())
+        .expect("a SID's bytes fit");
+    let mut privileges = ArrayVec::new();
+    privileges
+        .try_extend_from_slice(token.privileges())
+        .expect("a token's privileges fit");
     SubjectParts {
         user,
         groups,
         owner,
-        privileges: privileges_of(token),
+        privileges,
     }
 }
 
@@ -465,7 +450,7 @@ mod tests {
         let mut expected_owner = ArrayVec::new();
         sid_bytes(&ADMINISTRATORS, &mut expected_owner);
         assert_eq!(&parts.owner[..], &expected_owner[..]);
-        assert_eq!(parts.privileges, crate::sec::DEFAULT_PRIVILEGES);
+        assert_eq!(parts.privileges.as_slice(), crate::sec::DEFAULT_PRIVILEGES);
 
         // The check runs with it: a DACL allowing the administrators group grants through the
         // group, not the user.

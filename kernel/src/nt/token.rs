@@ -166,7 +166,8 @@ impl se::TokenBody {
         if crate::sec::equal(self.user.as_slice(), sid) {
             return Some(true);
         }
-        se::GROUPS
+        self.logon
+            .groups
             .iter()
             .find(|(group, _)| crate::sec::equal(se::sid_bytes(group).as_slice(), sid))
             .map(|(_, attributes)| attributes & se::SE_GROUP_OWNER != 0)

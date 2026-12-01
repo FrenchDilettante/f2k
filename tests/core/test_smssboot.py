@@ -18,6 +18,10 @@ Session Manager key (smss.md slice SM1), and waits for ever.
 - NtInitializeRegistry's once rule: in a boot without smss the kernel makes smss's call itself,
   so smcheck's `initreg` (the kernel starting it) is denied the second, and a condition past the
   last is an invalid parameter.
+- The tokens (smss.md slice T): smcheck started by smss runs as LocalSystem (S-1-5-18), its
+  SeTcbPrivilege and SeCreatePermanentPrivilege enabled by default, a copy of smss's, which is
+  the System process's; started by the kernel, it runs as the administrator, as every boot's
+  program does, SeTcbPrivilege not held.
 - smss.exe missing: 0x6F SESSION3_INITIALIZATION_FAILED, with the file's status.
 - smss ending: 0x71 SESSION5_INITIALIZATION_FAILED, with its exit status. F2K's own native test
   program nativehello.exe (tests/core/nativehello: it ends with 0x2A) stands in for smss.exe.
@@ -81,6 +85,11 @@ CHECKED = r"smss: BootExecute autocheck autochk *: ended with 0x00000000"
 # smcheck's reports as BootExecute's program, in order (tests/core/smcheck).
 CHECK_REPORTS = [
     "smcheck: command line: autochk *",
+    # smss's token, inherited: LocalSystem, SeTcbPrivilege and SeCreatePermanentPrivilege enabled
+    # by default (SE_PRIVILEGE_ENABLED_BY_DEFAULT | SE_PRIVILEGE_ENABLED).
+    "smcheck: token user S-1-5-18",
+    "smcheck: SeTcbPrivilege 0x3",
+    "smcheck: SeCreatePermanentPrivilege 0x3",
     r"smcheck: \??: Directory",
     r"smcheck: \DosDevices: SymbolicLink",
     r"smcheck: \RPC Control: Directory",
@@ -103,6 +112,13 @@ INITREG_COMMAND_LINE = r"WINNT\system32\smcheck.exe initreg"
 INITREG_REPORTS = [
     "smcheck: NtInitializeRegistry(REG_INIT_BOOT_SM) a second time: 0xc0000022",
     "smcheck: NtInitializeRegistry(1002): 0xc000000d",
+]
+# smcheck's token in a boot without smss, the kernel starting it: the administrator's, as every
+# boot's program's (no fixture's token output changes), SeTcbPrivilege not held.
+ADMINISTRATOR_TOKEN = [
+    r"smcheck: token user S-1-5-21-\d+-\d+-\d+-1000",
+    re.escape("smcheck: SeTcbPrivilege not held"),
+    re.escape("smcheck: SeCreatePermanentPrivilege 0x0"),
 ]
 # How long the boot must stay up after smss's report, on the wall clock.
 STAYS_UP = 1.0
@@ -186,8 +202,8 @@ def test_the_kernel_hands_off_to_smss(builder, log_path, boot_timeout):
 
 @pytest.mark.kernel
 def test_smss_leaves_its_directories_and_links(builder, log_path, boot_timeout):
-    """smcheck, run as BootExecute's autochk.exe: \\'s directories, \\??'s links and the files
-    they reach, as smss left them; then smss goes on."""
+    """smcheck, run as BootExecute's autochk.exe: its token LocalSystem's, then \\'s directories,
+    \\??'s links and the files they reach, as smss left them; then smss goes on."""
     for program in (SMSS, SMCHECK):
         assert program.exists(), f"{program} is missing: `make userland` builds and copies it"
     log, stopped = boot_smss(builder, log_path, boot_timeout, SMSS,
@@ -201,7 +217,8 @@ def test_smss_leaves_its_directories_and_links(builder, log_path, boot_timeout):
 
 @pytest.mark.kernel
 def test_the_registry_initializes_once(builder, log_path, boot_timeout):
-    """A boot without smss: the kernel made smss's NtInitializeRegistry, so smcheck's is denied."""
+    """A boot without smss: the kernel made smss's NtInitializeRegistry, so smcheck's is denied;
+    smcheck runs as the administrator."""
     assert SMCHECK.exists(), f"{SMCHECK} is missing: `make userland` builds and copies it"
     log, stopped = f2kboot.boot_with_programs(
         builder([]), [SMCHECK], log_path,
@@ -213,6 +230,8 @@ def test_the_registry_initializes_once(builder, log_path, boot_timeout):
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
     lines = [line for line in reports(log, "smcheck") if "NtInitializeRegistry" in line]
     assert lines == INITREG_REPORTS, f"smcheck's reports: {reports(log, 'smcheck')} {context}"
+    token = [line for line in reports(log, "smcheck") if "token" in line or "Privilege" in line]
+    assert reported(token, ADMINISTRATOR_TOKEN), f"smcheck's token: {token} {context}"
     assert f2kboot.teardown_audited(log), f"no teardown audit {context}"
 
 

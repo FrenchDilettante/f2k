@@ -160,6 +160,7 @@ pub fn privilege_gate(info: u32, token: &crate::se::TokenBody) -> Result<(), NtS
 /// owner groups, or anything at all with the restore privilege held enabled.
 struct OwnerRules {
     user: crate::se::SidBytes,
+    groups: &'static [(crate::se::Sid, u32)],
     restore: bool,
 }
 
@@ -167,6 +168,7 @@ impl OwnerRules {
     fn of(token: &crate::se::TokenBody) -> Self {
         OwnerRules {
             user: token.user,
+            groups: token.logon.groups,
             restore: token.enabled(SE_RESTORE_PRIVILEGE),
         }
     }
@@ -176,7 +178,7 @@ impl OwnerRules {
         if crate::sec::sid::equal(self.user.as_slice(), sid) || self.restore {
             return true;
         }
-        crate::se::GROUPS.iter().any(|(group, attributes)| {
+        self.groups.iter().any(|(group, attributes)| {
             *attributes & crate::se::SE_GROUP_OWNER != 0
                 && crate::sec::sid::equal(crate::se::sid_bytes(group).as_slice(), sid)
         })

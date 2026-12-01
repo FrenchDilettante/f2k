@@ -19,6 +19,8 @@
 //!   registry keys and values and NtInitializeRegistry (src/registry.rs, its answers' parsing
 //!   host-tested), files renamed and deleted (src/file.rs), a privilege, the processors'
 //!   information and the process's own environment (src/system.rs);
+//! - the process's own token looked at: its user and a privilege's state (src/token.rs, its
+//!   answers' parsing host-tested);
 //! - UTF-16 text without an allocator (src/text.rs: a string of fixed room, units shown as text, a
 //!   debugger line, an environment block's variables), host-tested.
 //!
@@ -42,6 +44,7 @@ mod sys;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub mod system;
 mod text;
+pub mod token;
 
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use startup::{start, Startup};

@@ -35,7 +35,7 @@ pub const STATUS_CANT_DISABLE_MANDATORY: NtStatus = NtStatus(0xC000_005D);
 pub const STATUS_CANT_ENABLE_DENY_ONLY: NtStatus = NtStatus(0xC000_02B3);
 
 /// The token's group list's slots: one plan entry per group.
-const GROUP_SLOTS: usize = se::GROUPS.len();
+const GROUP_SLOTS: usize = se::MOST_GROUPS;
 
 /// Round `x` up to a dword.
 const fn align4(x: u32) -> u32 {
@@ -369,18 +369,26 @@ mod services {
             }
             return_length.addr().probe(4)?;
         }
+        // NewState is captured before the handle is looked at, as Windows 2000 captures it: a
+        // fault or a malformed SID comes first. The fold against the token's groups reads it again.
+        if !reset_to_default {
+            read_group_entries(new_state, |_, _| Ok(()))?;
+        }
+        let needed = TOKEN_ADJUST_GROUPS | if reported { TOKEN_QUERY } else { 0 };
+        let (token, _) = token_of(handle.raw(), needed)?;
+        let groups =
+            ob::locked(|directory| directory.token(token.id()).map(|body| body.logon.groups))
+                .ok_or(STATUS_INVALID_HANDLE)?;
+        drop(token);
         let mut plan = GroupsPlan::new();
         if !reset_to_default {
             let count = read_group_entries(new_state, |sid, attributes| {
-                plan.add(&se::GROUPS, sid.as_slice(), attributes);
+                plan.add(groups, sid.as_slice(), attributes);
                 Ok(())
             })?;
             plan.set_count(count);
         }
-        let needed = TOKEN_ADJUST_GROUPS | if reported { TOKEN_QUERY } else { 0 };
-        let (token, _) = token_of(handle.raw(), needed)?;
-        drop(token);
-        let adjustment = plan_groups(reset_to_default, &se::GROUPS, &plan);
+        let adjustment = plan_groups(reset_to_default, groups, &plan);
         if reported {
             let size = adjustment.report_size();
             return_length.write(size)?;

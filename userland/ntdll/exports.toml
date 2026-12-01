@@ -868,7 +868,7 @@ impl = { syscall = "crate::nt::key::delete_value_key" }
 ordinal = 116
 zw_ordinal = 761
 
-# --- the token services (kernel/src/nt/token.rs, over the process's token, kernel/src/se.rs) -----
+# --- the token services (kernel/src/nt/token.rs, over the process's token, kernel/src/se/) --------
 
 [[export]]
 name = "NtOpenProcessToken"
@@ -877,7 +877,7 @@ args = ["handle ProcessHandle", "u32 DesiredAccess", "ptr<u32> TokenHandle"]
 impl = { syscall = "crate::nt::token::open_process_token" }
 ordinal = 170
 zw_ordinal = 815
-note = "the process's one token, made at its first open; every access asked for is granted"
+note = "the process's one token: LocalSystem's for smss and what it starts, else made at its first open; every access asked for is granted"
 
 [[export]]
 name = "NtAdjustPrivilegesToken"
@@ -895,7 +895,7 @@ args = ["handle TokenHandle", "u32 TokenInformationClass", "ptr TokenInformation
 impl = { syscall = "crate::nt::token::query_information_token" }
 ordinal = 198
 zw_ordinal = 843
-note = "Windows 2000's classes to TokenSessionId (12): an interactive administrator logon's user, groups, defaults and privileges"
+note = "Windows 2000's classes to TokenSessionId (12): an interactive administrator logon's, or LocalSystem's, user, groups, defaults and privileges"
 
 [[export]]
 name = "NtDuplicateToken"

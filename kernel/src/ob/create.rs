@@ -234,6 +234,41 @@ impl Directory {
         }
     }
 
+    /// Give the process `process` names the token `body` (made for it: its owner is `process`):
+    /// the one it holds, if any, takes `body`'s contents; else a new one, the process's reference
+    /// its creator's (see [`Directory::process_token`]). None when no page is left for the pool to
+    /// grow.
+    pub fn give_process_token(
+        &mut self,
+        process: ObjectId,
+        body: crate::se::TokenBody,
+    ) -> Option<ObjectId> {
+        debug_assert_eq!(body.owner, Some(process));
+        match self.held_token(process) {
+            Some(id) => {
+                *self.token(id).expect("a live token") = body;
+                Some(id)
+            }
+            None => self.insert(body),
+        }
+    }
+
+    /// The token a process `creator` creates starts with, for the new process `child`: a primary
+    /// copy of the creator's when the creator holds a SYSTEM token (PspInitializeProcessSecurity's
+    /// copy of its parent's, see [`crate::se::TokenBody::subprocess`]); none otherwise, the child's
+    /// made at its first open as the administrator's, as the boot's programs' are. False when no
+    /// page is left for the copy.
+    pub fn inherit_process_token(&mut self, creator: ObjectId, child: ObjectId) -> bool {
+        let Some(parent) = self.held_token(creator) else {
+            return true;
+        };
+        let parent = *self.token(parent).expect("a live token");
+        !parent.is_system()
+            || self
+                .give_process_token(child, parent.subprocess(child))
+                .is_some()
+    }
+
     /// A token of no process holding `body` (a duplicate), with its creator's reference; none when
     /// the pool is exhausted.
     pub fn create_token(&mut self, body: crate::se::TokenBody) -> Option<ObjectId> {
@@ -591,5 +626,31 @@ mod tests {
         // A new ask after the process let go makes a new token.
         let again = directory.process_token(process(1)).unwrap();
         assert_ne!(again, token);
+    }
+
+    /// A SYSTEM token given to a process is the one it holds; a process it creates gets a copy of
+    /// it, its own; a process an administrator's process creates gets none until its first open,
+    /// then the administrator's.
+    #[test]
+    fn a_system_token_passes_to_the_processes_its_holder_creates() {
+        let directory = directory();
+        let process = |index| ObjectId {
+            kind: ObjectType::Process,
+            index,
+            generation: 0,
+        };
+        let given = crate::se::system::system_token().subprocess(process(1));
+        let token = directory.give_process_token(process(1), given).unwrap();
+        assert_eq!(directory.process_token(process(1)), Some(token));
+        assert!(directory.inherit_process_token(process(1), process(2)));
+        let child = directory.process_token(process(2)).unwrap();
+        assert_ne!(child, token);
+        assert!(directory.token(child).unwrap().is_system());
+        assert_eq!(directory.token(child).unwrap().owner, Some(process(2)));
+        directory.process_token(process(3)).unwrap();
+        assert!(directory.inherit_process_token(process(3), process(4)));
+        assert!(directory.inherit_process_token(process(5), process(4)));
+        let made = directory.process_token(process(4)).unwrap();
+        assert!(!directory.token(made).unwrap().is_system());
     }
 }

@@ -2,14 +2,17 @@
 //! opens, with what it says about its holder (its user and groups, its privileges, its defaults)
 //! and the privileges' state.
 //!
-//! F2K has no security model: no access control lists are checked, and no logon makes a token. A
-//! token's contents are those of the one logon there is, an administrator's interactive one, as
-//! Windows 2000 makes it (the account the corpus is captured on), so that the calls programs make
-//! to look at their token (GetTokenInformation class by class, the "am I an administrator"
-//! checks) answer as Windows 2000's do: the user an account of the machine's domain, the groups
-//! the well-known ones an interactive administrator's logon holds and the logon's own SID, the
-//! default owner BUILTIN\Administrators, the default DACL granting it and SYSTEM everything
-//! ([`TokenBody::information`]). The machine's domain numbers are F2K's own (no SID prints them).
+//! No logon makes a token: a token's contents are those of one of the two logons there are
+//! ([`logon`]), as Windows 2000 makes them, so that the calls programs make to look at their token
+//! (GetTokenInformation class by class, the "am I an administrator" checks) answer as Windows
+//! 2000's do ([`TokenBody::information`]):
+//! - the interactive administrator's ([`ADMINISTRATOR`], the account the corpus is captured on):
+//!   the user an account of the machine's domain, the groups the well-known ones an interactive
+//!   administrator's logon holds and the logon's own SID, the default owner BUILTIN\Administrators,
+//!   the default DACL granting it and SYSTEM everything. The machine's domain numbers are F2K's own
+//!   (no SID prints them);
+//! - LocalSystem's ([`system`]): the System process's token, which smss and what it starts inherit.
+//!
 //! The owner, the primary group and the default DACL are settable (a set of TokenOwner,
 //! TokenPrimaryGroup or TokenDefaultDacl, as is the session id with the TCB privilege held), each
 //! refused as Windows 2000 refuses it: STATUS_INVALID_OWNER, STATUS_INVALID_PRIMARY_GROUP,
@@ -24,13 +27,18 @@
 //! driver's load answers as Windows 2000's does. Where else Windows 2000 checks a privilege
 //! (ExitWindowsEx, NtShutdownSystem), F2K does not.
 //!
-//! Every token holds the same privileges, in the state Windows 2000 gives an administrator's token
+//! A token holds its logon's privileges, in the state its logon gives them: an administrator's
 //! ([`DEFAULT_PRIVILEGES`]: nineteen, SeChangeNotifyPrivilege alone enabled by default,
-//! SeUndockPrivilege among the disabled); a privilege it does not hold is refused
-//! (STATUS_NOT_ALL_ASSIGNED).
+//! SeUndockPrivilege among the disabled) or SYSTEM's ([`system::SYSTEM_PRIVILEGES`], SeTcbPrivilege
+//! and most others enabled); a privilege it does not hold is refused (STATUS_NOT_ALL_ASSIGNED).
 //!
-//! A process has one token, made at its first open (Windows 2000 makes a process's primary token
-//! with the process; F2K makes it on demand, since nothing reads it before it is opened). The
+//! A process has one token. The boot's programs, which the kernel starts itself, run as the
+//! administrator: their token is made at its first open (Windows 2000 makes a process's primary
+//! token with the process; F2K makes it on demand, since nothing reads it before it is opened).
+//! smss gets a copy of the System process's at its start, and a process whose creator holds a
+//! SYSTEM token gets a primary copy of its creator's at its creation
+//! ([`TokenBody::subprocess`], PspInitializeProcessSecurity's): SYSTEM runs from smss down until a
+//! creator names another token (winlogon's CreateProcessAsUser, later). The
 //! token names its process (see [`TokenBody::owner`]), as EPROCESS.Token names the token; the
 //! process's reference on it goes at the process's end (see `crate::ob`). NtDuplicateToken makes
 //! tokens of no process: a copy, primary or impersonation, of another ([`TokenBody::duplicate`]) —
@@ -43,6 +51,35 @@ use rtl::array_vec::ArrayVec;
 use rtl::nt::LuidAndAttributes;
 
 use crate::ob::ObjectId;
+
+pub mod logon;
+pub mod system;
+
+// Named one by one: `sec` names some of the same SIDs and group attributes, and these are the
+// token's.
+pub(crate) use logon::sid_bytes;
+pub use logon::{
+    Logon,
+    Sid,
+    ADMINISTRATOR,
+    ADMINISTRATORS,
+    AUTHENTICATED_USERS,
+    EVERYONE,
+    INTERACTIVE,
+    LOCAL_SYSTEM,
+    MOST_GROUPS,
+    PRIMARY_GROUP,
+    SE_GROUP_ENABLED,
+    SE_GROUP_ENABLED_BY_DEFAULT,
+    SE_GROUP_MANDATORY,
+    SE_GROUP_OWNER,
+    USER,
+    USERS,
+};
+// The administrator's groups and logon id, which the tests read.
+#[cfg_attr(not(test), allow(unused_imports))]
+pub use logon::{GROUPS, LOCAL, LOGON, LOGON_ID};
+
 // The privilege side — the attributes, the well-known LUIDs and their public names, the
 // name<->LUID lookups, the single-privilege check, the adjustment and the default set — lives
 // in `sec`; re-exported here where the token reads it.
@@ -89,151 +126,6 @@ static NEXT_LUID: AtomicU32 = AtomicU32::new(0x0002_0000);
 /// A new locally unique id's low part (the high part is zero).
 fn new_luid() -> u32 {
     NEXT_LUID.fetch_add(1, Ordering::Relaxed)
-}
-
-/// The one logon's id (its AuthenticationId: an interactive logon's, not the system's 999), which
-/// its logon SID carries too.
-pub const LOGON_ID: u32 = 0x0000_C1A5;
-
-/// The token source's id (TOKEN_SOURCE's SourceIdentifier) and its name, as the interactive
-/// logon's tokens carry them: "User32  ".
-const SOURCE_ID: u32 = 0x0000_C1A4;
-const SOURCE_NAME: [u8; 8] = *b"User32  ";
-
-/// A SID (winnt.h's): revision 1, its identifier authority (the low byte of the six: no authority
-/// F2K names is larger), its sub-authorities.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sid {
-    pub authority: u8,
-    pub sub: &'static [u32],
-}
-
-impl Sid {
-    /// Its bytes' count: the header, then a dword per sub-authority.
-    pub const fn size(&self) -> usize {
-        8 + 4 * self.sub.len()
-    }
-
-    /// Its bytes, onto `out`.
-    fn put(&self, out: &mut impl Put) {
-        out.bytes(&[1, self.sub.len() as u8, 0, 0, 0, 0, 0, self.authority]);
-        for &sub in self.sub {
-            out.word(sub);
-        }
-    }
-
-    /// Whether `bytes` begin with this SID's bytes.
-    #[cfg(test)]
-    pub fn matches(&self, bytes: &[u8]) -> bool {
-        let mut mine = Reply::new();
-        self.put(&mut mine);
-        bytes.get(..self.size()) == Some(mine.as_slice())
-    }
-}
-
-/// A SID's bytes, in a fresh buffer.
-pub(crate) fn sid_bytes(sid: &Sid) -> SidBytes {
-    let mut out = SidBytes::new();
-    sid.put(&mut out);
-    out
-}
-
-/// The machine's account domain (S-1-5-21-a-b-c), F2K's own numbers.
-const DOMAIN: [u32; 4] = [21, 0x3B8F_43D1, 0x6A21_9C0E, 0x2E57_B6A9];
-
-/// The well-known SIDs a token names.
-pub const EVERYONE: Sid = Sid {
-    authority: 1,
-    sub: &[0],
-};
-pub const LOCAL: Sid = Sid {
-    authority: 2,
-    sub: &[0],
-};
-pub const INTERACTIVE: Sid = Sid {
-    authority: 5,
-    sub: &[4],
-};
-pub const AUTHENTICATED_USERS: Sid = Sid {
-    authority: 5,
-    sub: &[11],
-};
-pub const LOCAL_SYSTEM: Sid = Sid {
-    authority: 5,
-    sub: &[18],
-};
-pub const ADMINISTRATORS: Sid = Sid {
-    authority: 5,
-    sub: &[32, 544],
-};
-pub const USERS: Sid = Sid {
-    authority: 5,
-    sub: &[32, 545],
-};
-/// The logon's own SID, S-1-5-5-0-<its id>.
-pub const LOGON: Sid = Sid {
-    authority: 5,
-    sub: &[5, 0, LOGON_ID],
-};
-/// The user: the account domain's first user (RID 1000), an administrator.
-pub const USER: Sid = Sid {
-    authority: 5,
-    sub: &[DOMAIN[0], DOMAIN[1], DOMAIN[2], DOMAIN[3], 1000],
-};
-/// Its primary group: the account domain's "None" (RID 513), every local account's.
-pub const PRIMARY_GROUP: Sid = Sid {
-    authority: 5,
-    sub: &[DOMAIN[0], DOMAIN[1], DOMAIN[2], DOMAIN[3], 513],
-};
-
-/// The groups' attributes (winnt.h's SE_GROUP_*).
-pub const SE_GROUP_MANDATORY: u32 = 0x1;
-pub const SE_GROUP_ENABLED_BY_DEFAULT: u32 = 0x2;
-pub const SE_GROUP_ENABLED: u32 = 0x4;
-pub const SE_GROUP_OWNER: u32 = 0x8;
-pub const SE_GROUP_LOGON_ID: u32 = 0xC000_0000;
-/// A group as a logon holds it: mandatory, enabled, as it was made.
-const GROUP: u32 = SE_GROUP_MANDATORY | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_ENABLED;
-
-/// The groups an interactive administrator's logon holds, with their attributes, in the order
-/// Windows 2000 lists them: BUILTIN\Administrators may own what the token makes.
-pub const GROUPS: [(Sid, u32); 8] = [
-    (PRIMARY_GROUP, GROUP),
-    (EVERYONE, GROUP),
-    (ADMINISTRATORS, GROUP | SE_GROUP_OWNER),
-    (USERS, GROUP),
-    (INTERACTIVE, GROUP),
-    (AUTHENTICATED_USERS, GROUP),
-    (LOGON, GROUP | SE_GROUP_LOGON_ID),
-    (LOCAL, GROUP),
-];
-
-// The default DACL's ACE mask.
-use rtl::nt::access::GENERIC_ALL;
-/// The default DACL's ACEs: ACCESS_ALLOWED_ACE_TYPE, no flags, GENERIC_ALL, to
-/// BUILTIN\Administrators and SYSTEM.
-const DEFAULT_DACL: [Sid; 2] = [ADMINISTRATORS, LOCAL_SYSTEM];
-
-/// The bytes the default DACL takes: the ACL's header, then each ACE's header, mask and SID.
-const fn dacl_size() -> usize {
-    8 + (8 + ADMINISTRATORS.size()) + (8 + LOCAL_SYSTEM.size())
-}
-
-/// The default DACL a new token is made with, as bytes: an ACL of revision 2 holding two
-/// GENERIC_ALL allow ACEs, BUILTIN\Administrators' and SYSTEM's.
-fn default_dacl_bytes() -> AclBytes {
-    let mut out = AclBytes::new();
-    out.bytes(&[2, 0]);
-    out.bytes(&(dacl_size() as u16).to_le_bytes());
-    out.bytes(&(DEFAULT_DACL.len() as u16).to_le_bytes());
-    out.bytes(&[0, 0]);
-    for sid in DEFAULT_DACL {
-        out.bytes(&[0, 0]);
-        out.bytes(&((8 + sid.size()) as u16).to_le_bytes());
-        out.word(GENERIC_ALL);
-        sid.put(&mut out);
-    }
-    out
 }
 
 /// What a token's statistics say it is charged for its dynamic part (its default DACL and
@@ -298,6 +190,9 @@ pub fn fits(class: Class, size: u32, buffer_length: u32) -> Result<(), NtStatus>
     Ok(())
 }
 
+/// The privileges a token holds, in its logon's order.
+pub type Privileges = ArrayVec<LuidAndAttributes, MOST_HELD>;
+
 /// A token object's body.
 #[derive(Clone, Copy, Debug)]
 pub struct TokenBody {
@@ -305,8 +200,10 @@ pub struct TokenBody {
     /// go of it (its end), the token living on while handles to it are open. None in a pool's
     /// fresh record, and for a duplicate.
     pub owner: Option<ObjectId>,
-    /// The privileges it holds and their state: bookkeeping only (see the module notes).
-    privileges: [LuidAndAttributes; HELD],
+    /// The logon it was made from: its groups, its logon session and its source (see [`Logon`]).
+    pub logon: &'static Logon,
+    /// The privileges it holds and their state, in its logon's order.
+    privileges: Privileges,
     /// Its type, TOKEN_PRIMARY or TOKEN_IMPERSONATION, and an impersonation token's level.
     pub kind: u32,
     pub level: u32,
@@ -329,7 +226,8 @@ impl TokenBody {
     pub fn none() -> Self {
         TokenBody {
             owner: None,
-            privileges: DEFAULT_PRIVILEGES,
+            logon: &ADMINISTRATOR,
+            privileges: Privileges::new(),
             kind: TOKEN_PRIMARY,
             level: SECURITY_ANONYMOUS,
             id: 0,
@@ -342,20 +240,51 @@ impl TokenBody {
         }
     }
 
-    /// A new primary token for the process `owner`, its privileges in their default state and
-    /// its defaults the logon's (the user, BUILTIN\Administrators as owner, the account domain's
-    /// "None" as primary group, the Administrators-and-SYSTEM DACL).
-    pub fn of(owner: ObjectId) -> Self {
+    /// A new primary token of `logon`, for the process `owner` (none: the System process's),
+    /// its privileges in their default state and its defaults the logon's.
+    pub fn new(owner: Option<ObjectId>, logon: &'static Logon) -> Self {
         let id = new_luid();
+        let mut privileges = Privileges::new();
+        privileges
+            .try_extend_from_slice(logon.privileges)
+            .expect("a logon's privileges fit a token");
         TokenBody {
-            owner: Some(owner),
+            owner,
+            logon,
+            privileges,
             id,
             modified: id,
-            user: sid_bytes(&USER),
-            owner_sid: sid_bytes(&ADMINISTRATORS),
-            primary_group: sid_bytes(&PRIMARY_GROUP),
-            default_dacl: default_dacl_bytes(),
+            user: sid_bytes(&logon.user),
+            owner_sid: sid_bytes(&logon.owner),
+            primary_group: sid_bytes(&logon.primary_group),
+            default_dacl: logon.dacl_bytes(),
             ..TokenBody::none()
+        }
+    }
+
+    /// A new primary token of the administrator's logon for the process `owner` (the boot's
+    /// programs'): BUILTIN\Administrators as owner, the account domain's "None" as primary group,
+    /// the Administrators-and-SYSTEM DACL.
+    pub fn of(owner: ObjectId) -> Self {
+        TokenBody::new(Some(owner), &ADMINISTRATOR)
+    }
+
+    /// Whether the token is LocalSystem's: of the system logon session (made from the SYSTEM
+    /// logon, or a copy of one).
+    pub fn is_system(&self) -> bool {
+        self.logon.id == system::SYSTEM_LUID
+    }
+
+    /// The primary token a process this token's holder creates starts with, for the process
+    /// `owner` (PspInitializeProcessSecurity's copy of the parent's): a new TokenId, the rest —
+    /// the logon, the privileges' state as it stands, the defaults, the session — as this one's.
+    pub fn subprocess(&self, owner: ObjectId) -> Self {
+        TokenBody {
+            owner: Some(owner),
+            kind: TOKEN_PRIMARY,
+            level: SECURITY_ANONYMOUS,
+            id: new_luid(),
+            ..*self
         }
     }
 
@@ -392,9 +321,8 @@ impl TokenBody {
     }
 
     /// The privileges and their state, in the token's order.
-    #[cfg(test)]
-    pub fn privileges(&self) -> [LuidAndAttributes; HELD] {
-        self.privileges
+    pub fn privileges(&self) -> &[LuidAndAttributes] {
+        &self.privileges
     }
 
     /// Whether the token holds the privilege of public LUID `luid` and has it enabled: what a
@@ -430,21 +358,22 @@ impl TokenBody {
             }
             // TOKEN_GROUPS: the count, a SID_AND_ATTRIBUTES each, the SIDs in their order.
             Class::Groups => {
-                out.word(GROUPS.len() as u32);
-                let mut at = base + 4 + 8 * GROUPS.len() as u32;
-                for (sid, attributes) in GROUPS {
+                let groups = self.logon.groups;
+                out.word(groups.len() as u32);
+                let mut at = base + 4 + 8 * groups.len() as u32;
+                for &(sid, attributes) in groups {
                     out.word(at);
                     out.word(attributes);
                     at += sid.size() as u32;
                 }
-                for (sid, _) in GROUPS {
+                for (sid, _) in groups {
                     sid.put(&mut out);
                 }
             }
             // TOKEN_PRIVILEGES: the count, then the entries.
             Class::Privileges => {
-                out.word(HELD as u32);
-                for privilege in self.privileges {
+                out.word(self.privileges.len() as u32);
+                for privilege in self.privileges.iter() {
                     out.word(privilege.luid.low_part);
                     out.word(privilege.luid.high_part as u32);
                     out.word(privilege.attributes);
@@ -471,8 +400,8 @@ impl TokenBody {
             }
             // TOKEN_SOURCE: the source's name and id.
             Class::Source => {
-                out.bytes(&SOURCE_NAME);
-                out.word(SOURCE_ID);
+                out.bytes(&self.logon.source);
+                out.word(self.logon.source_id);
                 out.word(0);
             }
             Class::Type => out.word(self.kind),
@@ -484,7 +413,7 @@ impl TokenBody {
             }
             // TOKEN_STATISTICS.
             Class::Statistics => {
-                for luid in [self.id, LOGON_ID] {
+                for luid in [self.id, self.logon.id] {
                     out.word(luid);
                     out.word(0);
                 }
@@ -494,8 +423,8 @@ impl TokenBody {
                 out.word(self.level);
                 out.word(DYNAMIC_CHARGED);
                 out.word(self.dynamic_available() as u32);
-                out.word(GROUPS.len() as u32);
-                out.word(HELD as u32);
+                out.word(self.logon.groups.len() as u32);
+                out.word(self.privileges.len() as u32);
                 out.word(self.modified);
                 out.word(0);
             }
@@ -510,6 +439,8 @@ impl TokenBody {
 
 #[cfg(test)]
 mod tests {
+    use rtl::nt::access::GENERIC_ALL;
+
     use super::*;
 
     const TCB: u32 = 7;

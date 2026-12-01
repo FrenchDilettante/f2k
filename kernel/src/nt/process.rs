@@ -225,7 +225,8 @@ pub fn create_arguments(slot_ok: bool, parent: Handle, section: Handle) -> Resul
 /// process `ParentProcess` names (granting PROCESS_CREATE_PROCESS): its address space as every
 /// process's starts (see `exec::loader::load_section`), its parent's client id recorded
 /// (ProcessBasicInformation's InheritedFromUniqueProcessId), its parent's hard-error mode taken
-/// (CreateProcess's CREATE_DEFAULT_ERROR_MODE is kernel32's to undo); with InheritObjectTable (a
+/// (CreateProcess's CREATE_DEFAULT_ERROR_MODE is kernel32's to undo), its parent's token copied
+/// when that is LocalSystem's (`crate::se`); with InheritObjectTable (a
 /// BOOLEAN), every inheritable handle of the parent's at its own value in the child's table (see
 /// [`crate::process::Process::inherit_handles`]). With it or without it, the parent's inheritable
 /// console handles, at their values, as the console server hands them to every process sharing the
@@ -280,6 +281,13 @@ pub fn create_process(
             let name = image_name(segment);
             let creator = parent.record();
             let child = crate::exec::loader::load_section(segment, name, creator.id())?;
+            // Its token: a copy of a SYSTEM creator's (see `crate::se`).
+            if !crate::ob::locked(|directory| {
+                directory.inherit_process_token(creator.object(), child.object())
+            }) {
+                child.delete();
+                return Err(STATUS_INSUFFICIENT_RESOURCES);
+            }
             child.set_hard_error_mode(creator.hard_error_mode());
             child.set_console(creator.console().inherited());
             // The creator's console, until its announcement says otherwise (see `crate::csr`).

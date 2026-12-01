@@ -5,20 +5,18 @@
 //!
 //! It reports its command line on the debugger's channel, then does its configuration's work
 //! (smss.md §2.2, the library's modules), in Windows 2000's order:
-//! 1. SeCreatePermanentPrivilege enabled: its directories and links outlive its handles (Windows
-//!    2000's SYSTEM token holds it enabled already; F2K's token for smss holds it disabled until
-//!    smss runs as LocalSystem);
-//! 2. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories` and
+//! 1. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories` and
 //!    `PendingFileRenameOperations` into buffers of their own, and the processors' variables
 //!    written into `Environment`;
-//! 3. `ObjectDirectories`' directories made, then `DOS Devices`' links in `\??`;
-//! 4. `BootExecute`'s programs run;
-//! 5. `PendingFileRenameOperations` performed, and the value deleted;
-//! 6. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
-//! 7. the system environment set from `Environment`.
+//! 2. `ObjectDirectories`' directories made, then `DOS Devices`' links in `\??` (permanent: smss
+//!    runs as LocalSystem, whose token holds SeCreatePermanentPrivilege enabled by default);
+//! 3. `BootExecute`'s programs run;
+//! 4. `PendingFileRenameOperations` performed, and the value deleted;
+//! 5. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
+//! 6. the system environment set from `Environment`.
 //!
-//! The KnownDLLs (SM3) and the paging files (SM2) come between 5 and 6, the subsystems and the
-//! Initial Command (SM4, SM5) after 7. Then it waits for ever, as Windows 2000's smss ends its
+//! The KnownDLLs (SM3) and the paging files (SM2) come between 4 and 5, the subsystems and the
+//! Initial Command (SM4, SM5) after 6. Then it waits for ever, as Windows 2000's smss ends its
 //! start by waiting on the subsystems it started. A step that fails ends it with the step's status,
 //! which the kernel stops the machine for (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss
 //! raises 0xC000021A, SM7's).
@@ -27,7 +25,6 @@
 #![no_main]
 
 use native::registry::initialize_registry;
-use native::system::{adjust_privilege, SE_CREATE_PERMANENT_PRIVILEGE};
 use native::{debug, Startup, Status, Wide};
 use smss::config::{
     self,
@@ -82,9 +79,8 @@ fn list<'o>(
     }
 }
 
-/// The configuration's work, steps 1 to 7 (see the module notes).
+/// The configuration's work, steps 1 to 6 (see the module notes).
 fn configure(startup: &mut Startup) -> Result<(), Status> {
-    adjust_privilege(SE_CREATE_PERMANENT_PRIVILEGE, true)?;
     let key = config::open()?;
     let environment = config::subkey(&key, ENVIRONMENT)?;
     let (mut boot_execute, mut directories, mut renames) = ([0; LIST], [0; LIST], [0; LIST]);
