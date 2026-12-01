@@ -13,8 +13,8 @@
 //!
 //! A port is one of four kinds ([`PortKind`]): a server connection port (NtCreatePort with a name),
 //! an unconnected communication port (without one: its own connection port and peer), and the two
-//! ends of a connection (L3's). Its limits are Windows 2000's whatever its creator asked: a message
-//! of 0x148 bytes at most, its header included, and 0x104 of connection information.
+//! ends of a connection ([`connect`]'s). Its limits are Windows 2000's whatever its creator asked:
+//! a message of 0x148 bytes at most, its header included, and 0x104 of connection information.
 //!
 //! # Messages and queues
 //!
@@ -37,19 +37,30 @@
 //! queue was destroyed meanwhile. Nothing here relies on one processor: every decision is made
 //! under the lock, and every wait is re-checked under it after its wake.
 
+mod connect;
+#[cfg(target_arch = "x86")]
+mod connecting;
 mod message;
 mod port;
 mod queue;
+mod security;
 #[cfg(target_arch = "x86")]
 mod target;
 mod thread;
 
 #[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
+pub use connect::{ConnectId, Outcome, INFO};
+#[cfg(target_arch = "x86")]
+pub use connecting::*;
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
 pub use message::{check_datagram, check_fits, MessageBuf};
 pub use port::{PortBody, PortId, PortKind};
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
+pub use security::check_server_sid;
 #[cfg(target_arch = "x86")]
 pub use target::*;
 
+use self::connect::Connects;
 use self::message::{Message, MessageIds};
 use self::queue::Messages;
 use self::thread::{ThreadLpc, Threads};
@@ -59,10 +70,11 @@ use crate::status::*;
 /// The port pool: bodies made a page at a time from the nonpaged pool and kept at their peak.
 type Ports = Slots<PortBody, KernelId<PortBody>, { per_page::<PortBody>() }>;
 
-/// The LPC database: every port's body, the message pool, the message ids and the threads' LPC
-/// state, behind the LPC lock (see the module notes).
+/// The LPC database: every port's body, the message pool, the message ids, the connections being
+/// made and the threads' LPC state, behind the LPC lock (see the module notes).
 pub struct Lpc {
     ports: Ports,
+    connects: Connects,
     messages: Messages,
     ids: MessageIds,
     threads: Threads,
@@ -90,6 +102,7 @@ impl Lpc {
     pub const fn new() -> Self {
         Lpc {
             ports: Slots::new(),
+            connects: Slots::new(),
             messages: Slots::new(),
             ids: MessageIds::new(),
             threads: Threads::new(),
@@ -115,15 +128,21 @@ impl Lpc {
         self.ports.get(id)
     }
 
-    /// The port a datagram sent through `port` is queued on (NtRequestPort's): a connection port's
-    /// own, an unconnected port's peer (itself), a client communication port's connection port, a
-    /// server communication port's client; STATUS_PORT_DISCONNECTED when the link is cut.
-    pub fn datagram_queue(&self, port: PortId) -> Result<PortId, NtStatus> {
+    /// The port a datagram sent through `port` is queued on (NtRequestPort's), and the PortContext
+    /// it carries: a connection port's own, an unconnected port's peer (itself), a client
+    /// communication port's connection port (with its server communication port's context), a
+    /// server communication port's client; STATUS_PORT_DISCONNECTED when the link is cut or the
+    /// peer is gone.
+    pub fn datagram_queue(&self, port: PortId) -> Result<(PortId, u32), NtStatus> {
         let body = self.port(port).ok_or(STATUS_INVALID_HANDLE)?;
+        let peer = body.connected.and_then(|peer| self.port(peer));
         let queue = match body.kind {
-            PortKind::ServerConnection => Some(port),
-            PortKind::UnconnectedCommunication | PortKind::ServerCommunication => body.connected,
-            PortKind::ClientCommunication => body.connected.and(body.connection),
+            PortKind::ServerConnection => Some((port, 0)),
+            PortKind::UnconnectedCommunication => body.connected.map(|queue| (queue, 0)),
+            PortKind::ServerCommunication => peer.and(body.connected).map(|queue| (queue, 0)),
+            PortKind::ClientCommunication => peer
+                .zip(body.connection)
+                .map(|(server, queue)| (queue, server.port_context)),
         };
         queue.ok_or(STATUS_PORT_DISCONNECTED)
     }
@@ -237,17 +256,19 @@ impl Lpc {
         freed
     }
 
-    /// The port's last handle closed (LpcpClosePort, the cases L2 has): a connection port's or an
-    /// unconnected port's queue is destroyed (LpcpDestroyPortQueue): its messages freed, and
-    /// nothing queued on it again. Whether it had a queue to destroy (its semaphore and event are
-    /// then the caller's to reset).
+    /// The port's last handle closed (LpcpClosePort, the cases L2 and L3 have): a port's own queue
+    /// (a connection port's, an unconnected port's, a client communication port's) is destroyed
+    /// (LpcpDestroyPortQueue): its messages freed, and nothing queued on it again. Whether it had a
+    /// queue to destroy (its semaphore and event are then the caller's to reset).
     pub fn close_port(&mut self, port: PortId) -> bool {
         let Some(body) = self.ports.get_mut(port) else {
             return false;
         };
         let owns_queue = matches!(
             body.kind,
-            PortKind::ServerConnection | PortKind::UnconnectedCommunication
+            PortKind::ServerConnection
+                | PortKind::UnconnectedCommunication
+                | PortKind::ClientCommunication
         );
         if !owns_queue {
             return false;
@@ -258,10 +279,48 @@ impl Lpc {
     }
 
     /// The port's object went (LpcpDeletePort): what its queue still holds is freed, and its body
-    /// with it. False for a port gone already.
+    /// with it — once no communication port names it as their connection port (it is marked
+    /// deleted until the last of them goes). A communication port's going drops its reference on
+    /// its connection port. False for a port gone already.
     pub fn delete_port(&mut self, port: PortId) -> bool {
         self.empty_queue(port);
-        self.ports.free(port)
+        let Some(body) = self.ports.get_mut(port) else {
+            return false;
+        };
+        if body.deleted {
+            return false;
+        }
+        if body.references > 0 {
+            body.deleted = true;
+            return true;
+        }
+        self.free_port(port);
+        true
+    }
+
+    /// Free the body of `port`, which nothing names as its connection port, and drop its own
+    /// reference on its connection port (a deleted one goes with its last reference).
+    fn free_port(&mut self, port: PortId) {
+        let Some(body) = self.ports.get(port) else {
+            return;
+        };
+        let connection = match body.kind {
+            PortKind::ServerCommunication | PortKind::ClientCommunication => body.connection,
+            _ => None,
+        };
+        let freed = self.ports.free(port);
+        debug_assert!(freed, "a live body is freed once");
+        let Some(connection) = connection else {
+            return;
+        };
+        let Some(body) = self.ports.get_mut(connection) else {
+            return;
+        };
+        body.references -= 1;
+        if body.references == 0 && body.deleted {
+            self.empty_queue(connection);
+            self.ports.free(connection);
+        }
     }
 
     /// How many ports and message blocks are live.
@@ -346,10 +405,10 @@ pub(crate) mod tests {
         );
         assert!(body.waitable);
         for port in [named, unnamed] {
-            assert_eq!(lpc.datagram_queue(port), Ok(port));
+            assert_eq!(lpc.datagram_queue(port), Ok((port, 0)));
             assert_eq!(lpc.receive_queue(port), Ok(port));
         }
-        // The two ends of a connection before L3 links them: cut.
+        // A client port before a connection links it: cut.
         let client = lpc
             .create_port(PortKind::ClientCommunication, false, CLIENT, &KERNEL_PAGES)
             .unwrap();

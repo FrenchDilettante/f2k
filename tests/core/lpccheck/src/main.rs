@@ -1,5 +1,6 @@
 //! lpccheck.exe: a native program (ntdll alone, on the native runtime) that checks LPC's port
-//! object and its datagrams (the LPC plan's slice L2) from user mode, two threads of one process.
+//! object, its datagrams (the LPC plan's slice L2) and its connections (L3) from user mode: two
+//! threads of one process, then the program again as a connecting client ([`connect`]).
 //! It reports on the debugger's channel what each call answered, as statuses, numbers Windows fixes
 //! and relations (`cid self`, `id above`), never an address; and ends with [`STATUS`].
 //!
@@ -11,9 +12,12 @@
 //! - An unnamed (unconnected) port: a datagram to itself.
 //! - A waitable port: a wait on its handle, empty, after a datagram, after the receive.
 //! - NtQueryInformationPort.
+//! - Connections ([`connect`]'s notes).
 
 #![no_std]
 #![no_main]
+
+mod connect;
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -35,8 +39,12 @@ static SEEN: AtomicU32 = AtomicU32::new(0);
 /// The named port's handle value, for the receiving thread.
 static PORT: AtomicU32 = AtomicU32::new(0);
 
-fn main(_: &mut Startup) -> Status {
-    match run() {
+fn main(startup: &mut Startup) -> Status {
+    let result = match connect::is_client(startup.command_line()) {
+        true => connect::client(),
+        false => run(startup),
+    };
+    match result {
         Ok(()) => STATUS,
         Err(status) => {
             debug!("lpccheck: failed: {status:#x}\n");
@@ -63,7 +71,7 @@ fn create(name: Option<&[u16]>, waitable: bool, info: u32, message: u32) -> Resu
     })
 }
 
-fn run() -> Result<(), Status> {
+fn run(startup: &Startup) -> Result<(), Status> {
     let too_long = |_| native::STATUS_NAME_TOO_LONG;
     let name = WideBuf::<64>::of(NAME).map_err(too_long)?;
     let named = create(Some(name.units()), false, 256, 256);
@@ -85,7 +93,7 @@ fn run() -> Result<(), Status> {
     blocked_receiver(named)?;
     unconnected()?;
     waitable()?;
-    Ok(())
+    connect::server(startup)
 }
 
 /// The sender's own CLIENT_ID against a message's: "self", or "other".

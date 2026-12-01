@@ -130,6 +130,14 @@ statuses! {
     STATUS_OBJECT_PATH_SYNTAX_BAD,
     /// A port whose connection is cut, or whose queue is destroyed.
     STATUS_PORT_DISCONNECTED,
+    /// A connection request the server refused.
+    STATUS_PORT_CONNECTION_REFUSED,
+    /// A port handle of the wrong kind for the call.
+    STATUS_INVALID_PORT_HANDLE,
+    /// An accept (or a reply) naming a message its client does not wait on.
+    STATUS_REPLY_MESSAGE_MISMATCH,
+    /// A secure connect's server is not the user it required.
+    STATUS_SERVER_SID_MISMATCH,
     /// A section larger than its file, or than the kernel can hold.
     STATUS_SECTION_TOO_BIG,
     /// An open of the same file excludes this one.

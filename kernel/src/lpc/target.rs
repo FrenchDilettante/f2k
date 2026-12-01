@@ -1,5 +1,6 @@
 //! The LPC database on the target: its lock (LpcpLock), the queues' semaphores and the waitable
-//! ports' events, and the kernel's calls the port services and the object manager make.
+//! ports' events, and the kernel's calls the port services and the object manager make; the
+//! connections' are `super::connecting`'s.
 
 use rtl::nt::lpc::LPC_DATAGRAM;
 use rtl::nt::ClientId;
@@ -16,10 +17,10 @@ use crate::sync::field::field_ptr;
 use crate::sync::{ShortGuard, ShortLock};
 
 /// The LPC database behind LpcpLock (see the module notes).
-static LOCK: ShortLock<Lpc> = ShortLock::new(Lpc::new());
+pub(super) static LOCK: ShortLock<Lpc> = ShortLock::new(Lpc::new());
 
 /// The priority increment a message's arrival grants its receiver (LPC_RELEASE_WAIT_INCREMENT).
-const LPC_RELEASE_WAIT_INCREMENT: i8 = 1;
+pub(super) const LPC_RELEASE_WAIT_INCREMENT: i8 = 1;
 
 /// A queue semaphore's ceiling (Windows 2000's KeInitializeSemaphore(.., 0, 0x7FFFFFFF)).
 const QUEUE_LIMIT: i32 = i32::MAX;
@@ -108,14 +109,17 @@ fn locked<R>(f: impl FnOnce(&mut ShortGuard<'_, Lpc>) -> R) -> R {
 
 /// Run `f` on the dispatcher, raised from the lock's holder: the LPC lock, then the dispatcher's
 /// (the design's order).
-fn with_dispatcher<R>(guard: &mut ShortGuard<'_, Lpc>, f: impl FnOnce(&mut Dispatcher) -> R) -> R {
+pub(super) fn with_dispatcher<R>(
+    guard: &mut ShortGuard<'_, Lpc>,
+    f: impl FnOnce(&mut Dispatcher) -> R,
+) -> R {
     let mut dispatch = guard.apc().raise::<Dispatch>();
     let mut dispatcher = crate::sched::DISPATCHER.get(&mut dispatch);
     f(&mut dispatcher)
 }
 
 /// The running thread's CLIENT_ID (PsGetCurrentThread's Cid): its process's id and its own.
-fn current_client() -> ClientId<u32> {
+pub(super) fn current_client() -> ClientId<u32> {
     let thread = crate::sched::current_thread();
     let unique_thread = crate::level::raised::<Dispatch, _>(|dispatch| {
         crate::sched::DISPATCHER
@@ -166,15 +170,15 @@ pub fn request_port(
     stamped.header.kind = LPC_DATAGRAM;
     stamped.header.client_id = current_client();
     let mut guard = LOCK.lock(passive);
-    let queue = guard.datagram_queue(port)?;
-    let queued = guard.send(queue, &stamped, 0, &KERNEL_PAGES)?;
+    let (queue, context) = guard.datagram_queue(port)?;
+    let queued = guard.send(queue, &stamped, context, &KERNEL_PAGES)?;
     signal(&mut guard, queued);
     Ok(())
 }
 
 /// A message's arrival: its queue's semaphore released, and a waitable port's event set, with
 /// the lock held (so no close resets them between the queueing and the release).
-fn signal(guard: &mut ShortGuard<'_, Lpc>, queued: Queued) {
+pub(super) fn signal(guard: &mut ShortGuard<'_, Lpc>, queued: Queued) {
     with_dispatcher(guard, |dispatcher| {
         let released = dispatcher.release_count(
             semaphore_id(queued.port),
@@ -258,8 +262,18 @@ pub fn close_port(port: PortId) {
 }
 
 /// The port's object went (the object manager's [`crate::ob::Followup::PortDelete`]): its body
-/// and what its queue still holds are freed. Nothing waits on its waitables: every waiter held the
-/// object.
+/// and what its queue still holds are freed (a connection port's once no communication port names
+/// it); a client a server port's accept left uncompleted is refused. Nothing waits on its
+/// waitables but through a port that names it: every waiter held one.
 pub fn delete_port(port: PortId) {
-    locked(|guard| guard.delete_port(port));
+    locked(|guard| {
+        super::connecting::withdraw(guard, port);
+        guard.delete_port(port)
+    });
+}
+
+/// The client that made `port` (a connection port's server: LPCP_PORT_OBJECT's ServerProcess);
+/// none for a port gone.
+pub fn creator(passive: &mut At<Passive>, port: PortId) -> Option<ClientId<u32>> {
+    LOCK.lock(passive).port(port).map(|body| body.creator)
 }

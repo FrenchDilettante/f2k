@@ -28,6 +28,10 @@
 //!   answers no class: the buffer and ReturnLength probed, the handle referenced (any port's, for
 //!   GENERIC_READ), STATUS_SUCCESS and nothing written; no handle is STATUS_INVALID_INFO_CLASS
 //!   ([`query_answer`]).
+//!
+//! The connection services are [`connect`]'s.
+
+mod connect;
 
 use rtl::nt::lpc::PORT_MAXIMUM_MESSAGE_LENGTH;
 
@@ -68,14 +72,17 @@ mod services {
     use crate::ob::{self, ObjectType};
 
     /// The header of the message at `at` (PORT_MESSAGE), read whole.
-    fn read_header(at: UserAddr) -> Result<PortMessage, NtStatus> {
+    pub(super) fn read_header(at: UserAddr) -> Result<PortMessage, NtStatus> {
         Ok(at.cast::<PortMessage>().read()?)
     }
 
     /// The port `handle` names (a Port's or a WaitablePort's, as LpcpReferencePortObject takes
     /// either), referenced for the call, its handle granting `needed` (mapped as the port types
     /// map it); and its LPC body.
-    fn reference_port(handle: Handle, needed: u32) -> Result<(ob::ObRef, PortId), NtStatus> {
+    pub(super) fn reference_port(
+        handle: Handle,
+        needed: u32,
+    ) -> Result<(ob::ObRef, PortId), NtStatus> {
         let reference = match sync::object_needing(handle.raw(), ObjectType::Port, needed) {
             Err(STATUS_OBJECT_TYPE_MISMATCH) => {
                 sync::object_needing(handle.raw(), ObjectType::WaitablePort, needed)?
@@ -265,6 +272,7 @@ mod services {
     }
 }
 
+pub use self::connect::*;
 #[cfg(target_arch = "x86")]
 pub use self::services::*;
 

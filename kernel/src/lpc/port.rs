@@ -21,11 +21,9 @@ pub enum PortKind {
     /// holding a handle sends to.
     UnconnectedCommunication = 2,
     /// The server's end of a connection (NtAcceptConnectPort): it shares its connection port's
-    /// queue. Made by connections (the LPC plan's L3).
-    #[allow(dead_code)]
+    /// queue, and carries the server's PortContext for the client.
     ServerCommunication = 3,
-    /// The client's end of a connection (NtConnectPort), with its own queue (L3's).
-    #[allow(dead_code)]
+    /// The client's end of a connection (NtConnectPort), with its own queue.
     ClientCommunication = 4,
 }
 
@@ -42,16 +40,23 @@ pub struct PortBody {
     /// The connected peer: itself for an unconnected port, the other end for a communication
     /// port, none for a connection port.
     pub connected: Option<PortId>,
-    /// The client that made the port (the server a connection's SID check names: L3's).
-    #[allow(dead_code)]
+    /// The client that made the port: a connection port's is its server, whose user a secure
+    /// connect checks (LPCP_PORT_OBJECT's ServerProcess).
     pub creator: ClientId<u32>,
     /// The longest message it carries, its header included ([`LPC_MAX_MESSAGE_LENGTH`]): what
-    /// NtConnectPort reports (L3's; a send checks the constant, the same for every port).
-    #[allow(dead_code)]
+    /// NtConnectPort reports (a send checks the constant, the same for every port).
     pub max_message_length: u32,
-    /// The longest connection information it carries ([`LPC_MAX_CONNECTION_INFO_LENGTH`]: L3's).
-    #[allow(dead_code)]
+    /// The longest connection information it carries ([`LPC_MAX_CONNECTION_INFO_LENGTH`]).
     pub max_connection_info_length: u32,
+    /// A server communication port's PortContext (NtAcceptConnectPort's), which a message its
+    /// client sends carries to the receiver; zero for every other port.
+    pub port_context: u32,
+    /// How many communication ports name it as their connection port: while one does, its body
+    /// (its queue, its semaphore) outlives its object (Windows' reference from each).
+    pub references: u32,
+    /// Whether its object went while communication ports still named it: the last of them to go
+    /// frees it.
+    pub deleted: bool,
     /// The messages queued for its receivers (a connection port's, an unconnected one's and a
     /// client communication port's; a server communication port receives on its connection
     /// port's).
@@ -76,6 +81,9 @@ impl PortBody {
             max_connection_info_length: LPC_MAX_CONNECTION_INFO_LENGTH,
             queue: Queue::EMPTY,
             closed: false,
+            port_context: 0,
+            references: 0,
+            deleted: false,
         }
     }
 

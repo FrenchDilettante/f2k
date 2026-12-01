@@ -793,10 +793,11 @@ mod tests {
         );
         assert_eq!(bytes(0x119C), Ok(20), "NtUserGetObjectInformation");
         assert_eq!(bytes(0x11A2), Ok(8), "NtUserGetThreadDesktop");
+        assert_eq!(bytes(0x00), Ok(24), "NtAcceptConnectPort");
         assert_eq!(
-            bytes(0x00),
+            bytes(0x1F),
             Err(STATUS_NOT_IMPLEMENTED),
-            "NtAcceptConnectPort"
+            "NtCreateEventPair"
         );
         assert_eq!(bytes(0x1000), Err(STATUS_NOT_IMPLEMENTED), "NtGdiAbortDoc");
         assert_eq!(

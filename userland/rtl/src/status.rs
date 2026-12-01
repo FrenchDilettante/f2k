@@ -156,9 +156,18 @@ pub const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 pub const STATUS_OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
 /// A port whose connection is cut, or whose queue is destroyed (LPC's).
 pub const STATUS_PORT_DISCONNECTED: u32 = 0xC000_0037;
+/// A reply (or an accept) naming a message its client does not wait on (LPC's).
+pub const STATUS_REPLY_MESSAGE_MISMATCH: u32 = 0xC000_021F;
+/// A secure connect's server is not the user it required (LPC's).
+pub const STATUS_SERVER_SID_MISMATCH: u32 = 0xC000_02A0;
 pub const STATUS_OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
 pub const STATUS_OBJECT_PATH_SYNTAX_BAD: u32 = 0xC000_003B;
 pub const STATUS_SECTION_TOO_BIG: u32 = 0xC000_0040;
+/// A connection request the server refused (LPC's).
+pub const STATUS_PORT_CONNECTION_REFUSED: u32 = 0xC000_0041;
+/// A port handle of the wrong kind for the call (LPC's: NtCompleteConnectPort on a port that is
+/// not a server communication port).
+pub const STATUS_INVALID_PORT_HANDLE: u32 = 0xC000_0042;
 pub const STATUS_SHARING_VIOLATION: u32 = 0xC000_0043;
 pub const STATUS_INVALID_PAGE_PROTECTION: u32 = 0xC000_0045;
 pub const STATUS_MUTANT_NOT_OWNED: u32 = 0xC000_0046;

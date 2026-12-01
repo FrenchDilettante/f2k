@@ -1816,7 +1816,12 @@ data = true
 
 [[export]]
 name = "NtAcceptConnectPort"
+group = "nt"
+args = ["ptr<u32> PortHandle", "u32 PortContext", "ptr ConnectionRequest", "bool AcceptConnection", "ptr ServerView", "ptr ClientView"]
+impl = { syscall = "crate::nt::port::accept_connect_port" }
 ordinal = 59
+zw_ordinal = 705
+note = "accept or refuse a connection request; views STATUS_NOT_IMPLEMENTED until LPC plan L6"
 
 [[export]]
 name = "NtAccessCheck"
@@ -1932,11 +1937,21 @@ zw_ordinal = 730
 
 [[export]]
 name = "NtCompleteConnectPort"
+group = "nt"
+args = ["handle PortHandle"]
+impl = { syscall = "crate::nt::port::complete_connect_port" }
 ordinal = 85
+zw_ordinal = 731
+note = "wakes the accepted client"
 
 [[export]]
 name = "NtConnectPort"
+group = "nt"
+args = ["ptr<u32> PortHandle", "ptr PortName", "ptr SecurityQos", "ptr ClientView", "ptr ServerView", "ptr<u32> MaxMessageLength", "ptr ConnectionInformation", "ptr<u32> ConnectionInformationLength"]
+impl = { syscall = "crate::nt::port::connect_port" }
 ordinal = 86
+zw_ordinal = 732
+note = "connect to a named connection port and wait for the server's answer; views STATUS_NOT_IMPLEMENTED until LPC plan L6"
 
 [[export]]
 name = "NtCreateChannel"
@@ -2110,7 +2125,12 @@ ordinal = 145
 
 [[export]]
 name = "NtListenPort"
+group = "nt"
+args = ["handle PortHandle", "ptr ConnectionRequest"]
+impl = { syscall = "crate::nt::port::listen_port" }
 ordinal = 146
+zw_ordinal = 791
+note = "receive until a connection request; other messages dropped"
 
 [[export]]
 name = "NtLoadKey2"
@@ -2418,7 +2438,12 @@ ordinal = 247
 
 [[export]]
 name = "NtSecureConnectPort"
+group = "nt"
+args = ["ptr<u32> PortHandle", "ptr PortName", "ptr SecurityQos", "ptr ClientView", "ptr RequiredServerSid", "ptr ServerView", "ptr<u32> MaxMessageLength", "ptr ConnectionInformation", "ptr<u32> ConnectionInformationLength"]
+impl = { syscall = "crate::nt::port::secure_connect_port" }
 ordinal = 248
+zw_ordinal = 893
+note = "NtConnectPort, the server's token user checked against RequiredServerSid before the request is queued"
 
 [[export]]
 name = "NtSendWaitReplyChannel"
@@ -4133,10 +4158,6 @@ name = "SaveEm87Context"
 ordinal = 703
 
 [[export]]
-name = "ZwAcceptConnectPort"
-ordinal = 705
-
-[[export]]
 name = "ZwAlertResumeThread"
 ordinal = 716
 
@@ -4167,14 +4188,6 @@ ordinal = 725
 [[export]]
 name = "ZwCancelIoFile"
 ordinal = 726
-
-[[export]]
-name = "ZwCompleteConnectPort"
-ordinal = 731
-
-[[export]]
-name = "ZwConnectPort"
-ordinal = 732
 
 [[export]]
 name = "ZwCreateChannel"
@@ -4263,10 +4276,6 @@ ordinal = 789
 [[export]]
 name = "ZwListenChannel"
 ordinal = 790
-
-[[export]]
-name = "ZwListenPort"
-ordinal = 791
 
 [[export]]
 name = "ZwLoadKey2"
@@ -4455,10 +4464,6 @@ ordinal = 891
 [[export]]
 name = "ZwSaveMergedKeys"
 ordinal = 892
-
-[[export]]
-name = "ZwSecureConnectPort"
-ordinal = 893
 
 [[export]]
 name = "ZwSendWaitReplyChannel"

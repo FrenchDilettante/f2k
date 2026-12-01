@@ -155,7 +155,10 @@ mod tests {
             .find(|entry| entry.1 == "NtClose")
             .unwrap();
         assert_eq!(close.0, 0x18, "NtClose is Windows 2000's service 0x18");
-        assert!(lookup(0x18).is_some() && lookup(0x00).is_none());
+        assert!(
+            lookup(0x18).is_some() && lookup(0x1F).is_none(),
+            "NtCreateEventPair"
+        );
         assert_eq!(lookup(0x18).map(|(bytes, _)| bytes), Some(4));
     }
 

@@ -1,7 +1,9 @@
 //! The LPC port calls a native program makes, wrapped safely: a port made (NtCreatePort,
 //! NtCreateWaitablePort), a datagram sent (NtRequestPort), the next message received
 //! (NtReplyWaitReceivePortEx, with no reply), and the port's information asked for
-//! (NtQueryInformationPort), as smss's and csrss's servers will. A message is a PORT_MESSAGE and
+//! (NtQueryInformationPort), and a connection made (NtConnectPort, NtSecureConnectPort) and
+//! answered (NtListenPort, NtAcceptConnectPort, NtCompleteConnectPort), as smss's and csrss's
+//! servers and their clients will. A message is a PORT_MESSAGE and
 //! its data, laid out as ntlpcapi.h lays it out on x86; the calls' statuses come back raw, so a
 //! caller can report a refusal as Windows 2000 gives it.
 
@@ -89,6 +91,37 @@ unsafe extern "system" {
         receive: *mut Message,
         timeout: *const i64,
     ) -> Status;
+    fn NtSecureConnectPort(
+        handle: *mut u32,
+        name: *const UnicodeString,
+        qos: *const QualityOfService,
+        client_view: *mut u8,
+        required_sid: *const u8,
+        server_view: *mut u8,
+        max_message: *mut u32,
+        info: *mut u8,
+        info_length: *mut u32,
+    ) -> Status;
+    fn NtConnectPort(
+        handle: *mut u32,
+        name: *const UnicodeString,
+        qos: *const QualityOfService,
+        client_view: *mut u8,
+        server_view: *mut u8,
+        max_message: *mut u32,
+        info: *mut u8,
+        info_length: *mut u32,
+    ) -> Status;
+    fn NtListenPort(port: u32, request: *mut Message) -> Status;
+    fn NtAcceptConnectPort(
+        handle: *mut u32,
+        context: u32,
+        request: *const Message,
+        accept: u8,
+        server_view: *mut u8,
+        client_view: *mut u8,
+    ) -> Status;
+    fn NtCompleteConnectPort(port: u32) -> Status;
     fn NtQueryInformationPort(
         port: u32,
         class: u32,
@@ -193,4 +226,114 @@ pub fn query_information(port: &Handle) -> (Status, u32) {
         )
     };
     (status, returned)
+}
+
+/// SECURITY_QUALITY_OF_SERVICE: its length, the impersonation level, the tracking mode, whether
+/// only the enabled part of the token is seen.
+#[repr(C)]
+struct QualityOfService {
+    length: u32,
+    impersonation_level: u32,
+    context_tracking: u8,
+    effective_only: u8,
+}
+
+const _: () = assert!(size_of::<QualityOfService>() == 12);
+
+/// What a connect asks: the connection port's name, the server's user it requires (a secure
+/// connect), and the connection information it offers (`info`'s first `offered` bytes; the
+/// server's answer comes back into it).
+pub struct ConnectRequest<'a> {
+    pub name: &'a [u16],
+    pub required_sid: Option<&'a [u8]>,
+    pub info: &'a mut [u8],
+    pub offered: u32,
+}
+
+/// What a connect answered: its status, the client port (accepted), the MaxMessageLength and the
+/// ConnectionInformationLength it wrote (left at zero and `offered` when it wrote none).
+pub struct ConnectReply {
+    pub status: Status,
+    pub port: Option<Handle>,
+    pub max_message: u32,
+    pub info_length: u32,
+}
+
+/// NtConnectPort, or NtSecureConnectPort with a required SID, with no views and a static
+/// impersonation-level quality of service.
+pub fn connect(request: &mut ConnectRequest) -> Result<ConnectReply, Status> {
+    let name = UnicodeString::of(request.name)?;
+    let qos = QualityOfService {
+        length: size_of::<QualityOfService>() as u32,
+        impersonation_level: 2,
+        context_tracking: 0,
+        effective_only: 0,
+    };
+    let (mut raw, mut max_message) = (0u32, 0u32);
+    let mut info_length = request.offered.min(request.info.len() as u32);
+    let info = request.info.as_mut_ptr();
+    let null = core::ptr::null_mut();
+    let status = match request.required_sid {
+        // SAFETY: the slots and the information on this frame or the caller's (of the length
+        // given), the name and the quality of service borrowed for the call, no views.
+        None => unsafe {
+            NtConnectPort(
+                &raw mut raw,
+                &raw const name,
+                &raw const qos,
+                null,
+                null,
+                &raw mut max_message,
+                info,
+                &raw mut info_length,
+            )
+        },
+        // SAFETY: as above, the SID borrowed for the call.
+        Some(sid) => unsafe {
+            NtSecureConnectPort(
+                &raw mut raw,
+                &raw const name,
+                &raw const qos,
+                null,
+                sid.as_ptr(),
+                null,
+                &raw mut max_message,
+                info,
+                &raw mut info_length,
+            )
+        },
+    };
+    Ok(ConnectReply {
+        status,
+        port: (status == STATUS_SUCCESS).then(|| Handle::owned(raw)),
+        max_message,
+        info_length,
+    })
+}
+
+/// NtListenPort: the next connection request on `port`, waited for.
+pub fn listen(port: &Handle) -> Result<Message, Status> {
+    let mut message = Message::of(&[]);
+    // SAFETY: a handle of the program's own, the message on this frame, of a port's largest size.
+    checked(unsafe { NtListenPort(port.raw(), &raw mut message) })?;
+    Ok(message)
+}
+
+/// NtAcceptConnectPort with no views: `request` (a connection request's header, its data the
+/// information left for the client) accepted with `context`, or refused. The server
+/// communication port's handle when accepted.
+pub fn accept(request: &Message, context: u32, accept: bool) -> Result<Option<Handle>, Status> {
+    let mut raw = 0u32;
+    let null = core::ptr::null_mut();
+    // SAFETY: the slot on this frame, the request borrowed for the call, no views.
+    checked(unsafe {
+        NtAcceptConnectPort(&raw mut raw, context, request, u8::from(accept), null, null)
+    })?;
+    Ok((accept && raw != 0).then(|| Handle::owned(raw)))
+}
+
+/// NtCompleteConnectPort: the accepted client woken.
+pub fn complete(port: &Handle) -> Result<(), Status> {
+    // SAFETY: a handle of the program's own.
+    checked(unsafe { NtCompleteConnectPort(port.raw()) })
 }
