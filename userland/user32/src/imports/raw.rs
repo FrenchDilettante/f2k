@@ -498,7 +498,7 @@ unsafe extern "system" {
     #[link_name = "\u{1}_f2k_nt_NtUserDestroyCursor"]
     pub fn NtUserDestroyCursor(cursor: usize) -> u32;
 
-    // The queues and the painting (kernel/src/win32k/queue/services.rs, paint.rs).
+    // The queues and the painting (kernel/src/win32k/queue/services.rs, paint/services.rs).
     #[link_name = "\u{1}_f2k_nt_NtUserPostMessage"]
     pub fn NtUserPostMessage(window: usize, message: u32, wparam: u32, lparam: i32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserPostThreadMessage"]
