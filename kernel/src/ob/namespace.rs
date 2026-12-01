@@ -3,10 +3,11 @@
 //!
 //! The kernel makes the root, `\ObjectTypes` (a type object per kind the object manager names, as
 //! ObInitSystem and each executive component's initialization make theirs), then `\??`, the
-//! devices, their links and `\BaseNamedObjects` ([`super::links::STEPS`]), all permanent, at the
-//! namespace's first need. Programs make directories of their
-//! own (NtCreateDirectoryObject), and every named object is a name in one directory, bound to it
-//! by [`Directory::bind_in`] (see the names' notes: a name holds its directory).
+//! devices, `\Driver`, `\FileSystem`, their links and `\BaseNamedObjects`
+//! ([`super::links::STEPS`]), all permanent, at the namespace's first need. Programs make
+//! directories of their own (NtCreateDirectoryObject), and every named object is a name in one
+//! directory, bound to it by [`Directory::bind_in`] (see the names' notes: a name holds its
+//! directory).
 //!
 //! A path resolves from the root, or from a directory a RootDirectory handle names, component
 //! by component ([`Directory::parse`], ObpLookupObjectName's walk): each component but the last
@@ -79,7 +80,7 @@ pub struct WellKnown {
 /// (the object manager's, then the security reference monitor's, the process manager's, the
 /// executive's, the memory manager's, the configuration manager's and the I/O manager's). win32k's
 /// GDI objects are no object manager types.
-pub const TYPES: [ObjectType; 16] = [
+pub const TYPES: [ObjectType; 17] = [
     ObjectType::Type,
     ObjectType::Directory,
     ObjectType::SymbolicLink,
@@ -95,6 +96,7 @@ pub const TYPES: [ObjectType; 16] = [
     ObjectType::Section,
     ObjectType::Key,
     ObjectType::Device,
+    ObjectType::Driver,
     ObjectType::File,
 ];
 
@@ -676,8 +678,8 @@ mod tests {
         assert_eq!(directory.lookup_in(made.root, &w("Leak"), true), None);
         assert_eq!(
             directory.entries(made.root).count(),
-            6,
-            "ObjectTypes, ??, DosDevices, Device, SystemRoot, BaseNamedObjects"
+            8,
+            "ObjectTypes, ??, DosDevices, Device, Driver, FileSystem, SystemRoot, BaseNamedObjects"
         );
         assert!(!directory.is_live(sub) && !directory.is_live(inner));
     }

@@ -8,6 +8,7 @@ use crate::fs::fat32::lookup::{find, root, File, LookupError};
 use crate::fs::fat32::volume::Volume;
 use crate::fs::file::with_records;
 use crate::fs::pipes::PipeName;
+use crate::ob::DeviceKind;
 use crate::status::*;
 
 /// What an OBJECT_ATTRIBUTES names on the boot volume for the file services: the name, the
@@ -54,10 +55,10 @@ pub fn target(attributes: UserAddr) -> Result<Target, NtStatus> {
 }
 
 /// Read the OBJECT_ATTRIBUTES at `attributes` for a file service: an absolute name, or one
-/// relative to an object directory, looked up in the namespace to its device (see
-/// [`name::absolute`]: a path on the boot volume, a pipe's, the null device); a loaded driver's
-/// device (the I/O manager's own names, asked first); or a name relative to a directory's file
-/// object (ntdll names files under the current directory against its handle).
+/// relative to an object directory, looked up in the namespace to its device (a path on the boot
+/// volume, a pipe's, the null device, a loaded driver's device: see [`in_namespace`]); or a name
+/// relative to a directory's file object (ntdll names files under the current directory against
+/// its handle).
 /// STATUS_OBJECT_NAME_INVALID without a name; a root that is neither is
 /// STATUS_OBJECT_TYPE_MISMATCH, a file's (not a directory's, or another device's than the disk)
 /// STATUS_INVALID_PARAMETER.
@@ -70,7 +71,6 @@ pub fn named(attributes: UserAddr) -> Result<Named, NtStatus> {
     let (root, inherit) = (read.root, read.inherit());
     let (name, start) = match attributes::root_of(root)? {
         Root::None if name.is_empty() => return Err(STATUS_OBJECT_NAME_INVALID),
-        Root::None if is_device(&name) => return device(&name, inherit),
         Root::None => return in_namespace(None, &mut name, inherit),
         Root::Directory(id) => {
             let reference = crate::ob::reference(id).ok_or(STATUS_INVALID_HANDLE)?;
@@ -98,14 +98,32 @@ pub fn named(attributes: UserAddr) -> Result<Named, NtStatus> {
 }
 
 /// A name looked up in the namespace, from the root or from the object directory `start`: what
-/// it names on its device. Kept out of [`named`]'s frame, which then holds no slot for the answer.
+/// it names on its device (see [`name::on_device`]). A loaded driver's device is referenced for
+/// the open in the hold of the directory the look-up found its name in, so its IoDeleteDevice,
+/// which takes the name away in a hold of its own first, finds the open counted (see
+/// [`crate::ob::io_names`]). Kept out of [`named`]'s frame, which then holds no slot for the
+/// answer.
 #[inline(never)]
 fn in_namespace(
     start: Option<crate::ob::ObjectId>,
     path: &mut attributes::Name,
     inherit: bool,
 ) -> Result<Named, NtStatus> {
-    Ok(match name::absolute(start, path)? {
+    let found = crate::ob::locked(|directory| -> Result<Reached, NtStatus> {
+        let (kind, rest) = directory.parse_device(start, path)?;
+        Ok(match kind {
+            DeviceKind::Driver(device) => {
+                let rest = &path[rest..];
+                Reached::Driver(crate::dev::io::reference_device(directory, device, rest)?)
+            }
+            kind => Reached::Other(kind, rest),
+        })
+    })?;
+    let (kind, rest) = match found {
+        Reached::Driver(device) => return Ok(Named::Device { device, inherit }),
+        Reached::Other(kind, rest) => (kind, rest),
+    };
+    Ok(match name::on_device(kind, &path[rest..])? {
         Absolute::Disk(name) => Named::Disk(Target {
             name,
             start: None,
@@ -113,23 +131,17 @@ fn in_namespace(
         }),
         Absolute::Pipe(name) => Named::Pipe { name, inherit },
         Absolute::Null => Named::Null { inherit },
+        Absolute::Driver => return Err(STATUS_OBJECT_NAME_NOT_FOUND),
     })
 }
 
-/// Whether a name is one of the I/O manager's (a loaded driver's device, or a link to one), not
-/// the file systems'.
-fn is_device(units: &[u16]) -> bool {
-    crate::dev::io::is_device_name(units)
-}
-
-/// A device's answer: the device referenced for the open (see [`Named::Device`]).
-#[inline(never)]
-fn device(units: &[u16], inherit: bool) -> Result<Named, NtStatus> {
-    match crate::dev::io::reference_device(units) {
-        Some(Ok(device)) => Ok(Named::Device { device, inherit }),
-        Some(Err(status)) => Err(status),
-        None => Err(STATUS_OBJECT_NAME_NOT_FOUND),
-    }
+/// What a file open's look-up found: a driver's device, referenced, or another device and where
+/// the rest of the path starts.
+// Made once per open and matched at once, never kept: the variants' sizes do not matter.
+#[allow(clippy::large_enum_variant)]
+enum Reached {
+    Driver(crate::dev::io::Referenced),
+    Other(DeviceKind, usize),
 }
 
 /// What a walk found: the entry the name names, or the directory its last component would be

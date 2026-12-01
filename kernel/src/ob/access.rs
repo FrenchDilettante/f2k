@@ -183,7 +183,7 @@ impl ObjectType {
             ObjectType::Directory => DIRECTORY_MAPPING.map(desired),
             ObjectType::Type => TYPE_MAPPING.map(desired),
             ObjectType::SymbolicLink => SYMBOLIC_LINK_MAPPING.map(desired),
-            ObjectType::Device => crate::fs::file::rights::mapped(desired),
+            ObjectType::Device | ObjectType::Driver => crate::fs::file::rights::mapped(desired),
             ObjectType::Process => crate::nt::object::process_access(desired),
             ObjectType::Thread => crate::nt::object::thread_access(desired),
             ObjectType::File => crate::fs::file::rights::mapped(desired),
@@ -229,7 +229,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [ObjectType; 22] = [
+    const KINDS: [ObjectType; 23] = [
         ObjectType::Event,
         ObjectType::Semaphore,
         ObjectType::Mutex,
@@ -252,6 +252,7 @@ mod tests {
         ObjectType::Type,
         ObjectType::SymbolicLink,
         ObjectType::Device,
+        ObjectType::Driver,
     ];
 
     #[test]

@@ -2,10 +2,11 @@
 //! an open holds on a device.
 
 use core::mem::size_of;
-use core::sync::atomic::Ordering;
 
 use super::*;
 use crate::dev::ntddk::*;
+use crate::nt::attributes::Name;
+use crate::ob::ObjectType;
 use crate::status::*;
 
 /// What IoCreateDevice is asked.
@@ -35,20 +36,7 @@ fn has_volume(device_type: u32) -> bool {
 /// `request.driver` is a loaded driver's DRIVER_OBJECT (see [`at`]): the caller's own, unchecked,
 /// as Windows takes it.
 pub unsafe fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
-    let name = request.name.map(normalize).transpose()?;
-    if let Some(name) = &name {
-        // The name's refusals first: the same checks the insert below makes.
-        with_io(|io| {
-            let (directory, _) = split(name.units());
-            if !is_directory(directory) {
-                return Err(STATUS_OBJECT_PATH_NOT_FOUND);
-            }
-            match io.names.get(name) {
-                Some(_) => Err(STATUS_OBJECT_NAME_COLLISION),
-                None => Ok(()),
-            }
-        })?;
-    }
+    let mut path = request.name.map(path_of).transpose()?;
     let extension = (request.extension as usize).next_multiple_of(8);
     let volume = has_volume(request.device_type);
     let device_size = size_of::<DeviceObject>();
@@ -62,7 +50,7 @@ pub unsafe fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
     device.size = (device_size + request.extension as usize) as u16;
     device.driver_object = request.driver;
     device.flags = DO_DEVICE_INITIALIZING
-        | if name.is_some() {
+        | if path.is_some() {
             DO_DEVICE_HAS_NAME
         } else {
             0
@@ -96,8 +84,8 @@ pub unsafe fn create_device(request: &DeviceRequest) -> Result<u32, NtStatus> {
         vpb.size = size_of::<Vpb>() as u16;
         vpb.real_device = block;
     }
-    if let Some(name) = &name {
-        if let Err(status) = with_io(|io| io.names.insert(name, Entry::Device(block))) {
+    if let Some(path) = &mut path {
+        if let Err(status) = crate::ob::locked(|directory| directory.name_device(path, block)) {
             // SAFETY: the device's block, just made, on no list and under no name.
             unsafe { release(block) };
             return Err(status);
@@ -141,18 +129,24 @@ unsafe fn free_device(device: u32) {
     unsafe { release(device) };
 }
 
-/// IoDeleteDevice: the name gone, the device off its driver's list and freed; while an open
-/// holds it, at its last close instead (DOE_DELETE_PENDING), staying listed meanwhile so it
-/// holds the driver's unload, object and image, as IopCompleteUnloadOrDelete keeps it. The
-/// check and mark are one step with [`dereference_device`]'s drop.
+/// IoDeleteDevice: the name gone (ObMakeTemporaryObject), the device off its driver's list and
+/// freed; while an open holds it, at its last close instead (DOE_DELETE_PENDING), staying listed
+/// meanwhile so it holds the driver's unload, object and image, as IopCompleteUnloadOrDelete keeps
+/// it. The name goes first, in a hold of the namespace's: an open that found it there referenced
+/// the device in that hold ([`reference_device`]), so the check below counts it. The check and
+/// mark are one step with [`dereference_device`]'s drop.
 ///
 /// # Safety
 ///
 /// `device` is a DEVICE_OBJECT [`create_device`] made and not deleted since: the driver's own,
 /// unchecked, as Windows takes it.
 pub unsafe fn delete_device(device: u32) {
-    let now = with_io(|io| {
-        io.names.remove_device(device);
+    let unnamed =
+        crate::ob::locked(|directory| directory.unname_io_object(ObjectType::Device, device));
+    if let Some(followup) = unnamed {
+        crate::ob::finish(followup);
+    }
+    let now = with_io(|_| {
         // SAFETY: the caller's contract: a device of the driver's.
         let object = unsafe { at::<DeviceObject>(device) };
         if object.reference_count > 0 {
@@ -169,24 +163,31 @@ pub unsafe fn delete_device(device: u32) {
     }
 }
 
-/// IoCreateSymbolicLink: `link` names `target` (not looked at until an open follows it).
-pub fn create_link(link: &[u16], target: &[u16]) -> Result<(), NtStatus> {
-    let link = normalize(link)?;
-    let target = ObName::of(target).ok_or(STATUS_OBJECT_NAME_INVALID)?;
-    with_io(|io| io.names.insert(&link, Entry::Link(target)))
+/// A driver's name as the namespace walks it: STATUS_OBJECT_NAME_INVALID past the longest path.
+fn path_of(units: &[u16]) -> Result<Name, NtStatus> {
+    let mut path = Name::new();
+    path.try_extend_from_slice(units)
+        .map_err(|_| STATUS_OBJECT_NAME_INVALID)?;
+    Ok(path)
 }
 
-/// IoDeleteSymbolicLink: STATUS_OBJECT_NAME_NOT_FOUND for a name that is no link.
+/// IoCreateSymbolicLink: a permanent link at `link` to `target` (not looked at until an open
+/// follows it), as ZwCreateSymbolicLinkObject with OBJ_PERMANENT makes it (see
+/// [`crate::ob::Directory::name_link`]).
+pub fn create_link(link: &[u16], target: &[u16]) -> Result<(), NtStatus> {
+    let mut path = path_of(link)?;
+    crate::ob::locked(|directory| directory.name_link(&mut path, target))
+}
+
+/// IoDeleteSymbolicLink: the link made temporary, and gone; STATUS_OBJECT_NAME_NOT_FOUND for a
+/// name binding nothing, STATUS_OBJECT_TYPE_MISMATCH for one that is no link (see
+/// [`crate::ob::Directory::unname_link`]).
 pub fn delete_link(link: &[u16]) -> Result<(), NtStatus> {
-    let link = normalize(link)?;
-    with_io(|io| match io.names.get(&link) {
-        Some(Entry::Link(_)) => {
-            io.names.remove(&link);
-            Ok(())
-        }
-        Some(_) => Err(STATUS_OBJECT_TYPE_MISMATCH),
-        None => Err(STATUS_OBJECT_NAME_NOT_FOUND),
-    })
+    let mut path = path_of(link)?;
+    if let Some(followup) = crate::ob::locked(|directory| directory.unname_link(&mut path))? {
+        crate::ob::finish(followup);
+    }
+    Ok(())
 }
 
 /// A device an open holds a reference on: dropped, the reference goes
@@ -200,41 +201,36 @@ impl Drop for Referenced {
     }
 }
 
-/// An open of `units` resolved to a device and the device referenced for it (its
-/// ReferenceCount, as IopParseDevice counts it before IRP_MJ_CREATE): none when the name is
-/// no name of the I/O manager's. A device still initializing, being deleted or whose driver's
-/// unload is pending is STATUS_NO_SUCH_DEVICE, an exclusive one already open
-/// STATUS_ACCESS_DENIED ([`open_refusal`]).
-pub fn reference_device(units: &[u16]) -> Option<Result<Referenced, NtStatus>> {
-    on_driver_stack(|| reference(units))
-}
-
-fn reference(units: &[u16]) -> Option<Result<Referenced, NtStatus>> {
-    with_io(|io| {
-        let resolved = match io.names.resolve(units)? {
-            Ok(resolved) => resolved,
-            Err(status) => return Some(Err(status)),
-        };
-        // SAFETY: a named device (see `at`): a name goes before its device's block does.
-        let device = unsafe { at::<DeviceObject>(resolved.device) };
+/// An open of the driver's device at `device`, which a name in `directory` holds (none:
+/// STATUS_OBJECT_NAME_NOT_FOUND), referenced for it (its ReferenceCount, as IopParseDevice counts
+/// it before IRP_MJ_CREATE), `rest` the rest of the open's name (past [`MAX_NAME`] units,
+/// STATUS_OBJECT_NAME_INVALID). The caller holds the directory its look-up found the name in, so
+/// the device's IoDeleteDevice, which takes the name away first, counts the reference. A device
+/// still initializing, being deleted or whose driver's unload is pending is
+/// STATUS_NO_SUCH_DEVICE, an exclusive one already open STATUS_ACCESS_DENIED ([`open_refusal`]).
+pub fn reference_device(
+    directory: &crate::ob::Directory,
+    device: u32,
+    rest: &[u16],
+) -> Result<Referenced, NtStatus> {
+    if !directory.names_device(device) {
+        return Err(STATUS_OBJECT_NAME_NOT_FOUND);
+    }
+    let rest = ObName::of(rest).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    with_io(|_| {
+        // SAFETY: a named device (see `at`), as the held directory shows: a name goes before its
+        // device's block does.
+        let object = unsafe { at::<DeviceObject>(device) };
         // SAFETY: its DEVOBJ_EXTENSION.
-        let dope = unsafe { at::<DevObjExtension>(device.device_object_extension) };
+        let dope = unsafe { at::<DevObjExtension>(object.device_object_extension) };
         if let Some(status) =
-            open_refusal(device.flags, device.reference_count, dope.extension_flags)
+            open_refusal(object.flags, object.reference_count, dope.extension_flags)
         {
-            return Some(Err(status));
+            return Err(status);
         }
-        device.reference_count += 1;
-        Some(Ok(Referenced(resolved)))
+        object.reference_count += 1;
+        Ok(Referenced(Resolved { device, rest }))
     })
-}
-
-/// Whether an open of `units` is the I/O manager's to resolve (see [`Namespace::resolve`]).
-pub fn is_device_name(units: &[u16]) -> bool {
-    // Every open asks: the system service's own frames leave little stack, so the answer is
-    // had at once while no driver named anything, and on the drivers' stack otherwise.
-    NAMED.load(Ordering::Acquire) != 0
-        && on_driver_stack(|| with_io(|io| io.names.resolve(units).is_some()))
 }
 
 /// The FILE_DEVICE_* type of the device an open is of.

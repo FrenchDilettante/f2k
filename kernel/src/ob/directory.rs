@@ -198,6 +198,7 @@ pools! {
     Type => types: TypeObject = TypeObject::none();
     SymbolicLink => symbolic_links: SymbolicLinkObject = SymbolicLinkObject::none();
     Device => devices: DeviceObject = DeviceObject::none();
+    Driver => drivers: DriverBody = DriverBody::none();
 }
 
 // SAFETY: writes a whole record.
@@ -286,6 +287,7 @@ bodies! {
     TypeObject => Type, types, type_object;
     SymbolicLinkObject => SymbolicLink, symbolic_links, symbolic_link;
     DeviceObject => Device, devices, device_object;
+    DriverBody => Driver, drivers, driver;
 }
 
 impl Directory {

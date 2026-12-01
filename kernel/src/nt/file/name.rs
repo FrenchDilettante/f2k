@@ -18,6 +18,7 @@
 //!   system's own root (`\Device\NamedPipe` or `\Device\NamedPipe\`) is not served
 //!   (STATUS_NOT_IMPLEMENTED).
 //! - The null device takes no name of its own (STATUS_OBJECT_PATH_NOT_FOUND for one).
+//! - On a loaded driver's device, whatever the driver makes of it (the I/O manager's open).
 
 use super::super::attributes::MAX_NAME;
 use crate::fs::pipes::PipeName;
@@ -124,20 +125,23 @@ fn components(units: &[u16], name: &mut FileName) -> Result<(), NtStatus> {
     Ok(())
 }
 
-/// What an absolute NT name names, by the device it is on: a path on the boot volume, a pipe, or
-/// the null device.
+/// What an absolute NT name names, by the device it is on: a path on the boot volume, a pipe, the
+/// null device, or a loaded driver's device (whose name is the driver's: the file services' open
+/// takes it to the I/O manager, see `target`).
 // Made once per call and matched at once, never kept: the variants' sizes do not matter.
 #[allow(clippy::large_enum_variant)]
 pub enum Absolute {
     Disk(FileName),
     Pipe(PipeName),
     Null,
+    Driver,
 }
 
 /// What the rest of a name, after the device `kind` it is on, names there (see the module notes):
 /// `rest` is empty or starts with a separator.
 pub fn on_device(kind: DeviceKind, rest: &[u16]) -> Result<Absolute, NtStatus> {
     match (kind, rest) {
+        (DeviceKind::Driver(_), _) => Ok(Absolute::Driver),
         (DeviceKind::Null, []) => Ok(Absolute::Null),
         (DeviceKind::Null, _) => Err(STATUS_OBJECT_PATH_NOT_FOUND),
         (DeviceKind::NamedPipe, [] | [SEPARATOR]) => Err(STATUS_NOT_IMPLEMENTED),
@@ -299,7 +303,7 @@ mod tests {
         fn from(name: Absolute) -> Self {
             match name {
                 Absolute::Disk(name) => Some(name),
-                Absolute::Pipe(_) | Absolute::Null => None,
+                Absolute::Pipe(_) | Absolute::Null | Absolute::Driver => None,
             }
         }
     }

@@ -14,7 +14,9 @@ pub fn read_whole_file(units: &[u16]) -> Result<crate::mem::pool::Block, NtStatu
         .map_err(|_| STATUS_NAME_TOO_LONG)?;
     let name = match name::absolute(None, &mut path)? {
         Absolute::Disk(name) => name,
-        Absolute::Pipe(_) | Absolute::Null => return Err(STATUS_OBJECT_NAME_NOT_FOUND),
+        Absolute::Pipe(_) | Absolute::Null | Absolute::Driver => {
+            return Err(STATUS_OBJECT_NAME_NOT_FOUND)
+        }
     };
     let file = crate::fs::io::with_volume(|volume| match walk(volume, None, &name)? {
         Found::Existing(file) => Ok(file),

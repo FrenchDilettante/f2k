@@ -4,14 +4,16 @@
 //!
 //! # The names
 //!
-//! Three object directories: `\Driver` (each driver named after its service key,
-//! `\Driver\F2Kdrvload`), `\Device` (IoCreateDevice) and `\??`, the DOS devices
-//! (IoCreateSymbolicLink; `\DosDevices`, Windows 2000's link to `\??`, is folded into it).
-//! [`Namespace`] keeps them: names compare case-insensitively (OBJ_CASE_INSENSITIVE); a name in a
-//! missing directory is STATUS_OBJECT_PATH_NOT_FOUND, a taken one STATUS_OBJECT_NAME_COLLISION, as
-//! `drvload`'s `names` capture shows. A program's open (`\\.\F2Kdrvload`, `\??\F2Kdrvload` from
-//! ntdll) is resolved here first ([`Namespace::resolve`]): links followed to a device, the rest of
-//! the name the file object's FileName; a name none of the directories holds is the file systems'.
+//! The names are the object namespace's ([`crate::ob::io_names`]), made as Windows 2000's I/O
+//! manager makes them: each loaded driver a Driver object named after its service key
+//! (`\Driver\F2Kdrvload`), each named device a Device object holding its DEVICE_OBJECT
+//! (IoCreateDevice; IoDeleteDevice takes the name away), each link a SymbolicLink object
+//! (IoCreateSymbolicLink, `\DosDevices\X` landing in `\??` through Windows 2000's link), all
+//! permanent and compared without regard to case. A name in a missing directory is
+//! STATUS_OBJECT_PATH_NOT_FOUND, a taken one STATUS_OBJECT_NAME_COLLISION, as `drvload`'s `names`
+//! capture shows. A program's open (`\\.\F2Kdrvload`, `\??\F2Kdrvload` from ntdll) walks the
+//! namespace as every file open does, through the links, to the driver's device
+//! ([`reference_device`]): the rest of the name is the file object's FileName.
 //!
 //! # The objects
 //!

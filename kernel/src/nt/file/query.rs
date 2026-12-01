@@ -228,7 +228,9 @@ fn rename_target(
         RenameRoot::Absolute => match name::absolute(None, &mut path)? {
             name::Absolute::Disk(name) => Ok((name, Start::At(None))),
             // A disk file's name never moves onto another device.
-            name::Absolute::Pipe(_) | name::Absolute::Null => Err(STATUS_NOT_SAME_DEVICE),
+            name::Absolute::Pipe(_) | name::Absolute::Null | name::Absolute::Driver => {
+                Err(STATUS_NOT_SAME_DEVICE)
+            }
         },
         RenameRoot::Own => Ok((name::relative(&path)?, Start::Own)),
     }

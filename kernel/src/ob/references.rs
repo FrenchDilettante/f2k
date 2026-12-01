@@ -175,6 +175,7 @@ impl Directory {
             | ObjectType::Type
             | ObjectType::SymbolicLink
             | ObjectType::Device
+            | ObjectType::Driver
             | ObjectType::WindowStation
             | ObjectType::Desktop
             | ObjectType::Key

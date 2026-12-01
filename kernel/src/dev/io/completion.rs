@@ -192,14 +192,8 @@ pub fn outcome<P: Packets>(packets: &mut P, irp: u32, dispatched: Dispatched) ->
 
 #[cfg(test)]
 mod tests {
-    use rtl::testing::wide;
-
     use super::*;
-    use crate::dev::io::{normalize, Claim, Entry, Namespace, ObName, Stacks};
-
-    fn named(text: &str) -> ObName {
-        normalize(&wide(text)).unwrap()
-    }
+    use crate::dev::io::{Claim, Stacks};
 
     /// A fake driver's routine: a dispatch routine (device, IRP) or a completion routine
     /// (device, IRP, context), by its index plus one as its address.
@@ -215,10 +209,11 @@ mod tests {
         boosts: std::vec::Vec<i8>,
         retired: std::vec::Vec<u32>,
         completions: std::vec::Vec<(u32, u32)>,
-        /// The drivers' stacks, the thread running, the names, and what its opens reached.
+        /// The drivers' stacks, the thread running, the device its opens reach, and what they
+        /// reached.
         stacks: Stacks,
         thread: u32,
-        names: Namespace,
+        other: u32,
         opened: std::vec::Vec<(Claim, u32)>,
     }
 
@@ -234,7 +229,7 @@ mod tests {
                 completions: std::vec::Vec::new(),
                 stacks: Stacks::new(),
                 thread: 1,
-                names: Namespace::new(),
+                other: 0,
                 opened: std::vec::Vec::new(),
             }
         }
@@ -347,12 +342,7 @@ mod tests {
     /// open's claim on the stacks and the device it reaches; then completes its own request.
     fn opens_a_device(fake: &mut Fake, _: u32, irp: u32, _: u32) -> NtStatus {
         let claim = fake.stacks.claim(fake.thread);
-        let units: std::vec::Vec<u16> = "\\??\\Other".encode_utf16().collect();
-        let device = match fake.names.resolve(&units) {
-            Some(Ok(resolved)) => resolved.device,
-            _ => 0,
-        };
-        fake.opened.push((claim, device));
+        fake.opened.push((claim, fake.other));
         fake.finish(irp, STATUS_SUCCESS, 0);
         STATUS_SUCCESS
     }
@@ -585,11 +575,7 @@ mod tests {
     #[test]
     fn a_dispatch_reentering_the_io_manager_runs_on_its_own_stack() {
         let mut fake = fake();
-        let other = named("\\Device\\Other");
-        fake.names.insert(&other, Entry::Device(0x2000)).unwrap();
-        fake.names
-            .insert(&named("\\??\\Other"), Entry::Link(other))
-            .unwrap();
+        fake.other = 0x2000;
         assert_eq!(fake.stacks.claim(fake.thread), Claim::Took(0));
         let irp = fake.make(1);
         assert!(call(&mut fake, irp, DEVICE, OPENS).completed);

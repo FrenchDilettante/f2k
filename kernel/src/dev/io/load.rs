@@ -86,11 +86,22 @@ fn string_value(key: Key, name: &str, out: &mut [u16]) -> Option<usize> {
     })
 }
 
-/// The loaded driver named `name`: its slot.
+/// `name` as the namespace walks it.
+fn driver_path(name: &ObName) -> crate::nt::attributes::Name {
+    let mut path = crate::nt::attributes::Name::new();
+    path.try_extend_from_slice(name.units())
+        .expect("a driver's name fits a path");
+    path
+}
+
+/// The loaded driver the namespace names `name` (`\Driver\<service>`): its slot.
 fn driver_named(name: &ObName) -> Option<u16> {
-    with_io(|io| match io.names.get(name) {
-        Some(Entry::Driver(slot)) => Some(slot),
-        _ => None,
+    let object = crate::ob::locked(|directory| directory.driver_at(&mut driver_path(name)))?;
+    with_io(|io| {
+        io.drivers
+            .iter()
+            .position(|slot| slot.is_some_and(|driver| driver.object == object))
+            .map(|slot| slot as u16)
     })
 }
 
@@ -155,15 +166,24 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
             return Err(STATUS_INSUFFICIENT_RESOURCES);
         }
     };
+    // Its slot, then its name (IopLoadDriver's ObInsertObject, permanent): one load at a time
+    // (the load lock), so the name checked free above is still free.
     let slot = with_io(|io| {
         let slot = io.drivers.iter().position(Option::is_none)?;
-        io.names.insert(&name, Entry::Driver(slot as u16)).ok()?;
         io.drivers[slot] = Some(DriverSlot {
             object: driver,
             image,
             name,
         });
         Some(slot)
+    })
+    .filter(|&slot| {
+        let named =
+            crate::ob::locked(|directory| directory.name_driver(&mut driver_path(&name), driver));
+        if named.is_err() {
+            with_io(|io| io.drivers[slot] = None);
+        }
+        named.is_ok()
     });
     let Some(slot) = slot else {
         // SAFETY: the driver's block, just made and named by nothing (no slot took it).
@@ -279,13 +299,15 @@ fn make_driver_object(
 /// A driver's slot and name gone; its block and image too, unless devices of its remain
 /// (they name it: kept, as Windows 2000 keeps a driver object its devices reference).
 fn forget_driver(slot: u16) {
-    let Some(driver) = with_io(|io| {
-        let driver = io.drivers[usize::from(slot)].take()?;
-        io.names.remove(&driver.name);
-        Some(driver)
-    }) else {
+    let Some(driver) = with_io(|io| io.drivers[usize::from(slot)].take()) else {
         return;
     };
+    let unnamed = crate::ob::locked(|directory| {
+        directory.unname_io_object(crate::ob::ObjectType::Driver, driver.object)
+    });
+    if let Some(followup) = unnamed {
+        crate::ob::finish(followup);
+    }
     // SAFETY: the driver's object (see `at`): a device deleted while open stays on its list
     // until its last close, so the block and image stay for it.
     if with_io(|_| unsafe { at::<DriverObject>(driver.object) }.device_object) != 0 {

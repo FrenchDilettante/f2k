@@ -1,4 +1,4 @@
-//! The I/O manager's state (its names, drivers, opens and stacks), its load lock, and its arena:
+//! The I/O manager's state (its drivers, opens and stacks), its load lock, and its arena:
 //! the blocks every driver, device, file object and IRP lives in.
 
 use core::alloc::Layout;
@@ -64,7 +64,6 @@ const _: () = assert!(FILES_PER_CHUNK == 204 && Files::CHUNK_PAGES == 1);
 
 pub(super) struct IoManager {
     heap: Option<KernelHeap>,
-    pub(super) names: Namespace,
     pub(super) drivers: [Option<DriverSlot>; DRIVERS],
     /// The device opens: no cap but the u16 index (65,535) and memory, a chunk made outside
     /// the I/O manager's state as the opens need it (`record_open`, [`super::opens`]).
@@ -76,7 +75,6 @@ pub(super) struct IoManager {
 /// table operation, never a driver's call.
 static IO: LevelCell<High, IoManager> = LevelCell::new(IoManager {
     heap: None,
-    names: Namespace::new(),
     drivers: [None; DRIVERS],
     files: Slots::new(),
     stacks: Stacks::new(),
@@ -85,15 +83,9 @@ static IO: LevelCell<High, IoManager> = LevelCell::new(IoManager {
 pub(super) fn with_io<R>(step: impl FnOnce(&mut IoManager) -> R) -> R {
     level::raised::<High, _>(|high| {
         let mut io = IO.get(high);
-        let result = step(&mut io);
-        NAMED.store(io.names.len() as u32, Ordering::Release);
-        result
+        step(&mut io)
     })
 }
-
-/// How many names the I/O manager's directories bind, as its last use left them: read with no
-/// lock by every file open, which asks the I/O manager only when a driver named something.
-pub(super) static NAMED: AtomicU32 = AtomicU32::new(0);
 
 #[repr(C, align(8))]
 struct ArenaPool([u8; ARENA]);

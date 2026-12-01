@@ -8,15 +8,16 @@
 //!
 //! A device object ends a look-up: the rest of the path is the device's own, for its file system
 //! to walk (IopParseDevice's part), so only a file open makes something of it. The devices here
-//! are the file systems' F2K has: the boot volume, the null device and the named-pipe file
-//! system; the loaded drivers' devices are still the I/O manager's own table's
-//! (`crate::dev::io::names`).
+//! are the file systems' F2K has (the boot volume, the null device and the named-pipe file
+//! system) and the loaded drivers' named devices, which hold their DEVICE_OBJECTs
+//! ([`DeviceKind::Driver`], see [`super::io_names`]).
 //!
 //! The kernel makes, with the namespace ([`STEPS`]), what Windows 2000's ObInitSystem and I/O
-//! manager make: `\??` and the `\DosDevices` link to it, `\Device` with its devices, `\??\C:` and
-//! the `\SystemRoot` link; `\??\NUL`, which smss makes from the `DOS Devices` key on Windows 2000,
-//! until F2K's smss does; and `\BaseNamedObjects` with its `Global` and `Local` links to itself
-//! (basesrv's work in csrss on Windows 2000, the kernel's here until csrss takes it).
+//! manager make: `\??` and the `\DosDevices` link to it, `\Device` with its devices, `\Driver`
+//! and `\FileSystem` (IopCreateRootDirectories'), `\??\C:` and the `\SystemRoot` link; `\??\NUL`,
+//! which smss makes from the `DOS Devices` key on Windows 2000, until F2K's smss does; and
+//! `\BaseNamedObjects` with its `Global` and `Local` links to itself (basesrv's work in csrss on
+//! Windows 2000, the kernel's here until csrss takes it).
 
 use rtl::array_vec::ArrayVec;
 
@@ -69,6 +70,9 @@ pub enum DeviceKind {
     Null,
     /// The named-pipe file system, `\Device\NamedPipe`: the rest of a path is a pipe's name.
     NamedPipe,
+    /// A loaded driver's device (IoCreateDevice's name): its DEVICE_OBJECT's address, the rest of
+    /// a path the FILE_OBJECT's FileName.
+    Driver(u32),
 }
 
 /// A device's body: which device it is.
@@ -148,13 +152,13 @@ pub(super) const DOS_DEVICES: usize = 0;
 /// `\Device`'s step.
 const DEVICES: usize = 2;
 /// `\BaseNamedObjects`'s step.
-pub(super) const NAMED_OBJECTS: usize = 9;
+pub(super) const NAMED_OBJECTS: usize = 11;
 
 /// The boot volume's device name.
 const BOOT_VOLUME: &str = "\\Device\\HarddiskVolume1";
 
 /// The kernel's own names, in the order they are made (see the module notes).
-pub(super) const STEPS: [Step; 12] = [
+pub(super) const STEPS: [Step; 14] = [
     Step {
         parent: Parent::Root,
         name: "??",
@@ -184,6 +188,16 @@ pub(super) const STEPS: [Step; 12] = [
         parent: Parent::Step(DEVICES),
         name: "NamedPipe",
         make: Make::Device(DeviceKind::NamedPipe),
+    },
+    Step {
+        parent: Parent::Root,
+        name: "Driver",
+        make: Make::Directory,
+    },
+    Step {
+        parent: Parent::Root,
+        name: "FileSystem",
+        make: Make::Directory,
     },
     Step {
         parent: Parent::Step(DOS_DEVICES),

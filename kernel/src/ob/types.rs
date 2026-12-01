@@ -52,8 +52,12 @@ pub enum ObjectType {
     SymbolicLink,
     /// A device in the namespace (see [`crate::ob::links`]): the boot volume, the null device,
     /// the named-pipe file system's; a file open's look-up ends at one, and the rest of the path
-    /// is the device's own (Windows 2000's IopParseDevice).
+    /// is the device's own (Windows 2000's IopParseDevice). A loaded driver's named device is one
+    /// too (IoCreateDevice), holding its DEVICE_OBJECT's address.
     Device,
+    /// A loaded driver, `\Driver\<service>` (IopLoadDriver's name), holding its DRIVER_OBJECT's
+    /// address (see [`crate::ob::io_names`]).
+    Driver,
 }
 
 /// An object's identity: its kind, its record in that kind's pool, and the record's generation.
@@ -93,7 +97,8 @@ impl ObjectId {
             | ObjectType::Token
             | ObjectType::Type
             | ObjectType::SymbolicLink
-            | ObjectType::Device => None,
+            | ObjectType::Device
+            | ObjectType::Driver => None,
         }
     }
 
