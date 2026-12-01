@@ -2,8 +2,8 @@
 //! work area from win32k's display services, the mouse's metrics from the window manager (which
 //! knows whether a mouse is present, and whether its buttons are swapped), Windows 2000's standard
 //! scheme's constants for the rest; and SystemParametersInfo's SPI_GETWORKAREA,
-//! SPI_GETKEYBOARDCUES, SPI_GETDRAGFULLWINDOWS and the mouse's hover (SPI_GETMOUSEHOVERTIME,
-//! SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT).
+//! SPI_GETKEYBOARDCUES, SPI_GETDRAGFULLWINDOWS, SPI_GETGRADIENTCAPTIONS and the mouse's hover
+//! (SPI_GETMOUSEHOVERTIME, SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT).
 
 use rtl::display::{
     SM_CMONITORS,
@@ -164,6 +164,15 @@ pub fn keyboard_cues() -> bool {
     false
 }
 
+/// SPI_GETGRADIENTCAPTIONS: whether captions are drawn as gradients, a BOOL into pvParam.
+pub const SPI_GETGRADIENTCAPTIONS: u32 = 0x1008;
+
+/// SPI_GETGRADIENTCAPTIONS's answer: TRUE, Windows 2000's default (the drawhelp capture's caption
+/// block), as the frame draws its captions ([`crate::nonclient`]); F2K keeps no setting of it.
+pub fn gradient_captions() -> bool {
+    true
+}
+
 /// SPI_GETDRAGFULLWINDOWS: whether a window moved or sized by the mouse shows its contents as it
 /// goes, a BOOL into pvParam.
 pub const SPI_GETDRAGFULLWINDOWS: u32 = 0x0026;
@@ -193,14 +202,15 @@ fn hover_parameter(action: u32) -> Option<u32> {
 }
 
 /// SystemParametersInfo's core: SPI_GETWORKAREA from the kernel (TRUE, or FALSE with the last
-/// error); SPI_GETKEYBOARDCUES [`keyboard_cues`] and SPI_GETDRAGFULLWINDOWS
-/// [`drag_full_windows`] into pvParam's BOOL, the hover's parameters ([`hover_parameter`]) into
-/// its UINT (TRUE); another action to the stub routine.
+/// error); SPI_GETKEYBOARDCUES [`keyboard_cues`], SPI_GETDRAGFULLWINDOWS [`drag_full_windows`]
+/// and SPI_GETGRADIENTCAPTIONS [`gradient_captions`] into pvParam's BOOL, the hover's parameters
+/// ([`hover_parameter`]) into its UINT (TRUE); another action to the stub routine.
 ///
 /// # Safety
 ///
 /// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES,
-/// SPI_GETDRAGFULLWINDOWS and the hover's, the caller's BOOL or UINT, or null.
+/// SPI_GETDRAGFULLWINDOWS, SPI_GETGRADIENTCAPTIONS and the hover's, the caller's BOOL or UINT, or
+/// null.
 unsafe fn parameters(
     entry: &rtl::stub::Entry,
     action: u32,
@@ -211,11 +221,12 @@ unsafe fn parameters(
     let value = match action {
         SPI_GETKEYBOARDCUES => Some(keyboard_cues() as u32),
         SPI_GETDRAGFULLWINDOWS => Some(drag_full_windows() as u32),
+        SPI_GETGRADIENTCAPTIONS => Some(gradient_captions() as u32),
         _ => hover_parameter(action),
     };
     if let (Some(value), true) = (value, param != 0) {
-        // SAFETY: SPI_GETKEYBOARDCUES's, SPI_GETDRAGFULLWINDOWS's and the hover's pvParam: the
-        // caller's BOOL or UINT.
+        // SAFETY: SPI_GETKEYBOARDCUES's, SPI_GETDRAGFULLWINDOWS's, SPI_GETGRADIENTCAPTIONS's and
+        // the hover's pvParam: the caller's BOOL or UINT.
         unsafe { crate::Out::new(param as *mut u32) }.set(value);
         return 1;
     }

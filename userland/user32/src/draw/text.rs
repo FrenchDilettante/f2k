@@ -15,11 +15,19 @@
 //! DT_NOCLIP. A line is the font's height high (DT_EXTERNALLEADING adds its external leading).
 //! DT_CALCRECT draws nothing and sets the rectangle's right side to bound its widest line and its
 //! bottom its last. The answer is the text's height, or, for DT_VCENTER and DT_BOTTOM, the bottom
-//! of the drawn text from the rectangle's top. The ellipsis flags draw as without them.
+//! of the drawn text from the rectangle's top; an empty text's is one line's height (the drawhelp
+//! capture's DrawTextA("")), DT_CALCRECT then giving the rectangle no width, and one line's height
+//! with DT_SINGLELINE. A line wider than the rectangle is cut with an ellipsis by DT_END_ELLIPSIS,
+//! DT_WORD_ELLIPSIS and DT_PATH_ELLIPSIS ([`super::ellipsis`]).
+//!
+//! DrawTextEx's DRAWTEXTPARAMS ([`Params`]) narrow the rectangle by its left and right margins
+//! (DT_CALCRECT's rectangle reaching past the widest line by the right one), and with DT_TABSTOP
+//! give the tab stops' spacing as iTabLength average character widths, bits 8 to 15 of the format
+//! flags then (the drawhelp capture's DT_CALCRECT | DT_TABSTOP with an iTabLength of 2).
 
-use rtl::edge::{InBuf, InStr, InWStr, Out};
 use rtl::gdi::*;
 
+use super::ellipsis::{self, Cut};
 use super::Brushed;
 use crate::imports;
 
@@ -43,33 +51,17 @@ pub const DT_PREFIXONLY: u32 = 0x0020_0000;
 
 /// The DrawText formats not drawn yet (drawn as without them), and what each does. Bits 8 to 15
 /// are DT_TABSTOP's tab count when it is set: those flags are looked at only without it.
-const UNDRAWN_FORMATS: [(u32, &str); 7] = [
+const UNDRAWN_FORMATS: [(u32, &str); 3] = [
     (0x0000_1000, "DT_INTERNAL (the system font)"),
     (0x0000_2000, "DT_EDITCONTROL (an edit control's lines)"),
-    (
-        0x0000_4000,
-        "DT_PATH_ELLIPSIS (a path's middle cut with an ellipsis)",
-    ),
-    (
-        0x0000_8000,
-        "DT_END_ELLIPSIS (the text's end cut with an ellipsis)",
-    ),
-    (
-        0x0001_0000,
-        "DT_MODIFYSTRING (the caller's string given the ellipsis)",
-    ),
     (0x0002_0000, "DT_RTLREADING (right-to-left reading order)"),
-    (
-        0x0004_0000,
-        "DT_WORD_ELLIPSIS (a word cut with an ellipsis)",
-    ),
 ];
 
 /// The DrawText formats logged in this process.
 static FORMATS_LOGGED: rtl::stub::Logged<8> = rtl::stub::Logged::new();
 
 /// The formats of a DrawText call (`entry`, `args`) not drawn yet, logged (each once per process).
-fn log_undrawn_formats(entry: &rtl::stub::Entry, format: u32, args: &[u64; 5]) {
+pub(super) fn log_undrawn_formats(entry: &rtl::stub::Entry, format: u32, args: &[u64]) {
     for &(flag, what) in &UNDRAWN_FORMATS {
         let in_tab_count = format & DT_TABSTOP != 0 && flag & 0xFF00 != 0;
         if format & flag != 0 && !in_tab_count {
@@ -99,7 +91,7 @@ const RUN: usize = 64;
 
 /// What DrawText's format asks for, decoded once.
 #[derive(Clone, Copy, Debug)]
-struct Format {
+pub(super) struct Format {
     /// The flags (with DT_TABSTOP, its count's bits taken out).
     flags: u32,
     /// The tab stops' spacing, in pixels, when DT_EXPANDTABS.
@@ -107,17 +99,19 @@ struct Format {
 }
 
 impl Format {
-    fn new(format: u32, metric: &TextMetricW) -> Self {
-        let (flags, stops) = if format & DT_TABSTOP != 0 {
-            (format & !0xFF00, ((format >> 8) & 0xFF) as i32)
-        } else {
-            (format, 8)
+    /// The format's flags decoded in `metric`'s font; `tab_length`, DRAWTEXTPARAMS' iTabLength
+    /// when DrawTextEx has one, stands for DT_TABSTOP's count.
+    pub(super) fn new(format: u32, metric: &TextMetricW, tab_length: Option<i32>) -> Self {
+        let (flags, stops) = match (format & DT_TABSTOP != 0, tab_length) {
+            (true, Some(length)) => (format, length),
+            (true, None) => (format & !0xFF00, ((format >> 8) & 0xFF) as i32),
+            (false, _) => (format, 8),
         };
         let tabs = (flags & DT_EXPANDTABS != 0).then(|| (stops * metric.ave_char_width).max(1));
         Format { flags, tabs }
     }
 
-    fn has(&self, flag: u32) -> bool {
+    pub(super) fn has(&self, flag: u32) -> bool {
         self.flags & flag != 0
     }
 
@@ -218,7 +212,7 @@ fn walk(
 }
 
 /// The width of `line` in `format`, nothing drawn.
-fn width_of(dc: usize, line: &[u16], format: &Format) -> i32 {
+pub(super) fn width_of(dc: usize, line: &[u16], format: &Format) -> i32 {
     walk(dc, line, format, &mut |_, _| {}, &mut |_, _| {})
 }
 
@@ -292,13 +286,71 @@ fn underline(dc: usize, x: i32, y: i32, width: i32, clip: Option<&Rect>) {
     imports::delete_object(brush);
 }
 
+/// DrawTextEx's DRAWTEXTPARAMS, as the layout reads them: the tab stops' spacing in average
+/// character widths (iTabLength, with DT_TABSTOP), and the margins.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Params {
+    pub tab_length: Option<i32>,
+    pub left: i32,
+    pub right: i32,
+}
+
+/// What a layout did: its answer, the rectangle DT_CALCRECT leaves, and the first line's
+/// ellipsis (that line's end, and its cut) for DT_MODIFYSTRING.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Laid {
+    pub(super) answer: i32,
+    pub(super) rect: Rect,
+    pub(super) cut: Option<(usize, Cut)>,
+}
+
 /// DrawText's work: `text` laid out in `rect` by `format` (see the module notes), drawn unless
 /// DT_CALCRECT; the answer, and the rectangle as DT_CALCRECT leaves it. 0 for a DC gdi32 refuses.
 pub fn draw_text_in(dc: usize, text: &[u16], rect: Rect, format: u32) -> (i32, Rect) {
+    let laid = lay_out(dc, text, rect, format, &Params::default());
+    (laid.answer, laid.rect)
+}
+
+/// One line drawn at (`x`, `y`) by `format` (the font's `ascent` placing the underlines), clipped
+/// to `clip` when there is one.
+fn draw_line(
+    dc: usize,
+    line: &[u16],
+    format: &Format,
+    (x, y, ascent): (i32, i32, i32),
+    clip: Option<&Rect>,
+) {
+    let options = if clip.is_some() { ETO_CLIPPED } else { 0 };
+    let shown = !format.has(DT_PREFIXONLY);
+    let underlined = !format.has(DT_HIDEPREFIX);
+    walk(
+        dc,
+        line,
+        format,
+        &mut |at, units| {
+            if shown {
+                imports::ext_text_out(dc, x + at, y, options, clip, units);
+            }
+        },
+        &mut |at, width| {
+            if underlined {
+                underline(dc, x + at, y + ascent + 1, width, clip);
+            }
+        },
+    );
+}
+
+/// DrawText's and DrawTextEx's work: `text` laid out in `rect` by `format` and `params` (see the
+/// module notes), drawn unless DT_CALCRECT. 0 for a DC gdi32 refuses.
+pub(super) fn lay_out(dc: usize, text: &[u16], rect: Rect, format: u32, params: &Params) -> Laid {
     let Some(metric) = imports::text_metrics(dc) else {
-        return (0, rect);
+        return Laid {
+            answer: 0,
+            rect,
+            cut: None,
+        };
     };
-    let format = Format::new(format, &metric);
+    let format = Format::new(format, &metric, params.tab_length);
     let height = metric.height
         + if format.has(DT_EXTERNALLEADING) {
             metric.external_leading
@@ -306,10 +358,29 @@ pub fn draw_text_in(dc: usize, text: &[u16], rect: Rect, format: u32) -> (i32, R
             0
         };
     let calc = format.has(DT_CALCRECT);
-    let clip = (!format.has(DT_NOCLIP)).then_some(&rect);
-    let options = if clip.is_some() { ETO_CLIPPED } else { 0 };
-    let limit = rect.right - rect.left;
     let single = format.has(DT_SINGLELINE);
+    let outer = rect;
+    let rect = Rect {
+        left: rect.left + params.left,
+        right: rect.right - params.right,
+        ..rect
+    };
+    if text.is_empty() {
+        let bottom = rect.top + if single { height } else { 0 };
+        let empty = Rect {
+            right: rect.left,
+            bottom,
+            ..outer
+        };
+        let rect = if calc { empty } else { outer };
+        return Laid {
+            answer: height,
+            rect,
+            cut: None,
+        };
+    }
+    let clip = (!format.has(DT_NOCLIP)).then_some(&rect);
+    let limit = rect.right - rect.left;
     let mut y = rect.top;
     if single && !calc {
         if format.has(DT_BOTTOM) {
@@ -321,10 +392,23 @@ pub fn draw_text_in(dc: usize, text: &[u16], rect: Rect, format: u32) -> (i32, R
     let mut widest = 0;
     let mut lines = 0;
     let mut start = 0;
+    let mut first_cut = None;
     while start < text.len() {
         let (end, next) = next_line(dc, text, start, &format, limit);
         let line = &text[start..end];
-        let width = width_of(dc, line, &format);
+        let cut = ellipsis::cut(dc, line, &format, limit);
+        if lines == 0 {
+            first_cut = cut.map(|cut| (end, cut));
+        }
+        let mut block = cut.and_then(|cut| imports::HeapBlock::new(2 * cut.len(line.len())));
+        let shown = match (cut, block.as_mut()) {
+            (Some(cut), Some(block)) => {
+                let length = cut.write(line, block.units_mut());
+                &block.units()[..length]
+            }
+            _ => line,
+        };
+        let width = width_of(dc, shown, &format);
         widest = widest.max(width);
         if !calc {
             let x = if format.has(DT_RIGHT) {
@@ -334,23 +418,7 @@ pub fn draw_text_in(dc: usize, text: &[u16], rect: Rect, format: u32) -> (i32, R
             } else {
                 rect.left
             };
-            let shown = !format.has(DT_PREFIXONLY);
-            let underlined = !format.has(DT_HIDEPREFIX);
-            walk(
-                dc,
-                line,
-                &format,
-                &mut |at, units| {
-                    if shown {
-                        imports::ext_text_out(dc, x + at, y, options, clip, units);
-                    }
-                },
-                &mut |at, width| {
-                    if underlined {
-                        underline(dc, x + at, y + metric.ascent + 1, width, clip);
-                    }
-                },
-            );
+            draw_line(dc, shown, &format, (x, y, metric.ascent), clip);
         }
         y += height;
         lines += 1;
@@ -359,108 +427,26 @@ pub fn draw_text_in(dc: usize, text: &[u16], rect: Rect, format: u32) -> (i32, R
     let total = lines * height;
     if calc {
         let bound = Rect {
-            right: rect.left + widest,
+            right: rect.left + widest + params.right,
             bottom: rect.top + total,
-            ..rect
+            ..outer
         };
-        return (total, bound);
+        return Laid {
+            answer: total,
+            rect: bound,
+            cut: first_cut,
+        };
     }
     let answer = if single && lines > 0 && format.has(DT_VCENTER | DT_BOTTOM) {
         y - rect.top
     } else {
         total
     };
-    (answer, rect)
-}
-
-/// DrawText's text as a slice: the caller's units when they are aligned, a copy on the process
-/// heap otherwise (none when the heap has no room); `f` runs on them.
-fn with_units<R>(units: InBuf<u16>, f: impl FnOnce(&[u16]) -> R) -> Option<R> {
-    if let Some(units) = units.aligned() {
-        return Some(f(units));
+    Laid {
+        answer,
+        rect: outer,
+        cut: first_cut,
     }
-    let mut block = imports::HeapBlock::new(2 * units.len())?;
-    let copy = &mut block.units_mut()[..units.len()];
-    units.copy_to(copy);
-    Some(f(copy))
-}
-
-/// DrawText's core over a wide text and the caller's RECT (written by DT_CALCRECT).
-fn draw_text(dc: usize, text: &[u16], mut place: Out<Rect>, format: u32) -> i32 {
-    let (answer, rect) = draw_text_in(dc, text, place.get(), format);
-    if format & DT_CALCRECT != 0 {
-        place.set(rect);
-    }
-    answer
-}
-
-/// DrawTextW: the text (`count` units, or NUL-terminated for a negative count) drawn in the
-/// rectangle by the format (see the module notes); the text's height, or 0 for a DC gdi32 refuses
-/// or no text.
-///
-/// # Safety
-///
-/// The caller's string and RECT (read, and written with DT_CALCRECT), as for the platform's.
-#[unsafe(export_name = "f2k_export_DrawTextW")]
-pub unsafe extern "system" fn draw_text_w(
-    dc: usize,
-    text: *const u16,
-    count: i32,
-    rect: *mut Rect,
-    format: u32,
-) -> i32 {
-    let args = [
-        dc as u64,
-        text as u64,
-        count as u32 as u64,
-        rect as u64,
-        u64::from(format),
-    ];
-    log_undrawn_formats(&crate::spec::DrawTextW, format, &args);
-    let units = if count < 0 {
-        // SAFETY: the caller's string, NUL-terminated.
-        unsafe { InWStr::new(text) }.units()
-    } else {
-        // SAFETY: the caller's string, `count` long.
-        unsafe { InBuf::new(text, count as usize) }
-    };
-    // SAFETY: the caller's RECT.
-    let place = unsafe { Out::new(rect) };
-    with_units(units, |units| draw_text(dc, units, place, format)).unwrap_or(0)
-}
-
-/// DrawTextA: the text (`count` bytes, or NUL-terminated for a negative count) converted to its
-/// wide form, then DrawTextW's drawing.
-///
-/// # Safety
-///
-/// The caller's string and RECT, as for the platform's.
-#[unsafe(export_name = "f2k_export_DrawTextA")]
-pub unsafe extern "system" fn draw_text_a(
-    dc: usize,
-    text: *const u8,
-    count: i32,
-    rect: *mut Rect,
-    format: u32,
-) -> i32 {
-    let args = [
-        dc as u64,
-        text as u64,
-        count as u32 as u64,
-        rect as u64,
-        u64::from(format),
-    ];
-    log_undrawn_formats(&crate::spec::DrawTextA, format, &args);
-    let bytes = if count < 0 {
-        // SAFETY: the caller's string, NUL-terminated.
-        unsafe { InStr::new(text) }.bytes()
-    } else {
-        // SAFETY: the caller's string, `count` long.
-        unsafe { InBuf::new(text, count as usize) }.bytes()
-    };
-    // SAFETY: the caller's RECT.
-    let place = unsafe { Out::new(rect) };
-    crate::with_wide(bytes, |units| draw_text(dc, units, place, format)).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -470,6 +456,7 @@ mod tests {
 
     use super::super::testkit::*;
     use super::*;
+    use crate::draw::{draw_text_a, draw_text_w};
     use crate::imports::host::canvas::*;
 
     fn text(string: &str, area: Rect, format: u32) -> (i32, Rect) {
@@ -550,7 +537,11 @@ mod tests {
         assert_eq!(text("a\nb", area, DT_SINGLELINE).0, 16);
         assert_eq!(drawn(), [(0, 0, String::from("a\nb"))]);
         reset_canvas();
-        assert_eq!(text("", area, DT_SINGLELINE | DT_VCENTER).0, 0, "no text");
+        assert_eq!(
+            text("", area, DT_SINGLELINE | DT_VCENTER).0,
+            16,
+            "no text: a line's height"
+        );
         assert!(drawn().is_empty());
     }
 

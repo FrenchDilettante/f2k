@@ -391,7 +391,7 @@ fn draw_caption(dc: usize, framed: &Framed, caption: &Caption, active: bool) {
 }
 
 /// A gradient across `rect` from `from` on its left to `to` on its right (COLORREFs), in bands.
-fn gradient(dc: usize, rect: Rect, from: u32, to: u32) {
+pub fn gradient(dc: usize, rect: Rect, from: u32, to: u32) {
     let width = (rect.right - rect.left).max(1);
     let channel = |color: u32, shift: u32| ((color >> shift) & 0xFF) as i32;
     let mut x = rect.left;
@@ -449,8 +449,8 @@ fn draw_caption_button(
 
 // --- The glyphs ----------------------------------------------------------------------------------
 
-/// The glyphs the menus draw: Marlett's characters, or pixel shapes of their own on a disk without
-/// Marlett.
+/// The glyphs the menus and DrawFrameControl draw: Marlett's characters, or pixel shapes of their
+/// own on a disk without Marlett.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glyph {
     /// A menu item's check mark.
@@ -459,6 +459,11 @@ pub enum Glyph {
     Bullet,
     /// A popup item's arrow.
     Arrow,
+    /// The scroll arrows' triangles, pointing up, down, left and right.
+    Up,
+    Down,
+    Left,
+    Right,
 }
 
 impl Glyph {
@@ -468,6 +473,10 @@ impl Glyph {
             Glyph::Check => b'a',
             Glyph::Bullet => b'h',
             Glyph::Arrow => b'8',
+            Glyph::Up => b'5',
+            Glyph::Down => b'6',
+            Glyph::Left => b'3',
+            Glyph::Right => b'4',
         })
     }
 
@@ -478,9 +487,14 @@ impl Glyph {
                 b"......#", b".....##", b"#...###", b"##.###.", b"#####..", b".###...", b"..#....",
             ],
             Glyph::Bullet => &[b".##.", b"####", b"####", b".##."],
-            Glyph::Arrow => &[
+            Glyph::Arrow | Glyph::Right => &[
                 b"#...", b"##..", b"###.", b"####", b"###.", b"##..", b"#...",
             ],
+            Glyph::Left => &[
+                b"...#", b"..##", b".###", b"####", b".###", b"..##", b"...#",
+            ],
+            Glyph::Up => &[b"...#...", b"..###..", b".#####.", b"#######"],
+            Glyph::Down => &[b"#######", b".#####.", b"..###..", b"...#..."],
         }
     }
 }

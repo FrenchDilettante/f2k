@@ -161,3 +161,74 @@ pub fn set_bk_mode(dc: usize, mode: u32) -> u32 {
     // SAFETY: no pointers.
     unsafe { raw::SetBkMode(dc, mode as i32) as u32 }
 }
+
+/// GetBkMode: `dc`'s background mode (TRANSPARENT or OPAQUE; 0 for a DC gdi32 refuses).
+pub fn bk_mode(dc: usize) -> u32 {
+    // SAFETY: no pointers.
+    unsafe { raw::GetBkMode(dc) as u32 }
+}
+
+/// BitBlt: the `width` by `height` pixels of `source` at (`source_x`, `source_y`) combined into
+/// `dc`'s at (`x`, `y`) by `rop`; whether they were.
+pub fn bit_blt(
+    dc: usize,
+    (x, y): (i32, i32),
+    (width, height): (i32, i32),
+    source: usize,
+    (source_x, source_y): (i32, i32),
+    rop: u32,
+) -> bool {
+    // SAFETY: no pointers.
+    unsafe { raw::BitBlt(dc, x, y, width, height, source, source_x, source_y, rop) != 0 }
+}
+
+/// GetObjectW of a bitmap: its width and height; none for a handle naming no bitmap.
+pub fn bitmap_size(bitmap: usize) -> Option<(i32, i32)> {
+    // BITMAP: bmType, bmWidth, bmHeight, bmWidthBytes, bmPlanes and bmBitsPixel, bmBits.
+    let mut info = [0u8; 24];
+    // SAFETY: gdi32 writes at most the buffer's size into the local.
+    let written = unsafe { raw::GetObjectW(bitmap, info.len() as i32, info.as_mut_ptr()) };
+    let field =
+        |at: usize| i32::from_le_bytes([info[at], info[at + 1], info[at + 2], info[at + 3]]);
+    (written as usize == info.len()).then(|| (field(4), field(8)))
+}
+
+/// GetCurrentObject's OBJ_FONT: the font selected into `dc` (0 for a DC gdi32 refuses).
+pub fn current_font(dc: usize) -> usize {
+    const OBJ_FONT: u32 = 6;
+    // SAFETY: no pointers.
+    unsafe { raw::GetCurrentObject(dc, OBJ_FONT) }
+}
+
+/// The DrawStateProc `proc` the program handed DrawState, called with the DC it draws into, its
+/// data and the image's size: its answer.
+pub fn call_draw_state_procedure(
+    proc: u32,
+    dc: usize,
+    data: (usize, usize),
+    size: (i32, i32),
+) -> u32 {
+    // SAFETY: `proc` is the program's own callback, handed to DrawState for this.
+    unsafe { raw::call_draw_state_procedure(proc, dc, data.0, data.1, size.0, size.1) }
+}
+
+/// The OutputProc `proc` the program handed GrayString, called with the DC it draws into, its data
+/// and count: its answer.
+pub fn call_gray_string_procedure(proc: u32, dc: usize, data: usize, count: i32) -> u32 {
+    // SAFETY: `proc` is the program's own callback, handed to GrayString for this.
+    unsafe { raw::call_gray_string_procedure(proc, dc, data, count) }
+}
+
+/// GetViewportOrgEx: `dc`'s viewport origin; none for a DC gdi32 refuses.
+pub fn viewport_origin(dc: usize) -> Option<(i32, i32)> {
+    let mut origin = rtl::user::Point::default();
+    // SAFETY: gdi32 writes the POINT into the local.
+    let done = unsafe { raw::GetViewportOrgEx(dc, &raw mut origin) };
+    (done != 0).then_some((origin.x, origin.y))
+}
+
+/// SetViewportOrgEx: `dc`'s viewport origin set to (`x`, `y`); whether it was.
+pub fn set_viewport_origin(dc: usize, (x, y): (i32, i32)) -> bool {
+    // SAFETY: no previous origin asked for.
+    unsafe { raw::SetViewportOrgEx(dc, x, y, core::ptr::null_mut()) != 0 }
+}

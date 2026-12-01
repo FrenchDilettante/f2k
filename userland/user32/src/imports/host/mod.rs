@@ -36,6 +36,9 @@ pub use prop::*;
 /// gdi32's stand-ins: a DC drawing into a canvas the tests read pixel by pixel.
 pub mod canvas;
 pub use canvas::{
+    call_draw_state_procedure,
+    call_gray_string_procedure,
+    BitBlt,
     CreateBitmap,
     CreateCompatibleBitmap,
     CreateCompatibleDC,
@@ -45,15 +48,20 @@ pub use canvas::{
     CreateSolidBrush,
     DeleteObject,
     ExtTextOutW,
+    GetBkMode,
+    GetCurrentObject,
+    GetObjectW,
     GetStockObject,
     GetTextColor,
     GetTextExtentPointW,
     GetTextMetricsW,
+    GetViewportOrgEx,
     PatBlt,
     SelectObject,
     SetBkColor,
     SetBkMode,
     SetTextColor,
+    SetViewportOrgEx,
 };
 
 mod caret;

@@ -56,6 +56,28 @@ unsafe extern "system" {
     pub fn GetStockObject(index: i32) -> usize;
     /// SetBkMode: the DC's background mode set, the previous one answered.
     pub fn SetBkMode(dc: usize, mode: i32) -> i32;
+    /// GetBkMode: the DC's background mode.
+    pub fn GetBkMode(dc: usize) -> i32;
+    /// BitBlt: a rectangle of one DC's pixels combined into another's by a raster operation.
+    pub fn BitBlt(
+        dc: usize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        source: usize,
+        source_x: i32,
+        source_y: i32,
+        rop: u32,
+    ) -> u32;
+    /// GetObjectW: an object's description into the caller's buffer, its size answered.
+    pub fn GetObjectW(object: usize, size: i32, buffer: *mut u8) -> i32;
+    /// GetCurrentObject: the object of a kind selected into a DC.
+    pub fn GetCurrentObject(dc: usize, kind: u32) -> usize;
+    /// GetViewportOrgEx and SetViewportOrgEx: the DC's viewport origin (the previous one written
+    /// by a set, when asked for).
+    pub fn GetViewportOrgEx(dc: usize, origin: *mut Point) -> u32;
+    pub fn SetViewportOrgEx(dc: usize, x: i32, y: i32, previous: *mut Point) -> u32;
     /// CreateBitmap: a device-dependent bitmap of a size and depth, its rows given or zero.
     pub fn CreateBitmap(
         width: i32,
@@ -753,4 +775,37 @@ pub unsafe fn call_monitor_procedure(
     let proc = unsafe { core::mem::transmute::<usize, MonitorEnumProc>(proc as usize) };
     // SAFETY: as above; the program's own code, called as Windows calls it.
     unsafe { proc(monitor, dc, rect, data) }
+}
+
+/// Call DrawState's DrawStateProc at `proc` with its DC, data and size.
+///
+/// # Safety
+///
+/// `proc` is the address of a DrawStateProc the program handed over.
+pub unsafe fn call_draw_state_procedure(
+    proc: u32,
+    dc: usize,
+    l_data: usize,
+    w_data: usize,
+    cx: i32,
+    cy: i32,
+) -> u32 {
+    type DrawStateProc = unsafe extern "system" fn(usize, usize, usize, i32, i32) -> u32;
+    // SAFETY: the caller's contract: a nonzero address of a DrawStateProc.
+    let proc = unsafe { core::mem::transmute::<usize, DrawStateProc>(proc as usize) };
+    // SAFETY: as above; the program's own code, called as Windows calls it.
+    unsafe { proc(dc, l_data, w_data, cx, cy) }
+}
+
+/// Call GrayString's OutputProc at `proc` with its DC, data and count.
+///
+/// # Safety
+///
+/// `proc` is the address of an OutputProc (GRAYSTRINGPROC) the program handed over.
+pub unsafe fn call_gray_string_procedure(proc: u32, dc: usize, data: usize, count: i32) -> u32 {
+    type OutputProc = unsafe extern "system" fn(usize, usize, i32) -> u32;
+    // SAFETY: the caller's contract: a nonzero address of an OutputProc.
+    let proc = unsafe { core::mem::transmute::<usize, OutputProc>(proc as usize) };
+    // SAFETY: as above; the program's own code, called as Windows calls it.
+    unsafe { proc(dc, data, count) }
 }

@@ -1,0 +1,16 @@
+[package]
+name = "drawshow"
+version = "0.1.0"
+edition = "2021"
+# A member of the userland workspace (userland/Cargo.toml), which lives elsewhere.
+workspace = "../../../userland"
+
+# The program: drawshow.exe (the target names its images .dll: the Makefile copies it to its name).
+[[bin]]
+name = "drawshow"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+common = { path = "../common" }
+exe = { path = "../../../userland/exe" }

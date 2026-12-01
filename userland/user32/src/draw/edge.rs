@@ -8,8 +8,18 @@
 //! COLOR_3DSHADOW; a sunken outer one COLOR_3DSHADOW and COLOR_3DHILIGHT; a sunken inner one
 //! COLOR_3DDKSHADOW and COLOR_3DLIGHT. BF_SOFT swaps the two borders' top-left colors (the
 //! stronger one outside: a push button's white outer edge). BF_MIDDLE fills what the borders leave
-//! with COLOR_3DFACE; BF_ADJUST hands that rectangle back. BF_FLAT and BF_MONO draw as the 3D
-//! borders; BF_DIAGONAL goes to the stub routine.
+//! with COLOR_3DFACE; BF_ADJUST hands that rectangle back. BF_FLAT draws the outer border
+//! COLOR_3DSHADOW and the inner one COLOR_3DFACE all round, BF_MONO the outer one COLOR_WINDOWFRAME
+//! and the inner one (and the middle) COLOR_WINDOW, BF_MONO winning (the drawhelp capture's edges).
+//!
+//! BF_DIAGONAL draws each border as a line at 45 degrees across the square on the rectangle's
+//! shorter side, from a corner the side flags pick, the inner border's line a pixel beside the
+//! outer one's (Wine's reading of Windows' DrawEdge, which the drawhelp capture's
+//! BF_DIAGONAL_ENDBOTTOMRIGHT matches), in the borders' bottom-right colors with BF_BOTTOM and
+//! their top-left ones otherwise; an inner border alone is drawn in the outer one's place.
+//! BF_ADJUST moves the flagged sides in by a pixel a border; BF_MIDDLE's triangle is not filled yet
+//! (logged). An edge with both the raised and the sunken bits of a border answers FALSE, drawn in
+//! 3D.
 
 use rtl::display::{
     COLOR_3DDKSHADOW,
@@ -17,6 +27,8 @@ use rtl::display::{
     COLOR_3DHILIGHT,
     COLOR_3DLIGHT,
     COLOR_3DSHADOW,
+    COLOR_WINDOW,
+    COLOR_WINDOWFRAME,
 };
 use rtl::edge::Out;
 use rtl::gdi::*;
@@ -48,8 +60,21 @@ pub const BF_FLAT: u32 = 0x4000;
 pub const BF_MONO: u32 = 0x8000;
 
 /// A border's colors, above and to the left and below and to the right: a raised or sunken, outer
-/// or inner one's; BF_SOFT (`soft`) gives it the other border's top-left color.
-fn border_colors(raised: bool, outer: bool, soft: bool) -> (u32, u32) {
+/// or inner one's; BF_SOFT gives it the other border's top-left color; BF_FLAT and BF_MONO one
+/// color all round (see the module notes).
+fn border_colors(raised: bool, outer: bool, flags: u32) -> (u32, u32) {
+    if flags & BF_MONO != 0 {
+        let color = if outer {
+            COLOR_WINDOWFRAME
+        } else {
+            COLOR_WINDOW
+        };
+        return (color, color);
+    }
+    if flags & BF_FLAT != 0 {
+        let color = if outer { COLOR_3DSHADOW } else { COLOR_3DFACE };
+        return (color, color);
+    }
     let colors = |outer: bool| match (raised, outer) {
         (true, true) => (COLOR_3DLIGHT, COLOR_3DDKSHADOW),
         (true, false) => (COLOR_3DHILIGHT, COLOR_3DSHADOW),
@@ -57,7 +82,7 @@ fn border_colors(raised: bool, outer: bool, soft: bool) -> (u32, u32) {
         (false, false) => (COLOR_3DDKSHADOW, COLOR_3DLIGHT),
     };
     let (light, dark) = colors(outer);
-    if soft {
+    if flags & BF_SOFT != 0 {
         (colors(!outer).0, dark)
     } else {
         (light, dark)
@@ -70,7 +95,6 @@ pub fn draw_edge_in(dc: usize, rect: Rect, edge: u32, flags: u32) -> (Rect, bool
     let mut brushed = Brushed::new(dc);
     let mut done = true;
     let mut rect = rect;
-    let soft = flags & BF_SOFT != 0;
     let layers = [(edge & 0x3, true), ((edge >> 2) & 0x3, false)];
     for (border, outer) in layers {
         if rect.is_empty() {
@@ -80,7 +104,7 @@ pub fn draw_edge_in(dc: usize, rect: Rect, edge: u32, flags: u32) -> (Rect, bool
             continue;
         }
         let raised = border & 0x1 != 0;
-        let (light, dark) = border_colors(raised, outer, soft);
+        let (light, dark) = border_colors(raised, outer, flags);
         let brush = |color| sys_color_brush(color).map_or(0, |brush| brush as usize);
         let Rect {
             left,
@@ -135,34 +159,134 @@ pub fn draw_edge_in(dc: usize, rect: Rect, edge: u32, flags: u32) -> (Rect, bool
         };
     }
     if flags & BF_MIDDLE != 0 {
-        let face = sys_color_brush(COLOR_3DFACE).map_or(0, |brush| brush as usize);
+        let middle = if flags & BF_MONO != 0 {
+            COLOR_WINDOW
+        } else {
+            COLOR_3DFACE
+        };
+        let face = sys_color_brush(middle).map_or(0, |brush| brush as usize);
         done &= brushed.rect(face, rect, PATCOPY);
     }
     (rect, done)
 }
 
+/// A line of `color` (a system color) from `from` towards `to`, `to` itself left out: a line at 45
+/// degrees, pixel by pixel.
+fn diagonal_line(brushed: &mut Brushed, color: u32, from: (i32, i32), to: (i32, i32)) -> bool {
+    let brush = sys_color_brush(color).map_or(0, |brush| brush as usize);
+    let steps = (to.0 - from.0).abs().max((to.1 - from.1).abs());
+    let (dx, dy) = ((to.0 - from.0).signum(), (to.1 - from.1).signum());
+    (0..steps).all(|i| brushed.paint(brush, from.0 + i * dx, from.1 + i * dy, 1, 1, PATCOPY))
+}
+
+/// The diagonal BF_DIAGONAL draws in `rect` (see the module notes); the rectangle BF_ADJUST leaves
+/// is written back into it. The answer is DrawEdge's.
+fn draw_diagonal(dc: usize, rect: &mut Rect, edge: u32, flags: u32) -> bool {
+    let (outer_bits, inner_bits) = (edge & 0x3, (edge >> 2) & 0x3);
+    let both = outer_bits == 0x3 || inner_bits == 0x3;
+    let answer = !(both && flags & (BF_FLAT | BF_MONO) == 0);
+    // The borders as drawn, each raised or not and outer or not.
+    let (outer, inner) = match (outer_bits, inner_bits) {
+        (0, 0) => (None, None),
+        (0, i) => (Some((i & 0x1 != 0, false)), None),
+        (o, 0) => (Some((o & 0x1 != 0, true)), None),
+        (o, i) => (Some((o & 0x1 != 0, true)), Some((i & 0x1 != 0, false))),
+    };
+    let color = |border: Option<(bool, bool)>| {
+        border.map(|(raised, outer)| {
+            let (light, dark) = border_colors(raised, outer, flags);
+            if flags & BF_BOTTOM != 0 {
+                dark
+            } else {
+                light
+            }
+        })
+    };
+    let small = (rect.right - rect.left).min(rect.bottom - rect.top);
+    // The outer line's ends: from the bottom left, the top left or the top right.
+    let (sx, sy, ex, ey) = match flags & BF_RECT {
+        0x0 | BF_LEFT | BF_BOTTOM | 0x9 => {
+            let (ex, ey) = (rect.left - 1, rect.bottom);
+            (ex + small, ey - small, ex, ey)
+        }
+        0x3 | 0xC => {
+            let (ex, ey) = (rect.left - 1, rect.top - 1);
+            (ex + small, ey + small, ex, ey)
+        }
+        _ => {
+            let (sx, sy) = (rect.left, rect.bottom - 1);
+            (sx, sy, sx + small, sy - small)
+        }
+    };
+    // The inner line's, beside it.
+    let (from, to) = match flags & (BF_RECT | BF_DIAGONAL) {
+        0x1C => ((sx - 1, sy), (ex, ey + 1)),
+        0x1E | 0x1F | 0x16 | 0x17 => ((sx + 1, sy), (ex, ey + 1)),
+        0x13 => ((sx, sy - 1), (ex + 1, ey)),
+        0x12 | 0x1A | 0x1B => ((sx + 1, sy - 1), (ex, ey)),
+        0x14 | 0x15 | 0x1D => ((sx, sy), (ex - 1, ey + 1)),
+        _ => ((sx - 1, sy), (ex, ey - 1)),
+    };
+    let mut brushed = Brushed::new(dc);
+    let mut done = answer;
+    if let Some(color) = color(outer) {
+        done &= diagonal_line(&mut brushed, color, (sx, sy), (ex, ey));
+    }
+    if let Some(color) = color(inner) {
+        done &= diagonal_line(&mut brushed, color, from, to);
+    }
+    if flags & BF_MIDDLE != 0 {
+        log_unhandled_middle(dc, edge, flags);
+    }
+    if flags & BF_ADJUST != 0 {
+        let add = outer.is_some() as i32 + inner.is_some() as i32;
+        let side = |flag: u32| if flags & flag != 0 { add } else { 0 };
+        *rect = Rect {
+            left: rect.left + side(BF_LEFT),
+            top: rect.top + side(BF_TOP),
+            right: rect.right - side(BF_RIGHT),
+            bottom: rect.bottom - side(BF_BOTTOM),
+        };
+    }
+    done
+}
+
+/// The diagonals' BF_MIDDLE logged once a process.
+static MIDDLE_LOGGED: rtl::stub::Logged<1> = rtl::stub::Logged::new();
+
+/// A diagonal's BF_MIDDLE, not filled yet: logged.
+fn log_unhandled_middle(dc: usize, edge: u32, flags: u32) {
+    let args = [dc as u64, 0, u64::from(edge), u64::from(flags)];
+    // SAFETY: DrawEdge's arguments, its RECT's address left out: nothing the log reads.
+    unsafe {
+        crate::stub::unhandled_once(
+            &MIDDLE_LOGGED,
+            0,
+            &crate::spec::DrawEdge,
+            "BF_MIDDLE's triangle beside a diagonal is not filled yet",
+            &args,
+        )
+    };
+}
+
 /// DrawEdge: the borders `edge` names drawn on the sides `flags` names (see the module notes),
 /// the rectangle moved in past them when BF_ADJUST; TRUE, or FALSE for a DC gdi32 refuses.
-/// BF_DIAGONAL goes to the stub routine.
 ///
 /// # Safety
 ///
 /// The caller's RECT, read and (with BF_ADJUST) written, as for the platform's.
 #[unsafe(export_name = "f2k_export_DrawEdge")]
 pub unsafe extern "system" fn draw_edge(dc: usize, rect: *mut Rect, edge: u32, flags: u32) -> u32 {
-    if flags & BF_DIAGONAL != 0 {
-        let args = [dc as u64, rect as u64, edge as u64, flags as u64];
-        // SAFETY: the arguments as DrawEdge's kinds read them.
-        return unsafe {
-            crate::stub::stubbed(
-                &crate::spec::DrawEdge,
-                "diagonal edges not yet implemented",
-                &args,
-            )
-        };
-    }
     // SAFETY: the caller's RECT.
     let mut place = unsafe { Out::new(rect) };
+    if flags & BF_DIAGONAL != 0 {
+        let mut area = place.get();
+        let done = draw_diagonal(dc, &mut area, edge, flags);
+        if flags & BF_ADJUST != 0 {
+            place.set(area);
+        }
+        return done as u32;
+    }
     let (inside, done) = draw_edge_in(dc, place.get(), edge, flags);
     if flags & BF_ADJUST != 0 {
         place.set(inside);
@@ -175,7 +299,6 @@ mod tests {
     use super::super::testkit::*;
     use super::*;
     use crate::imports::host::canvas::*;
-    use crate::imports::host::DEBUG_PRINTS;
 
     fn edge(area: Rect, edge: u32, flags: u32) -> (u32, Rect) {
         let mut area = area;
@@ -269,22 +392,45 @@ mod tests {
         left_as_found();
     }
 
-    /// BF_DIAGONAL goes to the stub routine: logged, FALSE.
+    /// BF_DIAGONAL: the outer border's line from the corner the sides pick, the inner one's beside
+    /// it, in the bottom-right colors with BF_BOTTOM (the drawhelp capture's
+    /// BF_DIAGONAL_ENDBOTTOMRIGHT); BF_ADJUST moves the flagged sides in by the borders drawn.
     ///
     /// Pins: user32.DrawEdge
     #[test]
-    fn a_diagonal_edge_is_a_stub() {
+    fn a_diagonal_edge() {
         reset_canvas();
-        let (done, _) = edge(
-            Rect::new(0, 0, 4, 4),
-            EDGE_RAISED,
-            BF_DIAGONAL | BF_TOP | BF_LEFT,
+        let flags = BF_DIAGONAL | BF_BOTTOM | BF_RIGHT | BF_ADJUST;
+        let (done, inside) = edge(Rect::new(1, 1, 9, 7), EDGE_RAISED, flags);
+        assert_eq!((done, inside), (1, Rect::new(1, 1, 7, 5)));
+        assert_eq!(
+            picture(Rect::new(0, 0, 10, 8)),
+            [
+                "..........",
+                ".D........",
+                ".SD.......",
+                "..SD......",
+                "...SD.....",
+                "....SD....",
+                ".....SD...",
+                "..........",
+            ]
         );
-        assert_eq!(done, 0);
-        let printed = DEBUG_PRINTS.with(|prints| prints.borrow().clone());
-        assert!(
-            printed.iter().any(|line| line.contains("DrawEdge")),
-            "{printed:?}"
-        );
+        left_as_found();
+    }
+
+    /// BF_FLAT draws the outer border shadowed and the inner one face-colored all round; BF_MONO
+    /// the outer one in the window frame's color and the inner one in the window's.
+    ///
+    /// Pins: user32.DrawEdge
+    #[test]
+    fn flat_and_mono_edges() {
+        reset_canvas();
+        edge(Rect::new(0, 0, 4, 4), EDGE_SUNKEN, BF_RECT | BF_FLAT);
+        assert_eq!(picture(Rect::new(0, 0, 4, 2)), ["SSSS", "SLLS"]);
+        reset_canvas();
+        edge(Rect::new(0, 0, 4, 4), EDGE_RAISED, BF_RECT | BF_MONO);
+        assert_eq!(picture(Rect::new(0, 0, 4, 2)), ["KKKK", "KHHK"]);
+        left_as_found();
     }
 }

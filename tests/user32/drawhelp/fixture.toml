@@ -14,21 +14,10 @@ gate = true
 system_fonts = true
 
 [pending]
-# U9 (.scratch/plans/user32-gdi32-completeness.md): drawhelp.exe imports DrawTextExA/W,
-# DrawStateA/W, GrayStringA/W, TabbedTextOutA/W, GetTabbedTextExtentA/W, DrawCaption and
-# DrawAnimatedRects, which F2K's user32 has as stubs only; the first five sections pin draw
-# natives F2K has, the others wait for U9's exports. Drop each entry once its block passes.
-fills = "FrameRect of an inverted rectangle answers TRUE where Windows 2000 answers FALSE, and the frames' pixels differ on row 4 (Windows 2000 fills x 1-4 there)"
-focus = "DrawFocusRect's dots fall one pixel off Windows 2000's along every side"
-edge = "DrawEdge draws BF_FLAT and BF_MONO edges as 3D ones, and BF_DIAGONAL fails with ERROR_CALL_NOT_IMPLEMENTED"
-frame = "DrawFrameControl of DFC_BUTTON/DFCS_BUTTONPUSH fails with ERROR_CALL_NOT_IMPLEMENTED and draws nothing"
-text = "DrawTextA/W's DT_END_ELLIPSIS and DT_PATH_ELLIPSIS with DT_MODIFYSTRING neither shorten the text nor rewrite the string, and DrawTextA of an empty string answers 0 where Windows 2000 answers the line's height"
-textex = "DrawTextExW and DrawTextExA are stubs"
-tabbed = "TabbedTextOutA/W and GetTabbedTextExtentA/W are stubs"
-state = "DrawStateW and DrawStateA are stubs"
-gray = "GrayStringW and GrayStringA are stubs"
-caption = "DrawCaption is a stub, and SPI_GETGRADIENTCAPTIONS answers 0 where Windows 2000 answers 1"
-animated = "DrawAnimatedRects is a stub"
+# U9 (.scratch/plans/user32-gdi32-completeness.md) serves every export this fixture pins; state and
+# caption wait on others' work. Drop each entry once its block passes.
+state = "DST_BITMAP's cross is drawn from a bitmap SetBitmapBits filled, and gdi32's SetBitmapBits is a stub (G2): the bitmap stays black; DST_ICON draws nothing, F2K's icons holding no image (U11's DrawIconEx)"
+caption = "DC_ICON draws no icon, F2K's icons holding no image (U11's DrawIconEx): its line lacks the icon's INACTIVECAPTION and GRADIENTINACTIVECAPTION pixels"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

@@ -18,15 +18,17 @@
 //! button centered in it, clipped to the rectangle (Windows 2000 scales Marlett to the rectangle
 //! instead: not done yet).
 //!
-//! The other kinds (DFC_BUTTON, DFC_MENU, DFC_SCROLL, DFC_POPUPMENU) go to the stub routine.
-//! DFCS_FLAT and DFCS_MONO draw the edge as DrawEdge's BF_FLAT and BF_MONO do (as 3D);
-//! DFCS_ADJUSTRECT leaves the rectangle as it is.
+//! The other kinds (DFC_BUTTON, DFC_SCROLL, DFC_MENU and DFC_POPUPMENU) are [`kinds`]'.
+//! DFCS_FLAT and DFCS_MONO draw the edge as DrawEdge's BF_FLAT and BF_MONO do; DFCS_ADJUSTRECT
+//! leaves the rectangle as it is.
 
 use rtl::display::{COLOR_3DHILIGHT, COLOR_3DSHADOW, COLOR_BTNTEXT};
 use rtl::edge::In;
 use rtl::gdi::Rect;
 
 use crate::draw::{self, BF_FLAT, BF_MIDDLE, BF_MONO, BF_RECT, BF_SOFT, EDGE_RAISED, EDGE_SUNKEN};
+
+pub mod kinds;
 
 /// DrawFrameControl's kinds (winuser.h's DFC_*).
 pub const DFC_CAPTION: u32 = 1;
@@ -206,8 +208,8 @@ fn draw_shape(dc: usize, shape: &Shape, left: i32, top: i32, clip: Rect, brush: 
 }
 
 /// DrawFrameControl: the control `kind` names drawn in the rectangle, in `state`; TRUE, or FALSE
-/// for a part that is none or a DC gdi32 refuses. Only DFC_CAPTION is drawn (see the module
-/// notes); the other kinds go to the stub routine.
+/// for a part that is none or a DC gdi32 refuses (see the module notes and [`kinds`]'). A kind
+/// that is none draws a push button's face and is FALSE (the drawhelp capture's kind 9).
 ///
 /// # Safety
 ///
@@ -219,20 +221,19 @@ pub unsafe extern "system" fn draw_frame_control(
     kind: u32,
     state: u32,
 ) -> u32 {
-    if kind != DFC_CAPTION {
-        let args = [dc as u64, rect as u64, kind as u64, state as u64];
-        let reason = match kind {
-            DFC_MENU | DFC_POPUPMENU => "menu glyphs not yet implemented",
-            DFC_SCROLL => "scroll bar arrows and size grips not yet implemented",
-            DFC_BUTTON => "push buttons, check boxes and radio buttons not yet implemented",
-            _ => "no such kind",
-        };
-        // SAFETY: the arguments as DrawFrameControl's kinds read them.
-        return unsafe { crate::stub::stubbed(&crate::spec::DrawFrameControl, reason, &args) };
-    }
     // SAFETY: the caller's RECT.
     let rect = unsafe { In::new(rect.cast_const()) }.read();
-    draw_caption_in(dc, rect, state) as u32
+    let done = match kind {
+        DFC_CAPTION => draw_caption_in(dc, rect, state),
+        DFC_BUTTON => kinds::draw_button(dc, rect, state),
+        DFC_SCROLL => kinds::draw_scroll(dc, rect, state),
+        DFC_MENU | DFC_POPUPMENU => kinds::draw_menu(dc, rect, state),
+        _ => {
+            kinds::draw_push(dc, rect, 0);
+            false
+        }
+    };
+    done as u32
 }
 
 #[cfg(test)]
@@ -406,7 +407,8 @@ mod tests {
         );
     }
 
-    /// A part that is none draws nothing and is FALSE; another kind goes to the stub routine.
+    /// A caption part that is none draws nothing and is FALSE; a kind that is none draws a push
+    /// button's face and is FALSE; a push button is a soft raised edge.
     ///
     /// Pins: user32.DrawFrameControl
     #[test]
@@ -422,14 +424,15 @@ mod tests {
             .pixels
             .iter()
             .all(|&pixel| pixel == PAPER)));
+        let face = |rect: Rect| canvas(|canvas| canvas.picture(rect, &LEGEND));
         // SAFETY: as above.
-        assert_eq!(
-            unsafe { draw_frame_control(DC, &mut rect, DFC_BUTTON, 0) },
-            0
-        );
-        assert!(canvas(|canvas| canvas
-            .pixels
-            .iter()
-            .all(|&pixel| pixel == PAPER)));
+        assert_eq!(unsafe { draw_frame_control(DC, &mut rect, 9, 0) }, 0);
+        let unknown = face(BUTTON);
+        reset_canvas();
+        // SAFETY: as above.
+        let push = unsafe { draw_frame_control(DC, &mut rect, DFC_BUTTON, kinds::DFCS_BUTTONPUSH) };
+        assert_eq!(push, 1);
+        assert_eq!(face(BUTTON), unknown);
+        assert_eq!(&face(BUTTON)[..2], ["WWWWWWWWWWWWWWWD", "W.............GD"]);
     }
 }

@@ -164,8 +164,8 @@ CMD_EXE = $(BUILD_DIR)/userland/i686-f2k-pe/release/$(CMD_PROGRAM).exe
 # nativehello.exe and nativeparent.exe, native programs in tests/core/nativehello and
 # tests/core/nativeparent: core/test_native.py; smcheck.exe, a native program in tests/core/smcheck:
 # core/test_smssboot.py; cursorshow.exe: test_cursorshow.py; moveshow.exe:
-# test_moveshow.py).
-TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent smcheck cursorshow moveshow
+# test_moveshow.py; drawshow.exe: test_drawshow.py).
+TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent smcheck cursorshow moveshow drawshow
 TEST_EXES = $(foreach program,$(TEST_PROGRAMS),$(BUILD_DIR)/userland/i686-f2k-pe/release/$(program).exe)
 CMD_DISK_IMG ?= $(OUT_DIR)/f2k-cmd-disk.img
 # The system's fonts (fonts/README.md), which the cmd disk carries in \WINNT\Fonts.
@@ -195,7 +195,8 @@ help:
 	@echo "                 keyshow.exe, fontshow.exe, dlgshow.exe, menushow.exe, scrollshow.exe,"
 	@echo "                 nestshow.exe, shapeshow.exe, mapshow.exe, textshow.exe, listboxshow.exe,"
 	@echo "                 comboboxshow.exe, clipshow.exe, mapshare.exe, flushkept.exe,"
-	@echo "                 cursorshow.exe, moveshow.exe: the screen tests' programs, in tests/screens/)"
+	@echo "                 cursorshow.exe, moveshow.exe, drawshow.exe: the screen tests' programs, in"
+	@echo "                 tests/screens/)"
 	@echo "  kernel       - Build the kernel (the system DLLs first), its image ntoskrnl.exe, and the"
 	@echo "                 boot loader that carries it (f2k-kernel, what the loaders boot)"
 	@echo "  test        - Run every on-target QEMU test (kernel boots and the corpus)"

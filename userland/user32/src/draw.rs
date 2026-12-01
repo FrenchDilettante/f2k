@@ -14,10 +14,23 @@ use rtl::gdi::*;
 
 use crate::imports;
 
+mod calls;
+mod caption;
 mod edge;
+mod ellipsis;
+mod gray;
+mod mask;
+mod state;
+mod tabbed;
 mod text;
 
+pub use calls::*;
+pub use caption::*;
 pub use edge::*;
+pub use ellipsis::*;
+pub use gray::*;
+pub use state::*;
+pub use tabbed::*;
 pub use text::*;
 
 #[cfg(test)]
@@ -96,9 +109,8 @@ pub fn fill(dc: usize, rect: Rect, brush: usize) -> bool {
     Brushed::new(dc).paint(brush, rect.left, rect.top, width, height, PATCOPY)
 }
 
-/// FrameRect: a frame one pixel wide just inside the rectangle, painted with the brush; nonzero
-/// (nothing drawn for a rectangle whose right or bottom is before its left or top), or 0 for a
-/// brush or a DC gdi32 refuses.
+/// FrameRect: a frame one pixel wide just inside the rectangle, painted with the brush (see
+/// [`frame_in`]); nonzero, or 0 for a rectangle turned inside out, a brush or a DC gdi32 refuses.
 ///
 /// # Safety
 ///
@@ -111,16 +123,35 @@ pub unsafe extern "system" fn frame_rect(dc: usize, rect: *const Rect, brush: us
 }
 
 /// FrameRect's work, for user32's own drawing: a frame one pixel wide just inside `rect`, painted
-/// with `brush` (a handle, or COLOR_* + 1); whether it was.
+/// with `brush` (a handle, or COLOR_* + 1); whether it was. As Windows 2000's (the drawhelp
+/// capture's fills): FALSE for a rectangle turned inside out, nothing drawn; otherwise the top and
+/// bottom rows whole, then the left and right columns between them, each painted even when the
+/// rectangle is empty (a rectangle no pixel wide still paints its columns' rows, the right one a
+/// pixel left of the left one).
 pub fn frame_in(dc: usize, rect: Rect, brush: usize) -> bool {
     if rect.right < rect.left || rect.bottom < rect.top {
-        return true;
+        return false;
     }
     let Some(brush) = brush_of(brush) else {
         return false;
     };
+    let Rect {
+        left,
+        top,
+        right,
+        bottom,
+    } = rect;
     let mut brushed = Brushed::new(dc);
-    frame(&mut brushed, brush, rect, PATCOPY)
+    let mut done = brushed.rect(brush, Rect::new(left, top, right, top + 1), PATCOPY);
+    done &= brushed.rect(brush, Rect::new(left, bottom - 1, right, bottom), PATCOPY);
+    done &= brushed.rect(
+        brush,
+        Rect::new(left, top + 1, left + 1, bottom - 1),
+        PATCOPY,
+    );
+    let right_column = Rect::new(right - 1, top + 1, right, bottom - 1);
+    done &= brushed.rect(brush, right_column, PATCOPY);
+    done
 }
 
 /// The frame just inside `rect`, painted with `brush` by `rop`, each pixel once (an XOR frame
@@ -175,8 +206,10 @@ pub unsafe extern "system" fn invert_rect(dc: usize, rect: *const Rect) -> u32 {
 }
 
 /// DrawFocusRect: the dotted frame just inside the rectangle, every other pixel inverted (the gray
-/// brush, Windows 2000's checkerboard, PATINVERTed in black and white: drawn twice, the frame is
-/// gone), the DC's colors and brush as they were after it; TRUE, or FALSE for a DC gdi32 refuses.
+/// brush, Windows 2000's checkerboard, PATINVERTed: drawn twice, the frame is gone), the DC's
+/// colors and brush as they were after it; TRUE, or FALSE for a DC gdi32 refuses. The pixels
+/// inverted are those whose x + y is odd (the drawhelp capture's focus): the gray brush's
+/// text-color pixels, so the text color is white and the background black for the call.
 ///
 /// # Safety
 ///
@@ -194,11 +227,11 @@ pub fn focus_rect_in(dc: usize, rect: Rect) -> bool {
     if rect.is_empty() {
         return true;
     }
-    let text = imports::set_text_color(dc, 0x0000_0000);
+    let text = imports::set_text_color(dc, 0x00FF_FFFF);
     if text == CLR_INVALID {
         return false;
     }
-    let background = imports::set_bk_color(dc, 0x00FF_FFFF);
+    let background = imports::set_bk_color(dc, 0x0000_0000);
     let done = frame(
         &mut Brushed::new(dc),
         HALFTONE_BRUSH as usize,
@@ -251,7 +284,7 @@ mod tests {
     }
 
     /// FrameRect paints the one-pixel frame just inside the rectangle; a rectangle turned inside
-    /// out draws nothing.
+    /// out draws nothing and is 0; an empty one still paints its columns' rows.
     ///
     /// Pins: user32.FrameRect
     #[test]
@@ -262,19 +295,15 @@ mod tests {
         unsafe {
             assert_ne!(frame_rect(DC, &Rect::new(1, 1, 6, 5), black), 0);
             assert_ne!(frame_rect(DC, &Rect::new(8, 1, 9, 3), black), 0);
-            assert_ne!(frame_rect(DC, &Rect::new(5, 4, 2, 2), black), 0);
-            assert_ne!(
-                frame_rect(DC, &Rect::new(3, 0, 3, 5), black),
-                0,
-                "empty: nothing"
-            );
+            assert_eq!(frame_rect(DC, &Rect::new(5, 4, 2, 2), black), 0);
+            assert_ne!(frame_rect(DC, &Rect::new(3, 1, 3, 4), black), 0);
         }
         assert_eq!(
             picture(Rect::new(0, 0, 10, 6)),
             [
                 "..........", //
                 ".KKKKK..K.",
-                ".K...K..K.",
+                ".KKK.K..K.",
                 ".K...K....",
                 ".KKKKK....",
                 "..........",
@@ -302,8 +331,8 @@ mod tests {
             .all(|row| row == "........"));
     }
 
-    /// DrawFocusRect inverts every other pixel of the frame just inside the rectangle, the
-    /// checkerboard's from the DC's origin; drawn again, it is gone; the DC's colors and brush are
+    /// DrawFocusRect inverts every other pixel of the frame just inside the rectangle, those whose
+    /// x + y is odd; drawn again, it is gone; the DC's colors and brush are
     /// as they were.
     ///
     /// Pins: user32.DrawFocusRect
@@ -322,7 +351,7 @@ mod tests {
             canvas(|canvas| canvas.picture(Rect::new(0, 0, 7, 6), &legend)),
             [
                 ".......", //
-                ".X.X.X.", ".......", ".X...X.", "..X.X..", ".......",
+                "..X.X..", ".X...X.", ".......", ".X.X.X.", ".......",
             ]
         );
         assert_eq!(

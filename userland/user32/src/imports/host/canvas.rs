@@ -331,3 +331,94 @@ pub unsafe extern "system" fn CreateDIBSection(
 ) -> usize {
     0
 }
+
+pub unsafe extern "system" fn GetBkMode(dc: usize) -> i32 {
+    on_canvas(dc, 0, |_| OPAQUE as i32)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn BitBlt(
+    _: usize,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: usize,
+    _: i32,
+    _: i32,
+    _: u32,
+) -> u32 {
+    0
+}
+
+pub unsafe extern "system" fn GetObjectW(_: usize, _: i32, _: *mut u8) -> i32 {
+    0
+}
+
+pub unsafe extern "system" fn GetCurrentObject(_: usize, _: u32) -> usize {
+    0
+}
+
+/// A DrawStateProc and a GrayString OutputProc, as the tests write them.
+pub type DrawStateProc = fn(usize, usize, usize, i32, i32) -> u32;
+pub type GrayStringProc = fn(usize, usize, i32) -> u32;
+
+/// The first number a registered callback is named by.
+const FIRST_CALLBACK: u32 = 0x0050_1000;
+
+std::thread_local! {
+    static STATE_PROCS: RefCell<Vec<DrawStateProc>> = const { RefCell::new(Vec::new()) };
+    static GRAY_PROCS: RefCell<Vec<GrayStringProc>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `proc` registered: the number that names it.
+pub fn draw_state_procedure(proc: DrawStateProc) -> u32 {
+    STATE_PROCS.with(|procs| {
+        procs.borrow_mut().push(proc);
+        FIRST_CALLBACK + 4 * (procs.borrow().len() as u32 - 1)
+    })
+}
+
+/// `proc` registered: the number that names it.
+pub fn gray_string_procedure(proc: GrayStringProc) -> u32 {
+    GRAY_PROCS.with(|procs| {
+        procs.borrow_mut().push(proc);
+        FIRST_CALLBACK + 4 * (procs.borrow().len() as u32 - 1)
+    })
+}
+
+/// The DrawStateProc `proc` names, called.
+pub unsafe fn call_draw_state_procedure(
+    proc: u32,
+    dc: usize,
+    l: usize,
+    w: usize,
+    cx: i32,
+    cy: i32,
+) -> u32 {
+    let proc = STATE_PROCS.with(|procs| procs.borrow()[((proc - FIRST_CALLBACK) / 4) as usize]);
+    proc(dc, l, w, cx, cy)
+}
+
+/// The OutputProc `proc` names, called.
+pub unsafe fn call_gray_string_procedure(proc: u32, dc: usize, data: usize, count: i32) -> u32 {
+    let proc = GRAY_PROCS.with(|procs| procs.borrow()[((proc - FIRST_CALLBACK) / 4) as usize]);
+    proc(dc, data, count)
+}
+
+pub unsafe extern "system" fn GetViewportOrgEx(dc: usize, origin: *mut rtl::user::Point) -> u32 {
+    on_canvas(dc, 0, |_| {
+        // SAFETY: the code under test's own POINT.
+        unsafe { origin.write(rtl::user::Point::default()) };
+        1
+    })
+}
+
+pub unsafe extern "system" fn SetViewportOrgEx(
+    dc: usize,
+    _: i32,
+    _: i32,
+    _: *mut rtl::user::Point,
+) -> u32 {
+    on_canvas(dc, 0, |_| 1)
+}

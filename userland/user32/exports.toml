@@ -297,7 +297,7 @@ args = ["u32 uiAction", "u32 uiParam", "ptr pvParam", "u32 fWinIni"]
 impl = { native = "SystemParametersInfoW" }
 ordinal = 632
 fails = "FALSE"
-note = "SPI_GETWORKAREA alone; another action is a stub"
+note = "SPI_GETWORKAREA, SPI_GETKEYBOARDCUES, SPI_GETDRAGFULLWINDOWS, SPI_GETGRADIENTCAPTIONS and the mouse hover's; another action is a stub"
 
 [[export]]
 name = "GetSystemMetrics"
@@ -3620,7 +3620,7 @@ args = ["handle hdc", "ptr qrc", "u32 edge", "u32 grfFlags"]
 impl = { native = "DrawEdge" }
 ordinal = 168
 fails = "FALSE"
-note = "the BDR_/EDGE_ borders in the 3D system colors, BF_SOFT, BF_MIDDLE and BF_ADJUST; BF_FLAT and BF_MONO draw as 3D; BF_DIAGONAL is a stub"
+note = "the BDR_/EDGE_ borders in the 3D system colors, BF_SOFT, BF_MIDDLE, BF_ADJUST, BF_FLAT and BF_MONO; BF_DIAGONAL's lines (its BF_MIDDLE triangle not filled)"
 
 [[export]]
 name = "DrawFocusRect"
@@ -3638,7 +3638,7 @@ args = ["handle hdc", "ptr lprc", "u32 uType", "u32 uState"]
 impl = { native = "DrawFrameControl" }
 ordinal = 171
 fails = "FALSE"
-note = "DFC_CAPTION's buttons, normal, pushed and inactive, as Windows 2000's Marlett draws them at the standard size; DFC_BUTTON, DFC_MENU, DFC_SCROLL and DFC_POPUPMENU are stubs"
+note = "DFC_CAPTION's buttons as Windows 2000's Marlett draws them at the standard size; DFC_BUTTON's push buttons, check boxes and radio buttons, DFC_SCROLL's arrows (the size grip its face alone), DFC_MENU's glyphs black on white; another kind a push button's face and FALSE"
 
 [[export]]
 name = "DrawTextA"
@@ -3656,7 +3656,133 @@ args = ["handle hDC", "ptr lpString", "i32 nCount", "ptr lpRect", "u32 uFormat"]
 impl = { native = "DrawTextW" }
 ordinal = 181
 fails = "0"
-note = "in the DC's font: the alignments, DT_SINGLELINE, DT_WORDBREAK, DT_EXPANDTABS, DT_NOCLIP, DT_CALCRECT and the & prefix; the ellipsis flags draw as without them"
+note = "in the DC's font: the alignments, DT_SINGLELINE, DT_WORDBREAK, DT_EXPANDTABS, DT_NOCLIP, DT_CALCRECT and the & prefix; DT_END_ELLIPSIS, DT_WORD_ELLIPSIS, DT_PATH_ELLIPSIS and DT_MODIFYSTRING"
+
+[[export]]
+name = "DrawStateW"
+group = "draw"
+args = [
+    "handle hdc", "handle hbr", "u32 lpOutputFunc", "u32 lData", "u32 wData", "i32 x", "i32 y",
+    "i32 cx", "i32 cy", "u32 fuFlags",
+]
+impl = { native = "DrawStateW" }
+ordinal = 177
+fails = "FALSE"
+note = "DST_TEXT, DST_PREFIXTEXT, DST_BITMAP and DST_COMPLEX, sized by cx and cy or the image's own; DSS_NORMAL straight into the DC, DSS_UNION, DSS_DISABLED and DSS_MONO through a monochrome mask (dithered, embossed, or in the brush); DSS_RIGHT changes nothing; DST_ICON draws nothing yet (icons hold no image)"
+
+[[export]]
+name = "DrawStateA"
+group = "draw"
+args = [
+    "handle hdc", "handle hbr", "u32 lpOutputFunc", "u32 lData", "u32 wData", "i32 x", "i32 y",
+    "i32 cx", "i32 cy", "u32 fuFlags",
+]
+impl = { native = "DrawStateA" }
+ordinal = 176
+fails = "FALSE"
+note = "a text converted to its wide form, then DrawStateW's"
+
+[[export]]
+name = "GrayStringW"
+group = "draw"
+args = [
+    "handle hDC", "handle hBrush", "u32 lpOutputFunc", "u32 lpData", "i32 nCount", "i32 X", "i32 Y",
+    "i32 nWidth", "i32 nHeight",
+]
+impl = { native = "GrayStringW" }
+ordinal = 362
+fails = "FALSE"
+note = "the text, or the OutputProc's drawing (called with a mask's DC), drawn into a monochrome mask, dithered and painted in the brush (COLOR_WINDOWTEXT's for none); an OutputProc with no count and no size is FALSE"
+
+[[export]]
+name = "GrayStringA"
+group = "draw"
+args = [
+    "handle hDC", "handle hBrush", "u32 lpOutputFunc", "u32 lpData", "i32 nCount", "i32 X", "i32 Y",
+    "i32 nWidth", "i32 nHeight",
+]
+impl = { native = "GrayStringA" }
+ordinal = 361
+fails = "FALSE"
+note = "the text converted to its wide form, then GrayStringW's"
+
+[[export]]
+name = "DrawCaption"
+group = "draw"
+args = ["handle hwnd", "handle hdc", "ptr lprc", "u32 uFlags"]
+impl = { native = "DrawCaption" }
+ordinal = 165
+fails = "FALSE"
+note = "the window's caption as the frame draws it: DC_ACTIVE, DC_GRADIENT, DC_INBUTTON, DC_TEXT in the caption font (DC_SMALLCAP's too); DC_ICON keeps the icon's box, no icon drawn yet; nothing without DC_TEXT or DC_ICON"
+
+[[export]]
+name = "DrawAnimatedRects"
+group = "draw"
+args = ["handle hwnd", "i32 idAni", "ptr lprcFrom", "ptr lprcTo"]
+impl = { native = "DrawAnimatedRects" }
+ordinal = 164
+fails = "FALSE"
+note = "nothing animated: TRUE for a window, FALSE for NULL"
+
+[[export]]
+name = "TabbedTextOutW"
+group = "draw"
+args = [
+    "handle hDC", "i32 X", "i32 Y", "ptr lpString", "i32 nCount", "i32 nTabPositions",
+    "ptr lpnTabStopPositions", "i32 nTabOrigin",
+]
+impl = { native = "TabbedTextOutW" }
+ordinal = 634
+fails = "0"
+note = "the text's segments drawn from X, each tab moving the pen to the next stop from nTabOrigin: none, a stop every 8 GdiGetCharDimensions averages; one, repeated; more, those then the default's; the width and the font's height"
+
+[[export]]
+name = "TabbedTextOutA"
+group = "draw"
+args = [
+    "handle hDC", "i32 X", "i32 Y", "ptr lpString", "i32 nCount", "i32 nTabPositions",
+    "ptr lpnTabStopPositions", "i32 nTabOrigin",
+]
+impl = { native = "TabbedTextOutA" }
+ordinal = 633
+fails = "0"
+note = "the text converted to its wide form, then TabbedTextOutW's"
+
+[[export]]
+name = "GetTabbedTextExtentW"
+group = "draw"
+args = ["handle hDC", "ptr lpString", "i32 nCount", "i32 nTabPositions", "ptr lpnTabStopPositions"]
+impl = { native = "GetTabbedTextExtentW" }
+ordinal = 332
+fails = "0"
+note = "TabbedTextOutW's answer from 0, nothing drawn"
+
+[[export]]
+name = "GetTabbedTextExtentA"
+group = "draw"
+args = ["handle hDC", "ptr lpString", "i32 nCount", "i32 nTabPositions", "ptr lpnTabStopPositions"]
+impl = { native = "GetTabbedTextExtentA" }
+ordinal = 331
+fails = "0"
+note = "the text converted to its wide form, then GetTabbedTextExtentW's"
+
+[[export]]
+name = "DrawTextExW"
+group = "draw"
+args = ["handle hdc", "ptr lpchText", "i32 cchText", "ptr lprc", "u32 dwDTFormat", "ptr lpDTParams"]
+impl = { native = "DrawTextExW" }
+ordinal = 180
+fails = "0"
+note = "DrawTextW's layout with the DRAWTEXTPARAMS' tab length and margins; uiLengthDrawn the text's length; a cbSize not the structure's is ERROR_INVALID_PARAMETER"
+
+[[export]]
+name = "DrawTextExA"
+group = "draw"
+args = ["handle hdc", "ptr lpchText", "i32 cchText", "ptr lprc", "u32 dwDTFormat", "ptr lpDTParams"]
+impl = { native = "DrawTextExA" }
+ordinal = 179
+fails = "0"
+note = "the text converted to its wide form, then DrawTextExW's"
 
 [[export]]
 name = "FillRect"
@@ -4389,21 +4515,7 @@ fails = "FALSE"
 name = "DragObject"
 ordinal = 163
 
-[[export]]
-name = "DrawAnimatedRects"
-group = "draw"
-args = ["handle hwnd", "i32 idAni", "ptr lprcFrom", "ptr lprcTo"]
-impl = { stub = "not yet implemented" }
-ordinal = 164
-fails = "FALSE"
 
-[[export]]
-name = "DrawCaption"
-group = "draw"
-args = ["handle hwnd", "handle hdc", "ptr lprc", "u32 uFlags"]
-impl = { stub = "not yet implemented" }
-ordinal = 165
-fails = "FALSE"
 
 [[export]]
 name = "DrawCaptionTempA"
@@ -4431,43 +4543,9 @@ ordinal = 173
 name = "DrawMenuBarTemp"
 ordinal = 175
 
-[[export]]
-name = "DrawStateA"
-group = "draw"
-args = [
-    "handle hdc", "handle hbr", "u32 lpOutputFunc", "u32 lData", "u32 wData", "i32 x", "i32 y",
-    "i32 cx", "i32 cy", "u32 fuFlags",
-]
-impl = { stub = "not yet implemented" }
-ordinal = 176
-fails = "FALSE"
 
-[[export]]
-name = "DrawStateW"
-group = "draw"
-args = [
-    "handle hdc", "handle hbr", "u32 lpOutputFunc", "u32 lData", "u32 wData", "i32 x", "i32 y",
-    "i32 cx", "i32 cy", "u32 fuFlags",
-]
-impl = { stub = "not yet implemented" }
-ordinal = 177
-fails = "FALSE"
 
-[[export]]
-name = "DrawTextExA"
-group = "draw"
-args = ["handle hdc", "ptr lpchText", "i32 cchText", "ptr lprc", "u32 dwDTFormat", "ptr lpDTParams"]
-impl = { stub = "not yet implemented" }
-ordinal = 179
-fails = "0"
 
-[[export]]
-name = "DrawTextExW"
-group = "draw"
-args = ["handle hdc", "ptr lpchText", "i32 cchText", "ptr lprc", "u32 dwDTFormat", "ptr lpDTParams"]
-impl = { stub = "not yet implemented" }
-ordinal = 180
-fails = "0"
 
 [[export]]
 name = "EditWndProc"
@@ -4749,21 +4827,7 @@ ordinal = 321
 name = "GetShellWindow"
 ordinal = 325
 
-[[export]]
-name = "GetTabbedTextExtentA"
-group = "draw"
-args = ["handle hDC", "ptr lpString", "i32 nCount", "i32 nTabPositions", "ptr lpnTabStopPositions"]
-impl = { stub = "not yet implemented" }
-ordinal = 331
-fails = "0"
 
-[[export]]
-name = "GetTabbedTextExtentW"
-group = "draw"
-args = ["handle hDC", "ptr lpString", "i32 nCount", "i32 nTabPositions", "ptr lpnTabStopPositions"]
-impl = { stub = "not yet implemented" }
-ordinal = 332
-fails = "0"
 
 [[export]]
 name = "GetTaskmanWindow"
@@ -4809,27 +4873,7 @@ impl = { stub = "not yet implemented" }
 ordinal = 354
 fails = "0"
 
-[[export]]
-name = "GrayStringA"
-group = "draw"
-args = [
-    "handle hDC", "handle hBrush", "u32 lpOutputFunc", "u32 lpData", "i32 nCount", "i32 X", "i32 Y",
-    "i32 nWidth", "i32 nHeight",
-]
-impl = { stub = "not yet implemented" }
-ordinal = 361
-fails = "FALSE"
 
-[[export]]
-name = "GrayStringW"
-group = "draw"
-args = [
-    "handle hDC", "handle hBrush", "u32 lpOutputFunc", "u32 lpData", "i32 nCount", "i32 X", "i32 Y",
-    "i32 nWidth", "i32 nHeight",
-]
-impl = { stub = "not yet implemented" }
-ordinal = 362
-fails = "FALSE"
 
 [[export]]
 name = "HiliteMenuItem"
@@ -5422,27 +5466,7 @@ ordinal = 629
 name = "SwitchToThisWindow"
 ordinal = 630
 
-[[export]]
-name = "TabbedTextOutA"
-group = "draw"
-args = [
-    "handle hDC", "i32 X", "i32 Y", "ptr lpString", "i32 nCount", "i32 nTabPositions",
-    "ptr lpnTabStopPositions", "i32 nTabOrigin",
-]
-impl = { stub = "not yet implemented" }
-ordinal = 633
-fails = "0"
 
-[[export]]
-name = "TabbedTextOutW"
-group = "draw"
-args = [
-    "handle hDC", "i32 X", "i32 Y", "ptr lpString", "i32 nCount", "i32 nTabPositions",
-    "ptr lpnTabStopPositions", "i32 nTabOrigin",
-]
-impl = { stub = "not yet implemented" }
-ordinal = 634
-fails = "0"
 
 [[export]]
 name = "TileChildWindows"
