@@ -24,7 +24,7 @@ pub(crate) fn adjust_privilege(
     privilege: u32,
     enable: u32,
     client: u32,
-    was_enabled: *mut u32,
+    was_enabled: *mut u8,
 ) -> u32 {
     use rtl::nt::access::{TOKEN_ADJUST_PRIVILEGES, TOKEN_QUERY};
     use rtl::sys::nr;
@@ -75,14 +75,16 @@ pub(crate) fn adjust_privilege(
         } else {
             c.dword(old.as_ptr().wrapping_add(12)) & SE_PRIVILEGE_ENABLED != 0
         };
-        c.write(was_enabled.cast(), u32::from(was));
+        // WasEnabled is a BOOLEAN: one byte, as Windows 2000 writes it (a dword would overwrite
+        // the caller's next three bytes).
+        c.write(was_enabled.cast(), u8::from(was));
     }
     status
 }
 
 /// The tests have no kernel: the token-touching routines are not exercised there.
 #[cfg(test)]
-pub(crate) fn adjust_privilege(_: Caller, _: u32, _: u32, _: u32, _: *mut u32) -> u32 {
+pub(crate) fn adjust_privilege(_: Caller, _: u32, _: u32, _: u32, _: *mut u8) -> u32 {
     unimplemented!("no system services on the host")
 }
 
@@ -97,7 +99,7 @@ pub unsafe extern "system" fn rtl_adjust_privilege(
     privilege: u32,
     enable: u32,
     client: u32,
-    was_enabled: *mut u32,
+    was_enabled: *mut u8,
 ) -> u32 {
     // SAFETY: the caller's structures and out parameters (the function's contract).
     let c = unsafe { Caller::new() };

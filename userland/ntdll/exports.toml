@@ -2668,7 +2668,7 @@ ordinal = 332
 [[export]]
 name = "RtlAdjustPrivilege"
 group = "security"
-args = ["u32 Privilege", "boolean Enable", "boolean Client", "ptr<u32> WasEnabled"]
+args = ["u32 Privilege", "boolean Enable", "boolean Client", "ptr<u8> WasEnabled"]
 impl = { native = "RtlAdjustPrivilege" }
 ordinal = 333
 
