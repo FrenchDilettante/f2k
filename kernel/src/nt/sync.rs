@@ -346,7 +346,7 @@ pub fn cancel_timer(call: &mut NtCall, timer: Handle, current: UserAddr) -> NtRe
 /// already, positive ones an absolute system time, one already past no interval, which the waits
 /// complete at once). The longest relative interval stays the far future the wrap-safe due
 /// arithmetic makes it.
-fn timeout_of(at: UserPtr<u64>) -> Result<Option<i64>, NtStatus> {
+pub(super) fn timeout_of(at: UserPtr<u64>) -> Result<Option<i64>, NtStatus> {
     if at.is_null() {
         return Ok(None);
     }
@@ -363,7 +363,7 @@ fn interval_of(value: i64) -> i64 {
 /// A file object's is its own event, which its reads and writes clear and set (see
 /// [`crate::nt::file`]'s `signal`). STATUS_INVALID_HANDLE for a handle naming nothing (a console
 /// handle included), STATUS_OBJECT_TYPE_MISMATCH for an object no wait can name (a section, the
-/// directory).
+/// directory, a port that is not waitable). A waitable port's is its event.
 /// The handle must grant SYNCHRONIZE, checked before the kind as Windows 2000's waits reference
 /// their handles for it (STATUS_ACCESS_DENIED: the threads capture's handle OpenThread made with
 /// THREAD_QUERY_INFORMATION alone).
@@ -386,6 +386,12 @@ pub(crate) fn waitable_of(handle: u32) -> Result<(ObjectId, WaitableId), NtStatu
         // object gone meanwhile fails the wait's hold, its address never waited on).
         let reference = ob::reference(id).ok_or(STATUS_INVALID_HANDLE)?;
         return Ok((id, ob::file_object(reference).completion()));
+    }
+    if id.kind == ObjectType::WaitablePort {
+        // The port's event, at its body's index (made with the port, never freed); the wait
+        // holds the object, so the body stays the port's.
+        let port = ob::locked(|directory| directory.port_of(id)).ok_or(STATUS_INVALID_HANDLE)?;
+        return Ok((id, crate::lpc::event_id(port)));
     }
     let waitable = id.waitable().ok_or(STATUS_OBJECT_TYPE_MISMATCH)?;
     Ok((id, waitable))

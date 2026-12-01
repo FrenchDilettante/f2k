@@ -116,6 +116,8 @@ statuses! {
     STATUS_NOT_COMMITTED,
     /// Parameters that cannot be given together (or not one of them given).
     STATUS_INVALID_PARAMETER_MIX,
+    /// A message longer than its port carries (LPC's 0x148 bytes, header included).
+    STATUS_PORT_MESSAGE_TOO_LONG,
     /// The name is malformed (an empty path or component, or a component that is not an 8.3 name).
     STATUS_OBJECT_NAME_INVALID,
     /// An open of a missing name.
@@ -126,6 +128,8 @@ statuses! {
     STATUS_OBJECT_PATH_NOT_FOUND,
     /// A path that is not absolute where one must be.
     STATUS_OBJECT_PATH_SYNTAX_BAD,
+    /// A port whose connection is cut, or whose queue is destroyed.
+    STATUS_PORT_DISCONNECTED,
     /// A section larger than its file, or than the kernel can hold.
     STATUS_SECTION_TOO_BIG,
     /// An open of the same file excludes this one.

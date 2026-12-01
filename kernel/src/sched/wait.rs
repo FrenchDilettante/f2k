@@ -106,6 +106,12 @@ pub enum WaitReason {
     Suspension = 5,
     /// A wait the program asked for.
     UserRequest = 6,
+    /// A wait for a message on an LPC port's queue (NtReplyWaitReceivePort).
+    WrLpcReceive = 16,
+    /// A wait for the reply to an LPC request (NtRequestWaitReplyPort; requests are the LPC plan's
+    /// L4).
+    #[allow(dead_code)]
+    WrLpcReply = 17,
 }
 
 /// The mode of a wait; user-mode APC delivery reads it.

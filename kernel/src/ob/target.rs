@@ -81,6 +81,8 @@ pub fn finish(followup: Followup) {
             delete_on_close,
         } => crate::fs::io::cleanup(object, context, access, share, delete_on_close),
         Followup::FileClose { context } => crate::fs::io::close(context),
+        Followup::PortClose { port } => crate::lpc::close_port(port),
+        Followup::PortDelete { port } => crate::lpc::delete_port(port),
     }
 }
 
@@ -358,21 +360,26 @@ pub fn current_thread() -> Option<ObjectId> {
     locked(|directory| directory.thread_object(thread))
 }
 
-/// Wait on `objects`, dispatcher objects and file objects, for the running thread: each is
-/// referenced for the wait's whole life — replays after an APC included — and released when
-/// `wait` returns. A thread that ends inside the wait releases the wait's references on its way
-/// out ([`Directory::end_thread_references`]); a file object's second one stays (a wait on a
-/// file is a user-mode one, which a termination ends: the thread leaves it before its exit).
+/// Wait on `objects`, dispatcher objects, file objects and waitable ports, for the running thread:
+/// each is referenced for the wait's whole life — replays after an APC included — and released
+/// when `wait` returns. A thread that ends inside the wait releases the wait's references on its
+/// way out ([`Directory::end_thread_references`]); a file object's or a port's second one stays (a
+/// wait on either is a user-mode one, which a termination ends: the thread leaves it before its
+/// exit).
 /// None, with nothing waited on, when one of the objects is gone already (a handle another
 /// thread closed meanwhile).
 pub fn waiting<R>(objects: &[ObjectId], wait: impl FnOnce() -> R) -> Option<R> {
     let index = current_thread()
         .expect("a service runs on a pooled thread")
         .index;
-    // A file object's deletion leaves its close to finish outside the directory: a reference of
-    // the call's own on each, taken with the wait's and dropped after them, is the one that may
-    // be its last.
-    let files = || objects.iter().filter(|id| id.kind == ObjectType::File);
+    // A file object's deletion leaves its close to finish outside the directory, and a waitable
+    // port's its LPC body's: a reference of the call's own on each, taken with the wait's and
+    // dropped after them, is the one that may be its last.
+    let files = || {
+        objects
+            .iter()
+            .filter(|id| matches!(id.kind, ObjectType::File | ObjectType::WaitablePort))
+    };
     let held = locked(|directory| {
         if !directory.hold_wait(index, objects) {
             return false;

@@ -21,21 +21,9 @@ pub const DATA_WORDS: usize = 9;
 /// A whole message's size: the header and the largest API data.
 pub const MESSAGE_BYTES: usize = header::DATA + 4 * DATA_WORDS;
 
-/// A PORT_MESSAGE, the header leading every LPC message, in its 32-bit form: the data's and the
-/// message's lengths, its type, its data information's offset, the sending client, its id, and the
-/// client's view size (or the callback's id). No port carries F2K's console messages: the server
-/// neither reads nor writes it.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PortMessage {
-    pub data_length: u16,
-    pub total_length: u16,
-    pub kind: u16,
-    pub data_info_offset: u16,
-    pub client_id: crate::nt::ClientId<u32>,
-    pub message_id: u32,
-    pub client_view_size: u32,
-}
+/// The PORT_MESSAGE leading every LPC message: LPC's own ([`crate::nt::lpc`]). No port carries
+/// F2K's console messages: the server neither reads nor writes it.
+pub use crate::nt::lpc::PortMessage;
 
 /// A CSR_API_MSG from a 32-bit caller: the LPC header, the capture buffer, the API number, the
 /// answer (an NTSTATUS), a reserved word, then the API's data, as many dwords as the call's length
@@ -62,10 +50,6 @@ const _: () = {
     assert!(offset_of!(CsrApiMsg, data) == header::DATA);
     assert!(size_of::<CsrApiMsg>() == MESSAGE_BYTES);
 };
-
-// SAFETY: 16- and 32-bit integers and a CLIENT_ID of two dwords, laid out back to back with no
-// padding (the asserts above pin the size), every bit pattern a value.
-unsafe impl crate::pod::Pod for PortMessage {}
 
 // SAFETY: the header (plain data, above) and dwords, with no padding (the asserts above pin every
 // field's offset and the size), every bit pattern a value.

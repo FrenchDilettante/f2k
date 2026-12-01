@@ -149,6 +149,26 @@ impl Directory {
         Some(id)
     }
 
+    /// A port object (a Port, or a WaitablePort when `waitable`) holding the LPC body `port`; none
+    /// when the pool is exhausted.
+    pub fn create_port(&mut self, port: crate::lpc::PortId, waitable: bool) -> Option<ObjectId> {
+        let body = PortObject { port };
+        match waitable {
+            false => self.insert(body),
+            true => self.insert(WaitablePortObject(body)),
+        }
+    }
+
+    /// The LPC body the live port object `id` holds (a Port's or a WaitablePort's); none for an id
+    /// naming no live port.
+    pub fn port_of(&mut self, id: ObjectId) -> Option<crate::lpc::PortId> {
+        match id.kind {
+            ObjectType::Port => self.port_object(id).map(|record| record.port),
+            ObjectType::WaitablePort => self.waitable_port_object(id).map(|record| record.0.port),
+            _ => None,
+        }
+    }
+
     /// A window station named `name` with `flags`; none when the pool is exhausted. Its creator's
     /// reference is the caller's: the boot's WinSta0 keeps it, so the window station is permanent.
     pub fn create_window_station(&mut self, name: &'static str, flags: u32) -> Option<ObjectId> {

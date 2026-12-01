@@ -34,10 +34,14 @@ pub enum Followup {
     /// A file object was deleted (its close), for the device it is open on: a disk file's
     /// reference on its record goes.
     FileClose { context: crate::fs::file::Context },
+    /// A port's last handle closed (LpcpClosePort): its queue is destroyed.
+    PortClose { port: crate::lpc::PortId },
+    /// A port object was deleted (LpcpDeletePort): its LPC body goes, with what its queue holds.
+    PortDelete { port: crate::lpc::PortId },
 }
 
-/// The most follow-ups one handle's close leaves: a file object's cleanup, then what the object's
-/// deletion leaves (its close, or a section's frames).
+/// The most follow-ups one handle's close leaves: a file object's cleanup or a port's close, then
+/// what the object's deletion leaves (its close, a port's deletion, or a section's frames).
 pub const MOST_FOLLOWUPS: usize = 2;
 
 /// The follow-ups one directory operation leaves its caller, in the order they are finished.

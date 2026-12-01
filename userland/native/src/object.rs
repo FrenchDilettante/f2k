@@ -61,6 +61,19 @@ impl<'a> ObjectAttributes<'a> {
             borrow: PhantomData,
         }
     }
+
+    /// No name: an unnamed object's attributes (ObjectName null).
+    pub(crate) fn unnamed() -> Self {
+        Self {
+            length: size_of::<Self>() as u32,
+            root: 0,
+            name: core::ptr::null(),
+            attributes: 0,
+            descriptor: 0,
+            quality_of_service: 0,
+            borrow: PhantomData,
+        }
+    }
 }
 
 #[link(name = "ntdll", kind = "raw-dylib", import_name_type = "undecorated")]

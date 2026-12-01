@@ -66,6 +66,19 @@ impl Dispatcher {
             panic!("a released semaphore is a semaphore object, not {semaphore:?}");
         };
         let limit = self.semaphore_mut(index).limit;
+        self.release_count(semaphore, limit, adjustment, increment)
+    }
+
+    /// The release itself, for any counting header `semaphore` names (a semaphore object's, or one
+    /// embedded elsewhere: an LPC port's queue semaphore) with its ceiling `limit`: as
+    /// [`Dispatcher::release_semaphore`]. Returns the previous count.
+    pub fn release_count(
+        &mut self,
+        semaphore: WaitableId,
+        limit: i32,
+        adjustment: i32,
+        increment: i8,
+    ) -> Result<i32, crate::status::NtStatus> {
         let header = self.header_mut(semaphore);
         let old = header.signal_state;
         let new = old.wrapping_add(adjustment);
@@ -305,5 +318,27 @@ mod tests {
         assert_eq!(taken.load(SeqCst), ROUNDS, "every count taken once");
         assert_eq!(count(d, SEMAPHORE), 0, "nothing left over");
         assert_eq!(d.audit(), Ok(()));
+    }
+
+    /// An embedded counting header (an LPC port's queue semaphore) releases as an object's does:
+    /// its waiter served, its ceiling the caller's, a release past it refused and the count kept.
+    #[test]
+    fn an_embedded_semaphore_releases_against_its_callers_ceiling() {
+        let mut d = dispatcher();
+        let p = process(8);
+        let embedded: &'static Semaphore = Box::leak(Box::new(Semaphore::new(i32::MAX)));
+        embedded.init();
+        let id = embedded.waitable.id();
+        let waiter = thread(p);
+        park_on(d, waiter, id);
+        assert_eq!(d.release_count(id, 2, 1, 0), Ok(0));
+        assert_eq!(waiter.state(), crate::sched::thread::ThreadState::Ready);
+        assert_eq!(embedded.count(), 0, "the waiter took the count");
+        assert_eq!(d.release_count(id, 2, 2, 0), Ok(0));
+        assert_eq!(
+            d.release_count(id, 2, 1, 0),
+            Err(crate::status::STATUS_SEMAPHORE_LIMIT_EXCEEDED)
+        );
+        assert_eq!(embedded.count(), 2);
     }
 }

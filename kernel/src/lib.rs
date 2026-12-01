@@ -126,6 +126,9 @@ mod sched;
 // The object manager: the typed object pools, object ids, pointer and handle counts, names
 mod ob;
 
+// The local procedure call: ports, their messages and queues, and the threads waiting on them
+mod lpc;
+
 // Slot pools: growable, generation-checked tables of records named by an index, an id or a handle
 mod slots;
 

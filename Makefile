@@ -163,9 +163,10 @@ CMD_EXE = $(BUILD_DIR)/userland/i686-f2k-pe/release/$(CMD_PROGRAM).exe
 # test_childpaint.py; mapshare.exe: test_mapshare.py; flushkept.exe: core/test_flush_kept.py;
 # nativehello.exe and nativeparent.exe, native programs in tests/core/nativehello and
 # tests/core/nativeparent: core/test_native.py; smcheck.exe, a native program in tests/core/smcheck:
-# core/test_smssboot.py; cursorshow.exe: test_cursorshow.py; moveshow.exe:
-# test_moveshow.py; drawshow.exe: test_drawshow.py).
-TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent smcheck cursorshow moveshow drawshow
+# core/test_smssboot.py; lpccheck.exe, a native program in tests/core/lpccheck: core/test_lpc.py;
+# cursorshow.exe: test_cursorshow.py; moveshow.exe: test_moveshow.py; drawshow.exe:
+# test_drawshow.py).
+TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent smcheck lpccheck cursorshow moveshow drawshow
 TEST_EXES = $(foreach program,$(TEST_PROGRAMS),$(BUILD_DIR)/userland/i686-f2k-pe/release/$(program).exe)
 CMD_DISK_IMG ?= $(OUT_DIR)/f2k-cmd-disk.img
 # The system's fonts (fonts/README.md), which the cmd disk carries in \WINNT\Fonts.
@@ -440,7 +441,7 @@ MIRI_TESTS ?= sched::dispatcher sched::thread sched::switch sched::semaphore sch
 	dev::io hal::exports hal::tests csr:: win32k::text ob:: process:: fs::file interrupt:: \
 	user::apc user::context mem::tlb mem::kmap hw::i8042 input::mouclass hw::pic hw::rtc \
 	hw::pci::config sched::wait:: sched::apc sched::timer sched::waitable_timer sched::mutex \
-	sched::event block::lock nt::signal nt::wait nt::tests
+	sched::event block::lock nt::signal nt::wait nt::tests lpc::
 MIRI_ENV = cd $(MIRI_DIR) && CARGO_TARGET_DIR=$(MIRI_TARGET_DIR) MIRIFLAGS="$(MIRIFLAGS)"
 MIRI_TEST = cargo +$(MIRI_TOOLCHAIN) miri test --manifest-path $(MIRI_MANIFEST) --lib
 # A group still running after MIRI_GROUP_TIMEOUT seconds fails, naming the test it was running

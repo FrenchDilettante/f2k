@@ -1978,7 +1978,12 @@ note = "SeCreatePagefilePrivilege required; Windows 2000's size checks (1 MiB to
 
 [[export]]
 name = "NtCreatePort"
+group = "nt"
+args = ["ptr<u32> PortHandle", "ptr ObjectAttributes", "u32 MaxConnectionInfoLength", "u32 MaxMessageLength", "u32 MaxPoolUsage"]
+impl = { syscall = "crate::nt::port::create_port" }
 ordinal = 100
+zw_ordinal = 746
+note = "a named server connection port or an unnamed one; messages of 0x148 bytes, connection information of 0x104, whatever was asked (each checked against 256)"
 
 [[export]]
 name = "NtCreateProfile"
@@ -2003,7 +2008,12 @@ zw_ordinal = 754
 
 [[export]]
 name = "NtCreateWaitablePort"
+group = "nt"
+args = ["ptr<u32> PortHandle", "ptr ObjectAttributes", "u32 MaxConnectionInfoLength", "u32 MaxMessageLength", "u32 MaxPoolUsage"]
+impl = { syscall = "crate::nt::port::create_waitable_port" }
 ordinal = 109
+zw_ordinal = 755
+note = "a port a handle waits on: its event is set while its queue holds a message"
 
 [[export]]
 name = "NtCurrentTeb"
@@ -2244,7 +2254,12 @@ ordinal = 194
 
 [[export]]
 name = "NtQueryInformationPort"
+group = "nt"
+args = ["handle PortHandle", "u32 PortInformationClass", "ptr PortInformation", "u32 Length", "ptr<u32> ReturnLength"]
+impl = { syscall = "crate::nt::port::query_information_port" }
 ordinal = 195
+zw_ordinal = 840
+note = "answers no class, as Windows 2000's: success for a port's handle, nothing written"
 
 [[export]]
 name = "NtQueryInstallUILanguage"
@@ -2340,11 +2355,21 @@ ordinal = 233
 
 [[export]]
 name = "NtReplyWaitReceivePort"
+group = "nt"
+args = ["handle PortHandle", "ptr<u32> PortContext", "ptr ReplyMessage", "ptr ReceiveMessage"]
+impl = { syscall = "crate::nt::port::reply_wait_receive_port" }
 ordinal = 234
+zw_ordinal = 879
+note = "the receive half; a reply is STATUS_NOT_IMPLEMENTED until requests (LPC plan L4)"
 
 [[export]]
 name = "NtReplyWaitReceivePortEx"
+group = "nt"
+args = ["handle PortHandle", "ptr<u32> PortContext", "ptr ReplyMessage", "ptr ReceiveMessage", "ptr<u64> Timeout"]
+impl = { syscall = "crate::nt::port::reply_wait_receive_port_ex" }
 ordinal = 235
+zw_ordinal = 880
+note = "the receive half; a reply is STATUS_NOT_IMPLEMENTED until requests (LPC plan L4)"
 
 [[export]]
 name = "NtReplyWaitReplyPort"
@@ -2360,7 +2385,12 @@ ordinal = 238
 
 [[export]]
 name = "NtRequestPort"
+group = "nt"
+args = ["handle PortHandle", "ptr RequestMessage"]
+impl = { syscall = "crate::nt::port::request_port" }
 ordinal = 239
+zw_ordinal = 884
+note = "a datagram (LPC_DATAGRAM): Type 0 from the caller, queued on the port its kind names"
 
 [[export]]
 name = "NtRequestWaitReplyPort"
@@ -4167,16 +4197,8 @@ name = "ZwCreateMailslotFile"
 ordinal = 742
 
 [[export]]
-name = "ZwCreatePort"
-ordinal = 746
-
-[[export]]
 name = "ZwCreateProfile"
 ordinal = 748
-
-[[export]]
-name = "ZwCreateWaitablePort"
-ordinal = 755
 
 [[export]]
 name = "ZwDeleteFile"
@@ -4323,10 +4345,6 @@ name = "ZwQueryInformationJobObject"
 ordinal = 839
 
 [[export]]
-name = "ZwQueryInformationPort"
-ordinal = 840
-
-[[export]]
 name = "ZwQueryInstallUILanguage"
 ordinal = 844
 
@@ -4403,14 +4421,6 @@ name = "ZwReplyPort"
 ordinal = 878
 
 [[export]]
-name = "ZwReplyWaitReceivePort"
-ordinal = 879
-
-[[export]]
-name = "ZwReplyWaitReceivePortEx"
-ordinal = 880
-
-[[export]]
 name = "ZwReplyWaitReplyPort"
 ordinal = 881
 
@@ -4421,10 +4431,6 @@ ordinal = 882
 [[export]]
 name = "ZwRequestDeviceWakeup"
 ordinal = 883
-
-[[export]]
-name = "ZwRequestPort"
-ordinal = 884
 
 [[export]]
 name = "ZwRequestWaitReplyPort"

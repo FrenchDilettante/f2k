@@ -72,6 +72,7 @@ pub mod memory;
 mod named;
 pub mod object;
 pub mod pagingfile;
+pub mod port;
 pub mod process;
 pub mod seccheck;
 pub mod secobj;

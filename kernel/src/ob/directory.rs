@@ -199,6 +199,8 @@ pools! {
     SymbolicLink => symbolic_links: SymbolicLinkObject = SymbolicLinkObject::none();
     Device => devices: DeviceObject = DeviceObject::none();
     Driver => drivers: DriverBody = DriverBody::none();
+    Port => ports: PortObject = PortObject::none();
+    WaitablePort => waitable_ports: WaitablePortObject = WaitablePortObject::none();
 }
 
 // SAFETY: writes a whole record.
@@ -288,6 +290,8 @@ bodies! {
     SymbolicLinkObject => SymbolicLink, symbolic_links, symbolic_link;
     DeviceObject => Device, devices, device_object;
     DriverBody => Driver, drivers, driver;
+    PortObject => Port, ports, port_object;
+    WaitablePortObject => WaitablePort, waitable_ports, waitable_port_object;
 }
 
 impl Directory {

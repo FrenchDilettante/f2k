@@ -124,6 +124,8 @@ pub fn type_name(kind: ObjectType) -> &'static str {
         ObjectType::SymbolicLink => "SymbolicLink",
         ObjectType::Device => "Device",
         ObjectType::Driver => "Driver",
+        ObjectType::Port => "Port",
+        ObjectType::WaitablePort => "WaitablePort",
     }
 }
 

@@ -20,6 +20,7 @@
 //!   host-tested), files renamed and deleted (src/file.rs), image sections made and views read
 //!   (src/section.rs), a privilege, the processors' information and the process's own environment
 //!   (src/system.rs);
+//! - LPC ports: one made, a datagram sent, the next message received (src/port.rs);
 //! - the process's own token looked at: its user and a privilege's state (src/token.rs, its
 //!   answers' parsing host-tested);
 //! - UTF-16 text without an allocator (src/text.rs: a string of fixed room, units shown as text, a
@@ -37,6 +38,8 @@ extern crate compiler_helpers as _;
 pub mod file;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub mod object;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub mod port;
 pub mod registry;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub mod section;
@@ -55,6 +58,7 @@ pub use startup::{start, Startup};
 pub use sys::{
     create_process,
     create_thread,
+    current_client_id,
     delay,
     exit_thread,
     print,

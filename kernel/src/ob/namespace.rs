@@ -78,9 +78,9 @@ pub struct WellKnown {
 
 /// The kinds that have a type object in `\ObjectTypes`, in the order Windows 2000 makes theirs
 /// (the object manager's, then the security reference monitor's, the process manager's, the
-/// executive's, the memory manager's, the configuration manager's and the I/O manager's). win32k's
-/// GDI objects are no object manager types.
-pub const TYPES: [ObjectType; 17] = [
+/// executive's, the memory manager's, the configuration manager's, LPC's and the I/O manager's).
+/// win32k's GDI objects are no object manager types.
+pub const TYPES: [ObjectType; 19] = [
     ObjectType::Type,
     ObjectType::Directory,
     ObjectType::SymbolicLink,
@@ -95,6 +95,8 @@ pub const TYPES: [ObjectType; 17] = [
     ObjectType::Desktop,
     ObjectType::Section,
     ObjectType::Key,
+    ObjectType::Port,
+    ObjectType::WaitablePort,
     ObjectType::Device,
     ObjectType::Driver,
     ObjectType::File,

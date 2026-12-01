@@ -87,6 +87,10 @@ pub const DIRECTORY_CREATE_OBJECT: u32 = 0x0004;
 pub const DIRECTORY_CREATE_SUBDIRECTORY: u32 = 0x0008;
 pub const DIRECTORY_ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | 0x000F;
 
+/// The port rights (LPC's): a connection's, and all of a port's.
+pub const PORT_CONNECT: u32 = 0x0001;
+pub const PORT_ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | PORT_CONNECT;
+
 /// The process rights.
 pub const PROCESS_TERMINATE: u32 = 0x0001;
 pub const PROCESS_CREATE_THREAD: u32 = 0x0002;

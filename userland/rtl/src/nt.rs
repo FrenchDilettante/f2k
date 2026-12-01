@@ -11,7 +11,8 @@
 //! layout on their target, and host addresses in the host tests). The layout asserts hold for the
 //! `u32` form, which is also [`Pod`].
 //!
-//! The structures the query and set services answer and take are in [`info`].
+//! The structures the query and set services answer and take are in [`info`]; the local procedure
+//! call's (PORT_MESSAGE and its kin) in [`lpc`].
 
 use core::mem::{offset_of, size_of};
 
@@ -20,6 +21,7 @@ use crate::status::{NtStatus, STATUS_INVALID_PARAMETER};
 
 pub mod access;
 pub mod info;
+pub mod lpc;
 
 /// A UNICODE_STRING: its length and room in bytes, and its buffer (an address, or an offset in a
 /// denormalized process parameters block; zero or null for none).

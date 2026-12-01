@@ -69,6 +69,8 @@ impl Directory {
             ObjectType::Region,
             ObjectType::Token,
             ObjectType::SymbolicLink,
+            ObjectType::Port,
+            ObjectType::WaitablePort,
             ObjectType::Directory,
         ] {
             // A cached image's file object is the cache's, not a leak (see

@@ -12,6 +12,13 @@
 //! handle short of them is STATUS_ACCESS_DENIED.
 
 // The standard, generic and kinds' rights, from their one home.
+use rtl::nt::access::{
+    DELETE,
+    READ_CONTROL,
+    STANDARD_RIGHTS_EXECUTE,
+    STANDARD_RIGHTS_READ,
+    STANDARD_RIGHTS_WRITE,
+};
 pub use rtl::nt::access::{
     DIRECTORY_ALL_ACCESS,
     DIRECTORY_CREATE_OBJECT,
@@ -27,6 +34,8 @@ pub use rtl::nt::access::{
     MAXIMUM_ALLOWED,
     MUTANT_ALL_ACCESS,
     MUTANT_QUERY_STATE,
+    PORT_ALL_ACCESS,
+    PORT_CONNECT,
     SECTION_MAP_EXECUTE,
     SECTION_MAP_READ,
     SECTION_MAP_WRITE,
@@ -39,7 +48,6 @@ pub use rtl::nt::access::{
     TIMER_MODIFY_STATE,
     TIMER_QUERY_STATE,
 };
-use rtl::nt::access::{STANDARD_RIGHTS_EXECUTE, STANDARD_RIGHTS_READ, STANDARD_RIGHTS_WRITE};
 
 use super::ObjectType;
 use crate::status::{NtStatus, STATUS_ACCESS_DENIED};
@@ -151,6 +159,15 @@ pub const SYMBOLIC_LINK_MAPPING: GenericMapping = GenericMapping {
     all: SYMBOLIC_LINK_ALL_ACCESS,
 };
 
+/// The port types' mapping (LpcpPortMapping, the Port's and the WaitablePort's): read and write
+/// connect, execute grants nothing.
+pub const PORT_MAPPING: GenericMapping = GenericMapping {
+    read: READ_CONTROL | PORT_CONNECT,
+    write: DELETE | PORT_CONNECT,
+    execute: 0,
+    all: PORT_ALL_ACCESS,
+};
+
 impl ObjectType {
     /// Whether this kind maps the generic rights to its own rights (a real GENERIC_MAPPING, as
     /// [`ObjectType::granted`] maps them); win32k's kinds (a window station, a desktop, the GDI
@@ -183,6 +200,7 @@ impl ObjectType {
             ObjectType::Directory => DIRECTORY_MAPPING.map(desired),
             ObjectType::Type => TYPE_MAPPING.map(desired),
             ObjectType::SymbolicLink => SYMBOLIC_LINK_MAPPING.map(desired),
+            ObjectType::Port | ObjectType::WaitablePort => PORT_MAPPING.map(desired),
             ObjectType::Device | ObjectType::Driver => crate::fs::file::rights::mapped(desired),
             ObjectType::Process => crate::nt::object::process_access(desired),
             ObjectType::Thread => crate::nt::object::thread_access(desired),
@@ -229,7 +247,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [ObjectType; 23] = [
+    const KINDS: [ObjectType; 25] = [
         ObjectType::Event,
         ObjectType::Semaphore,
         ObjectType::Mutex,
@@ -253,6 +271,8 @@ mod tests {
         ObjectType::SymbolicLink,
         ObjectType::Device,
         ObjectType::Driver,
+        ObjectType::Port,
+        ObjectType::WaitablePort,
     ];
 
     #[test]
@@ -288,6 +308,12 @@ mod tests {
         assert_eq!(section.granted(GENERIC_WRITE), 0x0002_0002);
         assert_eq!(section.granted(GENERIC_EXECUTE), 0x0002_0008);
         assert_eq!(section.granted(GENERIC_ALL), 0x000F_001F);
+        for port in [ObjectType::Port, ObjectType::WaitablePort] {
+            assert_eq!(port.granted(GENERIC_READ), 0x0002_0001);
+            assert_eq!(port.granted(GENERIC_WRITE), 0x0001_0001);
+            assert_eq!(port.granted(GENERIC_EXECUTE), 0);
+            assert_eq!(port.granted(GENERIC_ALL), 0x001F_0001);
+        }
         let directory = ObjectType::Directory;
         assert_eq!(directory.granted(GENERIC_READ), 0x0002_0003);
         assert_eq!(directory.granted(GENERIC_WRITE), 0x0002_000C);

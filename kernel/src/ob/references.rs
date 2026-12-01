@@ -63,8 +63,8 @@ impl Directory {
     }
 
     /// A handle to `id` was closed: the last handle drops the object's name (a permanent object's
-    /// stays) and cleans up a file object, and the handle's reference goes with it (the last
-    /// reference deletes the object).
+    /// stays), cleans up a file object and closes a port, and the handle's reference goes with it
+    /// (the last reference deletes the object).
     /// Returns what the caller must finish, in order.
     pub fn handle_closed(&mut self, id: ObjectId) -> Followups {
         let mut followups = Followups::none();
@@ -81,6 +81,9 @@ impl Directory {
                     share: file.share,
                     delete_on_close: file.delete_on_close,
                 }));
+            }
+            if let Some(port) = self.port_of(id) {
+                followups.push(Some(Followup::PortClose { port }));
             }
         }
         followups.push(self.dereference(id));
@@ -170,6 +173,9 @@ impl Directory {
                 self.empty_directory(id);
                 None
             }
+            ObjectType::Port | ObjectType::WaitablePort => {
+                self.port_of(id).map(|port| Followup::PortDelete { port })
+            }
             ObjectType::Event
             | ObjectType::Semaphore
             | ObjectType::Type
@@ -194,12 +200,12 @@ impl Directory {
 
     // --- Waits -------------------------------------------------------------------------------
 
-    /// The wait thread record `thread` is about to enter holds `objects`, dispatcher objects and
-    /// file objects (whose own event it waits on: [`crate::ob::waiting`] keeps another reference
-    /// on each, so this one is never its last), for its whole life: a reference on each, released
-    /// by [`Directory::release_wait`] when the wait returns — or when the thread ends without
-    /// returning. False, and nothing held, when one of them is gone already (a handle another
-    /// thread closed meanwhile).
+    /// The wait thread record `thread` is about to enter holds `objects`, dispatcher objects, file
+    /// objects and waitable ports (whose own event it waits on: [`crate::ob::waiting`] keeps
+    /// another reference on each, so this one is never its last), for its whole life: a reference
+    /// on each, released by [`Directory::release_wait`] when the wait returns — or when the thread
+    /// ends without returning. False, and nothing held, when one of them is gone already (a handle
+    /// another thread closed meanwhile).
     pub fn hold_wait(&mut self, thread: u16, objects: &[ObjectId]) -> bool {
         debug_assert!(
             self.thread_sides.get(thread.into()).is_some_and(|side| side
@@ -210,10 +216,9 @@ impl Directory {
             "a thread's wait holds nothing before it is entered"
         );
         debug_assert!(
-            objects
-                .iter()
-                .all(|id| id.waitable().is_some() || id.kind == ObjectType::File),
-            "a wait holds dispatcher objects and file objects"
+            objects.iter().all(|id| id.waitable().is_some()
+                || matches!(id.kind, ObjectType::File | ObjectType::WaitablePort)),
+            "a wait holds dispatcher objects, file objects and waitable ports"
         );
         if !objects.iter().all(|&id| self.is_live(id)) {
             return false;
@@ -229,7 +234,8 @@ impl Directory {
     }
 
     /// Release the references thread record `thread`'s wait holds. The objects that go with them
-    /// are dispatcher objects, whose deletion leaves nothing to finish.
+    /// are dispatcher objects, whose deletion leaves nothing to finish (a file object's or a
+    /// waitable port's last reference is its waiter's own, see [`crate::ob::waiting`]).
     pub fn release_wait(&mut self, thread: u16) {
         let held = core::mem::replace(&mut self.thread_side(thread).waits, WaitReferences::none());
         for id in held.objects.iter().flatten() {
@@ -583,5 +589,44 @@ mod tests {
         assert_eq!(directory.dereference(id), None);
         assert_eq!(directory.dereference(id), None);
         assert_eq!(directory.counts(id), None, "the last one deleted it");
+    }
+
+    /// A port object holds its LPC body: each kind names it, its last handle closes it (its queue
+    /// destroyed) and its last reference deletes it, both left to the caller; a leaked port is
+    /// swept at quiescence the same way.
+    #[test]
+    fn a_ports_last_handle_closes_it_and_its_last_reference_deletes_it() {
+        use crate::lpc::PortId;
+        let directory = directory();
+        let body = PortId::new(3, 1);
+        let port = directory.create_port(body, false).unwrap();
+        let waitable = directory.create_port(PortId::new(4, 1), true).unwrap();
+        assert_eq!(
+            (port.kind, waitable.kind),
+            (ObjectType::Port, ObjectType::WaitablePort)
+        );
+        assert_eq!(directory.port_of(port), Some(body));
+        assert_eq!(directory.port_of(waitable), Some(PortId::new(4, 1)));
+        assert_eq!(directory.waitable(port), None);
+        published(directory, port);
+        assert!(directory.reference(port), "a service's");
+        assert_eq!(
+            closed(directory, port),
+            vec![Followup::PortClose { port: body }]
+        );
+        assert_eq!(
+            directory.dereference(port),
+            Some(Followup::PortDelete { port: body })
+        );
+        assert_eq!(directory.port_of(port), None, "gone");
+        assert_eq!(
+            sweep(directory),
+            (
+                1,
+                vec![Followup::PortDelete {
+                    port: PortId::new(4, 1)
+                }]
+            )
+        );
     }
 }

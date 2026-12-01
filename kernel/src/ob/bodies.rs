@@ -1,5 +1,5 @@
 //! The bodies the directory holds for sections, segments (a file's image or data), window
-//! stations, desktops and the named objects' directory, and what a view maps.
+//! stations, desktops, the named objects' directory and LPC ports, and what a view maps.
 
 use super::*;
 
@@ -171,5 +171,33 @@ impl DesktopObject {
     /// A record holding no desktop (a pool's fresh record).
     pub const fn none() -> Self {
         DesktopObject { name: "", flags: 0 }
+    }
+}
+
+/// A port's record in the directory: its body's name in the LPC database (see [`crate::lpc`]),
+/// where its state lives behind the LPC lock.
+#[derive(Clone, Copy)]
+pub struct PortObject {
+    pub port: crate::lpc::PortId,
+}
+
+impl PortObject {
+    /// A record holding no port (a pool's fresh record).
+    pub const fn none() -> Self {
+        PortObject {
+            port: crate::lpc::PortId::new(0, 0),
+        }
+    }
+}
+
+/// A waitable port's record in the directory (see [`PortObject`]): one type per kind, so each kind
+/// has its pool.
+#[derive(Clone, Copy)]
+pub struct WaitablePortObject(pub PortObject);
+
+impl WaitablePortObject {
+    /// A record holding no port (a pool's fresh record).
+    pub const fn none() -> Self {
+        WaitablePortObject(PortObject::none())
     }
 }

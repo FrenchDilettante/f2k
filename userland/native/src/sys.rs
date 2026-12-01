@@ -258,6 +258,25 @@ pub fn wait(handle: &Handle, timeout: Option<u32>) -> Result<Wait, Status> {
     }
 }
 
+/// The calling thread's CLIENT_ID (ThreadBasicInformation's, of NtCurrentThread).
+pub fn current_client_id() -> Result<ClientId, Status> {
+    let mut information = BasicInformation::default();
+    // SAFETY: the record is the class's, of its size, on this frame.
+    checked(unsafe {
+        NtQueryInformationThread(
+            CURRENT_THREAD,
+            BASIC_INFORMATION,
+            &raw mut information,
+            28,
+            core::ptr::null_mut(),
+        )
+    })?;
+    Ok(ClientId {
+        process: information.rest[1],
+        thread: information.rest[2],
+    })
+}
+
 /// NtResumeThread: the thread's suspend count lowered; the count it had.
 fn resume(thread: &Handle) -> Result<u32, Status> {
     let mut previous = 0;

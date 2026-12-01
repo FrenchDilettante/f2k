@@ -6,7 +6,8 @@ members = [
     # The screen tests' programs, each beside its test and its screenshots (tests/screens/).
     "../tests/screens/*",
     # The core tests' native programs (tests/core/nativehello and tests/core/nativeparent:
-    # test_native.py; tests/core/smcheck: test_smssboot.py).
+    # test_native.py; tests/core/smcheck: test_smssboot.py; tests/core/lpccheck: test_lpc.py).
+    "../tests/core/lpccheck",
     "../tests/core/nativehello",
     "../tests/core/nativeparent",
     "../tests/core/smcheck",

@@ -58,6 +58,12 @@ pub enum ObjectType {
     /// A loaded driver, `\Driver\<service>` (IopLoadDriver's name), holding its DRIVER_OBJECT's
     /// address (see [`crate::ob::io_names`]).
     Driver,
+    /// An LPC port (NtCreatePort): its record names its body in the LPC database (see
+    /// [`crate::lpc`]).
+    Port,
+    /// An LPC port a handle can wait on (NtCreateWaitablePort): a Port's body, and its event,
+    /// set while its queue holds a message.
+    WaitablePort,
 }
 
 /// An object's identity: its kind, its record in that kind's pool, and the record's generation.
@@ -98,7 +104,9 @@ impl ObjectId {
             | ObjectType::Type
             | ObjectType::SymbolicLink
             | ObjectType::Device
-            | ObjectType::Driver => None,
+            | ObjectType::Driver
+            | ObjectType::Port
+            | ObjectType::WaitablePort => None,
         }
     }
 
