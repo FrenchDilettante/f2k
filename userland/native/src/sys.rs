@@ -24,15 +24,15 @@ pub const STATUS_NAME_TOO_LONG: Status = 0xC000_0106;
 const CURRENT_PROCESS: u32 = 0xFFFF_FFFF;
 const CURRENT_THREAD: u32 = 0xFFFF_FFFE;
 
-/// OBJ_CASE_INSENSITIVE: an image's name compares without regard to case, as smss opens them.
-const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+/// OBJ_CASE_INSENSITIVE: a name compares without regard to case, as smss opens its names.
+pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 /// The information classes: ProcessBasicInformation and ThreadBasicInformation.
 const BASIC_INFORMATION: u32 = 0;
 
 /// A UNICODE_STRING over units borrowed for `'a`.
 #[repr(C)]
-struct UnicodeString<'a> {
+pub(crate) struct UnicodeString<'a> {
     length: u16,
     maximum_length: u16,
     buffer: *const u16,
@@ -41,7 +41,7 @@ struct UnicodeString<'a> {
 
 impl<'a> UnicodeString<'a> {
     /// The counted string over `units`; STATUS_NAME_TOO_LONG past a counted string's 32,767 units.
-    fn of(units: &'a [u16]) -> Result<Self, Status> {
+    pub(crate) fn of(units: &'a [u16]) -> Result<Self, Status> {
         let length = u16::try_from(2 * units.len()).map_err(|_| STATUS_NAME_TOO_LONG)?;
         Ok(Self {
             length,
@@ -176,7 +176,7 @@ unsafe extern "C" {
 }
 
 /// A status as a result.
-fn checked(status: Status) -> Result<(), Status> {
+pub(crate) fn checked(status: Status) -> Result<(), Status> {
     if status == STATUS_SUCCESS {
         Ok(())
     } else {
@@ -189,6 +189,11 @@ fn checked(status: Status) -> Result<(), Status> {
 pub struct Handle(u32);
 
 impl Handle {
+    /// A handle the system just gave the program, owned from here on.
+    pub(crate) fn owned(raw: u32) -> Self {
+        Self(raw)
+    }
+
     /// The handle's value.
     pub fn raw(&self) -> u32 {
         self.0

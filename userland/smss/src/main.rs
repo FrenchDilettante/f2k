@@ -3,24 +3,104 @@
 //! 2000's phase 1 starts `\SystemRoot\System32\smss.exe`. A native program (ntdll alone, on the
 //! native runtime).
 //!
-//! The skeleton (smss.md slice K1): it reports its command line on the debugger's channel, then
-//! waits for ever, as Windows 2000's smss ends its start by waiting on the subsystems it started.
-//! It never ends: the kernel stops the machine when it does (SESSION5_INITIALIZATION_FAILED). The
-//! later slices fill in the session manager's steps (smss.md §2.2) before the wait.
+//! It reports its command line on the debugger's channel, then does its configuration's work
+//! (smss.md §2.2, the library's modules), in Windows 2000's order:
+//! 1. SeCreatePermanentPrivilege enabled: its directories and links outlive its handles (Windows
+//!    2000's SYSTEM token holds it enabled already; F2K's token for smss holds it disabled until
+//!    smss runs as LocalSystem);
+//! 2. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories` and
+//!    `PendingFileRenameOperations` into buffers of their own, and the processors' variables
+//!    written into `Environment`;
+//! 3. `ObjectDirectories`' directories made, then `DOS Devices`' links in `\??`;
+//! 4. `BootExecute`'s programs run;
+//! 5. `PendingFileRenameOperations` performed, and the value deleted;
+//! 6. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
+//! 7. the system environment set from `Environment`.
+//!
+//! The KnownDLLs (SM3) and the paging files (SM2) come between 5 and 6, the subsystems and the
+//! Initial Command (SM4, SM5) after 7. Then it waits for ever, as Windows 2000's smss ends its
+//! start by waiting on the subsystems it started. A step that fails ends it with the step's status,
+//! which the kernel stops the machine for (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss
+//! raises 0xC000021A, SM7's).
 
 #![no_std]
 #![no_main]
 
+use native::registry::initialize_registry;
+use native::system::{adjust_privilege, SE_CREATE_PERMANENT_PRIVILEGE};
 use native::{debug, Startup, Status, Wide};
+use smss::config::{
+    self,
+    BOOT_EXECUTE,
+    DOS_DEVICES,
+    ENVIRONMENT,
+    OBJECT_DIRECTORIES,
+    PENDING_FILE_RENAME_OPERATIONS,
+    REG_MULTI_SZ,
+};
+use smss::{dosdev, environ, execute, rename};
 
 native::entry!(main);
 
 /// The longest delay one NtDelayExecution asks for, in milliseconds; the wait repeats it.
 const FOREVER: u32 = u32::MAX;
 
-fn main(startup: &Startup) -> Status {
+/// smss's boot condition for NtInitializeRegistry.
+const REG_INIT_BOOT_SM: u16 = 0;
+
+/// The room of each list the configuration's reading keeps, in units.
+const LIST: usize = 2048;
+
+fn main(startup: &mut Startup) -> Status {
     debug!("smss: command line: {}\n", Wide(startup.command_line()));
+    if let Err(status) = configure(startup) {
+        debug!("smss: initialization failed ({:#010x})\n", status);
+        return status;
+    }
     loop {
         native::delay(FOREVER);
     }
+}
+
+/// A REG_MULTI_SZ value of `key` read into `out`: its units, none when absent or of another type
+/// (said so).
+fn list<'o>(
+    key: &native::registry::Key,
+    name: &str,
+    out: &'o mut [u16],
+) -> Result<Option<&'o [u16]>, Status> {
+    match config::read(key, name, out)? {
+        Some((REG_MULTI_SZ, units)) => Ok(Some(units)),
+        Some((kind, _)) => {
+            debug!(
+                "smss: {}: type {}, not a REG_MULTI_SZ: passed over\n",
+                name, kind
+            );
+            Ok(None)
+        }
+        None => Ok(None),
+    }
+}
+
+/// The configuration's work, steps 1 to 7 (see the module notes).
+fn configure(startup: &mut Startup) -> Result<(), Status> {
+    adjust_privilege(SE_CREATE_PERMANENT_PRIVILEGE, true)?;
+    let key = config::open()?;
+    let environment = config::subkey(&key, ENVIRONMENT)?;
+    let (mut boot_execute, mut directories, mut renames) = ([0; LIST], [0; LIST], [0; LIST]);
+    let boot_execute = list(&key, BOOT_EXECUTE, &mut boot_execute)?.unwrap_or(&[]);
+    let directories = list(&key, OBJECT_DIRECTORIES, &mut directories)?.unwrap_or(&[]);
+    let renames = list(&key, PENDING_FILE_RENAME_OPERATIONS, &mut renames)?;
+    environ::write_processor_variables(&environment)?;
+    dosdev::create_object_directories(directories)?;
+    dosdev::define_dos_devices(&config::subkey(&key, DOS_DEVICES)?)?;
+    execute::boot_execute(boot_execute, startup);
+    rename::pending_file_renames(&key, renames);
+    let initialized = initialize_registry(REG_INIT_BOOT_SM);
+    debug!(
+        "smss: NtInitializeRegistry: {:#010x}\n",
+        initialized.err().unwrap_or(0)
+    );
+    initialized?;
+    environ::set_system_environment(&environment, startup)
 }

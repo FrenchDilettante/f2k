@@ -3,7 +3,7 @@
 
 use rtl::cstr::ascii_units;
 
-use super::records::Node;
+use super::records::{Key, Node};
 use super::registry::Registry;
 use super::storage::{put_units, SMALL_DATA};
 use super::values::{REG_DWORD, REG_SZ};
@@ -44,30 +44,11 @@ impl Registry {
             name: blob,
             ..Node::FRESH
         };
-        let root = self.root();
-        // Each key of the path, made in turn below the root.
-        let make = |registry: &mut Registry, path: &str, permanent: bool| {
-            let mut key = root;
-            for name in path.split('\\') {
-                let name = ascii_units::<32>(name);
-                let length = name
-                    .iter()
-                    .position(|&unit| unit == 0)
-                    .unwrap_or(name.len());
-                key = registry
-                    .create(key, &name[..length], &[], false, 0)
-                    .expect("the registry holds the seed")
-                    .0;
-            }
-            registry.node_mut(key.index).permanent = permanent;
-            key
-        };
-        make(self, "MACHINE", true);
-        make(self, "USER", true);
-        make(self, "USER\\jeb", true);
-        make(self, "MACHINE\\SYSTEM", true);
-        let computer = make(
-            self,
+        self.seed_key("MACHINE", true);
+        self.seed_key("USER", true);
+        self.seed_key("USER\\jeb", true);
+        self.seed_key("MACHINE\\SYSTEM", true);
+        let computer = self.seed_key(
             "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\ComputerName\\ComputerName",
             false,
         );
@@ -76,18 +57,38 @@ impl Registry {
         put_units(&mut data, &ascii_units::<5>("QEMU"));
         self.set_bytes(computer, &name, REG_SZ, &data, 0)
             .expect("the registry holds the seed");
-        let priority = make(self, PRIORITY_CONTROL, false);
+        let priority = self.seed_key(PRIORITY_CONTROL, false);
         let name = ascii_units::<23>(PRIORITY_SEPARATION);
         let data = crate::process::foreground::DEFAULT_PRIORITY_SEPARATION.to_le_bytes();
         self.set_bytes(priority, &name, REG_DWORD, &data, 0)
             .expect("the registry holds the seed");
-        make(self, DESKTOP, false);
+        self.seed_key(DESKTOP, false);
         self.set_decimal(
             DESKTOP,
             WAIT_TO_KILL_APP_TIMEOUT,
             crate::session::WAIT_TO_KILL_APP_TIMEOUT_MS,
         )
         .expect("the registry holds the seed");
+        self.seed_session_manager();
+    }
+
+    /// The key `path` names below the root (ASCII), each of its keys made in turn when missing,
+    /// `permanent` when asked (a hive's root, which no delete takes): part of the seed.
+    pub(super) fn seed_key(&mut self, path: &str, permanent: bool) -> Key {
+        let mut key = self.root();
+        for name in path.split('\\') {
+            let name = ascii_units::<32>(name);
+            let length = name
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(name.len());
+            key = self
+                .create(key, &name[..length], &[], false, 0)
+                .expect("the registry holds the seed")
+                .0;
+        }
+        self.node_mut(key.index).permanent = permanent;
+        key
     }
 
     /// Set the value `name` of the existing key `path` names below the root (both ASCII) to

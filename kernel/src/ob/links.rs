@@ -15,7 +15,8 @@
 //! The kernel makes, with the namespace ([`STEPS`]), what Windows 2000's ObInitSystem and I/O
 //! manager make: `\??` and the `\DosDevices` link to it, `\Device` with its devices, `\Driver`
 //! and `\FileSystem` (IopCreateRootDirectories'), `\??\C:` and the `\SystemRoot` link; `\??\NUL`,
-//! which smss makes from the `DOS Devices` key on Windows 2000, until F2K's smss does; and
+//! which smss makes from the `DOS Devices` key on Windows 2000 (F2K's smss replaces this one with
+//! its own: a boot without smss keeps the kernel's); and
 //! `\BaseNamedObjects` with its `Global` and `Local` links to itself (basesrv's work in csrss on
 //! Windows 2000, the kernel's here until csrss takes it).
 

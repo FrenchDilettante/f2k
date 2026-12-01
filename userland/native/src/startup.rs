@@ -3,7 +3,8 @@
 //! and environment. ntdll's LdrInitializeThunk has normalized the block before the entry point
 //! runs (its strings' buffers are addresses), and nothing changes the image path or the command
 //! line after the process's creation; the environment changes only through the program's own
-//! calls, which this runtime does not make.
+//! calls, [`Startup::set_variable`], which takes the startup mutably: no slice read of the block
+//! (which a set may move) outlives it.
 
 use crate::sys::{self, Status};
 
@@ -82,16 +83,28 @@ impl Startup {
     pub fn variable(&self, name: &str) -> Option<&[u16]> {
         crate::text::variable(self.environment(), name)
     }
+
+    /// The environment variable `name` set to `value` (RtlSetEnvironmentVariable on the process's
+    /// own block).
+    pub fn set_variable(&mut self, name: &[u16], value: &[u16]) -> Result<(), Status> {
+        crate::system::set_variable(name, value)
+    }
+
+    /// `source`'s `%NAME%` references expanded through the process's environment
+    /// (RtlExpandEnvironmentStrings_U) into `out`: the expansion's units.
+    pub fn expand<'o>(&self, source: &[u16], out: &'o mut [u16]) -> Result<&'o [u16], Status> {
+        crate::system::expand(source, out)
+    }
 }
 
 /// The program's start, from its entry point ([`crate::entry!`]): `main` runs with the
-/// [`Startup`], then the process ends with the status it returns.
+/// [`Startup`], its own, then the process ends with the status it returns.
 ///
 /// # Safety
 ///
 /// `peb` is the process's PEB, as the entry point is given it.
 #[doc(hidden)]
-pub unsafe fn start(peb: u32, main: fn(&Startup) -> Status) -> ! {
-    let startup = Startup { peb };
-    sys::terminate_process(main(&startup))
+pub unsafe fn start(peb: u32, main: fn(&mut Startup) -> Status) -> ! {
+    let mut startup = Startup { peb };
+    sys::terminate_process(main(&mut startup))
 }

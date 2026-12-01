@@ -14,8 +14,15 @@ pub const MAX_VALUE_NAME: usize = 16383;
 /// REG_SZ: a value's type, a NUL-terminated string.
 pub const REG_SZ: u32 = 1;
 
+/// REG_EXPAND_SZ: a value's type, a NUL-terminated string holding `%NAME%` references, which its
+/// reader expands through an environment.
+pub const REG_EXPAND_SZ: u32 = 2;
+
 /// REG_DWORD: a value's type, a 32-bit number, little-endian.
 pub const REG_DWORD: u32 = 4;
+
+/// REG_MULTI_SZ: a value's type, NUL-terminated strings one after another, an empty one last.
+pub const REG_MULTI_SZ: u32 = 7;
 
 /// What a value's information classes report about it; the name as [`KeyInfo`](super::KeyInfo)'s.
 pub struct ValueInfo<'a> {

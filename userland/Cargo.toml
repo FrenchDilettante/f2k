@@ -6,9 +6,10 @@ members = [
     # The screen tests' programs, each beside its test and its screenshots (tests/screens/).
     "../tests/screens/*",
     # The core tests' native programs (tests/core/nativehello and tests/core/nativeparent:
-    # test_native.py).
+    # test_native.py; tests/core/smcheck: test_smssboot.py).
     "../tests/core/nativehello",
     "../tests/core/nativeparent",
+    "../tests/core/smcheck",
 ]
 resolver = "2"
 

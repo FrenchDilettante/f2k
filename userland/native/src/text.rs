@@ -51,6 +51,13 @@ impl<const N: usize> WideBuf<N> {
         Ok(string)
     }
 
+    /// The string of `units`, or [`Full`].
+    pub fn from_units(units: &[u16]) -> Result<Self, Full> {
+        let mut string = Self::new();
+        string.push_units(units)?;
+        Ok(string)
+    }
+
     /// `text` appended, or [`Full`] (the string unchanged).
     pub fn push_str(&mut self, text: &str) -> Result<(), Full> {
         if self.len + text.encode_utf16().count() > N {
@@ -78,6 +85,25 @@ impl<const N: usize> WideBuf<N> {
     pub fn units(&self) -> &[u16] {
         &self.units[..self.len]
     }
+}
+
+/// What `core::fmt` writes, appended; a text past the room is refused whole ([`Full`] as
+/// `fmt::Error`), the string as it was.
+impl<const N: usize> fmt::Write for WideBuf<N> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.push_str(text).map_err(|Full| fmt::Error)
+    }
+}
+
+/// The UTF-16LE `bytes` (a registry value's data, a listing's string) as units in `out`: the
+/// units, or [`Full`] when `out` has too little room. An odd last byte is dropped.
+pub fn units_of<'o>(bytes: &[u8], out: &'o mut [u16]) -> Result<&'o [u16], Full> {
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let out = out.get_mut(..pairs.len()).ok_or(Full)?;
+    for (unit, pair) in out.iter_mut().zip(pairs) {
+        *unit = u16::from_le_bytes(*pair);
+    }
+    Ok(out)
 }
 
 /// One debugger line of at most `N - 1` bytes, NUL-terminated: what `core::fmt` writes, cut at the
@@ -170,6 +196,19 @@ mod tests {
         assert_eq!(string.push_units(&units("b")), Err(Full));
         assert_eq!(string.units(), units("\\??\\C:\\a").as_slice());
         assert_eq!(std::format!("{}", Wide(string.units())), "\\??\\C:\\a");
+    }
+
+    /// `core::fmt` writes into a wide string up to its room; bytes become units, pair by pair.
+    #[test]
+    fn wide_strings_take_formatting_and_bytes() {
+        let mut string = WideBuf::<6>::new();
+        write!(string, "{:04x}", 0x803).unwrap();
+        assert!(write!(string, "abc").is_err());
+        assert_eq!(string.units(), units("0803").as_slice());
+        assert_eq!(WideBuf::<2>::from_units(&units("abc")).err(), Some(Full));
+        let mut out = [0u16; 3];
+        assert_eq!(units_of(b"C\0:\0x", &mut out), Ok(&units("C:")[..]));
+        assert_eq!(units_of(b"a\0b\0c\0d\0", &mut out), Err(Full));
     }
 
     /// Units show as their text, an unpaired surrogate as the replacement character.

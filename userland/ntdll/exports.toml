@@ -2074,7 +2074,12 @@ ordinal = 141
 
 [[export]]
 name = "NtInitializeRegistry"
+group = "nt"
+args = ["u32 BootCondition"]
+impl = { syscall = "crate::nt::key::initialize_registry" }
 ordinal = 142
+zw_ordinal = 787
+note = "a USHORT boot condition: the hives' load (0, 1) and the boot's acceptance (2 to 1001) each once per boot, a second call STATUS_ACCESS_DENIED; nothing to load or save yet (the registry lives in memory)"
 
 [[export]]
 name = "NtInitiatePowerAction"
@@ -4223,10 +4228,6 @@ ordinal = 785
 [[export]]
 name = "ZwImpersonateThread"
 ordinal = 786
-
-[[export]]
-name = "ZwInitializeRegistry"
-ordinal = 787
 
 [[export]]
 name = "ZwInitiatePowerAction"

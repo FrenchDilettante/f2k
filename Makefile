@@ -151,9 +151,10 @@ CMD_EXE = $(BUILD_DIR)/userland/i686-f2k-pe/release/$(CMD_PROGRAM).exe
 # listboxshow.exe: test_listboxes.py; comboboxshow.exe: test_comboboxes.py; clipshow.exe:
 # test_childpaint.py; mapshare.exe: test_mapshare.py; flushkept.exe: core/test_flush_kept.py;
 # nativehello.exe and nativeparent.exe, native programs in tests/core/nativehello and
-# tests/core/nativeparent: core/test_native.py; cursorshow.exe: test_cursorshow.py; moveshow.exe:
+# tests/core/nativeparent: core/test_native.py; smcheck.exe, a native program in tests/core/smcheck:
+# core/test_smssboot.py; cursorshow.exe: test_cursorshow.py; moveshow.exe:
 # test_moveshow.py).
-TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent cursorshow moveshow
+TEST_PROGRAMS = keyshow fontshow dlgshow menushow scrollshow nestshow shapeshow mapshow textshow listboxshow comboboxshow clipshow mapshare flushkept nativehello nativeparent smcheck cursorshow moveshow
 TEST_EXES = $(foreach program,$(TEST_PROGRAMS),$(BUILD_DIR)/userland/i686-f2k-pe/release/$(program).exe)
 CMD_DISK_IMG ?= $(OUT_DIR)/f2k-cmd-disk.img
 # The system's fonts (fonts/README.md), which the cmd disk carries in \WINNT\Fonts.

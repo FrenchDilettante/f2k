@@ -15,10 +15,14 @@
 //!   themselves, a process made with RtlCreateUserProcess and its first thread resumed, a thread of
 //!   its own with RtlCreateUserThread, waits, delays, exit statuses, and the process's and a
 //!   thread's end;
+//! - the calls smss's configuration makes: object directories and symbolic links (src/object.rs),
+//!   registry keys and values and NtInitializeRegistry (src/registry.rs, its answers' parsing
+//!   host-tested), files renamed and deleted (src/file.rs), a privilege, the processors'
+//!   information and the process's own environment (src/system.rs);
 //! - UTF-16 text without an allocator (src/text.rs: a string of fixed room, units shown as text, a
 //!   debugger line, an environment block's variables), host-tested.
 //!
-//! `unsafe` lives in src/sys.rs (ntdll's imports) and src/startup.rs (the PEB's reads); the
+//! `unsafe` lives in the calls' modules (ntdll's imports) and src/startup.rs (the PEB's reads); the
 //! programs are safe Rust.
 
 #![cfg_attr(not(test), no_std)]
@@ -27,9 +31,16 @@
 extern crate compiler_helpers as _;
 
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub mod file;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub mod object;
+pub mod registry;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod startup;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod sys;
+#[cfg(all(target_arch = "x86", target_os = "windows"))]
+pub mod system;
 mod text;
 
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
@@ -50,18 +61,20 @@ pub use sys::{
     Status,
     Thread,
     Wait,
+    OBJ_CASE_INSENSITIVE,
     STATUS_NAME_TOO_LONG,
     STATUS_PENDING,
     STATUS_SUCCESS,
     STATUS_TIMEOUT,
 };
-pub use text::{variable, Full, Line, Wide, WideBuf};
+pub use text::{units_of, variable, Full, Line, Wide, WideBuf};
 
 /// The status a panic ends the process with: STATUS_UNSUCCESSFUL.
 pub const PANIC_STATUS: u32 = 0xC000_0001;
 
 /// The program's entry point: `entry!(main)` in its binary's root defines NtProcessStartup, the
-/// function build-support/native.rs's /ENTRY names, which runs `main` (`fn(&Startup) -> Status`)
+/// function build-support/native.rs's /ENTRY names, which runs `main` (`fn(&mut Startup) ->
+/// Status`)
 /// and ends the process with the status it returns.
 #[macro_export]
 macro_rules! entry {

@@ -35,7 +35,7 @@ const SUBSYSTEM_NATIVE: u32 = 1;
 /// The parameter the thread saw (zero until it runs).
 static SEEN: AtomicU32 = AtomicU32::new(0);
 
-fn main(startup: &Startup) -> Status {
+fn main(startup: &mut Startup) -> Status {
     if is_child(startup.command_line()) {
         child(startup)
     } else {

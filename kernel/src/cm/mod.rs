@@ -55,19 +55,25 @@
 //! 2000's default, digits as Windows keeps it; see `crate::session` and its kernel option
 //! `session-wait`, with which a test boot seeds another wait). At every boot the kernel adds the
 //! system values Windows 2000's CmpSetSystemValues writes under `Control`, `SystemStartOptions`
-//! and `SystemBootDevice` (see `crate::process::smss`). A hive's root (`\Registry`, its two
+//! and `SystemBootDevice` (see `crate::process::smss`). The Session Manager's key,
+//! `\Registry\Machine\SYSTEM\CurrentControlSet\Control\Session Manager`, holds smss's
+//! configuration with Windows 2000's defaults (`session`); NtInitializeRegistry's once rules are
+//! `initialize`'s. A hive's root (`\Registry`, its two
 //! roots, `SYSTEM`, the user's hive) cannot be deleted.
 
+mod initialize;
 mod kernel;
 mod keys;
 mod records;
 mod registry;
 mod seed;
+mod session;
 mod storage;
 #[cfg(test)]
 mod testkit;
 mod values;
 
+pub use initialize::{initialize_registry, REG_INIT_BOOT_SM};
 #[cfg(target_arch = "x86")]
 pub use kernel::{
     held_frames,

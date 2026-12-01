@@ -88,6 +88,9 @@ fn with_suite<R>(step: impl FnOnce(&mut Suite) -> R) -> R {
 pub fn run() -> ! {
     super::smss::write_system_values();
     let smss = super::smss::selected();
+    if !smss {
+        super::smss::initialize_registry_without_smss();
+    }
     let legs = if smss { 0 } else { programs().count() as u32 };
     // The deferred audits' room, one of the boot's permanent allocations.
     let ledger = exit::ledger(legs);

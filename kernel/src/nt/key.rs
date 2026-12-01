@@ -1,7 +1,8 @@
 //! The key services: NtCreateKey and NtOpenKey, NtDeleteKey and NtFlushKey, NtQueryKey and
 //! NtEnumerateKey, NtQueryValueKey, NtEnumerateValueKey, NtSetValueKey and NtDeleteValueKey, over
-//! the configuration manager's registry (`cm`). advapi32's Reg* calls are Win32 code over these,
-//! as on Windows 2000.
+//! the configuration manager's registry (`cm`), and NtInitializeRegistry, smss's word that the boot
+//! has gone far enough for the rest of the registry (`cm`'s once rules). advapi32's Reg* calls are
+//! Win32 code over these, as on Windows 2000.
 //!
 //! A key is named by an absolute path under `\Registry`, or by a path relative to a key handle
 //! (the OBJECT_ATTRIBUTES' RootDirectory); either way case-insensitively, one trailing separator
@@ -730,6 +731,13 @@ mod services {
         storing(|registry| registry.delete_value(key, units(&name), now))?;
         Ok(STATUS_SUCCESS)
     }
+
+    /// NtInitializeRegistry(BootCondition): `cm::initialize_registry`'s rules. The condition is a
+    /// USHORT, its argument slot's low word (the high word is whatever the caller's push left).
+    pub fn initialize_registry(_: &mut NtCall, condition: u32) -> NtResult {
+        cm::initialize_registry(condition as u16)?;
+        Ok(STATUS_SUCCESS)
+    }
 }
 
 /// The host builds' key services (see `nt::unserved`): they run on the target's handles and
@@ -749,6 +757,7 @@ mod services {
         enumerate_value_key(Handle, u32, u32, UserAddr, u32, UserPtr<u32>);
         set_value_key(Handle, UserAddr, u32, u32, UserAddr, u32);
         delete_value_key(Handle, UserAddr);
+        initialize_registry(u32);
     }
 }
 

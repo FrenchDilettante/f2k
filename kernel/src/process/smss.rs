@@ -24,6 +24,10 @@
 //!   end is book question B2, and until it is answered F2K stops the same way, saying so on the
 //!   stop screen's last line ([`ended_stop`]). The check runs at smss's reap.
 //!
+//! A boot without smss has the kernel make smss's NtInitializeRegistry call itself before its first
+//! program ([`initialize_registry_without_smss`]), so a program finds it made (a second call
+//! STATUS_ACCESS_DENIED), as every Windows 2000 program does.
+//!
 //! Windows 2000's 0x70 SESSION4 (the first thread not resumed) has no counterpart: the kernel's
 //! start readies the main thread, which cannot fail.
 
@@ -84,6 +88,18 @@ pub fn write_system_values() {
     let options = crate::boot::cmdline::kernel_command_line();
     crate::cm::storing(|registry| registry.set_system_values(options, BOOT_DEVICE))
         .expect("the registry holds the system values");
+}
+
+/// smss's NtInitializeRegistry(REG_INIT_BOOT_SM), made by the kernel for a boot that starts its
+/// programs itself (see the module notes).
+///
+/// # Panics
+///
+/// The call was made already: the boot makes it once, before any program.
+#[cfg(target_arch = "x86")]
+pub fn initialize_registry_without_smss() {
+    crate::cm::initialize_registry(crate::cm::REG_INIT_BOOT_SM)
+        .expect("the registry's initialization, once, before the first program");
 }
 
 /// Start smss: load its image, give it its environment, its parent and its base priority, and

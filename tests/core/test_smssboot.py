@@ -1,17 +1,30 @@
 """smssboot - the kernel's hand-off to the session manager (kernel/src/process/smss.rs): with the
 kernel option `smss`, the boot starts \\WINNT\\system32\\smss.exe (userland/smss) as its one user
 process instead of the command line's programs, as Windows 2000's phase 1 starts
-\\SystemRoot\\System32\\smss.exe. smss.md slice K1: smss is a skeleton that reports its command line
-on the debugger's channel (DbgPrint, the debug port's `F2K: debug:` lines) and waits for ever.
+\\SystemRoot\\System32\\smss.exe. smss reports on the debugger's channel (DbgPrint, the debug port's
+`F2K: debug:` lines) its command line, then each step of its configuration from the registry's
+Session Manager key (smss.md slice SM1), and waits for ever.
 
-- The hand-off: smss's report shows Windows 2000's command line, the boot stays up (no STOP line
-  and no process end for a while after the report), and no leg starts.
+- The hand-off: smss's reports show Windows 2000's command line, then its configuration's work in
+  order: the object directories (\\Windows, \\RPC Control), the DOS Devices links in \\?? (NUL
+  replacing the kernel's own), BootExecute's autochk.exe passed over (the disk has none), no
+  pending renames, NtInitializeRegistry's success, and the system environment from the
+  Environment key, %SystemRoot% expanded. The boot stays up (no STOP line and no process end for
+  a while after the last report), and no leg starts.
+- The namespace smss left: F2K's own smcheck.exe (tests/core/smcheck) as system32's autochk.exe,
+  which BootExecute's `autocheck autochk *` starts with the command line `autochk *` after the
+  links are made: \\'s directories and links, \\??'s link targets, and NtOpenFile through \\??\\NUL
+  (the null device) and \\??\\AUX (a link to nothing: \\DosDevices\\COM1).
+- NtInitializeRegistry's once rule: in a boot without smss the kernel makes smss's call itself,
+  so smcheck's `initreg` (the kernel starting it) is denied the second, and a condition past the
+  last is an invalid parameter.
 - smss.exe missing: 0x6F SESSION3_INITIALIZATION_FAILED, with the file's status.
 - smss ending: 0x71 SESSION5_INITIALIZATION_FAILED, with its exit status. F2K's own native test
   program nativehello.exe (tests/core/nativehello: it ends with 0x2A) stands in for smss.exe.
 
-Each boot runs a copy of the disk with \\WINNT\\system32\\smss.exe as the case needs it (the disk's
-own is replaced or removed). sminfo (tests/ntdll/sminfo, test_sminfo.py) is the capturable side.
+Each smss boot runs a copy of the disk with \\WINNT\\system32\\smss.exe as the case needs it (the
+disk's own is replaced or removed), and autochk.exe when the case has one. sminfo
+(tests/ntdll/sminfo, test_sminfo.py) is the capturable side.
 
     uv run pytest tests/core/test_smssboot.py
 """
@@ -28,10 +41,69 @@ import f2kboot
 
 SMSS = f2kboot.BUILT_PROGRAMS / "smss.exe"
 NATIVEHELLO = f2kboot.BUILT_PROGRAMS / "nativehello.exe"
+SMCHECK = f2kboot.BUILT_PROGRAMS / "smcheck.exe"
 SMSS_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}smss.exe"
+AUTOCHK_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}autochk.exe"
 OPTION = "smss"
-# smss's report: its command line, Windows 2000's.
-REPORT = r"smss: command line: \SystemRoot\System32\smss.exe"
+# smss's reports, in order: its command line (Windows 2000's), then its configuration's steps.
+# Each is a whole line; the processors' variables (PROCESSOR_*, which the kernel's processor
+# information gives) match a pattern.
+REPORTS = [
+    re.escape(r"smss: command line: \SystemRoot\System32\smss.exe"),
+    re.escape(r"smss: object directory \Windows: created"),
+    re.escape(r"smss: object directory \RPC Control: created"),
+    re.escape(r"smss: DOS device AUX => \DosDevices\COM1"),
+    re.escape(r"smss: DOS device MAILSLOT => \Device\MailSlot"),
+    re.escape(r"smss: DOS device NUL => \Device\Null (replaced)"),
+    re.escape(r"smss: DOS device PIPE => \Device\NamedPipe"),
+    re.escape(r"smss: DOS device PRN => \DosDevices\LPT1"),
+    re.escape(r"smss: DOS device UNC => \Device\Mup"),
+    re.escape(r"smss: BootExecute autocheck autochk *: \??\C:\WINNT\system32\autochk.exe not found, "
+              "passed over"),
+    re.escape("smss: PendingFileRenameOperations: none"),
+    re.escape("smss: NtInitializeRegistry: 0x00000000"),
+    re.escape(r"smss: environment ComSpec=C:\WINNT\system32\cmd.exe"),
+    re.escape(r"smss: environment Os2LibPath=C:\WINNT\system32\os2\dll;"),
+    re.escape(r"smss: environment Path=C:\WINNT\system32;C:\WINNT;C:\WINNT\System32\Wbem"),
+    re.escape(r"smss: environment windir=C:\WINNT"),
+    re.escape("smss: environment OS=Windows_NT"),
+    re.escape("smss: environment PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH"),
+    re.escape(r"smss: environment TEMP=C:\WINNT\TEMP"),
+    re.escape(r"smss: environment TMP=C:\WINNT\TEMP"),
+    re.escape("smss: environment PROCESSOR_ARCHITECTURE=x86"),
+    r"smss: environment PROCESSOR_IDENTIFIER=x86 Family \d+ Model \d+ Stepping \d+",
+    r"smss: environment PROCESSOR_LEVEL=\d+",
+    r"smss: environment PROCESSOR_REVISION=[0-9a-f]{4}",
+    re.escape("smss: environment NUMBER_OF_PROCESSORS=1"),
+]
+# smss's report of BootExecute with smcheck as autochk.exe: it ran and ended with 0.
+CHECKED = r"smss: BootExecute autocheck autochk *: ended with 0x00000000"
+# smcheck's reports as BootExecute's program, in order (tests/core/smcheck).
+CHECK_REPORTS = [
+    "smcheck: command line: autochk *",
+    r"smcheck: \??: Directory",
+    r"smcheck: \DosDevices: SymbolicLink",
+    r"smcheck: \RPC Control: Directory",
+    r"smcheck: \Windows: Directory",
+    r"smcheck: \SystemRoot: SymbolicLink",
+    r"smcheck: \??\AUX -> \DosDevices\COM1",
+    r"smcheck: \??\C: -> \Device\HarddiskVolume1",
+    r"smcheck: \??\MAILSLOT -> \Device\MailSlot",
+    r"smcheck: \??\NUL -> \Device\Null",
+    r"smcheck: \??\PIPE -> \Device\NamedPipe",
+    r"smcheck: \??\PRN -> \DosDevices\LPT1",
+    r"smcheck: \??\UNC -> \Device\Mup",
+    r"smcheck: open \??\NUL: 0x00000000",
+    # \DosDevices\COM1 names nothing: STATUS_OBJECT_NAME_NOT_FOUND.
+    r"smcheck: open \??\AUX: 0xc0000034",
+]
+# smcheck's `initreg` reports in a boot without smss: STATUS_ACCESS_DENIED for the second call
+# (sminfo's prediction), STATUS_INVALID_PARAMETER past the last condition.
+INITREG_COMMAND_LINE = r"WINNT\system32\smcheck.exe initreg"
+INITREG_REPORTS = [
+    "smcheck: NtInitializeRegistry(REG_INIT_BOOT_SM) a second time: 0xc0000022",
+    "smcheck: NtInitializeRegistry(1002): 0xc000000d",
+]
 # How long the boot must stay up after smss's report, on the wall clock.
 STAYS_UP = 1.0
 TIMEOUT = 20.0
@@ -39,25 +111,29 @@ STOP = re.compile(r"^STOP: (0x[0-9A-F]{8}) \((0x[0-9A-F]{8}), (?:0x[0-9A-F]{8}, 
 FORBIDS = ["KERNEL PANIC", "CPU EXCEPTION", "STOP: ", "F2K: process 1 of", "exited"]
 
 
-def disk_with_smss(build: f2kboot.Build, image: Path | None, path: Path) -> Path:
+def disk_with_smss(build: f2kboot.Build, image: Path | None, path: Path,
+                   autochk: Path | None = None) -> Path:
     """A copy of `build`'s disk at `path` whose \\WINNT\\system32\\smss.exe is `image` (none: no
-    smss.exe at all)."""
+    smss.exe at all), with `autochk` as \\WINNT\\system32\\autochk.exe when given."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(build.disk.read_bytes())
     volume = f"{path}{f2kboot.PARTITION}"
     # The disk's own copy goes first (`make disk SMSS=0` has none: nothing to delete then).
     subprocess.run(["mdel", "-i", volume, SMSS_ON_DISK], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if image is not None:
-        subprocess.run(["mcopy", "-i", volume, str(image), SMSS_ON_DISK],
-                       check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    for source, target in [(image, SMSS_ON_DISK), (autochk, AUTOCHK_ON_DISK)]:
+        if source is not None:
+            subprocess.run(["mcopy", "-i", volume, str(source), target],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return path
 
 
-def boot_smss(builder, log_path: Path, boot_timeout, image: Path | None, done) -> tuple[str, str]:
-    """The `smss` boot of the kernel on a copy of the disk with `image` as smss.exe (see
-    `disk_with_smss`), until `done(log)`."""
+def boot_smss(builder, log_path: Path, boot_timeout, image: Path | None, done,
+              autochk: Path | None = None) -> tuple[str, str]:
+    """The `smss` boot of the kernel on a copy of the disk with `image` as smss.exe and `autochk`
+    as autochk.exe (see `disk_with_smss`), until `done(log)`."""
     build = builder([])
-    variant = disk_with_smss(build, image, f2kboot.WORK / "variants" / f"{log_path.stem}.img")
+    variant = disk_with_smss(build, image, f2kboot.WORK / "variants" / f"{log_path.stem}.img",
+                             autochk)
     try:
         return f2kboot.boot(
             f2kboot.Build(build.kernel, variant), image="kernel", memory=f2kboot.RAM_MEMORY,
@@ -68,9 +144,16 @@ def boot_smss(builder, log_path: Path, boot_timeout, image: Path | None, done) -
         variant.unlink(missing_ok=True)
 
 
-def reports(log: str) -> list[str]:
-    """smss's lines on the debugger's channel."""
-    return [line.split("debug: ", 1)[1] for line in f2kboot.lines_of(log) if "debug: smss:" in line]
+def reports(log: str, program: str = "smss") -> list[str]:
+    """`program`'s lines on the debugger's channel."""
+    return [line.split("debug: ", 1)[1] for line in f2kboot.lines_of(log)
+            if f"debug: {program}:" in line]
+
+
+def reported(lines: list[str], patterns: list[str]) -> bool:
+    """Whether `lines` are `patterns`' lines, one each, in order."""
+    return len(lines) == len(patterns) and all(
+        re.fullmatch(pattern, line) for pattern, line in zip(patterns, lines))
 
 
 def stop_of(log: str) -> re.Match[str] | None:
@@ -79,14 +162,15 @@ def stop_of(log: str) -> re.Match[str] | None:
 
 @pytest.mark.kernel
 def test_the_kernel_hands_off_to_smss(builder, log_path, boot_timeout):
-    """smss's report with Windows 2000's command line, then the boot stays up: no stop, no end."""
+    """smss's reports: Windows 2000's command line, then its configuration's steps; then the boot
+    stays up: no stop, no end."""
     assert SMSS.exists(), f"{SMSS} is missing: `make userland` builds and copies it"
     seen: list[float] = []
 
     def stayed_up(log: str) -> bool:
         if stop_of(log) is not None:
             return True
-        if not reports(log):
+        if len(reports(log)) < len(REPORTS):
             return False
         if not seen:
             seen.append(time.monotonic())
@@ -94,10 +178,42 @@ def test_the_kernel_hands_off_to_smss(builder, log_path, boot_timeout):
 
     log, stopped = boot_smss(builder, log_path, boot_timeout, SMSS, stayed_up)
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
-    assert reports(log) == [REPORT], f"smss's reports: {reports(log)} {context}"
+    assert reported(reports(log), REPORTS), f"smss's reports: {reports(log)} {context}"
     status, detail = f2kboot.Expectation(expects=[*f2kboot.BOOT_CHECKS], forbids=FORBIDS).check(log)
     assert status == "pass", f"smss's boot: {detail} {context}"
     assert stopped == "done", context
+
+
+@pytest.mark.kernel
+def test_smss_leaves_its_directories_and_links(builder, log_path, boot_timeout):
+    """smcheck, run as BootExecute's autochk.exe: \\'s directories, \\??'s links and the files
+    they reach, as smss left them; then smss goes on."""
+    for program in (SMSS, SMCHECK):
+        assert program.exists(), f"{program} is missing: `make userland` builds and copies it"
+    log, stopped = boot_smss(builder, log_path, boot_timeout, SMSS,
+                             lambda log: stop_of(log) is not None or "smss: NtInitializeRegistry" in log,
+                             autochk=SMCHECK)
+    context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+    assert stop_of(log) is None, context
+    assert reports(log, "smcheck") == CHECK_REPORTS, f"smcheck's reports: {reports(log, 'smcheck')} {context}"
+    assert CHECKED in reports(log), f"smss's reports: {reports(log)} {context}"
+
+
+@pytest.mark.kernel
+def test_the_registry_initializes_once(builder, log_path, boot_timeout):
+    """A boot without smss: the kernel made smss's NtInitializeRegistry, so smcheck's is denied."""
+    assert SMCHECK.exists(), f"{SMCHECK} is missing: `make userland` builds and copies it"
+    log, stopped = f2kboot.boot_with_programs(
+        builder([]), [SMCHECK], log_path,
+        cmdline=INITREG_COMMAND_LINE,
+        kernel_options=f2kboot.REDIRECTED_OPTION,
+        timeout=boot_timeout(TIMEOUT),
+        done=f2kboot.teardown_audited,
+    )
+    context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+    lines = [line for line in reports(log, "smcheck") if "NtInitializeRegistry" in line]
+    assert lines == INITREG_REPORTS, f"smcheck's reports: {reports(log, 'smcheck')} {context}"
+    assert f2kboot.teardown_audited(log), f"no teardown audit {context}"
 
 
 # The cases that stop: smss.exe as each has it, and the STOP line's code, first parameter and name.
