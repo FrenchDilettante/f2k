@@ -18,8 +18,8 @@
 //!   is then painted: DSS_DISABLED embossed, in COLOR_3DHILIGHT a pixel down and to the right and
 //!   in COLOR_3DSHADOW over it; otherwise in the caller's brush, or COLOR_WINDOWFRAME's for none.
 //! - DSS_RIGHT changes nothing (the capture's "ab" in a box 100 wide stays on the left).
-//! - An icon draws nothing yet: icons hold no image until U11's DrawIconEx (logged); DrawState
-//!   still answers TRUE, as for a drawn one.
+//! - An icon draws as DrawIconEx draws it (DI_NORMAL) at the size: into the mask for a state but
+//!   DSS_NORMAL, where every pixel not white turns black.
 //! - A type that is none (the capture's 7) is FALSE, the last error untouched.
 
 use rtl::dib::SRCCOPY;
@@ -64,9 +64,6 @@ pub enum Image<'a> {
     Icon(usize),
     Bitmap(usize),
 }
-
-/// The icons logged once a process.
-static ICON_LOGGED: rtl::stub::Logged<1> = rtl::stub::Logged::new();
 
 impl Image<'_> {
     /// DrawText's format for a text image in `flags`' state.
@@ -123,18 +120,8 @@ impl Image<'_> {
                 true
             }
             Image::Icon(icon) => {
-                let args = [dc as u64, 0, 0, icon as u64];
-                // SAFETY: DrawState's first arguments, as numbers: nothing the log reads.
-                unsafe {
-                    crate::stub::unhandled_once(
-                        &ICON_LOGGED,
-                        0,
-                        &crate::spec::DrawStateW,
-                        "DST_ICON draws nothing yet: icons hold no image (U11's DrawIconEx)",
-                        &args,
-                    )
-                };
-                true
+                let normal = crate::icon::draw::DI_NORMAL;
+                crate::icon::draw::draw_icon_in(dc, (x, y), icon, size, 0, normal)
             }
             Image::Bitmap(bitmap) => {
                 let Some(source) = imports::create_compatible_dc(dc) else {

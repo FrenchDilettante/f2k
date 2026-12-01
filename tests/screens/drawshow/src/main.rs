@@ -18,6 +18,8 @@
 //!   (140, 204)-(160, 224); DrawTextW's "A long line cut short by an ellipsis" with DT_END_ELLIPSIS
 //!   in (170, 204)-(292, 222).
 //!
+//! `drawshow icons` shows the icons' sheet instead ([`icons`]), in a window titled "Icons".
+//!
 //! It prints `drawshow: ready` once the window shows and its queue is idle; Alt+F4 closes the
 //! window (the default procedure's SC_CLOSE), which ends it with 0.
 
@@ -28,6 +30,8 @@ use common::{TopLevel, Wide};
 use exe::winuser::{COLOR_WINDOW, WM_PAINT, WS_CAPTION, WS_SYSMENU, WS_VISIBLE};
 
 exe::entry!(main);
+
+mod icons;
 
 /// The calls drawshow makes, as user32 and gdi32 export them: the shared ones, and its own.
 mod ffi {
@@ -79,6 +83,29 @@ mod ffi {
             rect: &mut Rect,
             format: u32,
         ) -> i32;
+        pub fn CreateIcon(
+            instance: usize,
+            width: i32,
+            height: i32,
+            planes: u32,
+            bits_per_pixel: u32,
+            and: *const u8,
+            xor: *const u8,
+        ) -> usize;
+        pub safe fn DrawIconEx(
+            dc: usize,
+            x: i32,
+            y: i32,
+            icon: usize,
+            cx: i32,
+            cy: i32,
+            step: u32,
+            brush: usize,
+            flags: u32,
+        ) -> i32;
+        pub safe fn DrawIcon(dc: usize, x: i32, y: i32, icon: usize) -> i32;
+        /// LoadIconW with no module: `name` is an IDI_ id, never read as memory.
+        pub safe fn LoadIconW(instance: usize, name: usize) -> usize;
     }
 
     #[link(name = "gdi32", kind = "raw-dylib", import_name_type = "undecorated")]
@@ -237,19 +264,41 @@ fn draw(window: usize, dc: usize) {
     ffi::RestoreDC(dc, -1);
 }
 
+/// The program's own icon, for the icons' sheet (0: the helpers' sheet shows).
+static OWN_ICON: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 /// The window's procedure: WM_PAINT draws the sheet; the rest is the shared one's.
 extern "system" fn procedure(window: usize, message: u32, wparam: usize, lparam: isize) -> isize {
     if message != WM_PAINT {
         return common::procedure(window, message, wparam, lparam);
     }
-    common::paint(window, |dc| draw(window, dc));
+    let own = OWN_ICON.load(core::sync::atomic::Ordering::Relaxed);
+    match own {
+        0 => common::paint(window, |dc| draw(window, dc)),
+        own => common::paint(window, |dc| icons::draw(window, dc, own)),
+    }
     0
 }
 
+/// Whether the command line asks for the icons' sheet: its last word is `icons`.
+fn icons_asked() -> bool {
+    let line = exe::command_line();
+    let word: [u16; 5] = [105, 99, 111, 110, 115];
+    let trimmed = line
+        .iter()
+        .rposition(|&unit| unit != u16::from(b' '))
+        .map_or(&line[..0], |end| &line[..=end]);
+    trimmed.ends_with(&word)
+}
+
 fn main() -> u32 {
+    let sheet = icons_asked();
+    if sheet {
+        OWN_ICON.store(icons::own_icon(), core::sync::atomic::Ordering::Relaxed);
+    }
     let made = TopLevel {
         class: "DrawShow",
-        title: "Drawing Helpers",
+        title: if sheet { "Icons" } else { "Drawing Helpers" },
         procedure,
         background: COLOR_WINDOW + 1,
         style: STYLE,
@@ -261,6 +310,9 @@ fn main() -> u32 {
         let _ = exe::stderr().print(format_args!("drawshow: the window cannot be made\r\n"));
         return NO_WINDOW;
     };
+    if sheet {
+        icons::set_small_icon(window.handle);
+    }
     window.to_foreground();
     common::pump_ready(READY);
     0

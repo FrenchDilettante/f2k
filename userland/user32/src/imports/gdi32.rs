@@ -232,3 +232,60 @@ pub fn set_viewport_origin(dc: usize, (x, y): (i32, i32)) -> bool {
     // SAFETY: no previous origin asked for.
     unsafe { raw::SetViewportOrgEx(dc, x, y, core::ptr::null_mut()) != 0 }
 }
+
+/// SetStretchBltMode: `dc`'s stretch mode set, the previous one answered.
+pub fn set_stretch_blt_mode(dc: usize, mode: u32) -> u32 {
+    // SAFETY: no pointers.
+    unsafe { raw::SetStretchBltMode(dc, mode as i32) as u32 }
+}
+
+/// StretchDIBits (DIB_RGB_COLORS): the whole DIB of the BITMAPINFO `info` and rows `bits`, `size`
+/// large, stretched onto `dc`'s rectangle `to` by `rop`; whether it was drawn.
+pub fn stretch_di_bits(
+    dc: usize,
+    to: (i32, i32, i32, i32),
+    size: (i32, i32),
+    bits: &[u8],
+    info: &[u8],
+    rop: u32,
+) -> bool {
+    let (x, y, width, height) = to;
+    // SAFETY: gdi32 reads the header, the table and the rows, ours for the call, which hold the
+    // DIB the header describes (the callers' contract with their own buffers).
+    let drawn = unsafe {
+        raw::StretchDIBits(
+            dc,
+            x,
+            y,
+            width,
+            height,
+            0,
+            0,
+            size.0,
+            size.1,
+            bits.as_ptr(),
+            info.as_ptr(),
+            0,
+            rop,
+        )
+    };
+    drawn != 0
+}
+
+/// GetDIBits (DIB_RGB_COLORS): the first `lines` rows of `bitmap` as the DIB `info` describes
+/// (its color table written), into `bits`; the rows written.
+pub fn get_di_bits(dc: usize, bitmap: usize, lines: u32, bits: &mut [u8], info: &mut [u8]) -> i32 {
+    // SAFETY: gdi32 writes at most the rows the header describes (the caller sized `bits` for
+    // them) and the header's table into `info`, which holds it.
+    unsafe {
+        raw::GetDIBits(
+            dc,
+            bitmap,
+            0,
+            lines,
+            bits.as_mut_ptr(),
+            info.as_mut_ptr(),
+            0,
+        )
+    }
+}

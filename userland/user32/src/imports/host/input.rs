@@ -30,7 +30,7 @@ std::thread_local! {
     /// The cursor records NtUserSetCursorIconData filled in, by handle (index + 1, tagged), and
     /// the images it was given, by handle.
     pub static CURSORS: RefCell<Vec<rtl::icon::CursorData>> = const { RefCell::new(Vec::new()) };
-    pub static CURSOR_BITS: RefCell<Vec<(usize, rtl::icon::CursorBits)>> =
+    pub static CURSOR_IMAGES: RefCell<Vec<(usize, Vec<u8>)>> =
         const { RefCell::new(Vec::new()) };
 }
 
@@ -226,6 +226,9 @@ pub(super) fn cursor_index(cursor: usize) -> Option<usize> {
 pub unsafe extern "system" fn NtUserGetIconInfo(
     cursor: usize,
     data: *mut rtl::icon::CursorData,
+    image: *mut u8,
+    length: u32,
+    needed: *mut u32,
 ) -> u32 {
     SERVICES.with(|services| services.set(services.get() + 1));
     let Some(index) = cursor_index(cursor) else {
@@ -233,7 +236,29 @@ pub unsafe extern "system" fn NtUserGetIconInfo(
     };
     // SAFETY: the caller's out-pointer.
     CURSORS.with(|cursors| unsafe { data.write(cursors.borrow()[index]) });
+    let bytes = CURSOR_IMAGES.with(|kept| {
+        let kept = kept.borrow();
+        kept.iter()
+            .rev()
+            .find(|(h, _)| *h == cursor)
+            .map(|(_, b)| b.clone())
+    });
+    let bytes = bytes.unwrap_or_default();
+    if !image.is_null() && bytes.len() <= length as usize {
+        // SAFETY: the caller's buffer of `length` bytes.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), image, bytes.len()) };
+    }
+    // SAFETY: the caller's out-pointer.
+    unsafe { needed.write(bytes.len() as u32) };
     STATUS_SUCCESS
+}
+
+pub unsafe extern "system" fn NtUserSetSystemCursor(cursor: usize, _id: u32) -> u32 {
+    SERVICES.with(|services| services.set(services.get() + 1));
+    match cursor_index(cursor) {
+        Some(_) => STATUS_SUCCESS,
+        None => INVALID_CURSOR_HANDLE,
+    }
 }
 
 pub unsafe extern "system" fn NtUserDestroyCursor(cursor: usize) -> u32 {
@@ -247,15 +272,16 @@ pub unsafe extern "system" fn NtUserDestroyCursor(cursor: usize) -> u32 {
 pub unsafe extern "system" fn NtUserSetCursorIconData(
     cursor: usize,
     data: *const rtl::icon::CursorData,
-    bits: *const rtl::icon::CursorBits,
+    image: *const u8,
+    length: u32,
 ) -> u32 {
     SERVICES.with(|services| services.set(services.get() + 1));
     // SAFETY: the caller's structure.
     let data = unsafe { data.read() };
-    if !bits.is_null() {
-        // SAFETY: the caller's structure.
-        let image = unsafe { bits.read() };
-        CURSOR_BITS.with(|kept| kept.borrow_mut().push((cursor, image)));
+    if !image.is_null() {
+        // SAFETY: the caller's bytes.
+        let bytes = unsafe { core::slice::from_raw_parts(image, length as usize) }.to_vec();
+        CURSOR_IMAGES.with(|kept| kept.borrow_mut().push((cursor, bytes)));
     }
     CURSORS.with(|cursors| {
         let mut cursors = cursors.borrow_mut();

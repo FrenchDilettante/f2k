@@ -128,8 +128,8 @@ pub(crate) fn icon_of(window: usize, which: u32) -> u32 {
 /// the one it replaces answered (0 for another `which`). As guimsg `icon` shows Windows 2000's, a
 /// big icon set while the window has no small one leaves ERROR_INVALID_HANDLE as the last error:
 /// Windows 2000 makes the caption's small icon from the big one then, and the copy of the stock
-/// icon the capture sets failed (inferred: WM_GETICON's small icon stays NULL). F2K's icons hold
-/// no image to copy, so it keeps none, and leaves the same error.
+/// icon the capture sets failed (inferred: WM_GETICON's small icon stays NULL). F2K makes none
+/// either, and leaves the same error.
 pub(crate) fn set_icon(window: usize, which: u32, icon: u32) -> u32 {
     let slot = match which {
         ICON_BIG => 1,

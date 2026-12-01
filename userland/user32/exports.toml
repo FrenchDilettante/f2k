@@ -1259,7 +1259,7 @@ args = ["handle hIcon"]
 impl = { native = "CopyIcon" }
 ordinal = 68
 fails = "NULL"
-note = "a new icon of the process's own with the source's size and kind, not shared; no image is copied (icons hold none yet)"
+note = "a new icon of the process's own of the source's image, size and kind, not shared"
 
 [[export]]
 name = "DestroyIcon"
@@ -1286,14 +1286,14 @@ internal = true
 [[export]]
 name = "NtUserSetCursorIconData"
 group = "resources"
-args = ["handle Cursor", "ptr Data", "ptr Bits"]
+args = ["handle Cursor", "ptr Data", "ptr Image", "u32 Length"]
 impl = { syscall = "crate::win32k::icon::set_cursor_icon_data" }
 internal = true
 
 [[export]]
 name = "NtUserGetIconInfo"
 group = "resources"
-args = ["handle Cursor", "ptr Data"]
+args = ["handle Cursor", "ptr Data", "ptr Image", "u32 Length", "ptr<u32> Needed"]
 impl = { syscall = "crate::win32k::icon::get_icon_info" }
 internal = true
 
@@ -1302,6 +1302,13 @@ name = "NtUserDestroyCursor"
 group = "resources"
 args = ["handle Cursor"]
 impl = { syscall = "crate::win32k::icon::destroy_cursor" }
+internal = true
+
+[[export]]
+name = "NtUserSetSystemCursor"
+group = "resources"
+args = ["handle Cursor", "u32 Id"]
+impl = { syscall = "crate::win32k::icon::set_system_cursor" }
 internal = true
 
 # The geometry and visibility services, behind SetWindowPos, MoveWindow, ShowWindow and
@@ -1457,7 +1464,7 @@ args = ["handle hinst", "ptr lpszName", "u32 uType", "i32 cxDesired", "i32 cyDes
 impl = { native = "LoadImageA" }
 ordinal = 421
 fails = "NULL"
-note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK, IMAGE_CURSOR from the module's resources or a stock one; icons and files are stubs"
+note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK, IMAGE_CURSOR and IMAGE_ICON from the module's resources or a stock one; files are stubs"
 
 [[export]]
 name = "LoadImageW"
@@ -1466,7 +1473,7 @@ args = ["handle hinst", "ptr lpszName", "u32 uType", "i32 cxDesired", "i32 cyDes
 impl = { native = "LoadImageW" }
 ordinal = 422
 fails = "NULL"
-note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK, IMAGE_CURSOR from the module's resources or a stock one; icons and files are stubs"
+note = "IMAGE_BITMAP from the module's resources (a device bitmap, a DIB section, monochrome, stretched) or OBM_CLOSE and OBM_CHECK, IMAGE_CURSOR and IMAGE_ICON from the module's resources or a stock one; files are stubs"
 
 [[export]]
 name = "LoadBitmapA"
@@ -4204,7 +4211,12 @@ ordinal = 65
 
 [[export]]
 name = "CopyImage"
+group = "resources"
+args = ["handle hImage", "u32 uType", "i32 cxDesired", "i32 cyDesired", "u32 fuFlags"]
+impl = { native = "CopyImage" }
 ordinal = 69
+fails = "NULL"
+note = "icons and cursors stretched to the size (LR_COPYRETURNORG, LR_COPYDELETEORG, LR_MONOCHROME), bitmaps as screen bitmaps, monochrome ones or DIB sections; LR_COPYFROMRESOURCE reloads nothing"
 
 [[export]]
 name = "CreateCursor"
@@ -4216,7 +4228,7 @@ args = [
 impl = { native = "CreateCursor" }
 ordinal = 75
 fails = "NULL"
-note = "up to 32 by 32, monochrome; the pointer draws its bits"
+note = "monochrome; the pointer draws its top left 32 by 32"
 
 [[export]]
 name = "CreateDesktopA"
@@ -4228,23 +4240,45 @@ ordinal = 77
 
 [[export]]
 name = "CreateIcon"
+group = "resources"
+args = [
+    "handle hInstance", "i32 nWidth", "i32 nHeight", "u32 cPlanes", "u32 cBitsPixel",
+    "ptr lpbANDbits", "ptr lpbXORbits",
+]
+impl = { native = "CreateIcon" }
 ordinal = 83
+fails = "NULL"
+note = "one plane of one bit a monochrome icon, else a color one; fIcon FALSE, as Windows 2000's"
 
 [[export]]
 name = "CreateIconFromResource"
+group = "resources"
+args = ["ptr presbits", "u32 dwResSize", "bool fIcon", "u32 dwVer"]
+impl = { native = "CreateIconFromResource" }
 ordinal = 84
+fails = "NULL"
+note = "CreateIconFromResourceEx at the default size"
 
 [[export]]
 name = "CreateIconFromResourceEx"
+group = "resources"
+args = [
+    "ptr pbIconBits", "u32 cbIconBits", "bool fIcon", "u32 dwVersion", "i32 cxDesired",
+    "i32 cyDesired", "u32 uFlags",
+]
+impl = { native = "CreateIconFromResourceEx" }
 ordinal = 85
+fails = "NULL"
+note = "versions 0x20000 and 0x30000; a stretch leaves ERROR_INVALID_HANDLE"
 
 [[export]]
 name = "CreateIconIndirect"
 group = "resources"
 args = ["ptr piconinfo"]
-impl = { stub = "not yet implemented: F2K's icons hold no image, and gdi32 has no bitmaps yet" }
+impl = { native = "CreateIconIndirect" }
 ordinal = 86
 fails = "NULL"
+note = "the bitmaps copied; no mask is NULL"
 
 [[export]]
 name = "CreateMDIWindowA"
@@ -4532,11 +4566,24 @@ ordinal = 170
 
 [[export]]
 name = "DrawIcon"
+group = "resources"
+args = ["handle hDC", "i32 X", "i32 Y", "handle hIcon"]
+impl = { native = "DrawIcon" }
 ordinal = 172
+fails = "FALSE"
+note = "DrawIconEx with DI_NORMAL | DI_COMPAT | DI_DEFAULTSIZE"
 
 [[export]]
 name = "DrawIconEx"
+group = "resources"
+args = [
+    "handle hdc", "i32 xLeft", "i32 yTop", "handle hIcon", "i32 cxWidth", "i32 cyWidth",
+    "u32 istepIfAniCur", "handle hbrFlickerFreeDraw", "u32 diFlags",
+]
+impl = { native = "DrawIconEx" }
 ordinal = 173
+fails = "FALSE"
+note = "mask SRCAND, image SRCINVERT through StretchDIBits; no animated cursors"
 
 
 [[export]]
@@ -4692,7 +4739,12 @@ note = "the field's and the button's rectangles, the button's state, the edit an
 
 [[export]]
 name = "GetCursorFrameInfo"
+group = "resources"
+args = ["handle hcur", "u32 reserved", "u32 istep", "ptr<u32> rate", "ptr<u32> steps"]
+impl = { native = "GetCursorFrameInfo" }
 ordinal = 254
+fails = "NULL"
+note = "the cursor itself, rate 0, steps 1: no animated cursors"
 
 [[export]]
 name = "GetCursorInfo"
@@ -4712,7 +4764,12 @@ fails = "0"
 
 [[export]]
 name = "GetIconInfo"
+group = "resources"
+args = ["handle hIcon", "ptr piconinfo"]
+impl = { native = "GetIconInfo" }
 ordinal = 271
+fails = "FALSE"
+note = "new bitmaps the caller deletes; stock icons draw F2K's own art"
 
 [[export]]
 name = "GetInputDesktop"
@@ -4949,11 +5006,21 @@ ordinal = 409
 
 [[export]]
 name = "LoadCursorFromFileA"
+group = "resources"
+args = ["ptr lpFileName"]
+impl = { native = "LoadCursorFromFileA" }
 ordinal = 416
+fails = "NULL"
+note = ".cur and .ico files; .ani is not read"
 
 [[export]]
 name = "LoadCursorFromFileW"
+group = "resources"
+args = ["ptr lpFileName"]
+impl = { native = "LoadCursorFromFileW" }
 ordinal = 417
+fails = "NULL"
+note = ".cur and .ico files; .ani is not read"
 
 [[export]]
 name = "LoadKeyboardLayoutA"
@@ -5005,11 +5072,21 @@ ordinal = 437
 
 [[export]]
 name = "LookupIconIdFromDirectory"
+group = "resources"
+args = ["ptr presbits", "bool fIcon"]
+impl = { native = "LookupIconIdFromDirectory" }
 ordinal = 438
+fails = "0"
+note = "LookupIconIdFromDirectoryEx at 0 by 0"
 
 [[export]]
 name = "LookupIconIdFromDirectoryEx"
+group = "resources"
+args = ["ptr presbits", "bool fIcon", "i32 cxDesired", "i32 cyDesired", "u32 Flags"]
+impl = { native = "LookupIconIdFromDirectoryEx" }
 ordinal = 439
+fails = "0"
+note = "the closest size, then the display's depth (LR_MONOCHROME: the fewest bits)"
 
 [[export]]
 name = "MBToWCSEx"
@@ -5114,19 +5191,45 @@ ordinal = 481
 
 [[export]]
 name = "PrivateExtractIconExA"
+group = "resources"
+args = ["ptr szFileName", "i32 nIconIndex", "ptr phiconLarge", "ptr phiconSmall", "u32 nIcons"]
+impl = { native = "PrivateExtractIconExA" }
 ordinal = 489
+fails = "0"
+note = "an .exe's, a .dll's or an .ico file's icons at 32 and 16 pixels"
 
 [[export]]
 name = "PrivateExtractIconExW"
+group = "resources"
+args = ["ptr szFileName", "i32 nIconIndex", "ptr phiconLarge", "ptr phiconSmall", "u32 nIcons"]
+impl = { native = "PrivateExtractIconExW" }
 ordinal = 490
+fails = "0"
+note = "an .exe's, a .dll's or an .ico file's icons at 32 and 16 pixels"
 
 [[export]]
 name = "PrivateExtractIconsA"
+group = "resources"
+args = [
+    "ptr szFileName", "i32 nIconIndex", "u32 cxIcon", "u32 cyIcon", "ptr phicon", "ptr piconid",
+    "u32 nIcons", "u32 flags",
+]
+impl = { native = "PrivateExtractIconsA" }
 ordinal = 491
+fails = "0xFFFFFFFF"
+note = "an .exe's, a .dll's or an .ico file's icons; a size's high word a second size"
 
 [[export]]
 name = "PrivateExtractIconsW"
+group = "resources"
+args = [
+    "ptr szFileName", "i32 nIconIndex", "u32 cxIcon", "u32 cyIcon", "ptr phicon", "ptr piconid",
+    "u32 nIcons", "u32 flags",
+]
+impl = { native = "PrivateExtractIconsW" }
 ordinal = 492
+fails = "0xFFFFFFFF"
+note = "an .exe's, a .dll's or an .ico file's icons; a size's high word a second size"
 
 [[export]]
 name = "PrivateSetDbgTag"
@@ -5354,7 +5457,12 @@ ordinal = 594
 
 [[export]]
 name = "SetSystemCursor"
+group = "resources"
+args = ["handle hcur", "u32 id"]
+impl = { native = "SetSystemCursor" }
 ordinal = 595
+fails = "FALSE"
+note = "the stock cursor takes the cursor's image, the cursor destroyed; NULL is ERROR_RESOURCE_TYPE_NOT_FOUND"
 
 [[export]]
 name = "SetSystemMenu"

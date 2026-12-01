@@ -343,12 +343,19 @@ fn a_programs_cursor_draws_its_own_bits() {
         hotspot_y: 4,
         ..rtl::icon::CursorData::default()
     };
+    let image_of = crate::win32k::icon::image_of;
     let mut bits = rtl::icon::CursorBits::CLEAR;
     bits.and[0] = 0;
     bits.xor[0] = 0xF0F0_F0F0;
     let cursors = &mut m.classes.cursors;
     cursors
-        .set_data(&m.windows.handles, owner, handle, &data, Some(&bits))
+        .set_data(
+            &m.windows.handles,
+            owner,
+            handle,
+            &data,
+            Some(image_of(&bits)),
+        )
         .unwrap();
     crate::win32k::queue::set_queue_cursor(&mut m.windows, t, handle);
     let own = Shape {

@@ -355,6 +355,49 @@ pub unsafe extern "system" fn GetObjectW(_: usize, _: i32, _: *mut u8) -> i32 {
     0
 }
 
+pub unsafe extern "system" fn SetStretchBltMode(_: usize, _: i32) -> i32 {
+    1
+}
+
+/// StretchDIBits: the draws handed, counted (by raster operation), nothing drawn.
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn StretchDIBits(
+    _: usize,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: *const u8,
+    _: *const u8,
+    _: u32,
+    rop: u32,
+) -> i32 {
+    STRETCHED.with(|drawn| drawn.borrow_mut().push(rop));
+    1
+}
+
+pub unsafe extern "system" fn GetDIBits(
+    _: usize,
+    _: usize,
+    _: u32,
+    _: u32,
+    _: *mut u8,
+    _: *mut u8,
+    _: u32,
+) -> i32 {
+    0
+}
+
+std::thread_local! {
+    /// The raster operations StretchDIBits was handed, in order.
+    pub static STRETCHED: core::cell::RefCell<std::vec::Vec<u32>> =
+        const { core::cell::RefCell::new(std::vec::Vec::new()) };
+}
+
 pub unsafe extern "system" fn GetCurrentObject(_: usize, _: u32) -> usize {
     0
 }

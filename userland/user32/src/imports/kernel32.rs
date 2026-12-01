@@ -464,3 +464,48 @@ pub fn global_delete_atom(atom: u16) {
     // SAFETY: no pointers.
     unsafe { raw::GlobalDeleteAtom(atom) };
 }
+
+/// The whole file at the NUL-terminated path `path`, read into a block of the process heap: the
+/// block, or CreateFileW's or ReadFile's last error (ERROR_FILE_NOT_FOUND for a file there is
+/// none of; ERROR_NOT_ENOUGH_MEMORY for no room).
+pub fn read_whole_file(path: &[u16]) -> Result<super::HeapBlock, u32> {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const FILE_SHARE_READ: u32 = 1;
+    const OPEN_EXISTING: u32 = 3;
+    const INVALID: usize = usize::MAX;
+    // SAFETY: the path is NUL-terminated (the caller's contract), read for the call.
+    let file = unsafe {
+        raw::CreateFileW(
+            path.as_ptr(),
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            0,
+            OPEN_EXISTING,
+            0,
+            0,
+        )
+    };
+    if file == INVALID || file == 0 {
+        return Err(last_error());
+    }
+    // SAFETY: no high word asked for.
+    let size = unsafe { raw::GetFileSize(file, core::ptr::null_mut()) };
+    let read = match super::HeapBlock::new(size as usize) {
+        None => Err(8),
+        Some(mut block) => {
+            let bytes = block.bytes_mut();
+            let mut got = 0u32;
+            // SAFETY: ReadFile writes at most `size` bytes into the block and the count into the
+            // local.
+            let done = unsafe { raw::ReadFile(file, bytes.as_mut_ptr(), size, &raw mut got, 0) };
+            if done != 0 && got == size {
+                Ok(block)
+            } else {
+                Err(last_error())
+            }
+        }
+    };
+    // SAFETY: the handle CreateFileW answered.
+    unsafe { raw::CloseHandle(file) };
+    read
+}

@@ -4,7 +4,7 @@
 use rtl::accel::Accel;
 use rtl::display::DevModeW;
 use rtl::gdi::{LogFontW, Rect, Size, TextMetricW};
-use rtl::icon::{CursorBits, CursorData};
+use rtl::icon::CursorData;
 use rtl::scroll::ScrollInfo;
 use rtl::user::{
     CursorInfo,
@@ -110,6 +110,34 @@ unsafe extern "system" {
         section: usize,
         offset: u32,
     ) -> usize;
+    /// SetStretchBltMode: the DC's stretch mode set, the previous one answered.
+    pub fn SetStretchBltMode(dc: usize, mode: i32) -> i32;
+    /// StretchDIBits: a rectangle of a DIB stretched onto the DC by a raster operation.
+    pub fn StretchDIBits(
+        dc: usize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        source_x: i32,
+        source_y: i32,
+        source_width: i32,
+        source_height: i32,
+        bits: *const u8,
+        info: *const u8,
+        usage: u32,
+        rop: u32,
+    ) -> i32;
+    /// GetDIBits: a bitmap's rows as a DIB of the caller's BITMAPINFO.
+    pub fn GetDIBits(
+        dc: usize,
+        bitmap: usize,
+        start: u32,
+        lines: u32,
+        bits: *mut u8,
+        info: *mut u8,
+        usage: u32,
+    ) -> i32;
 }
 
 #[link(
@@ -120,6 +148,26 @@ unsafe extern "system" {
 unsafe extern "system" {
     /// SetLastError and GetLastError: the calling thread's last error.
     pub fn SetLastError(code: u32);
+    /// CreateFileW, GetFileSize, ReadFile and CloseHandle: a file opened, its size, its bytes read,
+    /// its handle closed.
+    pub fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        security: usize,
+        disposition: u32,
+        flags: u32,
+        template: usize,
+    ) -> usize;
+    pub fn GetFileSize(file: usize, high: *mut u32) -> u32;
+    pub fn ReadFile(
+        file: usize,
+        buffer: *mut u8,
+        length: u32,
+        read: *mut u32,
+        overlapped: usize,
+    ) -> u32;
+    pub fn CloseHandle(handle: usize) -> u32;
     pub fn GetLastError() -> u32;
     /// GlobalAddAtomW and GlobalAddAtomA: the global atom of a name (a string's reference
     /// counted), or of "#<number>" or MAKEINTATOM; 0, the last error set, when it is refused.
@@ -526,10 +574,19 @@ unsafe extern "system" {
     pub fn NtUserSetCursorIconData(
         cursor: usize,
         data: *const CursorData,
-        bits: *const CursorBits,
+        image: *const u8,
+        length: u32,
     ) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserGetIconInfo"]
-    pub fn NtUserGetIconInfo(cursor: usize, data: *mut CursorData) -> u32;
+    pub fn NtUserGetIconInfo(
+        cursor: usize,
+        data: *mut CursorData,
+        image: *mut u8,
+        length: u32,
+        needed: *mut u32,
+    ) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserSetSystemCursor"]
+    pub fn NtUserSetSystemCursor(cursor: usize, id: u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserDestroyCursor"]
     pub fn NtUserDestroyCursor(cursor: usize) -> u32;
 

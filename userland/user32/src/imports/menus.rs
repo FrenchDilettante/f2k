@@ -1,7 +1,7 @@
 //! win32k's menu, accelerator, cursor and icon services.
 
 use rtl::accel::Accel;
-use rtl::icon::{CursorBits, CursorData};
+use rtl::icon::CursorData;
 use rtl::menu::{MenuItemAnswer, MenuItemInfoW};
 use rtl::pod::Pod;
 use rtl::status::{checked, written, NtStatus};
@@ -186,22 +186,55 @@ pub fn find_existing_cursor_icon(
     .map(|cursor: u32| cursor as usize)
 }
 
-/// NtUserSetCursorIconData: the empty record `cursor` filled in from `data`, and a cursor's image
-/// from `bits` (none for an icon, or a cursor without one).
+/// NtUserSetCursorIconData: the empty record `cursor` filled in from `data`, and its image from
+/// `image` (rtl::icon::image's bytes; none for a record without).
 pub fn set_cursor_icon_data(
     cursor: usize,
     data: &CursorData,
-    bits: Option<&CursorBits>,
+    image: Option<&[u8]>,
 ) -> Result<(), NtStatus> {
-    let bits = bits.map_or(core::ptr::null(), core::ptr::from_ref);
-    // SAFETY: the kernel reads the local structures.
-    checked(unsafe { raw::NtUserSetCursorIconData(cursor, data, bits) })
+    let (at, length) = image.map_or((core::ptr::null(), 0), |b| (b.as_ptr(), b.len() as u32));
+    // SAFETY: the kernel reads the local structure and the image's bytes, ours for the call.
+    checked(unsafe { raw::NtUserSetCursorIconData(cursor, data, at, length) })
 }
 
 /// NtUserGetIconInfo: what the cursor or icon `cursor` holds.
 pub fn get_icon_info(cursor: usize) -> Result<CursorData, NtStatus> {
-    // SAFETY: the kernel writes the local structure.
-    written(|data| unsafe { raw::NtUserGetIconInfo(cursor, data) })
+    let mut needed = 0u32;
+    // SAFETY: the kernel writes the local structure and the count; no image asked for.
+    written(|data| unsafe {
+        raw::NtUserGetIconInfo(cursor, data, core::ptr::null_mut(), 0, &raw mut needed)
+    })
+}
+
+/// NtUserGetIconInfo with the image: what `cursor` holds and its image's bytes (none for a record
+/// without one), in a block of the process heap.
+pub fn get_icon_image(cursor: usize) -> Result<(CursorData, Option<super::HeapBlock>), NtStatus> {
+    let mut needed = 0u32;
+    // SAFETY: as in `get_icon_info`.
+    let data = written(|data| unsafe {
+        raw::NtUserGetIconInfo(cursor, data, core::ptr::null_mut(), 0, &raw mut needed)
+    })?;
+    if needed == 0 {
+        return Ok((data, None));
+    }
+    let Some(mut block) = super::HeapBlock::new(needed as usize) else {
+        return Ok((data, None));
+    };
+    let bytes = block.bytes_mut();
+    let mut again = 0u32;
+    // SAFETY: the kernel writes the local structure, the count and at most the block's bytes.
+    let data = written(|data| unsafe {
+        raw::NtUserGetIconInfo(cursor, data, bytes.as_mut_ptr(), needed, &raw mut again)
+    })?;
+    Ok((data, (again == needed).then_some(block)))
+}
+
+/// NtUserSetSystemCursor: the stock cursor of the OCR_ id `id` given `cursor`'s image, `cursor`
+/// destroyed.
+pub fn set_system_cursor(cursor: usize, id: u32) -> Result<(), NtStatus> {
+    // SAFETY: no memory.
+    checked(unsafe { raw::NtUserSetSystemCursor(cursor, id) })
 }
 
 /// NtUserDestroyCursor: the cursor or icon `cursor` destroyed (a shared one stays).

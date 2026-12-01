@@ -1,9 +1,12 @@
 //! Cursors and icons: the records behind HCURSORs and HICONs, and the services LoadIcon,
-//! LoadCursor, CreateCursor, CopyIcon and DestroyIcon come through. An icon holds its size, its
-//! depth and where it was loaded from, not its bits, and nothing draws one yet. A cursor of a
-//! program's own (CreateCursor's, a module's) holds its image too ([`CursorTable::image`]: its
-//! AND and XOR masks and its hotspot, in a slot of its own), which the pointer draws; the pointer
-//! draws a stock cursor with the image of its IDC_ id ([`super::pointer::shapes`]).
+//! LoadCursor, CreateIcon, CreateCursor, CopyImage, GetIconInfo, DrawIconEx and DestroyIcon come
+//! through. A record holds its size, its hotspot and where it was loaded from, and its image: an
+//! icon's or cursor's mask and color image (rtl::icon::image's layout, Windows 2000's hbmMask and
+//! hbmColor in one block of the pool), which user32 hands in when it makes the record and reads
+//! back to draw it (DrawIconEx) or to make GetIconInfo's bitmaps, and the image the pointer draws
+//! of it ([`CursorTable::image`]: its AND and XOR masks and its hotspot, 32 by 32). The pointer
+//! draws a stock cursor with the image of its IDC_ id ([`super::pointer::shapes`]) until
+//! SetSystemCursor gives it one of its own.
 //!
 //! A cursor or icon is a record in the table ([`CursorTable`]), named by a generation-tagged id
 //! ([`CursorId`]), the object manager's pattern, with a handle into the user handle table
@@ -21,35 +24,29 @@
 //! The stock cursors (IDC_*) and icons (IDI_*) are records of the system's, made at the boot
 //! ([`CursorTable::make_stock`]), with handles of the table as every other object's: Windows 2000
 //! loads them from user32's own resources into shared objects of the system's, which LoadCursor
-//! and LoadIcon with no module find (FindExistingCursorIcon on user32's module). F2K's user32 has
-//! no such resources: the records hold no image, the module 0 names the system's, and their
-//! resource is the IDC_ or IDI_ id (the stock cursors' images are win32k's own, found by that id).
-//! No process owns them and none destroys them.
+//! and LoadIcon with no module find (FindExistingCursorIcon on user32's module). The module 0 names
+//! the system's, and their resource is the IDC_ or IDI_ id. A stock cursor's image is the
+//! pointer's own of its id, which NtUserGetIconInfo hands out as a monochrome image; a stock icon
+//! holds none, and user32 draws its own art of its IDI_ id (as every record of the module 0 and an
+//! IDI_ id: a copy of one, a class's small icon). No process owns them and none destroys them.
 //!
 //! The services (F2K's argument lists, see [`crate::win32k`]; Windows 2000's numbers):
 //!
 //! - NtUserFindExistingCursorIcon (0x116F): the shared icon or cursor of a module's resource at a
 //!   size, or a stock one;
-//! - NtUserSetCursorIconData (0x11EE): an empty record filled in (rtl::icon's CursorData), and a
-//!   cursor's image with it (rtl::icon's CursorBits, none for an icon or a cursor without);
-//! - NtUserGetIconInfo (0x118C): what a record holds, as rtl::icon's CursorData (CopyIcon's
-//!   source);
-//! - NtUserDestroyCursor (0x1156): DestroyIcon's and DestroyCursor's record destroyed.
-//!
-//! Seams recorded: the bits. Drawing an icon (DrawIconEx, a Static control's SS_ICON) needs its
-//! color image and its mask, which the record will hold in a pool block when drawing lands.
+//! - NtUserSetCursorIconData (0x11EE): an empty record filled in (rtl::icon's CursorData), and its
+//!   image with it (rtl::icon::image's bytes, none for a record without);
+//! - NtUserGetIconInfo (0x118C): what a record holds, as rtl::icon's CursorData, and its image's
+//!   bytes;
+//! - NtUserDestroyCursor (0x1156): DestroyIcon's and DestroyCursor's record destroyed;
+//! - NtUserSetSystemCursor (0x1205): a stock cursor given a program's cursor's image, the program's
+//!   cursor destroyed.
 
-use rtl::icon::{
-    CursorBits,
-    CursorData,
-    ICON_SIZE,
-    RT_CURSOR,
-    RT_ICON,
-    STOCK_CURSORS,
-    STOCK_ICONS,
-};
+use rtl::icon::image::{write_image, Image as ImageBytes, ImageHeader};
+use rtl::icon::{CursorData, ICON_SIZE, RT_CURSOR, RT_ICON, STOCK_CURSORS, STOCK_ICONS};
 
 use super::class::Owner;
+pub use super::clipboard::{allocate, Block};
 use super::handle::{Refusal, UserHandles, UserObject};
 use super::pointer::Shape;
 use crate::slots::{Id, LowestFirst, Record, Slots};
@@ -127,16 +124,32 @@ pub enum ImageTag {}
 /// A cursor's image's id in the image table.
 pub type ImageId = Id<ImageTag>;
 
-/// A cursor's image: what the pointer draws.
-struct Image(Shape);
+/// A record's image: its bytes (rtl::icon::image's layout), a block of the pool, and what the
+/// pointer draws of it. Its owner takes the block before the slot is freed.
+struct Image {
+    shape: Shape,
+    pixels: Option<Block>,
+}
 
 // SAFETY: `write_fresh` writes a whole record.
 unsafe impl Record for Image {
     unsafe fn write_fresh(at: *mut Self, _: u32) {
         // SAFETY: the caller's contract.
-        unsafe { at.write(Image(Shape::CLEAR)) };
+        unsafe {
+            at.write(Image {
+                shape: Shape::CLEAR,
+                pixels: None,
+            })
+        };
     }
 }
+
+/// The side of a class's small icon, SM_CXSMICON and SM_CYSMICON.
+const SMALL_ICON: i32 = 16;
+
+/// The hotspot Windows 2000's GetIconInfo answers for every stock cursor (the icons capture's
+/// arrow, I-beam, hourglass and cross), whatever the pointer's own images put theirs at.
+const STOCK_HOTSPOT: i32 = 10;
 
 /// Images to a chunk: one page's worth.
 const IMAGES_PER_CHUNK: usize = crate::slots::per_page::<Image>();
@@ -293,40 +306,132 @@ impl CursorTable {
         handles.close(handle);
         self.slots.free(id);
         if let Some(image) = image {
-            self.images.free(image);
+            self.free_image(image);
         }
+    }
+
+    /// Free the image slot `image`, its block given back first.
+    fn free_image(&mut self, image: ImageId) {
+        if let Some(record) = self.images.get_mut(image) {
+            record.pixels = None;
+        }
+        self.images.free(image);
     }
 
     /// The image `id`'s cursor was given, when it was.
     pub fn image(&self, id: CursorId) -> Option<&Shape> {
         let image = self.at(id).image?;
-        self.images.get(image).map(|image| &image.0)
+        self.images.get(image).map(|image| &image.shape)
     }
 
-    /// The live record `id`'s image set to `shape`: in the slot it has, or a new one; none when no
-    /// page is left for one.
-    fn set_image(&mut self, id: CursorId, shape: Shape) -> Option<()> {
+    /// The bytes of the image `id`'s record was given, when it was.
+    fn pixels(&self, id: CursorId) -> Option<&[u8]> {
+        let image = self.at(id).image?;
+        self.images.get(image)?.pixels.as_ref().map(|b| b.as_ref())
+    }
+
+    /// The bytes of the image `id` hands out ([`CursorTable::write_image_bytes`]): its own, or a
+    /// stock cursor's, made of the pointer's image of its id; 0 for a record without (a stock
+    /// icon, an empty record).
+    pub fn image_len(&self, id: CursorId) -> usize {
+        match self.pixels(id) {
+            Some(bytes) => bytes.len(),
+            None => self.stock_shape(id).map_or(0, |_| {
+                let side = super::pointer::SIZE as i32;
+                ImageHeader::new(side, side, false).byte_len()
+            }),
+        }
+    }
+
+    /// The image `id` hands out written into `out`, [`CursorTable::image_len`] bytes; nothing for
+    /// `out` of another length.
+    pub fn write_image_bytes(&self, id: CursorId, out: &mut [u8]) {
+        if let Some(bytes) = self.pixels(id) {
+            if out.len() == bytes.len() {
+                out.copy_from_slice(bytes);
+            }
+            return;
+        }
+        if let Some(shape) = self.stock_shape(id) {
+            let side = super::pointer::SIZE as i32;
+            let _ = write_image(side, side, false, out, |x, y| {
+                let bit = 1u32 << (31 - x);
+                let xor = shape.xor[y as usize] & bit != 0;
+                (
+                    shape.and[y as usize] & bit != 0,
+                    if xor { 0xFF_FFFF } else { 0 },
+                )
+            });
+        }
+    }
+
+    /// The pointer's image of a stock cursor record without one of its own.
+    fn stock_shape(&self, id: CursorId) -> Option<&'static Shape> {
+        let data = self.at(id).data;
+        let stock = data.module == 0 && data.shared != 0 && data.is_icon == 0;
+        stock
+            .then(|| super::pointer::shapes::stock(data.resource))
+            .flatten()
+    }
+
+    /// The live record `id`'s image set to the bytes `pixels` (rtl::icon::image's layout, checked
+    /// by the caller), the pointer's image of it with them, its hotspot `hotspot`: in the slot it
+    /// has, or a new one; none when no page is left for one.
+    fn set_image(&mut self, id: CursorId, pixels: Block, hotspot: (i32, i32)) -> Option<()> {
+        let bits = ImageBytes::parse(pixels.as_ref())?.pointer_bits();
+        let shape = Shape {
+            hotspot,
+            and: bits.and,
+            xor: bits.xor,
+        };
         let held = self.at(id).image;
         if let Some(image) = held.and_then(|image| self.images.get_mut(image)) {
-            image.0 = shape;
+            image.shape = shape;
+            image.pixels = Some(pixels);
             return Some(());
         }
         let (image, record) = self.images.allocate_or_grow(0, super::pages()).ok()?;
-        record.0 = shape;
+        record.shape = shape;
+        record.pixels = Some(pixels);
         self.at_mut(id).image = Some(image);
         Some(())
     }
 
-    /// A copy of `id`'s image as a small icon: a synthesized record, hidden from apps; none when
-    /// the pool is full (the lock then simply does not land).
+    /// The image of `id` stretched to `width` by `height` in a new block of the pool; none for a
+    /// record without bytes of its own, or no room.
+    fn stretched(&self, id: CursorId, width: i32, height: i32) -> Option<Block> {
+        let image = ImageBytes::parse(self.pixels(id)?)?;
+        let color = image.header.is_color();
+        let mut block = allocate(ImageHeader::new(width, height, color).byte_len())?;
+        image.stretch_into(width, height, color, block.as_mut())?;
+        Some(block)
+    }
+
+    /// A copy of `id` as a class's small icon, SM_CXSMICON by SM_CYSMICON: a synthesized record,
+    /// hidden from apps, of the source's kind and resource (a stock icon's copy draws the stock
+    /// art at that size), not shared, its image the source's stretched; none when the pool is
+    /// full (the lock then simply does not land).
     pub fn copy_image(
         &mut self,
         handles: &mut UserHandles,
         id: CursorId,
         as_icon: bool,
     ) -> Option<CursorId> {
-        let _ = id;
-        self.make(handles, as_icon, true).map(|(id, _)| id)
+        let (copy, _) = self.make(handles, as_icon, true)?;
+        let source = self.data(id);
+        self.at_mut(copy).data = CursorData {
+            width: SMALL_ICON,
+            height: SMALL_ICON,
+            hotspot_x: SMALL_ICON / 2,
+            hotspot_y: SMALL_ICON / 2,
+            shared: 0,
+            ..source
+        };
+        if let Some(pixels) = self.stretched(id, SMALL_ICON, SMALL_ICON) {
+            let half = SMALL_ICON / 2;
+            let _ = self.set_image(copy, pixels, (half, half));
+        }
+        Some(copy)
     }
 
     pub fn secret(&self, id: CursorId) -> bool {
@@ -370,8 +475,16 @@ impl CursorTable {
                 is_icon: u32::from(is_icon),
                 width: ICON_SIZE,
                 height: ICON_SIZE,
-                hotspot_x: if is_icon { ICON_SIZE / 2 } else { 0 },
-                hotspot_y: if is_icon { ICON_SIZE / 2 } else { 0 },
+                hotspot_x: if is_icon {
+                    ICON_SIZE / 2
+                } else {
+                    STOCK_HOTSPOT
+                },
+                hotspot_y: if is_icon {
+                    ICON_SIZE / 2
+                } else {
+                    STOCK_HOTSPOT
+                },
                 bits_per_pixel: 0,
                 module: 0,
                 resource: u32::from(resource),
@@ -396,35 +509,66 @@ impl CursorTable {
         Ok(handle)
     }
 
-    /// Fill in the record `handle` names with `data`, and a cursor's image with `bits` (its
-    /// hotspot the data's): the process's own record, made empty for it;
-    /// [`INVALID_CURSOR_HANDLE`] for a handle naming none, STATUS_NO_MEMORY when no page is left
-    /// for the image.
+    /// Fill in the record `handle` names with `data`, and its image with `pixels`
+    /// (rtl::icon::image's bytes, its hotspot the data's): the process's own record, made empty for
+    /// it; [`INVALID_CURSOR_HANDLE`] for a handle naming none, STATUS_INVALID_PARAMETER for bytes
+    /// that hold no image, STATUS_NO_MEMORY when no page is left for the image.
     pub fn set_data(
         &mut self,
         handles: &UserHandles,
         owner: Owner,
         handle: u32,
         data: &CursorData,
-        bits: Option<&CursorBits>,
+        pixels: Option<Block>,
     ) -> Result<(), NtStatus> {
         let id = self
             .validate(handles, handle)
             .ok_or(INVALID_CURSOR_HANDLE)?;
-        let record = self.at_mut(id);
-        if record.owner != Some(owner) {
+        if self.at(id).owner != Some(owner) {
             return Err(INVALID_CURSOR_HANDLE);
         }
+        if let Some(pixels) = &pixels {
+            ImageBytes::parse(pixels.as_ref()).ok_or(STATUS_INVALID_PARAMETER)?;
+        }
+        let record = self.at_mut(id);
         record.is_icon = data.is_icon != 0;
         record.data = *data;
-        if let Some(bits) = bits {
-            let shape = Shape {
-                hotspot: (data.hotspot_x, data.hotspot_y),
-                and: bits.and,
-                xor: bits.xor,
-            };
-            self.set_image(id, shape).ok_or(STATUS_NO_MEMORY)?;
+        if let Some(pixels) = pixels {
+            let hotspot = (data.hotspot_x, data.hotspot_y);
+            self.set_image(id, pixels, hotspot)
+                .ok_or(STATUS_NO_MEMORY)?;
         }
+        Ok(())
+    }
+
+    /// SetSystemCursor: the stock cursor of the OCR_ id `stock` (an IDC_ id's number) given the
+    /// image of the cursor `handle` names, which the process `owner` made, that cursor destroyed;
+    /// [`INVALID_CURSOR_HANDLE`] for a handle naming no cursor of the process's own,
+    /// STATUS_INVALID_PARAMETER for an id naming no stock cursor, STATUS_NO_MEMORY for no room.
+    pub fn set_system_cursor(
+        &mut self,
+        handles: &mut UserHandles,
+        owner: Owner,
+        handle: u32,
+        stock: u32,
+    ) -> Result<(), NtStatus> {
+        let id = self
+            .validate(handles, handle)
+            .filter(|&id| self.at(id).owner == Some(owner))
+            .ok_or(INVALID_CURSOR_HANDLE)?;
+        let side = ICON_SIZE;
+        let target = self
+            .find_existing(owner, 0, stock, side, side, u32::from(RT_CURSOR))
+            .and_then(|found| self.validate(handles, found))
+            .ok_or(STATUS_INVALID_PARAMETER)?;
+        let mut block = allocate(self.image_len(id)).ok_or(STATUS_NO_MEMORY)?;
+        self.write_image_bytes(id, block.as_mut());
+        let data = self.data(id);
+        if ImageBytes::parse(block.as_ref()).is_some() {
+            self.set_image(target, block, (data.hotspot_x, data.hotspot_y))
+                .ok_or(STATUS_NO_MEMORY)?;
+        }
+        self.destroy(handles, id);
         Ok(())
     }
 
@@ -500,289 +644,32 @@ impl CursorTable {
     }
 }
 
-// --- The services
-// --------------------------------------------------------------------------------------
-
-#[cfg(target_arch = "x86")]
-mod services {
-    use super::*;
-    use crate::nt::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
-    use crate::win32k::queue::with_manager;
-    use crate::win32k::winsta::gui_thread;
-
-    /// NtUserFindExistingCursorIcon(Module, Resource, Size, Kind, Cursor): the shared icon or
-    /// cursor (`kind` RT_ICON or RT_CURSOR) the caller's process loaded from the module's resource
-    /// (its data's address) at the size (the width in the low word, the height in the high), or
-    /// with the module 0 the stock one of the IDC_ or IDI_ id `resource`, into `cursor`; 0 for
-    /// none.
-    pub fn find_existing_cursor_icon(
-        call: &mut NtCall,
-        module: u32,
-        resource: u32,
-        size: u32,
-        kind: u32,
-        cursor: UserPtr<u32>,
-    ) -> NtResult {
-        let owner = gui_thread(call)?.owner;
-        let (width, height) = (i32::from(size as u16), i32::from((size >> 16) as u16));
-        let found = with_manager(call.passive(), |m| {
-            m.classes
-                .cursors
-                .find_existing(owner, module, resource, width, height, kind)
-        });
-        cursor.write(found.unwrap_or(0))?;
-        Ok(STATUS_SUCCESS)
-    }
-
-    /// NtUserSetCursorIconData(Cursor, Data, Bits): the empty record filled in from the
-    /// CursorData at `data`, and a cursor's image from the CursorBits at `bits` (none for 0).
-    pub fn set_cursor_icon_data(
-        call: &mut NtCall,
-        cursor: Handle,
-        data: UserAddr,
-        bits: UserAddr,
-    ) -> NtResult {
-        let owner = gui_thread(call)?.owner;
-        let data = data.cast::<CursorData>().read()?;
-        let bits = match bits.is_null() {
-            true => None,
-            false => Some(bits.cast::<CursorBits>().read()?),
-        };
-        with_manager(call.passive(), |m| {
-            let cursors = &mut m.classes.cursors;
-            cursors.set_data(
-                &m.windows.handles,
-                owner,
-                cursor.raw(),
-                &data,
-                bits.as_ref(),
-            )
-        })?;
-        Ok(STATUS_SUCCESS)
-    }
-
-    /// NtUserGetIconInfo(Cursor, Data): what the record holds, as a CursorData, into `data`;
-    /// [`INVALID_CURSOR_HANDLE`] for a handle naming no cursor or icon.
-    pub fn get_icon_info(call: &mut NtCall, cursor: Handle, data: UserAddr) -> NtResult {
-        gui_thread(call)?;
-        let held = with_manager(call.passive(), |m| {
-            let cursors = &m.classes.cursors;
-            let id = cursors.validate(&m.windows.handles, cursor.raw());
-            id.map(|id| cursors.data(id))
-        })
-        .ok_or(INVALID_CURSOR_HANDLE)?;
-        data.cast::<CursorData>().write(held)?;
-        Ok(STATUS_SUCCESS)
-    }
-
-    /// NtUserDestroyCursor(Cursor): DestroyIcon's and DestroyCursor's record destroyed (a shared
-    /// one stays, [`CursorTable::destroy_by`]); [`INVALID_CURSOR_HANDLE`] for a handle naming no
-    /// cursor or icon.
-    pub fn destroy_cursor(call: &mut NtCall, cursor: Handle) -> NtResult {
-        let owner = gui_thread(call)?.owner;
-        with_manager(call.passive(), |m| {
-            let handles = &mut m.windows.handles;
-            let cursors = &mut m.classes.cursors;
-            let id = cursors
-                .validate(handles, cursor.raw())
-                .ok_or(INVALID_CURSOR_HANDLE)?;
-            cursors.destroy_by(handles, owner, id);
-            Ok::<(), NtStatus>(())
-        })?;
-        Ok(STATUS_SUCCESS)
-    }
-}
-
-// The host builds have no processes and no user memory: the services answer nothing (the host
-// tests drive the table itself).
-#[cfg(not(target_arch = "x86"))]
-mod services {
-    use super::*;
-    use crate::nt::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
-
-    pub fn find_existing_cursor_icon(
-        _: &mut NtCall,
-        _: u32,
-        _: u32,
-        _: u32,
-        _: u32,
-        _: UserPtr<u32>,
-    ) -> NtResult {
-        Err(STATUS_NOT_IMPLEMENTED)
-    }
-
-    pub fn set_cursor_icon_data(_: &mut NtCall, _: Handle, _: UserAddr, _: UserAddr) -> NtResult {
-        Err(STATUS_NOT_IMPLEMENTED)
-    }
-
-    pub fn get_icon_info(_: &mut NtCall, _: Handle, _: UserAddr) -> NtResult {
-        Err(STATUS_NOT_IMPLEMENTED)
-    }
-
-    pub fn destroy_cursor(_: &mut NtCall, _: Handle) -> NtResult {
-        Err(STATUS_NOT_IMPLEMENTED)
-    }
-}
+mod services;
 
 pub use services::{
     destroy_cursor,
     find_existing_cursor_icon,
     get_icon_info,
     set_cursor_icon_data,
+    set_system_cursor,
 };
 
+/// A 32 by 32 monochrome image of the pointer's bits `bits` (the tests').
 #[cfg(test)]
-mod tests {
-    use std::boxed::Box;
-
-    use super::*;
-
-    const OWNER: Owner = 3;
-
-    fn table() -> (Box<CursorTable>, Box<UserHandles>) {
-        let mut boxed = Box::<CursorTable>::new_uninit();
-        let mut handles = Box::<UserHandles>::new_uninit();
-        // SAFETY: the boxes' memory, valid and aligned, written whole before it is assumed.
-        unsafe {
-            CursorTable::write_empty(boxed.as_mut().into());
-            UserHandles::write_empty(handles.as_mut().into());
-            (boxed.assume_init(), handles.assume_init())
-        }
-    }
-
-    fn icon(module: u32, resource: u32) -> CursorData {
-        CursorData {
-            is_icon: 1,
-            width: 32,
-            height: 32,
-            hotspot_x: 16,
-            hotspot_y: 16,
-            bits_per_pixel: 4,
-            module,
-            resource,
-            shared: 1,
-        }
-    }
-
-    const ICON: u32 = RT_ICON as u32;
-    const CURSOR: u32 = RT_CURSOR as u32;
-
-    /// LoadIcon's records: made empty, filled in, found again by resource and size, the process's
-    /// own; gone at its end.
-    #[test]
-    fn shared_icons_are_found_again() {
-        let (mut t, mut h) = table();
-        let handle = t.create_empty(&mut h, OWNER).unwrap();
-        assert_eq!(t.process_records(), 1);
-        t.set_data(&h, OWNER, handle, &icon(0x40_0000, 0x40_A000), None)
-            .unwrap();
-        assert_eq!(
-            t.set_data(&h, OWNER + 1, handle, &icon(1, 2), None),
-            Err(INVALID_CURSOR_HANDLE)
-        );
-        assert_eq!(
-            t.find_existing(OWNER, 0x40_0000, 0x40_A000, 32, 32, ICON),
-            Some(handle)
-        );
-        assert_eq!(
-            t.find_existing(OWNER, 0x40_0000, 0x40_A000, 16, 16, ICON),
-            None
-        );
-        assert_eq!(
-            t.find_existing(OWNER, 0x40_0000, 0x40_A000, 32, 32, CURSOR),
-            None
-        );
-        assert_eq!(
-            t.find_existing(OWNER + 1, 0x40_0000, 0x40_A000, 32, 32, ICON),
-            None
-        );
-        let id = t.validate(&h, handle).unwrap();
-        assert!(t.is_icon(id));
-        t.destroy_by(&mut h, OWNER, id);
-        assert_eq!(t.validate(&h, handle), Some(id), "a shared icon stays");
-        let (secret, _) = t.make(&mut h, true, true).unwrap();
-        t.destroy_owner(&mut h, OWNER);
-        assert_eq!(t.validate(&h, handle), None);
-        assert_eq!(t.process_records(), 0);
-        assert!(
-            t.validate(&h, t.handle_of(Some(secret))).is_some(),
-            "the class registry's own"
-        );
-    }
-
-    /// More records than the old fixed table's 128, each its own; a destroyed one's id and handle
-    /// name nothing, its lock and handle read as none, and the next record takes the lowest free
-    /// slot with its count moved on; a process's end takes all of its own.
-    #[test]
-    fn the_table_grows_and_a_destroyed_id_names_nothing() {
-        let (mut t, mut h) = table();
-        let made: Vec<_> = (0..200)
-            .map(|_| t.create_empty(&mut h, OWNER).unwrap())
-            .collect();
-        assert_eq!(t.process_records(), 200);
-        let ids: Vec<_> = made
-            .iter()
-            .map(|&handle| t.validate(&h, handle).unwrap())
-            .collect();
-        let (first, last) = (ids[0], ids[199]);
-        t.destroy_by(&mut h, OWNER, last);
-        t.destroy_by(&mut h, OWNER, first);
-        assert_eq!(t.validate(&h, made[0]), None);
-        assert_eq!(t.handle_of(Some(first)), 0);
-        t.lock(first);
-        assert_eq!(t.locks(first), 0, "a destroyed record's locks are nobody's");
-        let again = t.create_empty(&mut h, OWNER).unwrap();
-        let id = t.validate(&h, again).unwrap();
-        assert_eq!((id.index, id.uniq), (first.index, first.uniq + 1));
-        assert_eq!(t.locks(id), 0);
-        assert_eq!(
-            t.validate(&h, made[0]),
-            None,
-            "the old handle is not the new"
-        );
-        assert_eq!(
-            t.handle_of(Some(CursorId::new(id.index, 0))),
-            0,
-            "a forged id"
-        );
-        t.destroy_owner(&mut h, OWNER);
-        assert_eq!(t.process_records(), 0);
-    }
-
-    /// The stock cursors and icons: the system's records, each of its own handle, found with the
-    /// module 0 by their id and kind (IDC_ARROW's and IDI_APPLICATION's ids are the same), and
-    /// never destroyed. A copy of one (CopyIcon's) is the process's, and DestroyIcon takes it.
-    #[test]
-    fn the_stock_ones_are_records_of_their_own() {
-        let (mut t, mut h) = table();
-        assert!(t.make_stock(&mut h));
-        let arrow = t.find_existing(OWNER, 0, 32512, 32, 32, CURSOR).unwrap();
-        let application = t.find_existing(OWNER, 0, 32512, 32, 32, ICON).unwrap();
-        assert_ne!(arrow & 0xFFFF, application & 0xFFFF);
-        assert_eq!(t.find_existing(OWNER, 0, 32767, 32, 32, CURSOR), None);
-        assert_eq!(t.process_records(), 0);
-        let id = t.validate(&h, application).unwrap();
-        t.destroy_by(&mut h, OWNER, id);
-        assert_eq!(t.validate(&h, application), Some(id));
-
-        let copy = t.create_empty(&mut h, OWNER).unwrap();
-        let data = CursorData {
-            shared: 0,
-            ..t.data(id)
-        };
-        t.set_data(&h, OWNER, copy, &data, None).unwrap();
-        assert_eq!(
-            t.find_existing(OWNER, 0, 32512, 32, 32, ICON),
-            Some(application),
-            "the copy is no shared icon"
-        );
-        let copy_id = t.validate(&h, copy).unwrap();
-        t.destroy_by(&mut h, OWNER + 1, copy_id);
-        assert!(
-            t.validate(&h, copy).is_some(),
-            "another process's copy stays"
-        );
-        t.destroy_by(&mut h, OWNER, copy_id);
-        assert_eq!(t.validate(&h, copy), None);
-    }
+pub fn image_of(bits: &rtl::icon::CursorBits) -> Block {
+    let side = super::pointer::SIZE as i32;
+    let mut block = allocate(ImageHeader::new(side, side, false).byte_len()).unwrap();
+    write_image(side, side, false, block.as_mut(), |x, y| {
+        let bit = 1u32 << (31 - x);
+        let xor = bits.xor[y as usize] & bit != 0;
+        (
+            bits.and[y as usize] & bit != 0,
+            if xor { 0xFF_FFFF } else { 0 },
+        )
+    })
+    .unwrap();
+    block
 }
+
+#[cfg(test)]
+mod tests;

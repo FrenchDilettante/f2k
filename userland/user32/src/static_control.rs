@@ -18,10 +18,11 @@
 //! SS_NOPREFIX with no mnemonic underline, SS_CENTERIMAGE on one line centred vertically, gray when
 //! disabled); SS_SUNKEN is WS_EX_STATICEDGE's sunken edge, given at the creation; its rectangles
 //! and frames in the 3D colors (black: COLOR_3DDKSHADOW, gray: COLOR_3DSHADOW, white:
-//! COLOR_3DHILIGHT); its etched lines and frame with DrawEdge. An icon is not drawn: win32k's icon
-//! records hold no bits yet (the seam the icons left), so an SS_ICON static paints its background
-//! alone. Its WM_NCHITTEST is HTTRANSPARENT unless SS_NOTIFY; an SS_NOTIFY static sends its
-//! parent STN_CLICKED at WM_LBUTTONDOWN and STN_DBLCLK at WM_LBUTTONDBLCLK.
+//! COLOR_3DHILIGHT); its etched lines and frame with DrawEdge. An icon is not drawn yet (a seam:
+//! icons draw since U11's DrawIconEx, and drawing them here changes the message boxes' screens, a
+//! slice of its own), so an SS_ICON static paints its background alone. Its WM_NCHITTEST is
+//! HTTRANSPARENT unless SS_NOTIFY; an SS_NOTIFY static sends its parent STN_CLICKED at
+//! WM_LBUTTONDOWN and STN_DBLCLK at WM_LBUTTONDBLCLK.
 
 use rtl::display::{
     COLOR_3DDKSHADOW,
@@ -116,8 +117,8 @@ const ELLIPSES: [(u32, &str); 3] = [
 static LOGGED: rtl::stub::Logged<16> = rtl::stub::Logged::new();
 
 /// The cases of the static's paint the procedure does not draw yet, logged for the message it is
-/// handling (each once per process): its kind, its style bits, an SS_ICON static's icon (win32k's
-/// icon records hold no bits yet).
+/// handling (each once per process): its kind, its style bits, an SS_ICON static's icon (not yet
+/// drawn, see the module notes).
 fn log_undrawn(window: usize, call: (usize, u32, u32, i32)) {
     let style = window::style_of(window).unwrap_or(0);
     let kind = style & SS_TYPEMASK;
@@ -131,10 +132,7 @@ fn log_undrawn(window: usize, call: (usize, u32, u32, i32)) {
         );
     }
     if kind == SS_ICON && read(window, IMAGE) != 0 {
-        log(
-            SS_ICON,
-            &"an SS_ICON static's icon is not yet drawn: icons hold no bits yet",
-        );
+        log(SS_ICON, &"an SS_ICON static's icon is not yet drawn");
     }
     if textless(kind) || matches!(kind, SS_ICON | SS_BITMAP | SS_ENHMETAFILE) {
         return;

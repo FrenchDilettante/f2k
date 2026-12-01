@@ -11,19 +11,20 @@
 //! LoadCursor takes the one closest to SM_CXCURSOR by SM_CYCURSOR (rtl::icon's [`best_cursor`]).
 //! LoadCursor's cursors are shared (LR_SHARED), as its icons are ([`crate::icon`]): the kernel
 //! answers the cursor already loaded from the resource, and only failing one is a record made and
-//! filled in, its image's AND and XOR masks and hotspot with it ([`CursorBits::of_resource`]),
+//! filled in, its image and hotspot with it (the RT_CURSOR's DIB, [`crate::icon::image`]),
 //! which win32k's pointer draws. LoadImage(IMAGE_CURSOR) loads the same way, shared with
 //! LR_SHARED and a new cursor of the process's own without; with no module and LR_SHARED, the
 //! stock cursor of its OCR_ id (the IDC_ ids' numbers).
 //!
-//! CreateCursor makes a cursor of the process's own from its two planes (rtl::icon's
-//! [`CursorBits::of_planes`]: up to 32 by 32, the rest transparent), not shared; DestroyCursor
+//! CreateCursor makes a cursor of the process's own from its two planes, monochrome (the icons
+//! capture: no color bitmap, the mask twice as high), not shared; DestroyCursor
 //! destroys one (a shared one stays, as DestroyIcon's), the handle then naming nothing (SetCursor
 //! of it fails with ERROR_INVALID_CURSOR_HANDLE, as the cursor capture shows).
 
 use rtl::gdi::Rect;
-use rtl::icon::{best_cursor, CursorBits, CursorData, ICON_SIZE, RT_CURSOR, RT_GROUP_CURSOR};
-use rtl::user::{CursorInfo, NO_PARAM_CREATE_EMPTY_CURSOR};
+use rtl::icon::image::Dib;
+use rtl::icon::{best_cursor, CursorData, ICON_SIZE, RT_CURSOR, RT_GROUP_CURSOR};
+use rtl::user::CursorInfo;
 // ERROR_RESOURCE_TYPE_NOT_FOUND: LoadCursor's answer for a stock cursor id there is none of.
 // ERROR_RESOURCE_DATA_NOT_FOUND: a group cursor that lists no image, or an image F2K cannot
 // read. ERROR_INVALID_PARAMETER: GetCursorInfo's structure of the wrong size.
@@ -151,35 +152,28 @@ unsafe fn module_cursor(module: usize, name: ResourceName, shared: bool) -> Opti
     };
     let found = imports::find_resource(module, RT_CURSOR, image, 0)?;
     let data = imports::resource_data(module, found)?;
-    let Some(((hotspot_x, hotspot_y), bits)) = CursorBits::of_resource(data) else {
+    let word = |at: usize| {
+        data.get(at..at + 2)
+            .map(|b| i32::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let parsed = data.get(4..).and_then(Dib::parse);
+    let (Some(hotspot_x), Some(hotspot_y), Some(dib)) = (word(0), word(2), parsed) else {
         return failed(ERROR_RESOURCE_DATA_NOT_FOUND);
     };
+    let side = ICON_SIZE;
+    let made = crate::icon::image::of_dib(&dib, side, side, false)?;
     let data = CursorData {
-        width: ICON_SIZE,
-        height: ICON_SIZE,
-        hotspot_x,
-        hotspot_y,
-        bits_per_pixel: 1,
+        width: side,
+        height: side,
+        hotspot_x: hotspot_x * side / dib.width,
+        hotspot_y: hotspot_y * side / dib.height,
+        bits_per_pixel: dib.bpp,
         module: if shared { module as u32 } else { 0 },
         resource: if shared { resource as u32 } else { 0 },
         shared: u32::from(shared),
         ..CursorData::default()
     };
-    made(&data, &bits)
-}
-
-/// A new cursor record of the process's, filled in with `data` and `bits`: its handle; none with
-/// the last error.
-fn made(data: &CursorData, bits: &CursorBits) -> Option<usize> {
-    let cursor = failed_with(
-        imports::call_no_param(NO_PARAM_CREATE_EMPTY_CURSOR),
-        imports::dos_error,
-    )? as usize;
-    failed_with(
-        imports::set_cursor_icon_data(cursor, data, Some(bits)),
-        imports::dos_error,
-    )?;
-    Some(cursor)
+    crate::icon::image::make(&data, Some(&made))
 }
 
 /// CreateCursor: a cursor of the process's own, `width` by `height` with its hotspot at (`x`,
@@ -200,16 +194,9 @@ pub unsafe extern "system" fn create_cursor(
     and: *const u8,
     xor: *const u8,
 ) -> usize {
-    if width <= 0 || height <= 0 || and.is_null() || xor.is_null() {
-        return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
-    }
-    let bytes = (width as usize).div_ceil(16) * 2 * height.min(32) as usize;
-    // SAFETY: the caller's AND plane, at least `bytes` long (the contract; rows past the 32nd are
-    // not read).
-    let and = unsafe { core::slice::from_raw_parts(and, bytes) };
-    // SAFETY: the caller's XOR plane, as the AND plane.
-    let xor = unsafe { core::slice::from_raw_parts(xor, bytes) };
-    let Some(bits) = CursorBits::of_planes(width, height, and, xor) else {
+    // SAFETY: the caller's planes (the contract).
+    let made = unsafe { crate::icon::planes_image(width, height, 1, and, xor) };
+    let Some(made) = made else {
         return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
     };
     let data = CursorData {
@@ -220,7 +207,7 @@ pub unsafe extern "system" fn create_cursor(
         bits_per_pixel: 1,
         ..CursorData::default()
     };
-    made(&data, &bits).unwrap_or(0)
+    crate::icon::image::make(&data, Some(&made)).unwrap_or(0)
 }
 
 /// DestroyCursor: the cursor destroyed, a shared one left; FALSE with
@@ -228,6 +215,49 @@ pub unsafe extern "system" fn create_cursor(
 #[unsafe(export_name = "f2k_export_DestroyCursor")]
 pub extern "system" fn destroy_cursor(cursor: usize) -> i32 {
     failed_with(imports::destroy_cursor(cursor), crate::window_error).is_some() as i32
+}
+
+/// GetCursorFrameInfo: the frame `step` of the cursor `cursor` (an animated cursor's frames; F2K
+/// has none): the cursor itself, its rate 0 jiffies and its steps 1 (the icons capture's, for a
+/// file's cursor and IDC_ARROW); NULL with ERROR_INVALID_CURSOR_HANDLE for a handle naming no
+/// cursor or icon.
+///
+/// # Safety
+///
+/// `rate` and `steps` are the caller's DWORDs, as for the platform's.
+#[unsafe(export_name = "f2k_export_GetCursorFrameInfo")]
+pub unsafe extern "system" fn get_cursor_frame_info(
+    cursor: usize,
+    _reserved: u32,
+    _step: u32,
+    rate: *mut u32,
+    steps: *mut u32,
+) -> usize {
+    if failed_with(imports::get_icon_info(cursor), crate::window_error).is_none() {
+        return 0;
+    }
+    // SAFETY: the caller's DWORDs, when given.
+    if let Some(mut rate) = unsafe { Out::optional(rate) } {
+        rate.set(0);
+    }
+    // SAFETY: as above.
+    if let Some(mut steps) = unsafe { Out::optional(steps) } {
+        steps.set(1);
+    }
+    cursor
+}
+
+/// SetSystemCursor: the system's cursor of the OCR_ id `id` (an IDC_ id's number) given the
+/// image of `cursor`, which is destroyed, as Windows 2000's (it takes the cursor over). NULL is
+/// FALSE with ERROR_RESOURCE_TYPE_NOT_FOUND (the icons capture: Windows 2000 looks a NULL up as a
+/// resource and finds none); a handle naming no cursor of the process's own
+/// ERROR_INVALID_CURSOR_HANDLE, an id naming no system cursor ERROR_INVALID_PARAMETER.
+#[unsafe(export_name = "f2k_export_SetSystemCursor")]
+pub extern "system" fn set_system_cursor(cursor: usize, id: u32) -> i32 {
+    if cursor == 0 {
+        return failed(ERROR_RESOURCE_TYPE_NOT_FOUND).unwrap_or(0);
+    }
+    failed_with(imports::set_system_cursor(cursor, id), imports::dos_error).is_some() as i32
 }
 
 /// GetCursorInfo: the cursor's flags (CURSOR_SHOWING while the queue it is over shows it), the
@@ -291,7 +321,7 @@ pub unsafe extern "system" fn get_clip_cursor(rect: *mut Rect) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::imports::host::{CLIP, CURSORS, CURSOR_BITS, LAST_ERROR};
+    use crate::imports::host::{CLIP, CURSORS, CURSOR_IMAGES, LAST_ERROR};
 
     const UNSET: u32 = 0xF2F2_F2F2;
 
@@ -337,8 +367,11 @@ mod tests {
         assert_ne!(cursor, 0);
         let data = CURSORS.with(|cursors| *cursors.borrow().last().unwrap());
         assert_eq!((data.hotspot_x, data.hotspot_y, data.shared), (3, 4, 0));
-        let (handle, bits) = CURSOR_BITS.with(|kept| *kept.borrow().last().unwrap());
+        let (handle, bytes) = CURSOR_IMAGES.with(|kept| kept.borrow().last().unwrap().clone());
         assert_eq!(handle, cursor);
+        let image = rtl::icon::image::Image::parse(&bytes).unwrap();
+        assert_eq!((image.width(), image.header.mask_rows()), (32, 64));
+        let bits = image.pointer_bits();
         assert_eq!((bits.and[0], bits.xor[31]), (0x0F0F_0F0F, 0xF0F0_F0F0));
         arm();
         // SAFETY: as above.

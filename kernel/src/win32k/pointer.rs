@@ -14,9 +14,10 @@
 //! cursor's place. Over the bare desktop (no window of a program's under it, or no program in the
 //! foreground yet) the queue is the desktop thread's, as on Windows 2000, whose count is never
 //! shown or hidden: it stays where every queue starts, and whose cursor is the arrow
-//! ([`super::mouse::Cursor::shape`]). A stock cursor draws its own image ([`shapes`]); a cursor of
-//! a program's own (CreateCursor's, a module's) its own bits ([`super::icon::CursorTable::image`]),
-//! or the arrow when it was given none. The cursor is the arrow from the boot on, at the screen's
+//! ([`super::mouse::Cursor::shape`]). A cursor draws its own bits when it was given an image
+//! ([`super::icon::CursorTable::image`]: a program's own, CreateCursor's or a module's, or a stock
+//! cursor SetSystemCursor changed); a stock cursor otherwise its id's image ([`shapes`]), and any
+//! other the arrow. The cursor is the arrow from the boot on, at the screen's
 //! centre.
 //!
 //! Every queue's count starts at 0 when the system has a mouse and at -1 without one, as Windows
@@ -391,9 +392,7 @@ fn look_with(m: &WindowManager, screen: Rect, desktop: i32) -> Option<Look> {
     let stock = (data.module == 0 && data.shared != 0)
         .then(|| shapes::stock(data.resource))
         .flatten();
-    let shape = stock
-        .or_else(|| cursors.image(id))
-        .unwrap_or(&shapes::ARROW);
+    let shape = cursors.image(id).or(stock).unwrap_or(&shapes::ARROW);
     Some(Look { shape: *shape, at })
 }
 

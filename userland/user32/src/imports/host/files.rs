@@ -81,3 +81,29 @@ pub unsafe extern "system" fn GetFileAttributesW(_path: *const u16) -> u32 {
 pub unsafe extern "system" fn GetLogicalDrives() -> u32 {
     1 << 2
 }
+
+/// CreateFileW: no file to open (ERROR_FILE_NOT_FOUND).
+pub unsafe extern "system" fn CreateFileW(
+    _: *const u16,
+    _: u32,
+    _: u32,
+    _: usize,
+    _: u32,
+    _: u32,
+    _: usize,
+) -> usize {
+    LAST_ERROR.with(|error| error.set(ERROR_FILE_NOT_FOUND));
+    usize::MAX
+}
+
+pub unsafe extern "system" fn GetFileSize(_: usize, _: *mut u32) -> u32 {
+    0
+}
+
+pub unsafe extern "system" fn ReadFile(_: usize, _: *mut u8, _: u32, _: *mut u32, _: usize) -> u32 {
+    0
+}
+
+pub unsafe extern "system" fn CloseHandle(_: usize) -> u32 {
+    1
+}

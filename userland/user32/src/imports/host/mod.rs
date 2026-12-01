@@ -50,6 +50,7 @@ pub use canvas::{
     ExtTextOutW,
     GetBkMode,
     GetCurrentObject,
+    GetDIBits,
     GetObjectW,
     GetStockObject,
     GetTextColor,
@@ -60,8 +61,11 @@ pub use canvas::{
     SelectObject,
     SetBkColor,
     SetBkMode,
+    SetStretchBltMode,
     SetTextColor,
     SetViewportOrgEx,
+    StretchDIBits,
+    STRETCHED,
 };
 
 mod caret;

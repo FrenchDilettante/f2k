@@ -13,6 +13,10 @@ captions' bars, the controls' edges, the diagonal), and last compared with its c
 tests/screens/drawshow/window.png (`f2kboot.check_screens`: a changed screen rewrites the baseline
 and fails, committing it accepts it). Alt+F4 then closes the window, which ends drawshow with 0.
 
+`drawshow icons` shows the icons' sheet instead (src/icons.rs): DrawIconEx's flags, a stretch and
+a flicker-free brush, DrawIcon of the stock icons, DrawCaption with DC_ICON and DrawStateW's
+DST_ICON; its screen is kept as tests/screens/drawshow/icons.png the same way.
+
     uv run pytest tests/screens/drawshow/test_drawshow.py
 """
 from __future__ import annotations
@@ -57,37 +61,56 @@ POINTS = [
 ]
 
 
+ICONS_SCREEN = f2kboot.SCREENS / NAME / "icons.png"
+NAVY = b"\x00\x00\x80"
+RED = b"\xff\x00\x00"
+YELLOW = b"\xff\xff\x00"
+# The icons' sheet: each point (client coordinates), what it shows, the colour expected.
+ICON_POINTS = [
+    ((8, 8), "DI_NORMAL's transparent corner, the white client area", WHITE),
+    ((16, 16), "DI_NORMAL's pixel (8, 8), VGA red", RED),
+    ((32, 8), "DI_MASK's transparent corner, the mask's white", WHITE),
+    ((47, 23), "DI_MASK's opaque corner, the mask's black", BLACK),
+    ((56, 8), "DI_IMAGE's transparent corner, the color image's black", BLACK),
+    ((96, 24), "the 32x32 stretch's pixel (8, 8) doubled, VGA red", RED),
+    ((120, 8), "the flicker-free brush under the transparent corner, yellow", YELLOW),
+    ((8, 92), "the active caption's left, COLOR_ACTIVECAPTION", ACTIVE),
+    ((10, 96), "the caption's small application icon's title bar, navy", NAVY),
+]
+
+
 class ShotAndClose:
     """The boot's `during` step: once drawshow's ready line is on COM1, the screen saved, then
     Alt+F4 typed."""
 
-    def __init__(self) -> None:
+    def __init__(self, screen: Path = SCREEN) -> None:
         self.done = False
+        self.screen = screen
 
     def __call__(self, socket, log: str) -> None:
         if self.done or READY not in f2kboot.lines_of(log):
             return
-        f2kboot.screendump(socket, SCREEN)
+        f2kboot.screendump(socket, self.screen)
         f2kboot.press(socket, ["alt-f4"])
         self.done = True
 
 
-@pytest.mark.kernel
-def test_the_drawing_helpers_on_the_screen(builder, log_path, boot_timeout):
-    """The window shows the drawing helpers' output; Alt+F4 closes it and drawshow ends with 0."""
+def run_sheet(builder, log_path, boot_timeout, screen: Path, cmdline: str, points) -> None:
+    """drawshow run with `cmdline`, its screen kept at `screen`, `points` checked on it and the
+    screen compared with its baseline."""
     build = builder([])
     assert DRAWSHOW.exists(), f"{DRAWSHOW} is missing: `make userland` builds and copies it"
-    SCREEN.parent.mkdir(parents=True, exist_ok=True)
-    SCREEN.unlink(missing_ok=True)
-    step = ShotAndClose()
+    screen.parent.mkdir(parents=True, exist_ok=True)
+    screen.unlink(missing_ok=True)
+    step = ShotAndClose(screen)
     log, stopped = f2kboot.boot_with_programs(
         build, [DRAWSHOW], log_path, fonts=True,
-        cmdline=CMDLINE,
+        cmdline=cmdline,
         kernel_options=f2kboot.REDIRECTED_OPTION,
         timeout=boot_timeout(TIMEOUT),
         done=f2kboot.process_ended,
         during=step,
-        needs=f2kboot.command_needs(CMDLINE, "keyboard"),
+        needs=f2kboot.command_needs(cmdline, "keyboard"),
     )
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
     if not step.done:
@@ -95,8 +118,20 @@ def test_the_drawing_helpers_on_the_screen(builder, log_path, boot_timeout):
     lines, code = f2kboot.program_output(log)
     assert lines == [READY], f"drawshow's lines differ {context}"
     assert code == 0, f"drawshow's exit code {code} {context}"
-    image = f2kboot.read_png(SCREEN)
-    for point, what, colour in POINTS:
+    image = f2kboot.read_png(screen)
+    for point, what, colour in points:
         pixel = image.pixel(LEFT + point[0], TOP + point[1])
-        assert pixel == colour, f"{what} at {point} is {pixel.hex()}, not {colour.hex()} (kept at {SCREEN})"
-    f2kboot.check_screens(NAME, Path(__file__).parent, [SCREEN.name])
+        assert pixel == colour, f"{what} at {point} is {pixel.hex()}, not {colour.hex()} (kept at {screen})"
+    f2kboot.check_screens(NAME, Path(__file__).parent, [screen.name])
+
+
+@pytest.mark.kernel
+def test_the_drawing_helpers_on_the_screen(builder, log_path, boot_timeout):
+    """The window shows the drawing helpers' output; Alt+F4 closes it and drawshow ends with 0."""
+    run_sheet(builder, log_path, boot_timeout, SCREEN, CMDLINE, POINTS)
+
+
+@pytest.mark.kernel
+def test_the_icons_on_the_screen(builder, log_path, boot_timeout):
+    """The icons' sheet: DrawIconEx's flags, DrawIcon, DrawCaption's DC_ICON, DST_ICON."""
+    run_sheet(builder, log_path, boot_timeout, ICONS_SCREEN, f"{CMDLINE} icons", ICON_POINTS)

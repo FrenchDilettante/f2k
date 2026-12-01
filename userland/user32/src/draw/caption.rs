@@ -8,9 +8,11 @@
 //! - the bar: COLOR_3DFACE with DC_INBUTTON; with DC_GRADIENT the frame's gradient from
 //!   COLOR_ACTIVECAPTION to COLOR_GRADIENTACTIVECAPTION (the inactive pair without DC_ACTIVE);
 //!   otherwise COLOR_ACTIVECAPTION, or COLOR_INACTIVECAPTION without DC_ACTIVE, solid;
-//! - DC_ICON keeps the small icon's box at the left, as the frame's system menu box (the icon
-//!   itself is not drawn yet: icons hold no image until U11's DrawIconEx), the text after it;
-//!   without it the text starts 3 pixels in;
+//! - DC_ICON draws the window's small icon (WM_SETICON's, else its class's small icon, which the
+//!   class makes of its icon when it has none, else its class's icon) SM_CXSMICON by SM_CYSMICON, 1
+//!   pixel in and vertically centered, in the box at the left the frame keeps for the system menu
+//!   (the drawhelp capture: the application icon's gray and silver on the active caption), the text
+//!   after it; without it the text starts 3 pixels in;
 //! - DC_TEXT: the window's text in the caption font (DC_SMALLCAP's too: F2K keeps no small caption
 //!   font of its own), COLOR_CAPTIONTEXT, COLOR_INACTIVECAPTIONTEXT without DC_ACTIVE, or
 //!   COLOR_BTNTEXT with DC_INBUTTON, left-aligned and vertically centered, clipped to the
@@ -92,6 +94,29 @@ fn text_rect(rect: Rect, flags: u32) -> Rect {
     }
 }
 
+/// The side of a small icon, SM_CXSMICON and SM_CYSMICON.
+const SMALL_ICON: i32 = 16;
+
+/// The class fields of its icons (winuser.h's GCL_HICONSM, GCL_HICON).
+const GCL_HICONSM: i32 = -34;
+const GCL_HICON: i32 = -14;
+
+/// The small icon a caption shows of `window` (see the module notes); 0 for none.
+fn small_icon(window: usize) -> usize {
+    let own = crate::defrecords::icon_of(window, crate::defrecords::ICON_SMALL);
+    if own != 0 {
+        return own as usize;
+    }
+    let error = imports::last_error();
+    let class = |index: i32| crate::class::get_class_long_w(window, index) as usize;
+    let icon = match class(GCL_HICONSM) {
+        0 => class(GCL_HICON),
+        small => small,
+    };
+    imports::set_last_error(error);
+    icon
+}
+
 /// DrawCaption's work: `window`'s caption drawn into `dc` in `rect` by `flags` (see the module
 /// notes); FALSE with ERROR_INVALID_WINDOW_HANDLE for a handle naming no window.
 pub fn draw_caption_in(window: usize, dc: usize, rect: Rect, flags: u32) -> bool {
@@ -110,6 +135,18 @@ pub fn draw_caption_in(window: usize, dc: usize, rect: Rect, flags: u32) -> bool
         super::fill(dc, rect, nonclient::color(from));
     } else {
         nonclient::gradient(dc, rect, color(from), color(to));
+    }
+    if flags & DC_ICON != 0 {
+        let icon = small_icon(window);
+        let side = SMALL_ICON;
+        let at = (
+            rect.left + 1,
+            rect.top + (rect.bottom - rect.top - side) / 2,
+        );
+        if icon != 0 {
+            let normal = crate::icon::draw::DI_NORMAL;
+            crate::icon::draw::draw_icon_in(dc, at, icon, (side, side), 0, normal);
+        }
     }
     if flags & DC_TEXT != 0 {
         let font = nonclient::caption_font();

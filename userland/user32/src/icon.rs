@@ -1,32 +1,72 @@
-//! Icons: LoadIconW and LoadIconA, CopyIcon and DestroyIcon, over win32k's cursor and icon records
-//! ([`imports`]).
+//! Icons: LoadIconW and LoadIconA, CreateIcon and CreateIconIndirect, GetIconInfo, CopyIcon and
+//! DestroyIcon, over win32k's cursor and icon records ([`imports`]); the resources' calls
+//! ([`resource`]: LookupIconIdFromDirectory(Ex), CreateIconFromResource(Ex), LoadImage's
+//! IMAGE_ICON), drawing ([`draw`]: DrawIcon, DrawIconEx), copying ([`copy`]: CopyImage) and the
+//! files' ([`extract`]: PrivateExtractIcons(Ex), LoadCursorFromFile).
 //!
-//! The stock icons (IDI_*) are the system's records in win32k, as the stock cursors are
-//! ([`crate::class`]): Windows 2000 loads them from user32's own resources at its boot, which F2K's
-//! user32 has none of; LoadIcon with no module finds the one of its id.
+//! An icon or cursor is a record of win32k's holding its image: Windows 2000's mask bitmap and
+//! color bitmap (a monochrome one's mask twice as high), as rtl::icon::image lays them out in one
+//! run of bytes ([`image`]). user32 makes the image (from a resource's DIB, from bitmaps or
+//! planes) and hands it in with the record's data (NtUserSetCursorIconData); it reads it back to
+//! draw it, to copy it and to make GetIconInfo's bitmaps (NtUserGetIconInfo). The stock icons
+//! (IDI_*) are the system's records, holding no image: their art is F2K's own ([`art`]), drawn for
+//! every record of the module 0 and an IDI_ id.
 //!
 //! A module's icon is its RT_GROUP_ICON resource: a directory of RT_ICON images, of which LoadIcon
 //! takes the one LookupIconIdFromDirectoryEx picks for SM_CXICON by SM_CYICON on the display
-//! (rtl::icon's [`best_entry`]). LoadIcon's icons are shared (LR_SHARED): the kernel answers the
-//! icon already loaded from the resource at that size, and only failing one is a record made
-//! and filled in (its size, its depth, its resource). The records hold no bits yet: nothing draws
-//! an icon.
+//! (rtl::icon's [`lookup`]). LoadIcon's icons are shared (LR_SHARED): the kernel answers the icon
+//! already loaded from the resource at that size, and only failing one is a record made and
+//! filled in.
 //!
-//! CopyIcon makes a new record of the process's own from what the source holds (NtUserGetIconInfo),
-//! not shared, as Windows 2000's makes a new icon of the source's image; DestroyIcon destroys a
-//! record of the process's own (NtUserDestroyCursor), and leaves a shared one, which lives as long
-//! as its module, answering TRUE. A handle naming no cursor or icon is ERROR_INVALID_CURSOR_HANDLE
-//! for both (the menus capture's DestroyIcon on a window, a menu and an accelerator table).
+//! As the icons capture shows Windows 2000's:
+//!
+//! - CreateIcon makes a monochrome icon of one plane of one bit (no color bitmap, the mask twice as
+//!   high) and a color one otherwise, and GetIconInfo says of either fIcon FALSE; the hotspot is
+//!   the center;
+//! - CreateIconIndirect copies the bitmaps it is given (they stay the caller's); with no mask it
+//!   answers NULL, the last error untouched; an icon's hotspot is its center, a cursor's the one
+//!   given;
+//! - GetIconInfo answers new bitmaps the caller deletes, the color one of the screen's format; NULL
+//!   or a destroyed icon is FALSE with ERROR_INVALID_CURSOR_HANDLE;
+//! - CopyIcon makes a new icon of the process's own of the source's image, not shared; DestroyIcon
+//!   destroys a record of the process's own and leaves a shared one, answering TRUE; a handle
+//!   naming no cursor or icon is ERROR_INVALID_CURSOR_HANDLE for both.
 
 use rtl::display::{DevModeW, ENUM_CURRENT_SETTINGS};
-use rtl::icon::{best_entry, CursorData, ICON_SIZE, RT_GROUP_ICON, RT_ICON};
+use rtl::edge::{In, InBuf, Out};
+use rtl::icon::image::Dib;
+use rtl::icon::{lookup, CursorData, GroupEntry, IconInfo, ICON_SIZE, RT_GROUP_ICON, RT_ICON};
 use rtl::pod::Pod;
-use rtl::user::NO_PARAM_CREATE_EMPTY_CURSOR;
-// ERROR_RESOURCE_DATA_NOT_FOUND: a group icon that lists no image.
-use rtl::winerror::ERROR_RESOURCE_DATA_NOT_FOUND;
+// ERROR_RESOURCE_DATA_NOT_FOUND: a group icon that lists no image, or an image F2K cannot
+// read. ERROR_INVALID_PARAMETER: CreateIcon's size that is none.
+use rtl::winerror::{ERROR_INVALID_PARAMETER, ERROR_RESOURCE_DATA_NOT_FOUND};
 
 use crate::imports::{self, ResourceName};
 use crate::{failed, failed_with, spec};
+
+mod art;
+pub mod copy;
+pub mod draw;
+pub mod extract;
+mod files;
+pub mod image;
+pub mod resource;
+
+use image::Owned;
+
+/// LoadImage's and CopyImage's flags (winuser.h's LR_*).
+pub const LR_MONOCHROME: u32 = 0x0001;
+pub const LR_COPYRETURNORG: u32 = 0x0004;
+pub const LR_COPYDELETEORG: u32 = 0x0008;
+pub const LR_LOADFROMFILE: u32 = 0x0010;
+pub const LR_DEFAULTSIZE: u32 = 0x0040;
+pub const LR_CREATEDIBSECTION: u32 = 0x2000;
+pub const LR_SHARED: u32 = 0x8000;
+
+/// The last error Windows 2000 leaves when it stretches an icon or a bitmap to another size
+/// (ERROR_INVALID_HANDLE: the icons capture's CreateIconFromResource of the 16 by 16 image,
+/// CreateIconFromResourceEx and CopyImage to 16 by 16).
+pub const STRETCHED: u32 = 6;
 
 /// LoadIconW: a stock icon (no module, an IDI_ id), or the module's group icon `name` at the
 /// standard icon size; see [`load_icon`].
@@ -92,19 +132,13 @@ unsafe fn load_icon(entry: &rtl::stub::Entry, instance: usize, name: ResourceNam
             }
         };
     }
+    let flags = LR_SHARED | LR_DEFAULTSIZE;
     // SAFETY: the caller's contract.
-    let Some(group) = (unsafe { imports::find_named_resource(instance, RT_GROUP_ICON, name) })
-    else {
-        return 0;
-    };
-    let Some(directory) = imports::resource_data(instance, group) else {
-        return 0;
-    };
-    module_icon(instance, directory).unwrap_or(0)
+    unsafe { module_icon(instance, name, 0, 0, flags) }.unwrap_or(0)
 }
 
 /// The bits per pixel of the display's current mode (8 when it cannot be asked).
-fn display_bits() -> u32 {
+pub fn display_bits() -> u32 {
     let mut mode = DevModeW::zeroed();
     mode.size = core::mem::size_of::<DevModeW>() as u16;
     match imports::enum_display_settings(0, ENUM_CURRENT_SETTINGS, &raw mut mode as usize, 0) {
@@ -113,69 +147,74 @@ fn display_bits() -> u32 {
     }
 }
 
-/// The shared icon of the module's group icon whose directory is `directory`: the one loaded
-/// before at the standard size, else a record made and filled in from the picked image.
-fn module_icon(module: usize, directory: &'static [u8]) -> Option<usize> {
-    let Some(image) = best_entry(directory, ICON_SIZE, ICON_SIZE, display_bits()) else {
+/// The module's group icon `name` at `cx` by `cy` (0: SM_CXICON with LR_DEFAULTSIZE, else the
+/// image's own), as LoadIcon and LoadImage's IMAGE_ICON load it: with LR_SHARED the one loaded
+/// before at that size, else a record made and filled in from the image LookupIconIdFromDirectoryEx
+/// picks (LR_MONOCHROME: monochrome); none with the last error.
+///
+/// # Safety
+///
+/// A string `name` is the caller's NUL-terminated string.
+pub unsafe fn module_icon(
+    module: usize,
+    name: ResourceName,
+    cx: i32,
+    cy: i32,
+    flags: u32,
+) -> Option<usize> {
+    // SAFETY: the caller's contract.
+    let group = unsafe { imports::find_named_resource(module, RT_GROUP_ICON, name) }?;
+    let directory = imports::resource_data(module, group)?;
+    let default = |side: i32| match side {
+        0 if flags & LR_DEFAULTSIZE != 0 => ICON_SIZE,
+        side => side,
+    };
+    let (cx, cy) = (default(cx), default(cy));
+    let mono = flags & LR_MONOCHROME != 0;
+    let bits = if mono { 1 } else { display_bits() };
+    let Some(index) = lookup(directory, true, cx, cy, bits) else {
         return failed(ERROR_RESOURCE_DATA_NOT_FOUND);
     };
+    let entry = GroupEntry::entries(directory).nth(index)?;
+    let (width, height) = match (cx, cy) {
+        (0, 0) => entry.size(),
+        _ => (cx, cy),
+    };
     let resource = directory.as_ptr() as usize;
-    let existing = failed_with(
-        imports::find_existing_cursor_icon(module, resource, ICON_SIZE, ICON_SIZE, RT_ICON),
-        imports::dos_error,
-    )?;
-    if existing != 0 {
-        return Some(existing);
+    let shared = flags & LR_SHARED != 0;
+    if shared {
+        let existing = failed_with(
+            imports::find_existing_cursor_icon(module, resource, width, height, RT_ICON),
+            imports::dos_error,
+        )?;
+        if existing != 0 {
+            return Some(existing);
+        }
     }
-    // The image must be there; the icon is the standard size whatever the image's (LoadIcon's
-    // LR_DEFAULTSIZE: a smaller image is stretched to it), which FindExistingCursorIcon finds it
-    // by.
-    let found = imports::find_resource(module, RT_ICON, image.id, 0)?;
-    imports::resource_data(module, found)?;
+    let bits = image::resource_dib(module, entry.id)?;
+    let Some(made) = Dib::parse(bits).and_then(|dib| image::of_dib(&dib, width, height, mono))
+    else {
+        return failed(ERROR_RESOURCE_DATA_NOT_FOUND);
+    };
     let data = CursorData {
         is_icon: 1,
-        width: ICON_SIZE,
-        height: ICON_SIZE,
-        hotspot_x: ICON_SIZE / 2,
-        hotspot_y: ICON_SIZE / 2,
-        bits_per_pixel: image.bits(),
-        module: module as u32,
-        resource: resource as u32,
-        shared: 1,
+        width,
+        height,
+        hotspot_x: width / 2,
+        hotspot_y: height / 2,
+        bits_per_pixel: entry.bits(),
+        module: if shared { module as u32 } else { 0 },
+        resource: if shared { resource as u32 } else { 0 },
+        shared: u32::from(shared),
     };
-    let icon = failed_with(
-        imports::call_no_param(NO_PARAM_CREATE_EMPTY_CURSOR),
-        imports::dos_error,
-    )? as usize;
-    failed_with(
-        imports::set_cursor_icon_data(icon, &data, None),
-        imports::dos_error,
-    )?;
-    Some(icon)
+    image::make(&data, Some(&made))
 }
 
-/// CopyIcon: a new icon of the process's own, of the source's size and kind, not shared (see the
-/// module notes); NULL with ERROR_INVALID_CURSOR_HANDLE for a handle naming no cursor or icon.
+/// CopyIcon: a new icon of the process's own of the source's image, kind and size, not shared (see
+/// the module notes); NULL with ERROR_INVALID_CURSOR_HANDLE for a handle naming no cursor or icon.
 #[unsafe(export_name = "f2k_export_CopyIcon")]
 pub extern "system" fn copy_icon(icon: usize) -> usize {
-    copy(icon).unwrap_or(0)
-}
-
-fn copy(icon: usize) -> Option<usize> {
-    let source = failed_with(imports::get_icon_info(icon), crate::window_error)?;
-    let data = CursorData {
-        shared: 0,
-        ..source
-    };
-    let copy = failed_with(
-        imports::call_no_param(NO_PARAM_CREATE_EMPTY_CURSOR),
-        imports::dos_error,
-    )? as usize;
-    failed_with(
-        imports::set_cursor_icon_data(copy, &data, None),
-        imports::dos_error,
-    )?;
-    Some(copy)
+    copy::copy_icon(icon, 0, 0, 0).unwrap_or(0)
 }
 
 /// DestroyIcon: the icon destroyed, a shared one left (see the module notes); FALSE with
@@ -185,71 +224,136 @@ pub extern "system" fn destroy_icon(icon: usize) -> i32 {
     failed_with(imports::destroy_cursor(icon), crate::window_error).is_some() as i32
 }
 
-#[cfg(test)]
-mod tests {
-    use rtl::winerror::{ERROR_INVALID_CURSOR_HANDLE, ERROR_RESOURCE_TYPE_NOT_FOUND};
-
-    use super::*;
-    use crate::imports::host::{add_resource, CURSORS, LAST_ERROR, PROGRAM};
-
-    /// A group icon of two images, 16 by 16 and 32 by 32, and the second's image.
-    fn add_icon() {
-        let mut directory = std::vec![0, 0, 1, 0, 2, 0];
-        for (side, id) in [(16u8, 1u16), (32, 2)] {
-            directory.extend_from_slice(&[side, side, 16, 0, 1, 0, 4, 0]);
-            directory.extend_from_slice(&744u32.to_le_bytes());
-            directory.extend_from_slice(&id.to_le_bytes());
-        }
-        add_resource(PROGRAM, RT_GROUP_ICON, 100, &directory);
-        let mut image = std::vec![0u8; 40];
-        image[0] = 40;
-        image[4] = 32;
-        image[8] = 64;
-        add_resource(PROGRAM, RT_ICON, 2, &image);
-    }
-
-    /// Stock icons are the system's, distinct from the stock cursors; a module's icon is made once
-    /// and shared after; a copy is the process's own, not shared, and DestroyIcon refuses what is
-    /// no icon.
-    ///
-    /// Pins: user32.LoadIconW, user32.LoadIconA
-    #[test]
-    fn icons_are_stock_or_shared() {
-        // SAFETY: resource numbers.
-        let (app, hand, cursor) = unsafe {
-            (
-                load_icon_w(0, 32512 as *const u16),
-                load_icon_a(0, 32513 as *const u8),
-                crate::cursor::load_cursor_w(0, 32512 as *const u16),
-            )
-        };
-        assert!(app != 0 && hand != 0 && hand != app && app != cursor);
-        // SAFETY: as above.
-        assert_eq!(unsafe { load_icon_w(0, 12345 as *const u16) }, 0);
-        assert_eq!(LAST_ERROR.with(|e| e.get()), ERROR_RESOURCE_TYPE_NOT_FOUND);
-        add_icon();
-        // SAFETY: as above.
-        let (first, again) = unsafe {
-            (
-                load_icon_w(PROGRAM, 100 as *const u16),
-                load_icon_a(PROGRAM, 100 as *const u8),
-            )
-        };
-        assert_ne!(first, 0);
-        assert_eq!(again, first);
-        let made = CURSORS.with(|cursors| *cursors.borrow().last().unwrap());
-        assert_eq!(
-            (made.is_icon, made.width, made.bits_per_pixel, made.shared),
-            (1, 32, 4, 1)
-        );
-        let copy = copy_icon(first);
-        assert!(copy != 0 && copy != first);
-        let copied = CURSORS.with(|cursors| *cursors.borrow().last().unwrap());
-        assert_eq!((copied.is_icon, copied.width, copied.shared), (1, 32, 0));
-        assert_eq!(destroy_icon(copy), 1);
-        assert_eq!(destroy_icon(0x1234), 0);
-        assert_eq!(LAST_ERROR.with(|e| e.get()), ERROR_INVALID_CURSOR_HANDLE);
-        assert_eq!(copy_icon(0x1234), 0);
-        assert_eq!(LAST_ERROR.with(|e| e.get()), ERROR_INVALID_CURSOR_HANDLE);
-    }
+/// CreateIcon: an icon of the process's own, `width` by `height`, of its AND plane and its XOR
+/// plane of `planes` times `bpp` bits (see the module notes); NULL with ERROR_INVALID_PARAMETER for
+/// a size that is none or planes F2K does not read.
+///
+/// # Safety
+///
+/// `and` and `xor` are the caller's planes, each `height` rows of whole words, as for the
+/// platform's.
+#[unsafe(export_name = "f2k_export_CreateIcon")]
+pub unsafe extern "system" fn create_icon(
+    _instance: usize,
+    width: i32,
+    height: i32,
+    planes: u32,
+    bpp: u32,
+    and: *const u8,
+    xor: *const u8,
+) -> usize {
+    let depth = (planes & 0xFF) * (bpp & 0xFF);
+    // SAFETY: the caller's planes (the contract).
+    let made = unsafe { planes_image(width, height, depth, and, xor) };
+    let Some(made) = made else {
+        return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
+    };
+    let data = CursorData {
+        width,
+        height,
+        hotspot_x: width / 2,
+        hotspot_y: height / 2,
+        bits_per_pixel: depth,
+        ..CursorData::default()
+    };
+    image::make(&data, Some(&made)).unwrap_or(0)
 }
+
+/// The image of CreateIcon's or CreateCursor's planes, the XOR plane of `bpp` bits; none for a size
+/// that is none, a null plane or planes F2K does not read.
+///
+/// # Safety
+///
+/// `and` and `xor` are the caller's planes, each `height` rows of `width` pixels, whole words.
+pub unsafe fn planes_image(
+    width: i32,
+    height: i32,
+    bpp: u32,
+    and: *const u8,
+    xor: *const u8,
+) -> Option<Owned> {
+    let max = rtl::icon::image::MAX_SIDE;
+    if !(1..=max).contains(&width) || !(1..=max).contains(&height) || and.is_null() {
+        return None;
+    }
+    if xor.is_null() || !matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32) {
+        return None;
+    }
+    let rows = height as usize;
+    let and_bytes = rtl::dib::word_stride(width, 1) as usize * rows;
+    let xor_bytes = rtl::dib::word_stride(width, bpp) as usize * rows;
+    // SAFETY: the caller's AND plane, `and_bytes` long (the contract).
+    let and = unsafe { InBuf::new(and, and_bytes) }.bytes();
+    // SAFETY: the caller's XOR plane, as the AND plane.
+    let xor = unsafe { InBuf::new(xor, xor_bytes) }.bytes();
+    image::of_planes(width, height, bpp, and, xor)
+}
+
+/// CreateIconIndirect: an icon or cursor of the process's own of the ICONINFO's bitmaps (see the
+/// module notes); NULL without a mask, the last error untouched.
+///
+/// # Safety
+///
+/// The caller's ICONINFO, as for the platform's.
+#[unsafe(export_name = "f2k_export_CreateIconIndirect")]
+pub unsafe extern "system" fn create_icon_indirect(info: *const IconInfo) -> usize {
+    if info.is_null() {
+        return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
+    }
+    // SAFETY: the caller's structure.
+    let info = unsafe { In::new(info) }.read();
+    if info.mask == 0 {
+        return 0;
+    }
+    let Some(made) = image::of_bitmaps(info.mask as usize, info.color as usize) else {
+        return 0;
+    };
+    let (width, height) = (made.image().width(), made.image().height());
+    let (hotspot_x, hotspot_y) = match info.icon {
+        0 => (info.hotspot_x as i32, info.hotspot_y as i32),
+        _ => (width / 2, height / 2),
+    };
+    let data = CursorData {
+        is_icon: u32::from(info.icon != 0),
+        width,
+        height,
+        hotspot_x,
+        hotspot_y,
+        bits_per_pixel: if info.color == 0 { 1 } else { 32 },
+        ..CursorData::default()
+    };
+    image::make(&data, Some(&made)).unwrap_or(0)
+}
+
+/// GetIconInfo: the icon's or cursor's kind, hotspot and two new bitmaps, its mask and its color
+/// image (none for a monochrome one), into the caller's ICONINFO; FALSE with
+/// ERROR_INVALID_CURSOR_HANDLE for a handle naming no cursor or icon.
+///
+/// # Safety
+///
+/// The caller's ICONINFO, as for the platform's.
+#[unsafe(export_name = "f2k_export_GetIconInfo")]
+pub unsafe extern "system" fn get_icon_info(icon: usize, info: *mut IconInfo) -> i32 {
+    let Some((data, made)) = image::of_record(icon) else {
+        return 0;
+    };
+    if info.is_null() {
+        return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
+    }
+    let Some((mask, color)) = image::bitmaps(&made.image()) else {
+        return 0;
+    };
+    let answer = IconInfo {
+        icon: data.is_icon,
+        hotspot_x: data.hotspot_x as u32,
+        hotspot_y: data.hotspot_y as u32,
+        mask: mask as u32,
+        color: color.unwrap_or(0) as u32,
+    };
+    // SAFETY: the caller's structure.
+    unsafe { Out::new(info) }.set(answer);
+    1
+}
+
+#[cfg(test)]
+mod tests;

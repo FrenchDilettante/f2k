@@ -21,12 +21,13 @@
 //! 2000's default has gradient captions), drawn in bands of [`GRADIENT_BAND`] pixels; the line
 //! under it is COLOR_3DFACE. Its text is the window's, in the caption font (Tahoma bold, 8 points)
 //! and COLOR_CAPTIONTEXT (COLOR_INACTIVECAPTIONTEXT), left-aligned after the system menu's box,
-//! clipped before the buttons. The box shows no icon: F2K's icons hold no bits yet. The buttons are
-//! DrawFrameControl's DFC_CAPTION ones ([`frame_control`]), a disabled one DFCS_INACTIVE, a
-//! maximized window's maximize button (a minimized one's minimize button) the restore glyph. The
-//! menus' glyphs are Marlett's; on a disk without Marlett they are drawn as pixel shapes of their
-//! own. Without the system's fonts the caption font is whatever the font mapper stands in (the
-//! built-in 8x16 font), which fits the bar.
+//! clipped before the buttons. The box shows no icon yet (a seam: icons draw since U11's
+//! DrawIconEx, and drawing the small icon here changes every caption's screen, a slice of its own).
+//! The buttons are DrawFrameControl's DFC_CAPTION ones ([`frame_control`]), a disabled one
+//! DFCS_INACTIVE, a maximized window's maximize button (a minimized one's minimize button) the
+//! restore glyph. The menus' glyphs are Marlett's; on a disk without Marlett they are drawn as
+//! pixel shapes of their own. Without the system's fonts the caption font is whatever the font
+//! mapper stands in (the built-in 8x16 font), which fits the bar.
 //!
 //! A window's caption is drawn active when it is the foreground window, or the owner of the menu
 //! loop running on the thread; WM_NCACTIVATE draws it as its wParam says.

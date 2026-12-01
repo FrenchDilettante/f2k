@@ -14,10 +14,9 @@ gate = true
 system_fonts = true
 
 [pending]
-# U9 (.scratch/plans/user32-gdi32-completeness.md) serves every export this fixture pins; state and
-# caption wait on others' work. Drop each entry once its block passes.
-state = "DST_BITMAP's cross is drawn from a bitmap SetBitmapBits filled, and gdi32's SetBitmapBits is a stub (G2): the bitmap stays black; DST_ICON draws nothing, F2K's icons holding no image (U11's DrawIconEx)"
-caption = "DC_ICON draws no icon, F2K's icons holding no image (U11's DrawIconEx): its line lacks the icon's INACTIVECAPTION and GRADIENTINACTIVECAPTION pixels"
+# U9 (.scratch/plans/user32-gdi32-completeness.md) serves every export this fixture pins; state waits
+# on gdi32's SetBitmapBits (G2). Drop the entry once its block passes.
+state = "DST_BITMAP's cross is drawn from a bitmap SetBitmapBits filled, and gdi32's SetBitmapBits is a stub (G2): the bitmap stays black, so both DST_BITMAP grids differ (DST_ICON's lines match since U11)"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

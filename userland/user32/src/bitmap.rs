@@ -20,8 +20,9 @@
 //! ERROR_RESOURCE_NAME_NOT_FOUND. A monochrome DIB (its two colors black and white) is loaded as a
 //! monochrome bitmap, as Windows 2000's OBM_CHECK is.
 //!
-//! IMAGE_CURSOR is a module's cursor or a stock one ([`crate::cursor::load_image_cursor`]); the
-//! other image type (IMAGE_ICON) and LR_LOADFROMFILE go to the stub routine.
+//! IMAGE_CURSOR is a module's cursor or a stock one ([`crate::cursor::load_image_cursor`]),
+//! IMAGE_ICON a module's icon or a stock one ([`crate::icon::resource::load_image_icon`]);
+//! LR_LOADFROMFILE goes to the stub routine.
 
 use rtl::dib::{
     default_masks,
@@ -42,7 +43,7 @@ use rtl::dib::{
     MONO_COLORS,
 };
 use rtl::pod::Pod;
-use rtl::user::{IMAGE_BITMAP, IMAGE_CURSOR};
+use rtl::user::{IMAGE_BITMAP, IMAGE_CURSOR, IMAGE_ICON};
 
 use crate::imports::{self, HeapBlock, ResourceName};
 use crate::{failed, spec};
@@ -105,6 +106,11 @@ pub unsafe extern "system" fn load_image_w(
             crate::cursor::load_image_cursor(instance, ResourceName::Wide(name as usize), flags)
         };
     }
+    if kind == IMAGE_ICON && flags & LR_LOADFROMFILE == 0 {
+        let name = ResourceName::Wide(name as usize);
+        // SAFETY: the caller's contract.
+        return unsafe { crate::icon::resource::load_image_icon(instance, name, cx, cy, flags) };
+    }
     if kind != IMAGE_BITMAP || flags & LR_LOADFROMFILE != 0 {
         let args = [
             instance as u64,
@@ -116,11 +122,7 @@ pub unsafe extern "system" fn load_image_w(
         ];
         // SAFETY: the arguments as LoadImageW's kinds read them (the name a pointer, not read).
         return unsafe {
-            crate::stub::stubbed(
-                &spec::LoadImageW,
-                "icons and files not yet implemented",
-                &args,
-            )
+            crate::stub::stubbed(&spec::LoadImageW, "files not yet implemented", &args)
         } as usize;
     }
     // SAFETY: the caller's contract.
@@ -147,6 +149,11 @@ pub unsafe extern "system" fn load_image_a(
             crate::cursor::load_image_cursor(instance, ResourceName::Narrow(name as usize), flags)
         };
     }
+    if kind == IMAGE_ICON && flags & LR_LOADFROMFILE == 0 {
+        let name = ResourceName::Narrow(name as usize);
+        // SAFETY: the caller's contract.
+        return unsafe { crate::icon::resource::load_image_icon(instance, name, cx, cy, flags) };
+    }
     if kind != IMAGE_BITMAP || flags & LR_LOADFROMFILE != 0 {
         let args = [
             instance as u64,
@@ -158,11 +165,7 @@ pub unsafe extern "system" fn load_image_a(
         ];
         // SAFETY: as LoadImageW's.
         return unsafe {
-            crate::stub::stubbed(
-                &spec::LoadImageA,
-                "icons and files not yet implemented",
-                &args,
-            )
+            crate::stub::stubbed(&spec::LoadImageA, "files not yet implemented", &args)
         } as usize;
     }
     // SAFETY: the caller's contract.
