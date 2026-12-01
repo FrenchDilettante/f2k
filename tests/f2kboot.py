@@ -835,6 +835,22 @@ def with_hal(kernel_options: str) -> str:
     return f"{kernel_options} hal={HAL}".strip()
 
 
+# The kernel option that has the i8042 driver leave its auxiliary port unused: the boot has no mouse
+# (SM_MOUSEPRESENT 0, every ShowCursor count starting at -1, so no pointer is drawn until a program
+# shows it), as a machine with none plugged in (kernel/src/hw/i8042/mouse.rs, NO_MOUSE). QEMU's `pc`
+# always has a PS/2 mouse, and with it the pointer would show at the screen's centre on every
+# screen a test keeps: every boot passes the option but those of a test that drives the mouse
+# (`boot`'s `mouse`). `make run` passes none, so a person has a mouse.
+NO_MOUSE_OPTION = "nomouse"
+
+
+def with_mouse(kernel_options: str, mouse: bool) -> str:
+    """`kernel_options` with NO_MOUSE_OPTION added unless the boot has a `mouse`."""
+    if mouse:
+        return kernel_options
+    return f"{kernel_options} {NO_MOUSE_OPTION}".strip()
+
+
 # The firmwares a disk boot runs under: "bios", the machine's SeaBIOS, which runs Limine's MBR code;
 # "uefi", OVMF (Homebrew QEMU's edk2 build) on an x86-64 machine, as a recent PC, which runs Limine's
 # \EFI\BOOT\BOOTX64.EFI off the same disk. A kernel boot (`-kernel`) is always "bios": OVMF cannot
@@ -878,6 +894,7 @@ def boot(
     check_needs: bool = True,
     firmware: str = "bios",
     resolution: str | None = None,
+    mouse: bool = False,
 ) -> tuple[str, str]:
     """Boot `build` (`image` "kernel": the ELF through QEMU's Multiboot loader, the disk attached;
     "disk": the disk itself through Limine) and log COM1 to `log_path` until `done(log)` holds, QEMU
@@ -898,7 +915,8 @@ def boot(
     disk, by a `subsys=` kernel option (`boot_subsystems`: none under FULL_SYSTEM, or when
     `kernel_options` choose their own); with `check_needs`, a log showing a reach into a subsystem it
     left out fails the test (`undeclared_subsystem`). A disk boot runs under `firmware` (see
-    FIRMWARES), its Limine entry asking for `resolution` when given (`write_limine_entry`).
+    FIRMWARES), its Limine entry asking for `resolution` when given (`write_limine_entry`). Without
+    `mouse` the kernel is told to leave the PS/2 mouse unused (NO_MOUSE_OPTION, `with_mouse`).
     Returns the log and why the boot stopped:
     "done", "timeout", "exited", or "reset" when QEMU's exit followed the kernel's restart line
     (`ended_by_reset`)."""
@@ -915,7 +933,7 @@ def boot(
     subsys = boot_subsystems(needs, cmdline=cmdline, storage=storage, kernel_options=kernel_options)
     if subsys is not None:
         kernel_options = f"{kernel_options} {subsys}".strip()
-    kernel_options = with_hal(kernel_options)
+    kernel_options = with_mouse(with_hal(kernel_options), mouse)
     variables = WORK / "variants" / f"{log_path.stem}.vars.fd" if firmware == "uefi" else None
     if variables is not None:
         variables.parent.mkdir(parents=True, exist_ok=True)

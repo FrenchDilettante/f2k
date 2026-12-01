@@ -15,7 +15,6 @@ use rtl::user::{
     WM_QUERYENDSESSION,
 };
 
-use super::*;
 #[cfg(test)]
 use crate::sched::thread::ThreadId;
 use crate::slots::{self, Codec, Match, Record, Reuse, Slots};
@@ -289,7 +288,8 @@ pub(super) struct Queue {
     /// The last button press a read took out, for the next one's double-click
     /// ([`crate::win32k::mouse::Click`]).
     pub(super) click: Option<crate::win32k::mouse::Click>,
-    /// ShowCursor's display count ([`show_cursor`]).
+    /// ShowCursor's display count ([`show_cursor`](super::show_cursor)), from
+    /// [`cursor_level_start`](super::cursor_level_start) as the queue is made.
     pub(super) cursor_level: i32,
 }
 
@@ -318,7 +318,7 @@ impl Queue {
         message_time: 0,
         message_pos: Point { x: 0, y: 0 },
         click: None,
-        cursor_level: CURSOR_LEVEL_START,
+        cursor_level: -1,
     };
 }
 

@@ -135,6 +135,7 @@ def run(builder, log_path: Path, boot_timeout, steps: list[Step]) -> list[str]:
         done=f2kboot.teardown_audited,
         observe=observe,
         needs=f2kboot.command_needs(f2kboot.HELLO.command, "keyboard"),
+        mouse=True,
     )
     if not ran:
         pytest.fail(f"the boot never reached its teardown (stopped: {stopped})\n"

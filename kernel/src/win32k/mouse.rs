@@ -130,6 +130,25 @@ pub const DOUBLE_CLICK_SIZE: i32 = 4;
 /// (acceleration 1).
 const THRESHOLD: i32 = 6;
 
+// --- The mouse's metrics -------------------------------------------------------------------------
+
+/// GetSystemMetrics' mouse metric `index` by the mouse class's knowledge of the mouse
+/// (`attributes`, [`crate::input::mouclass::attributes`]), as Windows 2000's win32k sets them once
+/// its raw input thread finds a mouse: SM_MOUSEPRESENT 1, SM_CMOUSEBUTTONS its NumberOfButtons, and
+/// SM_MOUSEWHEELPRESENT 1 for a wheel mouse; all 0 with no mouse. None for another index.
+pub fn system_metric(
+    index: i32,
+    attributes: Option<crate::input::mouclass::MouseAttributes>,
+) -> Option<i32> {
+    use rtl::display::{SM_CMOUSEBUTTONS, SM_MOUSEPRESENT, SM_MOUSEWHEELPRESENT};
+    Some(match index {
+        SM_MOUSEPRESENT => attributes.is_some() as i32,
+        SM_CMOUSEBUTTONS => attributes.map_or(0, |mouse| i32::from(mouse.buttons)),
+        SM_MOUSEWHEELPRESENT => attributes.is_some_and(|mouse| mouse.wheel()) as i32,
+        _ => return None,
+    })
+}
+
 // --- The cursor ----------------------------------------------------------------------------------
 
 /// The cursor: where it is, where the input path last left it, and its shape. The window

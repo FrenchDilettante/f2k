@@ -126,10 +126,18 @@ pub fn queue_status(windows: &mut Windows, caller: ThreadId, now: u64, flags: u3
     (held & 0xFFFF) << 16 | (changed & 0xFFFF)
 }
 
-/// ShowCursor's display count at a queue's start: -1, the cursor hidden, on a machine without a
-/// mouse, as Windows 2000's CreateQueue starts it (F2K's user32 answers SM_MOUSEPRESENT 0); 0 with
-/// one.
-pub(super) const CURSOR_LEVEL_START: i32 = -1;
+/// ShowCursor's display count at a queue's start, as Windows 2000's CreateQueue sets it: 0 when the
+/// system has a mouse (SM_MOUSEPRESENT 1: a port driver connected one to the mouse class,
+/// [`crate::input::mouclass::attributes`]), -1 without one, the cursor hidden until the thread
+/// shows it. The desktop's own thread, which never calls ShowCursor, keeps it
+/// ([`crate::win32k::pointer`]).
+pub fn cursor_level_start() -> i32 {
+    if crate::input::mouclass::attributes().is_some() {
+        0
+    } else {
+        -1
+    }
+}
 
 /// ShowCursor: the caller's queue's display count, one up when `show`, one down otherwise; the new
 /// count (Windows 2000 keeps it a queue, a thread's own while it attaches to no other).

@@ -1,7 +1,7 @@
 # keyshow
 
 `keyshow.exe` makes a window that takes the keyboard and prints each keyboard message the window receives.
-It is a test program: `test_guikeys.py`, beside it, types into it.
+It is a test program: `test_guikeys.py`, beside it, types into it, and `test_pointer.py` runs it under FiSH, with the PS/2 mouse, to keep screens of the pointer over the desktop and over its window (`centre.png`, `moved.png`).
 
 ## Usage
 

@@ -17,8 +17,10 @@
 //! base profile (`crate::boot::subsys`; all of them without it), and `sos` shows the boot's
 //! progress lines on the boot console, as Windows 2000's `/SOS` (`crate::bootcon::SOS`), and
 //! `smss` starts the session manager, `\WINNT\system32\smss.exe`, as the boot's one user process
-//! instead of the programs (`crate::process::smss`). The whole kernel command line is also the
-//! registry's `SystemStartOptions`, written at every boot.
+//! instead of the programs (`crate::process::smss`), and `nomouse` has the i8042 driver leave its
+//! auxiliary port unused, the system then having no mouse (`crate::hw::i8042::mouse::NO_MOUSE`).
+//! The whole kernel command line is also the registry's `SystemStartOptions`, written at every
+//! boot.
 //!
 //! The string is copied into the boot record first thing in the boot ([`super::handoff`]): it
 //! lives in loader memory the frame allocator is about to reclaim, inside the identity window that

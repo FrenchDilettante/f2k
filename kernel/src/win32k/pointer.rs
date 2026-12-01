@@ -11,14 +11,17 @@
 //! sessions, under its lock): none while the queue the cursor is over (the window under it, or the
 //! capture's: Windows 2000's gpqCursor) has a ShowCursor display count below 0, or no cursor is
 //! set; otherwise the cursor SetCursor set ([`super::mouse::Cursor::shape`]) at the cursor's place.
-//! A stock cursor draws its own image ([`shapes`]); a cursor of a program's own has no image yet
-//! (the records hold no bits), and draws as the arrow.
+//! Over the bare desktop (no window of a program's under it, or no program in the foreground yet)
+//! the queue is the desktop thread's, as on Windows 2000, whose count is never shown or hidden: it
+//! stays where every queue starts. A stock cursor draws its own image ([`shapes`]); a cursor of a
+//! program's own has no image yet (the records hold no bits), and draws as the arrow. The cursor
+//! is the arrow from the boot on, at the screen's centre.
 //!
-//! Before F2K finds a mouse, every queue's count starts at -1, as Windows 2000 starts it on a
-//! machine without one (SM_MOUSEPRESENT 0): the pointer shows only once a program shows it
-//! (ShowCursor(TRUE)), so the screens the tests keep stay as they were. When the i8042 driver
-//! finds a mouse (the mouse plan's P1), the count starts at 0 and the pointer shows over every
-//! program; that switch is queue::CURSOR_LEVEL_START's.
+//! Every queue's count starts at 0 when the system has a mouse and at -1 without one, as Windows
+//! 2000's CreateQueue starts it (queue::cursor_level_start): with a mouse the pointer shows from
+//! the boot on, over the desktop and every program; without one only once a program shows it
+//! (ShowCursor(TRUE)). The test harness boots without a mouse (the kernel option `nomouse`) unless
+//! a test drives it, so the screens it keeps show no pointer.
 //!
 //! # Pointer exclusion
 //!
@@ -367,10 +370,17 @@ pub fn with_screen<R>(f: impl FnOnce(&mut dyn Surface) -> R) -> Option<R> {
 /// the queue the cursor is over shows no cursor (its display count below 0), or no cursor is set;
 /// the cursor's image at its place otherwise.
 pub fn look_of(m: &WindowManager, screen: Rect) -> Option<Look> {
+    look_with(m, screen, super::queue::cursor_level_start())
+}
+
+/// [`look_of`], the desktop thread's display count being `desktop`: where the cursor is over no
+/// window of a program's, or over a window whose thread has no queue (the desktop's own).
+fn look_with(m: &WindowManager, screen: Rect, desktop: i32) -> Option<Look> {
     let windows = &m.windows;
     let at = super::mouse::position(windows, screen);
-    let over = super::mouse::target(windows, at)?;
-    let level = super::queue::cursor_level(windows, windows.window_thread(over))?;
+    let level = super::mouse::target(windows, at)
+        .and_then(|over| super::queue::cursor_level(windows, windows.window_thread(over)))
+        .unwrap_or(desktop);
     if level < 0 {
         return None;
     }

@@ -250,7 +250,8 @@ fn a_move_during_a_drawing_waits_for_its_end() {
 
 /// The window manager's pointer: hidden while the queue under the cursor counts below 0 (every
 /// queue starts at -1, no mouse); once its program shows it, the cursor SetCursor set at the
-/// cursor's place, a stock one's own image; hidden again over no window.
+/// cursor's place, a stock one's own image; over the bare desktop, the desktop thread's count
+/// rules: hidden without a mouse, shown with one.
 #[test]
 fn the_window_manager_says_what_it_looks_like() {
     const SCREEN: Rect = Rect::new(0, 0, 640, 480);
@@ -288,5 +289,18 @@ fn the_window_manager_says_what_it_looks_like() {
     m.windows.input.cursor.shape = stock(m, 32649);
     assert_eq!(look_of(m, SCREEN), look(&shapes::HAND, 150, 120));
     crate::win32k::mouse::set_cursor_pos(&mut m.windows, 500, 400, SCREEN, 0);
-    assert_eq!(look_of(m, SCREEN), None, "over no window");
+    assert_eq!(look_of(m, SCREEN), None, "over the desktop, no mouse");
+    assert_eq!(
+        look_with(m, SCREEN, 0),
+        look(&shapes::HAND, 500, 400),
+        "over the desktop, whose thread's count starts at 0 with a mouse"
+    );
+    assert_eq!(look_with(m, SCREEN, -1), None);
+    crate::win32k::mouse::set_cursor_pos(&mut m.windows, 150, 120, SCREEN, 0);
+    assert_eq!(show_cursor(&mut m.windows, t, false), -1);
+    assert_eq!(
+        look_with(m, SCREEN, 0),
+        None,
+        "over the program's window, its own count rules"
+    );
 }

@@ -348,9 +348,9 @@ import f2kboot
 work = Path({work!r})
 disk = work / "blank.img"
 disk.write_bytes(bytes(512 * 64))
-f2kboot.FULL_SYSTEM = True  # no subsys=, which a Limine boot writes into its (blank) disk
+f2kboot.FULL_SYSTEM = True  # no subsys= (nor nomouse), which a Limine boot writes into its (blank) disk
 f2kboot.boot(f2kboot.Build(work / "none", disk), image="disk", log_path=work / "com1.log",
-             timeout=120, done=lambda log: False)
+             timeout=120, done=lambda log: False, mouse=True)
 """
 
 
@@ -469,7 +469,7 @@ def test_a_kept_boot_attaches_its_disk_and_a_restart_ends_it(tmp_path, monkeypat
     arguments = json.loads(record.read_text())
     assert arguments[arguments.index("-drive") + 1] == f"file={kept},format=raw,if=ide"
     assert "-no-reboot" in arguments
-    assert arguments[arguments.index("-append") + 1] == "redirected --"
+    assert arguments[arguments.index("-append") + 1] == "redirected nomouse --"
 
 
 SLOW_QEMU = """#!{python}
@@ -568,12 +568,12 @@ def test_a_limine_or_kept_boot_reads_the_ide_disk(tmp_path, monkeypatch):
     attach the IDE disk whatever the run or the test asks for."""
     arguments = stand_in_qemu(tmp_path, monkeypatch)
     monkeypatch.setenv("F2K_STORAGE", "ram")
-    # No subsys=, which a Limine boot writes into its disk (here a stand-in).
+    # No subsys= (nor nomouse), which a Limine boot writes into its disk (here a stand-in).
     monkeypatch.setattr(f2kboot, "FULL_SYSTEM", True)
     disk = tmp_path / "f2k-disk.img"
     build = f2kboot.Build(tmp_path / "f2k-kernel", disk)
     f2kboot.boot(build, image="disk", log_path=tmp_path / "com1.log", timeout=20,
-                 done=lambda log: False, storage="ram", memory="256M")
+                 done=lambda log: False, storage="ram", memory="256M", mouse=True)
     assert storage_of(arguments()) == ("ide", f2kboot.drive(disk), "256M")
     kept = tmp_path / "kept.img"
     f2kboot.boot(build, image="kernel", log_path=tmp_path / "com1.log", timeout=20,
@@ -606,7 +606,8 @@ def test_a_run_boots_every_test_under_its_hal(tmp_path, monkeypatch):
 
     def appended(kernel_options: str) -> str:
         f2kboot.boot(build, image="kernel", log_path=tmp_path / "com1.log", timeout=20,
-                     done=lambda log: False, cmdline="hello.exe", kernel_options=kernel_options)
+                     done=lambda log: False, cmdline="hello.exe", kernel_options=kernel_options,
+                     mouse=True)
         given = arguments()
         return given[given.index("-append") + 1]
 
@@ -728,11 +729,11 @@ def kernel_options_of(arguments: list[str]) -> str:
 
 
 @pytest.mark.parametrize("storage, cmdline, needs, options, expected", [
-    ("ram", "hello.exe", None, "", "subsys="),
-    ("ram", "CORPUS\\hellogui.exe", None, "redirected", "redirected subsys=gui"),
-    ("ide", "hello.exe", None, "", "subsys=ide"),
-    ("ram", "hello.exe", ["keyboard"], "", "subsys=keyboard"),
-    ("ram", "hello.exe", ["pci"], "subsys=gui", "subsys=gui"),
+    ("ram", "hello.exe", None, "", "subsys= nomouse"),
+    ("ram", "CORPUS\\hellogui.exe", None, "redirected", "redirected subsys=gui nomouse"),
+    ("ide", "hello.exe", None, "", "subsys=ide nomouse"),
+    ("ram", "hello.exe", ["keyboard"], "", "subsys=keyboard nomouse"),
+    ("ram", "hello.exe", ["pci"], "subsys=gui", "subsys=gui nomouse"),
 ], ids=["console", "gui", "ide-disk", "declared", "own-option"])
 def test_a_boot_starts_the_subsystems_it_needs(tmp_path, monkeypatch, storage, cmdline, needs, options, expected):
     """A boot names its subsystems in a `subsys=` kernel option: its `needs`, else its command
@@ -753,6 +754,21 @@ def test_the_full_system_boots_every_subsystem(tmp_path, monkeypatch):
     build = f2kboot.Build(tmp_path / "f2k-kernel", tmp_path / "f2k-disk.img")
     f2kboot.boot(build, image="kernel", log_path=tmp_path / "com1.log", timeout=20, done=lambda log: False,
                  storage="ide", cmdline="hello.exe", needs=[], kernel_options="redirected")
+    assert kernel_options_of(arguments()) == "redirected nomouse"
+
+
+def test_a_boot_has_no_mouse_unless_it_drives_one(tmp_path, monkeypatch):
+    """Every boot tells the kernel to leave the PS/2 mouse unused (`nomouse`), so the screens the
+    tests keep show no pointer; a boot that drives the mouse (`mouse=True`) keeps it."""
+    arguments = stand_in_qemu(tmp_path, monkeypatch)
+    monkeypatch.setattr(f2kboot, "FULL_SYSTEM", True)
+    monkeypatch.setattr(f2kboot, "HAL", "")
+    build = f2kboot.Build(tmp_path / "f2k-kernel", tmp_path / "f2k-disk.img")
+    boot = dict(image="kernel", log_path=tmp_path / "com1.log", timeout=20, done=lambda log: False,
+                storage="ram", cmdline="hello.exe")
+    f2kboot.boot(build, **boot)
+    assert kernel_options_of(arguments()) == "nomouse"
+    f2kboot.boot(build, **boot, kernel_options="redirected", mouse=True)
     assert kernel_options_of(arguments()) == "redirected"
 
 

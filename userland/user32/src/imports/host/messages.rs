@@ -218,6 +218,8 @@ pub unsafe extern "system" fn NtUserCallOneParam(
         }
         // The stand-ins' windows are the calling thread's, which is never hung.
         ONE_PARAM_IS_HUNG_APP_WINDOW => wm.window(param as usize).map(|_| 0),
+        // The host has no mouse: the mouse's metrics are 0.
+        ONE_PARAM_GET_SYSTEM_METRICS if matches!(param, 19 | 43 | 75) => Ok(0),
         _ => Err(STATUS_INVALID_PARAMETER),
     });
     match answer {

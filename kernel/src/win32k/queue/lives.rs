@@ -23,6 +23,7 @@ pub fn attach(windows: &mut Windows, thread: ThreadId, key: ThreadKey, client_id
         generation: queue.generation,
         key: Some(key),
         client_id,
+        cursor_level: cursor_level_start(),
         ..Queue::EMPTY
     };
 }

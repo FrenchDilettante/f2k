@@ -567,3 +567,21 @@ fn a_wheel_turn_goes_to_the_focus_window() {
     assert_eq!(wheel.lparam as u32, makelong(pt.x, pt.y));
     assert_eq!(wheel.pt, pt);
 }
+
+/// The mouse's metrics follow the class's mouse: all 0 without one; with an i8042 wheel mouse
+/// present, 3 buttons and a wheel; a plain one, 2 buttons and none. Another index is not served.
+#[test]
+fn the_mouse_metrics_follow_the_class() {
+    use crate::input::mouclass::MouseAttributes;
+    let metrics = |mouse| [19, 43, 75].map(|index| system_metric(index, mouse));
+    assert_eq!(metrics(None), [Some(0); 3]);
+    assert_eq!(
+        metrics(Some(MouseAttributes::i8042(true))),
+        [Some(1), Some(3), Some(1)]
+    );
+    assert_eq!(
+        metrics(Some(MouseAttributes::i8042(false))),
+        [Some(1), Some(2), Some(0)]
+    );
+    assert_eq!(system_metric(0, None), None);
+}

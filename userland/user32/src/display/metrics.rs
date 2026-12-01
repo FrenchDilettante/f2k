@@ -1,0 +1,266 @@
+//! The system metrics (GetSystemMetrics) and parameters (SystemParametersInfo): the screen and the
+//! work area from win32k's display services, the mouse's metrics from the window manager (which
+//! knows whether a mouse is present), Windows 2000's standard scheme's constants for the rest; and
+//! SystemParametersInfo's SPI_GETWORKAREA and SPI_GETKEYBOARDCUES.
+
+use rtl::display::{
+    SM_CMONITORS,
+    SM_CMOUSEBUTTONS,
+    SM_CXFULLSCREEN,
+    SM_CXMAXTRACK,
+    SM_CXSCREEN,
+    SM_CXVIRTUALSCREEN,
+    SM_CYFULLSCREEN,
+    SM_CYMAXTRACK,
+    SM_CYSCREEN,
+    SM_CYVIRTUALSCREEN,
+    SM_MOUSEPRESENT,
+    SM_MOUSEWHEELPRESENT,
+    SPI_GETWORKAREA,
+};
+use rtl::gdi::Rect;
+use rtl::nonclient;
+use rtl::user::ONE_PARAM_GET_SYSTEM_METRICS;
+
+use super::{monitors, primary};
+use crate::imports;
+
+/// SM_CXMAXTRACK and SM_CYMAXTRACK past the virtual screen's extent: a sizing border and an edge on
+/// each side (Windows 2000's at 1024x768 is 1036 by 780 by this reckoning; win32k seeds
+/// WM_GETMINMAXINFO's ptMaxTrackSize the same).
+const MAX_TRACK_SLACK: i32 = 2 * (nonclient::FRAME + nonclient::EDGE);
+
+/// The caption's height, SM_CYCAPTION (the guidisp capture's).
+const CAPTION: i32 = nonclient::CAPTION;
+
+/// The metrics that are constants of Windows 2000's standard scheme at 96 dpi, by index:
+/// SM_CXVSCROLL to SM_CYMENU, SM_CYVSCROLL to SM_SWAPBUTTON, the frame and the caption buttons, the
+/// edge, the smallest window, the small icon and caption, the menu buttons, the check mark, the
+/// virtual screen's origin and SM_SAMEDISPLAYFORMAT. The non-client ones are rtl::nonclient's, the
+/// frame win32k and the default window procedure draw.
+const METRICS: [(i32, i32); 43] = [
+    (2, nonclient::SCROLL),      // SM_CXVSCROLL
+    (3, nonclient::SCROLL),      // SM_CYHSCROLL
+    (4, CAPTION),                // SM_CYCAPTION
+    (5, nonclient::BORDER),      // SM_CXBORDER
+    (6, nonclient::BORDER),      // SM_CYBORDER
+    (7, nonclient::DLG_FRAME),   // SM_CXDLGFRAME
+    (8, nonclient::DLG_FRAME),   // SM_CYDLGFRAME
+    (28, nonclient::MIN_X),      // SM_CXMIN
+    (29, nonclient::MIN_Y),      // SM_CYMIN
+    (30, nonclient::SIZE),       // SM_CXSIZE
+    (31, nonclient::SIZE),       // SM_CYSIZE
+    (34, nonclient::MIN_X),      // SM_CXMINTRACK
+    (35, nonclient::MIN_Y),      // SM_CYMINTRACK
+    (49, nonclient::SM_ICON),    // SM_CXSMICON
+    (50, nonclient::SM_ICON),    // SM_CYSMICON
+    (51, nonclient::SM_CAPTION), // SM_CYSMCAPTION
+    (52, nonclient::SM_SIZE_X),  // SM_CXSMSIZE
+    (53, nonclient::SM_SIZE_Y),  // SM_CYSMSIZE
+    (54, nonclient::MENU_SIZE),  // SM_CXMENUSIZE
+    (55, nonclient::MENU_SIZE),  // SM_CYMENUSIZE
+    (71, nonclient::MENU_CHECK), // SM_CXMENUCHECK
+    (72, nonclient::MENU_CHECK), // SM_CYMENUCHECK
+    (9, 16),                     // SM_CYVTHUMB
+    (10, 16),                    // SM_CXHTHUMB
+    (11, 32),                    // SM_CXICON
+    (12, 32),                    // SM_CYICON
+    (13, 32),                    // SM_CXCURSOR
+    (14, 32),                    // SM_CYCURSOR
+    (15, nonclient::MENU),       // SM_CYMENU
+    (18, 0),                     // SM_CYKANJIWINDOW
+    (20, 16),                    // SM_CYVSCROLL
+    (21, 16),                    // SM_CXHSCROLL
+    (22, 0),                     // SM_DEBUG
+    (23, 0),                     // SM_SWAPBUTTON
+    (32, nonclient::FRAME),      // SM_CXFRAME
+    (33, nonclient::FRAME),      // SM_CYFRAME
+    (45, nonclient::EDGE),       // SM_CXEDGE
+    (46, nonclient::EDGE),       // SM_CYEDGE
+    (67, 0),                     // SM_CLEANBOOT
+    (76, 0),                     // SM_XVIRTUALSCREEN
+    (77, 0),                     // SM_YVIRTUALSCREEN
+    (81, 1),                     // SM_SAMEDISPLAYFORMAT
+    (42, 0),                     // SM_DBCSENABLED
+];
+
+/// The metric `index`: the screen's (the primary monitor's rectangle), the work area's, the
+/// monitors' count, the largest tracking size (the screen's, [`MAX_TRACK_SLACK`] wider and
+/// taller), the mouse's ([`mouse_metric`]), or a constant ([`METRICS`]); none for an index outside
+/// the served set.
+fn metric(index: i32) -> Option<i32> {
+    let screen = || primary().map_or(Rect::default(), |(_, rect)| rect);
+    let work = || {
+        let mut work = Rect::default();
+        imports::system_parameters_info(SPI_GETWORKAREA, 0, &raw mut work as usize, 0)
+            .map_or_else(|_| screen(), |()| work)
+    };
+    let width = |rect: Rect| rect.right - rect.left;
+    let height = |rect: Rect| rect.bottom - rect.top;
+    Some(match index {
+        SM_CXSCREEN | SM_CXVIRTUALSCREEN => width(screen()),
+        SM_CYSCREEN | SM_CYVIRTUALSCREEN => height(screen()),
+        SM_CXFULLSCREEN => width(work()),
+        SM_CYFULLSCREEN => height(work()) - CAPTION,
+        SM_CMONITORS => monitors(0).1 as i32,
+        SM_CXMAXTRACK => width(screen()) + MAX_TRACK_SLACK,
+        SM_CYMAXTRACK => height(screen()) + MAX_TRACK_SLACK,
+        SM_MOUSEPRESENT | SM_CMOUSEBUTTONS | SM_MOUSEWHEELPRESENT => mouse_metric(index),
+        _ => METRICS.iter().find(|(i, _)| *i == index)?.1,
+    })
+}
+
+/// The mouse's metric `index`, as the window manager answers it (Windows 2000's win32k keeps them
+/// in the shared server information user32 reads): SM_MOUSEPRESENT 1, SM_CMOUSEBUTTONS the mouse's
+/// buttons and SM_MOUSEWHEELPRESENT 1 for a wheel mouse when the system has a mouse; 0 each
+/// without one, or should the kernel not answer.
+fn mouse_metric(index: i32) -> i32 {
+    imports::call_one_param(index as u32, ONE_PARAM_GET_SYSTEM_METRICS)
+        .map_or(0, |metric| metric as i32)
+}
+
+/// GetSystemMetrics: the metric; an index outside the served set goes to the stub routine (0).
+#[unsafe(export_name = "f2k_export_GetSystemMetrics")]
+pub extern "system" fn get_system_metrics(index: i32) -> i32 {
+    metric(index).unwrap_or_else(|| {
+        // SAFETY: the argument as GetSystemMetrics' kind reads it: no memory.
+        unsafe {
+            crate::stub::stubbed(
+                &crate::spec::GetSystemMetrics,
+                "the metric is not served yet",
+                &[index as u32 as u64],
+            ) as i32
+        }
+    })
+}
+
+/// SPI_GETKEYBOARDCUES (SPI_GETMENUUNDERLINES): whether the menus' access keys are underlined
+/// before the keyboard is used, a BOOL into pvParam.
+pub const SPI_GETKEYBOARDCUES: u32 = 0x100A;
+
+/// SPI_GETKEYBOARDCUES's answer: FALSE, Windows 2000's default (menus `cues`); F2K keeps no setting
+/// of it.
+pub fn keyboard_cues() -> bool {
+    false
+}
+
+/// SystemParametersInfo's core: SPI_GETWORKAREA from the kernel (TRUE, or FALSE with the last
+/// error); SPI_GETKEYBOARDCUES [`keyboard_cues`] into pvParam's BOOL (TRUE); another action to the
+/// stub routine.
+///
+/// # Safety
+///
+/// `param` is the action's pvParam, as for the platform's: for SPI_GETKEYBOARDCUES, the caller's
+/// BOOL or null.
+unsafe fn parameters(
+    entry: &rtl::stub::Entry,
+    action: u32,
+    ui_param: u32,
+    param: usize,
+    win_ini: u32,
+) -> u32 {
+    if action == SPI_GETKEYBOARDCUES && param != 0 {
+        // SAFETY: SPI_GETKEYBOARDCUES's pvParam: the caller's BOOL.
+        unsafe { crate::Out::new(param as *mut u32) }.set(keyboard_cues() as u32);
+        return 1;
+    }
+    if action != SPI_GETWORKAREA {
+        let args = [
+            u64::from(action),
+            u64::from(ui_param),
+            param as u64,
+            u64::from(win_ini),
+        ];
+        // SAFETY: the arguments as the export's kinds read them: the parameter is an address,
+        // not read.
+        return unsafe { crate::stub::stubbed(entry, "SPI_GETWORKAREA alone is served", &args) };
+    }
+    crate::failed_with(
+        imports::system_parameters_info(action, ui_param, param, win_ini),
+        imports::dos_error,
+    )
+    .is_some() as u32
+}
+
+/// SystemParametersInfoW: SPI_GETWORKAREA, the primary monitor's work area into pvParam's RECT.
+///
+/// # Safety
+///
+/// `param` is the action's pvParam, as for the platform's.
+#[unsafe(export_name = "f2k_export_SystemParametersInfoW")]
+pub unsafe extern "system" fn system_parameters_info_w(
+    action: u32,
+    ui_param: u32,
+    param: usize,
+    win_ini: u32,
+) -> u32 {
+    let entry = &crate::spec::SystemParametersInfoW;
+    // SAFETY: the caller's contract.
+    unsafe { parameters(entry, action, ui_param, param, win_ini) }
+}
+
+/// SystemParametersInfoA: SystemParametersInfoW's (SPI_GETWORKAREA carries no text).
+///
+/// # Safety
+///
+/// As [`system_parameters_info_w`].
+#[unsafe(export_name = "f2k_export_SystemParametersInfoA")]
+pub unsafe extern "system" fn system_parameters_info_a(
+    action: u32,
+    ui_param: u32,
+    param: usize,
+    win_ini: u32,
+) -> u32 {
+    let entry = &crate::spec::SystemParametersInfoA;
+    // SAFETY: the caller's contract.
+    unsafe { parameters(entry, action, ui_param, param, win_ini) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::imports::host::LAST_ERROR;
+
+    /// The metrics: the screen's and the work area's from the services, the scheme's constants;
+    /// an index outside the served set is the stub routine's 0.
+    ///
+    /// Pins: user32.GetSystemMetrics, user32.SystemParametersInfoA, user32.SystemParametersInfoW
+    #[test]
+    fn metrics_and_parameters() {
+        assert_eq!(get_system_metrics(0), 640);
+        assert_eq!(get_system_metrics(1), 480);
+        assert_eq!(get_system_metrics(4), 19);
+        assert_eq!(get_system_metrics(32), 4);
+        // No mouse on the host: SM_MOUSEPRESENT, SM_CMOUSEBUTTONS, SM_MOUSEWHEELPRESENT.
+        assert_eq!(get_system_metrics(19), 0);
+        assert_eq!(get_system_metrics(43), 0);
+        assert_eq!(get_system_metrics(75), 0);
+        assert_eq!(get_system_metrics(17), 480 - 19);
+        assert_eq!(get_system_metrics(80), 1);
+        // SM_CXMAXTRACK and SM_CYMAXTRACK: the screen with a border and an edge each side.
+        assert_eq!(get_system_metrics(59), 652);
+        assert_eq!(get_system_metrics(60), 492);
+        assert_eq!(get_system_metrics(1000), 0);
+        assert_eq!(
+            LAST_ERROR.with(|error| error.get()),
+            rtl::winerror::ERROR_CALL_NOT_IMPLEMENTED
+        );
+        let mut work = Rect::default();
+        let address = &raw mut work as usize;
+        // SAFETY: the exports, on a local RECT, then a local BOOL.
+        let parameters =
+            |action, address| unsafe { system_parameters_info_w(action, 0, address, 0) };
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { system_parameters_info_a(SPI_GETWORKAREA, 0, address, 0) },
+            1
+        );
+        assert_eq!(work, crate::imports::host::SCREEN);
+        assert_eq!(parameters(SPI_GETWORKAREA, address), 1);
+        assert_eq!(parameters(0x1234, address), 0);
+        // SPI_GETKEYBOARDCUES: FALSE, the call TRUE (menus `cues`).
+        let mut cues = 7u32;
+        assert_eq!(parameters(SPI_GETKEYBOARDCUES, &raw mut cues as usize), 1);
+        assert_eq!(cues, 0);
+    }
+}

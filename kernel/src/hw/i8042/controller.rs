@@ -16,7 +16,9 @@
 //! enabled and the keyboard reset ([`super::keyboard`]); the mouse's reporting enabled (0xF4);
 //! then the configuration written back: the keyboard's interrupt on, the mouse's interrupt on and
 //! its clock running when a mouse answered (off and stopped otherwise), translation as found. A
-//! missing or silent device is a normal outcome, not a failure.
+//! missing or silent device is a normal outcome, not a failure. Under the kernel option
+//! [`NO_MOUSE`](super::mouse::NO_MOUSE) bring-up leaves the auxiliary port alone, as with no
+//! mouse plugged in.
 
 use super::keyboard::{Exchange, Keyboard};
 use super::mouse::Mouse;
@@ -131,6 +133,8 @@ pub struct Controller<IoT: Io> {
     pub(super) exchange: Exchange,
     /// Lights requests dropped because an exchange was under way.
     pub(super) dropped: u32,
+    /// Bring-up leaves the auxiliary port unused ([`Controller::leave_aux_unused`]).
+    aux_unused: bool,
 }
 
 impl<IoT: Io> Controller<IoT> {
@@ -139,7 +143,14 @@ impl<IoT: Io> Controller<IoT> {
             io,
             exchange: Exchange::Idle,
             dropped: 0,
+            aux_unused: false,
         }
+    }
+
+    /// Bring-up is to leave the auxiliary port unused: no mouse reset, its interrupt off and its
+    /// clock stopped, as with no mouse plugged in ([`Mouse::Unused`]).
+    pub fn leave_aux_unused(&mut self) {
+        self.aux_unused = true;
     }
 
     /// The port space (the host tests' simulation).
@@ -247,7 +258,11 @@ impl<IoT: Io> Controller<IoT> {
             return Err(NoController);
         }
         let configuration = self.poll(Port::Keyboard, expired).ok_or(NoController)?;
-        let mouse = self.reset_mouse(expired);
+        let mouse = if self.aux_unused {
+            Mouse::Unused
+        } else {
+            self.reset_mouse(expired)
+        };
         if !self.command(ENABLE_KEYBOARD) {
             return Err(NoController);
         }
@@ -298,6 +313,12 @@ mod target {
         // extensions': its waits read the tick, and the deferred work the tick queues meanwhile
         // runs as it always has.
         let mut controller = Controller::new(Ports);
+        if crate::boot::cmdline::kernel_option(
+            crate::boot::cmdline::kernel_command_line(),
+            super::super::mouse::NO_MOUSE,
+        ) {
+            controller.leave_aux_unused();
+        }
         let Ok(found) = controller.bring_up(rtl::console::input::BOOT_TOGGLES, &mut expired) else {
             crate::klog!(Screen, "kbd", "kbd: no i8042 controller answered");
             return;

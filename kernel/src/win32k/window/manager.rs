@@ -159,6 +159,18 @@ impl WindowManager {
         if !self.classes.cursors.make_stock(&mut self.windows.handles) {
             return Err(Failure::OutOfMemory);
         }
+        // The cursor is the arrow from the boot on, as Windows 2000 shows it before any program
+        // sets one.
+        if self.windows.input.cursor.shape == 0 {
+            let arrow = u32::from(rtl::icon::STOCK_CURSORS[0]);
+            let size = rtl::icon::ICON_SIZE;
+            let kind = u32::from(rtl::icon::RT_CURSOR);
+            self.windows.input.cursor.shape = self
+                .classes
+                .cursors
+                .find_existing(0, 0, arrow, size, size, kind)
+                .unwrap_or(0);
+        }
         Ok(())
     }
 

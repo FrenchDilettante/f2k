@@ -559,6 +559,11 @@ pub const ONE_PARAM_SHOW_CURSOR: u32 = 6;
 /// GetQueueStatus (the parameter is the QS_* flags; the result the kinds held in the high word,
 /// those new since the last look in the low word).
 pub const ONE_PARAM_GET_QUEUE_STATUS: u32 = 7;
+/// GetSystemMetrics' metrics the window manager keeps (Windows 2000's user32 reads them from the
+/// shared server information, gpsi's aiSysMet): the parameter is the SM_ index, the result the
+/// metric. Only the mouse's are served: SM_MOUSEPRESENT, SM_CMOUSEBUTTONS, SM_MOUSEWHEELPRESENT.
+/// It does not make the caller a GUI thread.
+pub const ONE_PARAM_GET_SYSTEM_METRICS: u32 = 8;
 
 /// F2K's NtUserMessageCall's timeout, SendMessageTimeout's (none for SendMessage's): its SMTO_*
 /// flags, and how long the sender waits for another thread's answer, in milliseconds.

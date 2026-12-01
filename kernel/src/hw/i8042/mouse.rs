@@ -46,9 +46,18 @@ pub const LINE: u8 = 12;
 /// IRQ 12's vector on the standard PC (the ACPI PC hands the line its own at connect).
 pub const VECTOR: u8 = crate::hal::interrupt_vector(LINE);
 
+/// The kernel option that has bring-up leave the auxiliary port unused: no mouse is looked for, and
+/// the system has none (SM_MOUSEPRESENT 0, the cursor hidden until a program shows it), as on a
+/// machine with no mouse plugged in, or Windows 2000's with its mouse class service disabled
+/// (Start 4). The test harness boots with it unless a test drives the mouse, so the screens it
+/// keeps show no cursor; `make run` boots without it.
+pub const NO_MOUSE: &[u8] = b"nomouse";
+
 /// How bring-up found the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mouse {
+    /// Bring-up left the auxiliary port unused ([`NO_MOUSE`]).
+    Unused,
     /// Nothing answered the reset: no mouse (or no auxiliary port).
     Absent,
     /// The reset answered with something else: the byte it sent.
@@ -232,6 +241,12 @@ mod target {
     pub(in crate::hw::i8042) fn start(found: Mouse) {
         let Mouse::Ready { wheel } = found else {
             match found {
+                Mouse::Unused => crate::klog!(
+                    Debug,
+                    "mouse",
+                    sos,
+                    "mouse: the auxiliary port left unused (nomouse)"
+                ),
                 Mouse::Failed(byte) => crate::klog!(
                     Screen,
                     "mouse",
@@ -248,6 +263,8 @@ mod target {
         level::raised::<Dispatch, _>(|dispatch| {
             EXTENSION.get(dispatch).packets = Packets::new(wheel);
         });
+        // The class knows the mouse from now on (SM_MOUSEPRESENT), before its first record.
+        crate::input::mouclass::connect(crate::input::mouclass::MouseAttributes::i8042(wheel));
         assert!(
             crate::interrupt::connect_line(&OBJECT, LINE),
             "connecting the mouse interrupt failed"
@@ -395,6 +412,26 @@ mod tests {
         assert_eq!(
             failing.io().configuration & (MOUSE_INTERRUPT | AUX_DISABLED),
             AUX_DISABLED
+        );
+    }
+
+    /// The auxiliary port left unused (the `nomouse` option): no byte reaches the mouse, its
+    /// interrupt is left off and its clock stopped; the keyboard comes up as before.
+    #[test]
+    fn an_unused_aux_port_looks_for_no_mouse() {
+        let mut controller = with_mouse(Some(true));
+        controller.leave_aux_unused();
+        let found = controller.bring_up(0, &mut bounded).unwrap();
+        assert_eq!(
+            (found.keyboard, found.mouse),
+            (Keyboard::Ready, Mouse::Unused)
+        );
+        let sim = controller.io();
+        assert!(sim.mouse.as_ref().unwrap().taken.is_empty());
+        assert!(!sim.commands().contains(&ENABLE_AUX));
+        assert_eq!(
+            sim.configuration,
+            TRANSLATION | KEYBOARD_INTERRUPT | AUX_DISABLED | 0x04
         );
     }
 

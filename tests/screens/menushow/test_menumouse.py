@@ -181,6 +181,7 @@ def test_the_menu_bar_by_mouse(builder, log_path, boot_timeout):
         done=f2kboot.process_ended,
         during=clicker,
         needs=f2kboot.command_needs(CMDLINE, "keyboard"),
+        mouse=True,
     )
     context = f"(stopped: {stopped}, step {clicker.next})\n{f2kboot.failure_context(log_path, log)}"
     if not clicker.done:

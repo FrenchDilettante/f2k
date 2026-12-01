@@ -12,6 +12,7 @@ use rtl::user::{
     MWMO_WAITALL,
     ONE_PARAM_ENUM_CLIPBOARD_FORMATS,
     ONE_PARAM_GET_QUEUE_STATUS,
+    ONE_PARAM_GET_SYSTEM_METRICS,
     ONE_PARAM_IN_SEND_MESSAGE,
     ONE_PARAM_IS_HUNG_APP_WINDOW,
     ONE_PARAM_POST_QUIT_MESSAGE,
@@ -580,7 +581,9 @@ pub fn dispatch_message(call: &mut NtCall, msg: UserAddr, proc: UserPtr<u32>) ->
 /// (the result whether it answered another thread's message), EnumClipboardFormats (the
 /// result the format after the parameter's), InSendMessage (the result whether another thread
 /// sent the message being delivered), IsHungAppWindow, ShowCursor (the result the new display
-/// count), GetQueueStatus (the parameter the flags; the result [`queue_status`]'s);
+/// count), GetQueueStatus (the parameter the flags; the result [`queue_status`]'s),
+/// GetSystemMetrics' mouse metrics (the parameter the index, before the caller is made a GUI
+/// thread, which GetSystemMetrics never makes it: `crate::win32k::mouse::system_metric`);
 /// STATUS_INVALID_PARAMETER for another routine.
 pub fn call_one_param(
     call: &mut NtCall,
@@ -588,6 +591,13 @@ pub fn call_one_param(
     routine: u32,
     result: UserPtr<u32>,
 ) -> NtResult {
+    if routine == ONE_PARAM_GET_SYSTEM_METRICS {
+        let mouse = crate::input::mouclass::attributes();
+        let metric = crate::win32k::mouse::system_metric(param as i32, mouse)
+            .ok_or(STATUS_INVALID_PARAMETER)?;
+        result.write(metric as u32)?;
+        return Ok(STATUS_SUCCESS);
+    }
     let caller = gui_thread(call)?.thread;
     let time = millis(now());
     let answer = with_manager(call.passive(), |m| match routine {

@@ -11,8 +11,18 @@
 //! records take (`win32k::mouse::mouse_event`). Until a reader has opened the class ([`open`]), the
 //! records are dropped: no window station, nothing to move.
 //!
+//! A port driver that found its mouse connects it first ([`connect`]), handing the class the
+//! mouse's MOUSE_ATTRIBUTES ([`MouseAttributes`], as IOCTL_MOUSE_QUERY_ATTRIBUTES answers them):
+//! that is how the system knows a mouse is present ([`attributes`]), as Windows 2000's win32k
+//! knows it once its raw input thread opens a pointer class device and queries it. win32k reads
+//! it for SM_MOUSEPRESENT, SM_CMOUSEBUTTONS and SM_MOUSEWHEELPRESENT, and for ShowCursor's
+//! starting count (0 with a mouse, -1 without). The connection is published once, at bring-up,
+//! before the port's interrupt connects, and never taken back (no PnP removal yet).
+//!
 //! It is an internal seam with Windows' record layout, not yet a `\Device\PointerClass0` device
 //! object read with IRPs: that waits for the PnP manager.
+
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use rtl::user::{
     MouseInput,
@@ -47,6 +57,73 @@ pub const WHEEL_DELTA: i16 = 120;
 
 /// How many records the class queue holds: mouclass's default MouseDataQueueSize.
 pub const QUEUE_SIZE: usize = 100;
+
+/// MOUSE_ATTRIBUTES' MouseIdentifier (`ntddmou.h`): an i8042 port's mouse, and one with a wheel.
+pub const MOUSE_I8042_HARDWARE: u16 = 0x0002;
+pub const WHEELMOUSE_I8042_HARDWARE: u16 = 0x0008;
+
+/// What the class knows of a connected mouse: MOUSE_ATTRIBUTES' identifier and button count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseAttributes {
+    /// MOUSE_I8042_HARDWARE, WHEELMOUSE_I8042_HARDWARE, ...
+    pub identifier: u16,
+    /// NumberOfButtons.
+    pub buttons: u16,
+}
+
+impl MouseAttributes {
+    /// An i8042 port's mouse as i8042prt describes it: a wheel mouse has 3 buttons (the wheel's
+    /// press its middle one), any other the port's default, 2.
+    pub const fn i8042(wheel: bool) -> MouseAttributes {
+        if wheel {
+            MouseAttributes {
+                identifier: WHEELMOUSE_I8042_HARDWARE,
+                buttons: 3,
+            }
+        } else {
+            MouseAttributes {
+                identifier: MOUSE_I8042_HARDWARE,
+                buttons: 2,
+            }
+        }
+    }
+
+    /// Whether it has a wheel (SM_MOUSEWHEELPRESENT).
+    pub const fn wheel(&self) -> bool {
+        self.identifier == WHEELMOUSE_I8042_HARDWARE
+    }
+
+    /// The attributes packed in a word: the identifier high, the buttons low (never 0: a
+    /// connected mouse has buttons).
+    const fn packed(self) -> u32 {
+        (self.identifier as u32) << 16 | self.buttons as u32
+    }
+
+    const fn unpacked(word: u32) -> Option<MouseAttributes> {
+        if word == 0 {
+            return None;
+        }
+        Some(MouseAttributes {
+            identifier: (word >> 16) as u16,
+            buttons: word as u16,
+        })
+    }
+}
+
+/// The connected mouse's attributes, packed ([`MouseAttributes::packed`]); 0 while none is.
+static CONNECTED: AtomicU32 = AtomicU32::new(0);
+
+/// A port driver's mouse connected to the class (once, at bring-up, before its interrupt connects):
+/// from now on the system has a mouse with these attributes. One mouse is kept: a second
+/// connection replaces the first's attributes.
+pub fn connect(attributes: MouseAttributes) {
+    CONNECTED.store(attributes.packed(), Ordering::Release);
+}
+
+/// The connected mouse's attributes; none when no port driver found a mouse (SM_MOUSEPRESENT 0).
+pub fn attributes() -> Option<MouseAttributes> {
+    MouseAttributes::unpacked(CONNECTED.load(Ordering::Acquire))
+}
 
 /// MOUSE_INPUT_DATA (`ntddmou.h`): 24 bytes.
 #[repr(C)]
@@ -282,6 +359,29 @@ pub use target::{open, read, CONNECT};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An i8042 mouse's attributes as i8042prt reports them, and their round trip through the
+    /// published word.
+    #[test]
+    fn an_i8042_mouse_has_two_buttons_or_three_with_a_wheel() {
+        let wheel = MouseAttributes::i8042(true);
+        assert_eq!(
+            (wheel.identifier, wheel.buttons, wheel.wheel()),
+            (8, 3, true)
+        );
+        let plain = MouseAttributes::i8042(false);
+        assert_eq!(
+            (plain.identifier, plain.buttons, plain.wheel()),
+            (2, 2, false)
+        );
+        for attributes in [wheel, plain] {
+            assert_eq!(
+                MouseAttributes::unpacked(attributes.packed()),
+                Some(attributes)
+            );
+        }
+        assert_eq!(MouseAttributes::unpacked(0), None);
+    }
 
     fn record(button_flags: u16, button_data: u16, x: i32, y: i32) -> MouseInputData {
         MouseInputData {
