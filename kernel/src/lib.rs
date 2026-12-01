@@ -217,7 +217,7 @@ pub extern "C" fn kmain(magic: u32, multiboot_info: u32) -> ! {
     boot::start_subsystems(magic, multiboot_info);
 
     // The user processes (the programs the kernel command line lists, else exit0, through the PE
-    // loader, one after another; the fault-test features substitute their own), each entered as
+    // loader, one after another; a fault-test hook substitutes its own), each entered as
     // its main thread: this boot context becomes the idle thread. An image ends through its exit
     // import, which reports the exit code on COM1; the idle thread then tears the process down
     // and starts the next, or rests.

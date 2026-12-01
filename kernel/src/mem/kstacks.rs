@@ -206,7 +206,7 @@ impl GateSlots {
 
     /// Take every free slot below `end` for good, unmapped, marked as a run's lower slots are (no
     /// page sure to be mapped): the growth diagnostic's fence, so the next stack lies past it.
-    #[cfg(any(test, feature = "pool-smoke"))]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn fence_below(&mut self, end: u16) {
         for index in 0..end {
             if !self.is_taken(index) {
@@ -328,7 +328,7 @@ fn create_spanning(slots: u8) -> Option<GateStack> {
         Some((stack, made))
     })
     .unzip();
-    #[cfg(feature = "pool-smoke")]
+    #[cfg(feature = "test-hooks")]
     if let (Some(stack), Some(made)) = (stack, _made) {
         smoke_report(stack, made);
     }
@@ -415,12 +415,12 @@ pub fn every_stack_mapped_here() -> bool {
 }
 
 /// The end of the kernel stack region before it grew to its whole span (four entries, 16 MiB).
-#[cfg(any(test, feature = "pool-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 const OLD_END: u32 = layout::KERNEL_STACKS.start + 4 * layout::ENTRY_SPAN;
 
 /// The first slot whose stack lies wholly past the old region's end: its tables were never made at
 /// boot.
-#[cfg(any(test, feature = "pool-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 const fn first_slot_past_old_end() -> u16 {
     let mut slot = 0;
     while stack_range(slot, 1).start < OLD_END {
@@ -431,7 +431,7 @@ const fn first_slot_past_old_end() -> u16 {
 
 /// The first slot whose stack reaches the region's window `window` (counted from 0): the slot that
 /// straddles the end of the window before it into it.
-#[cfg(any(test, feature = "pool-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 const fn first_slot_into_window(window: u32) -> u16 {
     let mut slot = 0;
     while stack_range(slot, 1).end <= layout::KERNEL_STACKS.start + window * layout::ENTRY_SPAN {
@@ -443,11 +443,11 @@ const fn first_slot_into_window(window: u32) -> u16 {
 /// The region's window the next fence reaches into, once [`smoke`] armed the reports; 0 when
 /// disarmed. The first two stacks whose creation makes a table report it, each moving the fence on
 /// into the next window.
-#[cfg(all(target_arch = "x86", feature = "pool-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 static SMOKE_WINDOW: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// The last window [`smoke`]'s reports fence into: two reports, into windows 5 and 6.
-#[cfg(all(target_arch = "x86", feature = "pool-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 const SMOKE_LAST_WINDOW: u32 = 6;
 
 /// The kernel stack region's growth diagnostic (the `pool-smoke` boot), after the pool's, before
@@ -460,7 +460,7 @@ const SMOKE_LAST_WINDOW: u32 = 6;
 /// its creation, and runs on it; the fence moves on into the window after, so the thread after it
 /// (the first process's main thread, its directory live) does the same ([`smoke_report`]).
 /// Reported on COM1; nothing is left behind but the tables and the fence (no frames).
-#[cfg(all(target_arch = "x86", feature = "pool-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn smoke() {
     use crate::level::{raised, High};
     let yes = |ok: bool| if ok { "yes" } else { "no" };
@@ -543,7 +543,7 @@ pub fn smoke() {
 /// The armed diagnostic's report of a stack whose creation made a table: the slot, the tables
 /// made, and how many process directories were live to receive them; then the fence moves on, so
 /// the next stack reaches the next window.
-#[cfg(all(target_arch = "x86", feature = "pool-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 fn smoke_report(stack: GateStack, made: u32) {
     use core::sync::atomic::Ordering;
     let window = SMOKE_WINDOW.load(Ordering::Relaxed);

@@ -21,9 +21,12 @@ pub mod multiboot1;
 /// The Multiboot 2 hand-off, read into the boot record.
 pub mod multiboot2;
 
-/// The diagnostic boots the smoke and fault-test features select, each run at its place in the
-/// boot sequence.
+/// The diagnostic boots the test hooks select, each run at its place in the boot sequence.
 pub mod diagnostics;
+
+/// The test hooks: the diagnostic boots a test kernel runs when the kernel command line names one.
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod testhook;
 
 /// The subsystem table: each subsystem's descriptor, and the started flags.
 pub mod subsys;
@@ -127,8 +130,8 @@ pub fn start_on_demand(needs: u32) -> Result<(), u32> {
 }
 
 /// The subsystems the boot starts: with `subsys=a,b` on the kernel command line, the base profile
-/// (every Boot row), the rows it names, the rows the diagnostic build needs
-/// ([`diagnostics::NEEDS`]), and everything those depend on; without it, the whole table.
+/// (every Boot row), the rows it names, the rows the armed diagnostic needs
+/// ([`diagnostics::needs`]), and everything those depend on; without it, the whole table.
 ///
 /// # Panics
 ///
@@ -146,7 +149,7 @@ fn selection() -> u32 {
             core::str::from_utf8(word).unwrap_or("(not UTF-8)")
         )
     });
-    subsys::selection(&subsys::SUBSYSTEMS, named | diagnostics::NEEDS)
+    subsys::selection(&subsys::SUBSYSTEMS, named | diagnostics::needs())
 }
 
 /// Report the started subsystems on COM1, one line: their names in the boot's order, and how many

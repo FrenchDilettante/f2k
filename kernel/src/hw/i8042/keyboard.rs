@@ -266,18 +266,20 @@ mod target {
     fn drain_ring(dispatch: &mut At<Dispatch>) {
         while let Some(byte) = RING.pop() {
             let received = EXTENSION.get(dispatch).controller.receive(byte);
-            #[cfg(feature = "kbd-smoke")]
-            crate::klog!(
-                Debug,
-                "kbd",
-                "kbd: byte {:#04x}{}",
-                byte,
-                if received == Received::Reply {
-                    " (reply)"
-                } else {
-                    ""
-                }
-            );
+            #[cfg(feature = "test-hooks")]
+            if crate::boot::testhook::is(crate::boot::testhook::Hook::KbdSmoke) {
+                crate::klog!(
+                    Debug,
+                    "kbd",
+                    "kbd: byte {:#04x}{}",
+                    byte,
+                    if received == Received::Reply {
+                        " (reply)"
+                    } else {
+                        ""
+                    }
+                );
+            }
             if let Received::Key(byte) = received {
                 if crate::win32k::input::takes_keyboard() {
                     crate::win32k::input::raw_byte(dispatch, byte);

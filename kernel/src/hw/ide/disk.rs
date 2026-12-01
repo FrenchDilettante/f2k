@@ -603,19 +603,19 @@ mod target {
     }
 
     /// The disk's identity, if bring-up found a usable disk.
-    #[cfg(feature = "disk-smoke")]
+    #[cfg(feature = "test-hooks")]
     pub fn identity() -> Option<Identity> {
         IDE.identity()
     }
 
     /// Interrupts that completed an armed wait.
-    #[cfg(feature = "disk-smoke")]
+    #[cfg(feature = "test-hooks")]
     pub fn serviced() -> u32 {
         IDE.latch.serviced()
     }
 
     /// Interrupts the service routine acknowledged with no wait armed for them.
-    #[cfg(any(feature = "nest-smoke", feature = "disk-smoke"))]
+    #[cfg(feature = "test-hooks")]
     pub fn unsolicited() -> u32 {
         IDE.latch.unsolicited()
     }
@@ -623,7 +623,7 @@ mod target {
     /// The `nest-smoke` diagnostic's disk interrupt: CHECK POWER MODE, a command without data
     /// whose completion asserts the line with no wait armed for it — the service routine
     /// acknowledges it and counts it unsolicited ([`unsolicited`]).
-    #[cfg(feature = "nest-smoke")]
+    #[cfg(feature = "test-hooks")]
     pub fn request_interrupt() {
         use crate::hal::Io;
         use crate::hw::ide::regs::{CHECK_POWER_MODE, COMMAND};
@@ -634,19 +634,16 @@ mod target {
 }
 
 /// IRQ 14's vector.
-#[cfg(feature = "nest-smoke")]
+#[cfg(feature = "test-hooks")]
 pub const VECTOR: u8 = super::regs::PRIMARY_VECTOR;
 
-#[cfg(all(target_arch = "x86", feature = "nest-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub use target::request_interrupt;
-#[cfg(all(
-    target_arch = "x86",
-    any(feature = "nest-smoke", feature = "disk-smoke")
-))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub use target::unsolicited;
 #[cfg(target_arch = "x86")]
 pub use target::{block_device, init};
-#[cfg(all(target_arch = "x86", feature = "disk-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub use target::{identity, serviced};
 
 #[cfg(test)]

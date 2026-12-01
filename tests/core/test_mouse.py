@@ -3,8 +3,8 @@ through QEMU's monitor: the packets the driver assembles, and the MOUSE_INPUT_DA
 the class.
 
 The boot is hello's program smoke (as tests/core/test_input.py's: the kernel through QEMU's Multiboot
-loader, `hello.exe` from the volume's root, a QMP socket beside it), built with the `mouse-smoke`
-feature: the mouse driver's DPC reports on COM1 each packet it assembles
+loader, `hello.exe` from the volume's root, a QMP socket beside it), with the `mouse-smoke`
+test hook armed (the kernel option `testhook=mouse-smoke`): the mouse driver's DPC reports on COM1 each packet it assembles
 
     F2K: mouse: packet 28 0a fb 00          (byte 0, X, Y growing upward, the wheel's byte)
 
@@ -36,7 +36,8 @@ import pytest
 
 import f2kboot
 
-FEATURES = ["mouse-smoke"]
+# The kernel option that arms the mouse diagnostic (kernel/src/boot/testhook.rs).
+HOOK = "testhook=mouse-smoke"
 # How long one step's records may take to arrive.
 STEP_TIMEOUT = 5.0
 
@@ -126,8 +127,9 @@ def run(builder, log_path: Path, boot_timeout, steps: list[Step]) -> list[str]:
         ran.append(True)
 
     log, stopped = f2kboot.boot(
-        builder(FEATURES),
+        builder([]),
         image="kernel",
+        kernel_options=HOOK,
         cmdline=f2kboot.HELLO.command,
         memory=f2kboot.RAM_MEMORY,
         log_path=log_path,

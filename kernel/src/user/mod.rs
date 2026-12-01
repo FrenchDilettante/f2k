@@ -6,8 +6,8 @@
 //! ladder for ring 3, at kernel32's BaseProcessStartThunk ([`main_thread_start`]), whose frame
 //! calls the image's entry point under kernel32's exception registration and hands its return value
 //! to ExitThread; a native image's (ntdll's alone) starts at its own entry point, the PEB its
-//! argument ([`native_thread_start`]). The fault-test features substitute a hand-assembled stub
-//! ([`RING3_STUB`]) so the kernel's own paths can be verified without a PE fixture.
+//! argument ([`native_thread_start`]). The fault-test hooks substitute a hand-assembled stub
+//! (`fault_stub`) so the kernel's own paths can be verified without a PE fixture.
 //!
 //! Every user context is a thread: a thread's return ends the thread (the last thread's end is the
 //! process's), NtTerminateProcess ends the process and all its threads, and faults raised by user
@@ -27,15 +27,8 @@ pub mod teb;
 pub mod tls;
 
 /// The fault-test stub's code page (the corpus programs' preferred base, which the fault-test
-/// builds never map).
-#[cfg(any(
-    feature = "fault-test-badargs",
-    feature = "fault-test-segments",
-    feature = "fault-test-threadexit",
-    feature = "fault-test-exitio",
-    feature = "fault-test-ntclose",
-    test
-))]
+/// boots never map).
+#[cfg(any(feature = "test-hooks", test))]
 pub const USER_CODE_PAGE: u32 = 0x0040_0000;
 // Every process's fixed pieces sit where Windows 2000 puts them (it has no address randomization,
 // so the real machine's addresses are the contract): the environment block at 0x00010000, the
@@ -170,15 +163,17 @@ pub fn reserve_teb(
 /// An unmapped user address the bad-args stub passes as the syscall argument pointer: below the
 /// user probe limit (the range probe passes) but backed by no page, so the kernel's argument copy
 /// faults on the user process's behalf.
-#[cfg(any(feature = "fault-test-badargs", test))]
+#[cfg(test)]
 pub const BAD_ARGS_PTR: u32 = 0x0050_0000;
 
-/// The ring-3 fault-test stub, in bytes: a faulting body plus a spin as the safety net.
-/// Hand-assembled so it can be copied into the user page (kernel code is unreachable from ring 3).
-/// Never combine the features: `fault-test-badargs` passes an unmapped user address as the syscall
+/// The ring-3 fault-test stubs, in bytes (one per fault-test hook: `fault_stub`), each a faulting
+/// body plus a spin as the safety net. Hand-assembled so they can be copied into the user page
+/// (kernel code is unreachable from ring 3).
+///
+/// The bad-args stub (`fault-test-badargs`) passes an unmapped user address as the syscall
 /// argument pointer.
-#[cfg(feature = "fault-test-badargs")]
-pub const RING3_STUB: [u8; 14] = [
+#[cfg(any(feature = "test-hooks", test))]
+pub const BADARGS_STUB: [u8; 14] = [
     0xB8, 0xE0, 0x00, 0x00, 0x00, // mov eax, NtTerminateProcess (0xE0)
     0xBA, 0x00, 0x00, 0x50, 0x00, // mov edx, BAD_ARGS_PTR
     0xCD, 0x2E, // int 0x2E (syscall gate)
@@ -191,12 +186,9 @@ pub const RING3_STUB: [u8; 14] = [
 /// selector: real hardware faults on both once the kernel runs on them, but QEMU's TCG skips the
 /// null-selector check on flat data accesses, so only the based selector exposes the bug under
 /// emulation.
-#[cfg(all(
-    feature = "fault-test-segments",
-    not(feature = "fault-test-badargs")
-))]
+#[cfg(any(feature = "test-hooks", test))]
 #[rustfmt::skip]
-pub const RING3_STUB: [u8; 31] = [
+pub const SEGMENTS_STUB: [u8; 31] = [
     0x66, 0xB8, 0x33, 0x00, // mov ax, TEB_SELECTOR | 3
     0x8E, 0xD8, // mov ds, ax
     0x8E, 0xC0, // mov es, ax
@@ -214,13 +206,9 @@ pub const RING3_STUB: [u8; 31] = [
 /// NtTerminateThread(NtCurrentThread, 0) on the main thread: the main thread ends, and with it the
 /// process (exit code 0), its last thread. Were the service refused, NtTerminateProcess below would
 /// report the status the gate returned in EAX instead.
-#[cfg(all(
-    feature = "fault-test-threadexit",
-    not(feature = "fault-test-badargs"),
-    not(feature = "fault-test-segments")
-))]
+#[cfg(any(feature = "test-hooks", test))]
 #[rustfmt::skip]
-pub const RING3_STUB: [u8; 28] = [
+pub const THREADEXIT_STUB: [u8; 28] = [
     0x6A, 0x00, // push 0 (ExitStatus)
     0x6A, 0xFE, // push NtCurrentThread
     0x89, 0xE2, // mov edx, esp
@@ -243,7 +231,7 @@ pub const RING3_STUB: [u8; 28] = [
 /// while the child waits on the disk, and ends the process there (NtTerminateProcess). Every number
 /// is Windows 2000's; the INITIAL_TEB, the name's OBJECT_ATTRIBUTES, UNICODE_STRING and units follow
 /// the code.
-#[cfg(any(feature = "fault-test-exitio", test))]
+#[cfg(any(feature = "test-hooks", test))]
 #[rustfmt::skip]
 pub const EXIT_DURING_READ_STUB: [u8; 344] = [
     0x83, 0xEC, 0x0C, // 0x00: sub esp, 12 (the handle's slot, then the I/O status block)
@@ -339,29 +327,15 @@ pub const EXIT_DURING_READ_STUB: [u8; 344] = [
 
 /// Where the exit-during-read stub's child stack (its CONTEXT's page, then two stack pages) is
 /// allocated: free in the stub's process, which maps only its code page there.
-#[cfg(any(feature = "fault-test-exitio", test))]
+#[cfg(test)]
 pub const CHILD_STACK: u32 = 0x0060_0000;
-
-#[cfg(all(
-    feature = "fault-test-exitio",
-    not(feature = "fault-test-badargs"),
-    not(feature = "fault-test-segments"),
-    not(feature = "fault-test-threadexit")
-))]
-pub const RING3_STUB: [u8; 344] = EXIT_DURING_READ_STUB;
 
 /// NtClose through ntdll's gate number (Windows 2000's 0x18) on a handle naming nothing, then
 /// NtTerminateProcess with the status the gate returned in EAX (STATUS_INVALID_HANDLE): the NT
 /// service table answers by Windows 2000's numbers.
-#[cfg(all(
-    feature = "fault-test-ntclose",
-    not(feature = "fault-test-badargs"),
-    not(feature = "fault-test-segments"),
-    not(feature = "fault-test-threadexit"),
-    not(feature = "fault-test-exitio")
-))]
+#[cfg(any(feature = "test-hooks", test))]
 #[rustfmt::skip]
-pub const RING3_STUB: [u8; 25] = [
+pub const NTCLOSE_STUB: [u8; 25] = [
     0x6A, 0x44, // push 0x44 (a handle naming nothing)
     0x89, 0xE2, // mov edx, esp
     0xB8, 0x18, 0x00, 0x00, 0x00, // mov eax, NtClose (0x18)
@@ -373,6 +347,20 @@ pub const RING3_STUB: [u8; 25] = [
     0xCD, 0x2E, // int 0x2E
     0xEB, 0xFE, // jmp $
 ];
+
+/// The ring-3 stub a fault-test hook runs as the boot's one process, None for any other hook.
+#[cfg(feature = "test-hooks")]
+pub fn fault_stub(hook: crate::boot::testhook::Hook) -> Option<&'static [u8]> {
+    use crate::boot::testhook::Hook;
+    match hook {
+        Hook::FaultBadargs => Some(&BADARGS_STUB),
+        Hook::FaultSegments => Some(&SEGMENTS_STUB),
+        Hook::FaultThreadexit => Some(&THREADEXIT_STUB),
+        Hook::FaultExitio => Some(&EXIT_DURING_READ_STUB),
+        Hook::FaultNtclose => Some(&NTCLOSE_STUB),
+        _ => None,
+    }
+}
 
 /// Trap frame the gate stubs build on the ring-0 stack, in the shape shared with the exception
 /// stubs (the CPU pushes the ring-3 tail; the stub pushes the rest in the same order).
@@ -415,39 +403,24 @@ pub fn process_exited(code: u32) -> ! {
     }
 }
 
-/// Launch the boot's user code: a fault-test stub with a `fault-test-*` feature, else the programs
-/// the kernel command line lists (exit0 without one), one after another, each loaded from the boot
-/// volume by the PE loader (see [`crate::process::runner`]). Every path enters its process as a
-/// main thread through the idle loop. Never returns.
+/// Launch the boot's user code: a fault-test stub when a `fault-test-*` hook is armed, else the
+/// programs the kernel command line lists (exit0 without one), one after another, each loaded from
+/// the boot volume by the PE loader (see [`crate::process::runner`]). Every path enters its process
+/// as a main thread through the idle loop. Never returns.
 #[cfg(target_arch = "x86")]
 pub fn run_user_process() -> ! {
     // ntdll's pages are made: the boot's last subsystem (`boot::subsys`, SystemDlls).
-    #[cfg(any(
-        feature = "fault-test-badargs",
-        feature = "fault-test-segments",
-        feature = "fault-test-threadexit",
-        feature = "fault-test-exitio",
-        feature = "fault-test-ntclose"
-    ))]
-    {
+    #[cfg(feature = "test-hooks")]
+    if let Some(stub) = crate::boot::testhook::armed().and_then(fault_stub) {
         // The teardown audit's baseline: the boot's permanent allocations are done, the process
         // has taken nothing yet.
         crate::process::record_allocator_baseline();
-        run_fault_stub()
+        run_fault_stub(stub)
     }
-    #[cfg(not(any(
-        feature = "fault-test-badargs",
-        feature = "fault-test-segments",
-        feature = "fault-test-threadexit",
-        feature = "fault-test-exitio",
-        feature = "fault-test-ntclose"
-    )))]
-    {
-        // Where every main thread starts: kernel32's start thunk, read off the volume once (the
-        // programs' kernel32 is ntdll's to load, each process its own view of the file).
-        crate::exec::loader::locate_process_start();
-        crate::process::runner::run()
-    }
+    // Where every main thread starts: kernel32's start thunk, read off the volume once (the
+    // programs' kernel32 is ntdll's to load, each process its own view of the file).
+    crate::exec::loader::locate_process_start();
+    crate::process::runner::run()
 }
 
 /// The longest program path a command line may name (Win32's MAX_PATH).
@@ -506,17 +479,10 @@ pub fn volume_path(token: &[u8]) -> &[u8] {
     path
 }
 
-/// Create the fault-test stub's process — its code and stack pages mapped in the process's own
-/// address space — and enter it as its main thread. Never returns.
-#[cfg(target_arch = "x86")]
-#[cfg(any(
-    feature = "fault-test-badargs",
-    feature = "fault-test-segments",
-    feature = "fault-test-threadexit",
-    feature = "fault-test-exitio",
-    feature = "fault-test-ntclose"
-))]
-pub fn run_fault_stub() -> ! {
+/// Create the fault-test stub's process — the code page holding `stub` and its stack pages mapped
+/// in the process's own address space — and enter it as its main thread. Never returns.
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
+pub fn run_fault_stub(stub: &[u8]) -> ! {
     use crate::mem::{paging, vm};
 
     // The stub's one code page stands where an image would, with the system areas around it. The
@@ -539,7 +505,7 @@ pub fn run_fault_stub() -> ! {
         crate::exec::loader::seed_regions(space, USER_CODE_PAGE, paging::PAGE_SIZE);
 
         let code_frame = paging::allocate_frame_phys();
-        paging::init_frame(code_frame, 0, &RING3_STUB);
+        paging::init_frame(code_frame, 0, stub);
         vm::map_prepared(space, USER_CODE_PAGE, code_frame, vm::PAGE_EXECUTE_READ);
         vm::map_zeroed(space, USER_STACK_PAGE, vm::PAGE_READWRITE);
         vm::map_zeroed(space, USER_STACK_LOW_PAGE, vm::PAGE_READWRITE);
@@ -566,7 +532,7 @@ pub fn run_fault_stub() -> ! {
 
 /// The exit-during-read boot's check, on the idle thread after the process's teardown: the volume
 /// must be usable again — its lock free, the drive between commands — so a lookup succeeds.
-#[cfg(all(target_arch = "x86", feature = "fault-test-exitio"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn check_volume_after_teardown() {
     let found = crate::fs::fat32::volume::with_boot_volume(|volume| {
         crate::fs::fat32::lookup::lookup(volume, b"hello.exe")
@@ -632,7 +598,6 @@ mod tests {
 
     /// The bad-args stub requests NtTerminateProcess with an unmapped argument pointer: BA+imm32
     /// (mov edx, imm32), int, jmp $.
-    #[cfg(feature = "fault-test-badargs")]
     #[test]
     fn badargs_stub_bytes_match_their_encoding() {
         let mut expected = [0u8; 14];
@@ -644,7 +609,7 @@ mod tests {
         expected[11] = SYSCALL_VECTOR as u8;
         expected[12] = 0xEB;
         expected[13] = 0xFE;
-        assert_eq!(RING3_STUB, expected);
+        assert_eq!(BADARGS_STUB, expected);
     }
 
     /// The exit-during-read stub: every `mov eax, imm32` raising the gate right after carries

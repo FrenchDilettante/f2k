@@ -284,7 +284,7 @@ pub unsafe fn init(gdt: &mut Gdt, tss: &mut TaskStateSegment) {
 
 /// Read one descriptor after `init`; the fault-injection paths use it to prove the CPU did not
 /// write to the table.
-#[cfg(any(feature = "fault-test-ud", feature = "fault-test-gp"))]
+#[cfg(feature = "test-hooks")]
 pub(crate) fn debug_descriptor(index: usize) -> u64 {
     let gdt = crate::pcr::pcr().tables.gdt();
     // SAFETY: the processor control region's table, live for the kernel's life; init's references

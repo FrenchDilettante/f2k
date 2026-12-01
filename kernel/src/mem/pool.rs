@@ -375,7 +375,7 @@ mod target {
     /// table, the directory made before the growth must read a block's bytes through them, and the
     /// tables must stay when the blocks go. Reported on COM1; nothing is left behind but the
     /// tables.
-    #[cfg(feature = "pool-smoke")]
+    #[cfg(feature = "test-hooks")]
     pub fn smoke() {
         use crate::level::{raised, High};
         const MIB: usize = 0x10_0000;

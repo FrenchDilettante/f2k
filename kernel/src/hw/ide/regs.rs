@@ -64,7 +64,7 @@ pub const FLUSH_CACHE: u8 = 0xE7;
 pub const FLUSH_CACHE_EXT: u8 = 0xEA;
 /// CHECK POWER MODE: no data; its completion asserts INTRQ (the `nest-smoke` diagnostic's
 /// interrupt).
-#[cfg(feature = "nest-smoke")]
+#[cfg(feature = "test-hooks")]
 pub const CHECK_POWER_MODE: u8 = 0xE5;
 
 /// Device/head for the master in LBA mode: bits 5-7 set (bit 6 is LBA), bit 4 clear (master), the

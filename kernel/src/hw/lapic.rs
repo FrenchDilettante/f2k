@@ -339,7 +339,7 @@ pub use fields::{
     Trigger,
     Version,
 };
-#[cfg(all(target_arch = "x86", feature = "apic-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub use target::smoke;
 #[cfg(target_arch = "x86")]
 pub use target::{open, Hardware};

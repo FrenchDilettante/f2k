@@ -26,7 +26,7 @@ pub const MODE2_LO_HIBYTE: u8 = 0x34;
 const LATCH_CHANNEL0: u8 = 0x00;
 
 /// The read-back command for channel 0's status alone (its count not latched).
-#[cfg(any(test, feature = "irq-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 const READ_BACK_STATUS_CHANNEL0: u8 = 0xE2;
 
 /// The corpus-captured interval divisor: 11949 gate periods = 10.0144 ms, the platform's default
@@ -75,7 +75,7 @@ pub fn read_count<IoT: Io>(io: &mut IoT) -> u16 {
 
 /// A channel's programming, as its control word sets it and its read-back status reports it (the
 /// low six bits share one layout: access mode, operating mode, BCD).
-#[cfg(any(test, feature = "irq-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Programming {
     /// The operating mode, 0-5 (the chip's 6 and 7 are aliases of 2 and 3).
@@ -86,7 +86,7 @@ pub struct Programming {
     pub bcd: bool,
 }
 
-#[cfg(any(test, feature = "irq-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 impl Programming {
     /// Decode a control word or a read-back status byte.
     pub fn decode(byte: u8) -> Self {
@@ -110,7 +110,7 @@ impl Programming {
 }
 
 /// Channel 0's status, through the read-back command (the irq-smoke diagnostic's).
-#[cfg(any(test, feature = "irq-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn read_back_status<IoT: Io>(io: &mut IoT) -> u8 {
     io.out(CONTROL, READ_BACK_STATUS_CHANNEL0);
     io.read(CHANNEL0)

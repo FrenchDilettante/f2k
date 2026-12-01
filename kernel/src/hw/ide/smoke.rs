@@ -72,7 +72,7 @@ impl Bpb {
 }
 
 /// The diagnostic pass. Every check is an assert: a wrong answer from the disk stops the boot.
-#[cfg(all(target_arch = "x86", feature = "disk-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn run() {
     use crate::block::registry::{registry, Role};
     use crate::block::{BlockDevice, BusType, DeviceInfo, DeviceKind};

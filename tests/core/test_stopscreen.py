@@ -2,7 +2,7 @@
 the kernel stops draws the stop screen, bright white on blue, and with the debug port writes the
 STOP line to COM1 once the screen is drawn.
 
-Most boots are the `stop-test` build's, stopped on purpose by its kernel option `stoptest=<kind>`
+Most boots are stopped on purpose by the kernel option `stoptest=<kind>` (in the build's test hooks)
 once the boot is done (kernel/src/boot/diagnostics.rs), each through the path a real fault takes:
 
 - `pagefault`: a read of a kernel address nothing maps, 0x50 PAGE_FAULT_IN_NONPAGED_AREA;
@@ -32,7 +32,6 @@ import pytest
 
 import f2kboot
 
-FEATURES = ["stop-test"]
 MISSING = "NOSUCH.EXE"
 # The stop screen's colours, its first sentence, and the STOP line on COM1 (the code's name after it).
 ATTRIBUTE = 0x1F
@@ -86,7 +85,7 @@ def test_the_stop_screen_in_text_mode(builder, log_path, boot_timeout, kind):
     option, cmdline, line, name, said = CASES[kind]
     screens: list[f2kboot.TextScreen] = []
     log, reason = f2kboot.boot(
-        builder(FEATURES),
+        builder([]),
         image="kernel",
         cmdline=cmdline,
         log_path=log_path,
@@ -120,7 +119,7 @@ def test_the_stop_screen_in_graphics_mode(builder, log_path, boot_timeout):
     png.parent.mkdir(parents=True, exist_ok=True)
     png.unlink(missing_ok=True)
     log, reason = f2kboot.boot(
-        builder(FEATURES),
+        builder([]),
         image="kernel",
         log_path=log_path,
         timeout=boot_timeout(f2kboot.CORPUS_TIMEOUT),

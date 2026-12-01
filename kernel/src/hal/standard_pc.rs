@@ -116,7 +116,7 @@ impl Hal for StandardPc {
 
 /// What the irq-smoke diagnostic reports of the interval timer: the programming the boot
 /// asks for, and the chip's own report of it.
-#[cfg(feature = "irq-smoke")]
+#[cfg(feature = "test-hooks")]
 pub struct TimerProgramming {
     /// The control word the boot programs, decoded.
     pub programmed: pit::Programming,
@@ -130,7 +130,7 @@ pub struct TimerProgramming {
 
 /// The platform's own diagnostics, beside the interface: the chips' programming as the
 /// irq-smoke diagnostic reports it.
-#[cfg(feature = "irq-smoke")]
+#[cfg(feature = "test-hooks")]
 impl StandardPc {
     /// The vector bases the controller pair was remapped to: (master, slave).
     pub fn vector_bases(&self) -> (u8, u8) {

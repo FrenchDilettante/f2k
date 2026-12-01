@@ -115,7 +115,7 @@ impl<IoT: Io + Copy> Pic<IoT> {
     }
 
     /// The vector bases the remap programs: (master, slave).
-    #[cfg(any(test, feature = "irq-smoke"))]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn vector_bases(&self) -> (u8, u8) {
         (self.master_base, self.slave_base)
     }

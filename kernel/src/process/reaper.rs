@@ -21,8 +21,10 @@ pub fn reap() {
     let quiescent = pool::quiescent_after(process);
     teardown(process, quiescent);
     runner::process_reaped(leg, end, quiescent);
-    #[cfg(feature = "fault-test-exitio")]
-    crate::user::check_volume_after_teardown();
+    #[cfg(feature = "test-hooks")]
+    if crate::boot::testhook::is(crate::boot::testhook::Hook::FaultExitio) {
+        crate::user::check_volume_after_teardown();
+    }
     teardowns::signal_reaped();
 }
 

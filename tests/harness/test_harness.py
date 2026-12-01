@@ -298,7 +298,7 @@ def built(tmp_path, kernel_features: str | None, disk_features: str | None) -> f
     for path, features in ((build.kernel, kernel_features), (build.disk, disk_features)):
         path.write_bytes(b"")
         if features is not None:
-            f2kboot.stamp_path(path).write_text(f"features={features}\nprofile=dev\n")
+            f2kboot.stamp_path(path).write_text(f"features={features}\ntesthooks=1\nprofile=dev\n")
     return build
 
 
@@ -323,7 +323,7 @@ def test_a_kernel_rebuilt_after_its_disk_is_refused(tmp_path):
 def test_a_build_without_the_debug_port_is_refused(tmp_path):
     # `make vbox-image`, or `make disk DEBUGPORT=0`: no COM1 lines for the boots to read.
     build = built(tmp_path, "", "")
-    f2kboot.stamp_path(build.kernel).write_text("features=\ndebugport=0\nprofile=dev\n")
+    f2kboot.stamp_path(build.kernel).write_text("features=\ndebugport=0\ntesthooks=1\nprofile=dev\n")
     why = f2kboot.build_mismatch(build, [], profile="dev")
     assert why is not None and "debug port" in why
 
@@ -331,6 +331,20 @@ def test_a_build_without_the_debug_port_is_refused(tmp_path):
 def test_the_suite_builds_with_the_debug_port():
     assert "DEBUGPORT=1" in f2kboot.make_arguments([])
     assert "DEBUGPORT=1" in f2kboot.make_arguments(["irq-smoke"])
+
+
+def test_a_build_without_the_test_hooks_is_refused(tmp_path):
+    # A release `make disk` (TEST_HOOKS=0), or a stamp from before the hooks: no diagnostic boots.
+    for stamp in ("features=\ntesthooks=0\nprofile=dev\n", "features=\nprofile=dev\n"):
+        build = built(tmp_path, "", "")
+        f2kboot.stamp_path(build.disk).write_text(stamp)
+        why = f2kboot.build_mismatch(build, [], profile="dev")
+        assert why is not None and "test hooks" in why
+
+
+def test_the_suite_builds_with_the_test_hooks():
+    assert "TEST_HOOKS=1" in f2kboot.make_arguments([])
+    assert "TEST_HOOKS=1" in f2kboot.make_arguments(["perf-trace"])
 
 
 def test_a_build_without_stamps_is_refused(tmp_path):
@@ -1382,7 +1396,7 @@ def fake_make(tmp_path, monkeypatch):
         if state.fail:
             state.fail = False
             return SimpleNamespace(returncode=2, stdout="error: the kernel did not build\n")
-        stamp = f"features={features}\nprofile={f2kboot.PROFILE}\n"
+        stamp = f"features={features}\ntesthooks=1\nprofile={f2kboot.PROFILE}\n"
         made = [f2kboot.BUILT_KERNEL, f2kboot.BUILT_NTOSKRNL]
         if arguments[1] == "disk":
             made.append(f2kboot.BUILT_DISK)
@@ -1473,7 +1487,7 @@ def test_a_failed_plain_build_fails_the_feature_builds_on_its_disk(fake_make):
 def test_a_build_of_another_profile_is_refused(tmp_path):
     build = built(tmp_path, "", "")
     for path in (build.kernel, build.disk):
-        f2kboot.stamp_path(path).write_text("features=\nprofile=checked\n")
+        f2kboot.stamp_path(path).write_text("features=\ntesthooks=1\nprofile=checked\n")
     assert f2kboot.build_mismatch(build, [], profile="checked") is None
     why = f2kboot.build_mismatch(build, [], profile="dev")
     assert why is not None and "checked" in why

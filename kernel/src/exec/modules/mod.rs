@@ -307,16 +307,6 @@ static ENTRY_POINTS: InitOnce<SystemEntryPoints> = InitOnce::new();
 ///
 /// The fault-test boots never call it: their stubs run from a raw code page, with no ntdll mapped
 /// and no kernel32 to start through, so nothing they run reaches an entry point.
-#[cfg_attr(
-    any(
-        feature = "fault-test-badargs",
-        feature = "fault-test-segments",
-        feature = "fault-test-threadexit",
-        feature = "fault-test-exitio",
-        feature = "fault-test-ntclose"
-    ),
-    allow(dead_code)
-)]
 pub fn lookup_entry_points(process_start: u32) {
     ENTRY_POINTS.set(SystemEntryPoints::lookup(process_start));
 }
@@ -349,7 +339,7 @@ pub fn exception_dispatcher() -> u32 {
 
 /// ntdll's KiUserCallbackDispatcher: a user-mode callback enters user mode there (see
 /// [`crate::user::callback`]).
-#[cfg_attr(not(feature = "callback-smoke"), allow(dead_code))]
+#[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
 pub fn callback_dispatcher() -> u32 {
     ENTRY_POINTS.get().callback_dispatcher
 }

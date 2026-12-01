@@ -192,8 +192,10 @@ mod target {
             let Some(record) = extension.packets.take(byte, now) else {
                 continue;
             };
-            #[cfg(feature = "mouse-smoke")]
-            log_packet(extension.packets.bytes());
+            #[cfg(feature = "test-hooks")]
+            if crate::boot::testhook::is(crate::boot::testhook::Hook::MouseSmoke) {
+                log_packet(extension.packets.bytes());
+            }
             drop(extension);
             run[count] = record;
             count += 1;
@@ -222,7 +224,7 @@ mod target {
     }
 
     /// The `mouse-smoke` diagnostic's line for a packet.
-    #[cfg(feature = "mouse-smoke")]
+    #[cfg(feature = "test-hooks")]
     fn log_packet(bytes: &[u8]) {
         match bytes {
             [first, x, y] => {

@@ -87,7 +87,7 @@ impl Packets {
     }
 
     /// The packet's bytes, once [`Packets::take`] completed one (the `mouse-smoke` diagnostic's).
-    #[cfg_attr(not(any(test, feature = "mouse-smoke")), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-hooks")), allow(dead_code))]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes[..self.size]
     }

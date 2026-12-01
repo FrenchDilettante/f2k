@@ -2,8 +2,8 @@
 the bytes the i8042 driver reads, and the key event records the console's producer appends.
 
 The boot is hello's program smoke (as tests/core/test_textscreen.py's: the kernel through QEMU's Multiboot
-loader, `hello.exe` from the volume's root, a QMP socket beside it), built with the `kbd-smoke`
-feature: the keyboard driver's DPC reports on COM1 each byte it takes from the controller
+loader, `hello.exe` from the volume's root, a QMP socket beside it), with the `kbd-smoke`
+test hook armed (the kernel option `testhook=kbd-smoke`): the keyboard driver's DPC reports on COM1 each byte it takes from the controller
 
     F2K: kbd: byte 0x1e                      (a reply to the driver's own command: "(reply)")
 
@@ -38,7 +38,8 @@ import pytest
 
 import f2kboot
 
-FEATURES = ["kbd-smoke"]
+# The kernel option that arms the keyboard diagnostic (kernel/src/boot/testhook.rs).
+HOOK = "testhook=kbd-smoke"
 # How long one step's records may take to arrive.
 STEP_TIMEOUT = 5.0
 
@@ -138,8 +139,9 @@ def run(builder, log_path: Path, boot_timeout, steps: list[Step]) -> list[str]:
         ran.append(True)
 
     log, stopped = f2kboot.boot(
-        builder(FEATURES),
+        builder([]),
         image="kernel",
+        kernel_options=HOOK,
         cmdline=f2kboot.HELLO.command,
         memory=f2kboot.RAM_MEMORY,
         log_path=log_path,

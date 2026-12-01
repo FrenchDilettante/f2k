@@ -655,25 +655,27 @@ pub fn key_byte(
     let console = &mut server.consoles.slot(foreground).console;
     let raised = console.key_byte(byte, lights, &mut |outcome, record| {
         dropped |= outcome == Append::Dropped;
-        #[cfg(feature = "kbd-smoke")]
-        crate::klog!(
-            Debug,
-            "kbd",
-            "kbd: record {} vk={:#04x} scan={:#04x} char={:#06x} state={:#06x} repeat={}{}",
-            if record.key_down != 0 { "down" } else { "up" },
-            record.virtual_key_code,
-            record.virtual_scan_code,
-            record.char,
-            record.control_key_state,
-            record.repeat_count,
-            match outcome {
-                Append::Stored => "",
-                Append::Coalesced => " (coalesced)",
-                Append::Filtered => " (filtered)",
-                Append::Dropped => " (dropped)",
-            }
-        );
-        #[cfg(not(feature = "kbd-smoke"))]
+        #[cfg(feature = "test-hooks")]
+        if crate::boot::testhook::is(crate::boot::testhook::Hook::KbdSmoke) {
+            crate::klog!(
+                Debug,
+                "kbd",
+                "kbd: record {} vk={:#04x} scan={:#04x} char={:#06x} state={:#06x} repeat={}{}",
+                if record.key_down != 0 { "down" } else { "up" },
+                record.virtual_key_code,
+                record.virtual_scan_code,
+                record.char,
+                record.control_key_state,
+                record.repeat_count,
+                match outcome {
+                    Append::Stored => "",
+                    Append::Coalesced => " (coalesced)",
+                    Append::Filtered => " (filtered)",
+                    Append::Dropped => " (dropped)",
+                }
+            );
+        }
+        #[cfg(not(feature = "test-hooks"))]
         let _ = record;
     });
     // A control key's event goes to every process of the console, group 0.

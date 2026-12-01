@@ -1,9 +1,9 @@
 """kernel - the kernel's own boots: fault stubs, the Limine disk path, the program smokes, the
 multi-process suite, its concurrent runs, the RAM disk, and the interrupt and IDE diagnostics.
 
-These boots carry no sectioned capture to compare against: each case builds the kernel and disk
-with its cargo features (once per feature set per test run), boots the kernel ELF through QEMU's
-Multiboot loader (`image="kernel"`), its disk in memory for the kernel's RAM disk or, where the
+These boots carry no sectioned capture to compare against: each case takes the suite's one build
+(its fault and smoke diagnostics are test hooks, each armed by the kernel option `testhook=<name>`:
+kernel/src/boot/testhook.rs), boots the kernel ELF through QEMU's Multiboot loader (`image="kernel"`), its disk in memory for the kernel's RAM disk or, where the
 case declares `storage="ide"` or the run asks for it (F2K_STORAGE=ide; see `f2kboot.STORAGES`),
 attached to the IDE controller, or the disk itself through Limine (`image="disk"`, always on the
 IDE disk), and passes once its expected strings have appeared on COM1 by its rules (see
@@ -431,7 +431,7 @@ CASES = (
         name="fault-ud",
         description="#UD right after init: exception dump without a CPU error code, then the stop: an illegal instruction nothing handled",
         image="kernel",
-        features=("fault-test-ud",),
+        kernel_options="testhook=fault-test-ud",
         expects=(
             "F2K: GDT after load: 0x00cf9b000000ffff 0x00cf93000000ffff",
             "CPU EXCEPTION: vector 6",
@@ -444,7 +444,7 @@ CASES = (
         name="fault-gp",
         description="#GP right after init: exception dump with the CPU error code, then the stop: an access violation nothing handled",
         image="kernel",
-        features=("fault-test-gp",),
+        kernel_options="testhook=fault-test-gp",
         expects=(
             "CPU EXCEPTION: vector 13",
             "error code 0x00000038",
@@ -456,7 +456,7 @@ CASES = (
         name="fault-badargs",
         description="a bad user argument pointer ends the process inside the kernel's argument copy, with the access violation as its exit code",
         image="kernel",
-        features=("fault-test-badargs",),
+        kernel_options="testhook=fault-test-badargs",
         expects=(
             "F2K: entering ring 3",
             "CPU EXCEPTION: vector 14",
@@ -467,7 +467,7 @@ CASES = (
         name="fault-segments",
         description="ring 3 loads the TEB selector into DS/ES and keeps running across ticks and a syscall; the kernel's entry stubs load their own data segments",
         image="kernel",
-        features=("fault-test-segments",),
+        kernel_options="testhook=fault-test-segments",
         expects=(
             "F2K: entering ring 3",
             "F2K: user process exited normally (exit code=7)",
@@ -477,7 +477,7 @@ CASES = (
         name="nt-close",
         description="NtClose by Windows 2000's service number (0x18) on a handle naming nothing answers STATUS_INVALID_HANDLE through the NT service table",
         image="kernel",
-        features=("fault-test-ntclose",),
+        kernel_options="testhook=fault-test-ntclose",
         expects=(
             "F2K: entering ring 3",
             "F2K: user process exited normally (exit code=3221225480)",
@@ -487,7 +487,7 @@ CASES = (
         name="fault-threadexit",
         description="NtTerminateThread on the main thread ends it, and with it the process, with the thread's status (as returning from the entry point does)",
         image="kernel",
-        features=("fault-test-threadexit",),
+        kernel_options="testhook=fault-test-threadexit",
         expects=(
             "F2K: entering ring 3",
             "F2K: user process exited normally (exit code=0)",
@@ -505,7 +505,7 @@ CASES = (
         description="ExitProcess while another thread is blocked inside a disk read leaves the volume usable after the teardown",
         image="kernel",
         storage="ide",
-        features=("fault-test-exitio",),
+        kernel_options="testhook=fault-test-exitio",
         ordered=True,
         expects=(
             "F2K: entering ring 3",
@@ -522,7 +522,7 @@ CASES = (
         name="callback-smoke",
         description="KeUserModeCallback from a system call: simple, nested 3 deep, a fault handled inside, an exception escaping a nested callback (its issuer gets STATUS_CALLBACK_POP_STACK), a user APC at a nested return, the room check, NtCallbackReturn with none outstanding, and the process's end 2 deep",
         image="kernel",
-        features=("callback-smoke",),
+        kernel_options="testhook=callback-smoke",
         cmdline="CORPUS\\winsta.exe handles",
         ordered=True,
         expects=(
@@ -765,13 +765,12 @@ CASES = (
     # PIT's read-back status for channel 0 (mode 2, both bytes, binary) beside the corpus-captured
     # divisor (11949 = 10.0144 ms); the tick counter crossing 5 (IRQ0 arrives on 0x30: on the
     # BIOS's 0x08 it would be a double fault), the clock DPC's timer expiry, and the interrupt
-    # audit. The diagnostic is a feature; the tick is default-on kernel machinery.
+    # audit. The diagnostic is a test hook; the tick is default-on kernel machinery.
     *both_paths(
         "irq-smoke",
         "the interrupt diagnostic boot reports the PIC remap and masks, the PIT's programming, the live tick, the clock DPC, and the audit, then the default image exits 0",
-        features=("irq-smoke",),
         # The 8259 and 8254's diagnostic: the standard PC's, whatever personality the run boots.
-        kernel_options="hal=standard",
+        kernel_options="hal=standard testhook=irq-smoke",
         ordered=True,
         expects=IRQ_SMOKE,
     ),
@@ -791,7 +790,7 @@ CASES = (
         name="pool-smoke",
         description="the nonpaged pool and the kernel stack region grow past their old 16 MiB, each new page table installed in every directory (one made before the growth reads the new pages), the first process's main thread runs on a stack whose table its creation made, then the default image exits 0",
         image="kernel",
-        features=("pool-smoke",),
+        kernel_options="testhook=pool-smoke",
         ordered=True,
         expects=(
             *BOOTED,
@@ -833,7 +832,7 @@ CASES = (
         name="disk-smoke",
         description="the IDE diagnostic boot reads the MBR, the volume boot sector, and the first fixture's sectors through the block layer and IRQ14, then the default image exits 0 (Limine disk path)",
         image="disk",
-        features=("disk-smoke",),
+        kernel_options="testhook=disk-smoke",
         ordered=True,
         expects=(
             "F2K Booted Successfully",
@@ -910,9 +909,8 @@ CASES = (
         description="a disk interrupt held behind the keyboard's is claimed after the keyboard's claim has ended, both served and the interrupt audit clean, then the default image exits 0",
         image="kernel",
         storage="ide",
-        features=("nest-smoke",),
         # The 8259's in-service nesting: the standard PC's, whatever personality the run boots.
-        kernel_options="hal=standard",
+        kernel_options="hal=standard testhook=nest-smoke",
         ordered=True,
         press_on="F2K: nest-smoke: keyboard line held at the controller; press a key",
         expects=(

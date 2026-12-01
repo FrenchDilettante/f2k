@@ -123,7 +123,7 @@ impl DirectoryList {
     }
 
     /// How many process directories are live.
-    #[cfg_attr(not(any(test, feature = "pool-smoke")), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-hooks")), allow(dead_code))]
     pub fn live(&self) -> u32 {
         self.live
     }
@@ -269,7 +269,7 @@ impl DirectoryList {
 
     /// Whether every linked directory holds exactly the master's on-demand entries (the audit the
     /// tests and the pool's diagnostic run).
-    #[cfg_attr(not(any(test, feature = "pool-smoke")), allow(dead_code))]
+    #[cfg_attr(not(any(test, feature = "test-hooks")), allow(dead_code))]
     pub fn in_step(&self, machine: &mut impl Directories, master: PhysAddr) -> bool {
         let mut same = true;
         for region in ON_DEMAND {

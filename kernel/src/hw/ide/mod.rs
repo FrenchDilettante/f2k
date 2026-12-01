@@ -29,7 +29,7 @@ mod read;
 mod regs;
 #[cfg(test)]
 mod sim;
-#[cfg(any(test, feature = "disk-smoke"))]
+#[cfg(any(test, feature = "test-hooks"))]
 pub mod smoke;
 mod taskfile;
 mod write;

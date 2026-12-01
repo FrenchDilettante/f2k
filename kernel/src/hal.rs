@@ -599,8 +599,8 @@ mod tests {
     const EXCEPTIONS: [(&str, &str); 8] = [
         (
             "boot/diagnostics.rs",
-            "(stop-test builds only) the display's default mode set, for a stop drawn in graphics \
-             mode (hw::vbe)",
+            "(test-hooks builds only) the display's default mode set, for a stop drawn in \
+             graphics mode (hw::vbe)",
         ),
         (
             "boot/mod.rs",

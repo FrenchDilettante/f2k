@@ -27,106 +27,14 @@ doctest = false
 # nothing, as a free build's KdPrint. Every QEMU build turns it on (the Makefile's DEBUGPORT);
 # an image for a real machine is built without it: outside QEMU, COM1 is never used.
 debugport = []
-# Test-only fault injection (see kmain): raise a CPU exception right after
-# boot so the exception stubs and the COM1 dump can be verified on target
-# by the fault-ud / fault-gp cases of tests/core/kernel/test_kernel.py.
-fault-test-ud = []
-fault-test-gp = []
-# Swaps the ring-3 smoke stub for one that passes an unmapped user
-# address as the syscall argument pointer, so faults inside the
-# kernel's argument copy end the process: the fault-badargs case.
-fault-test-badargs = []
-# Swaps the ring-3 smoke stub for one that loads null DS/ES, spins across
-# several clock ticks, then exits through the syscall gate: the kernel's
-# entry stubs must not run on the user's data segments.
-fault-test-segments = []
-# Swaps the ring-3 smoke stub for one that raises the internal
-# thread-exit service on a boot without user threads, then exits with
-# the service's status: the service must be refused, not panic.
-fault-test-threadexit = []
-# Swaps the ring-3 smoke stub for one that ends its process while a
-# second thread is inside a disk read (ExitProcess against a ReadFile
-# blocked on the drive), then checks after the teardown that the volume
-# is usable again: the lock released, the drive between commands.
-fault-test-exitio = []
-# Swaps the ring-3 smoke stub for one that raises NtClose by Windows
-# 2000's service number (0x18) on a handle naming nothing, then exits
-# with the status: the NT service table must answer STATUS_INVALID_HANDLE.
-fault-test-ntclose = []
-# The stop screen's test boots: the kernel option stoptest=<kind> stops the machine on purpose once
-# the boot is done (a kernel page fault, a double fault, a panic, a corrupt page list, a stop in
-# graphics mode), or holds the boot there (hold); see kernel/src/boot/diagnostics.rs. The
-# tests/core/test_stopscreen.py cases read the screen; tests/core/test_bootscreen.py holds.
-stop-test = []
-# The interrupt/timer diagnostic boot: once the interrupt subsystem is up, a
-# boot-time pass reports the PIC remap and line masks, the PIT programming
-# (read back from channel 0) at the captured 10.0144 ms tick, the live tick
-# counter, the clock DPC's timer expiry, and the interrupt-core audit on COM1,
-# then lets the normal boot proceed to the default image's exit. The tick is
-# default-on kernel machinery; the feature gates only the diagnostic lines and
-# their bounded waits. The tests/core/kernel irq-smoke cases pin the COM1 shapes.
-irq-smoke = []
-# The IDE diagnostic boot: after the driver comes up, a boot-time pass
-# reads the drive's identity, the MBR, the volume boot sector, and the
-# first fixture's sector through the IRQ14-driven read path and reports
-# them on COM1, then lets the normal boot proceed to the default image's
-# exit — coexistence, not just the diagnostic. The driver itself is
-# default-on kernel machinery; the feature gates only the diagnostic
-# lines. Disk path only (the image is the IDE primary master); the
-# tests/core/kernel case pins the COM1 shapes.
-disk-smoke = []
-# The keyboard diagnostic boot: the keyboard driver's DPC reports on COM1
-# each byte it takes from the controller (the keyboard's replies to the
-# driver's own commands marked) and each record the console's producer
-# appends to the input buffer, as the buffer holds it (down or up, the
-# virtual key, the scan code, the character, the control-key state, the
-# repeat count). The driver itself is default-on kernel machinery; the
-# feature gates only the diagnostic lines. tests/core/test_input.py drives keys
-# through QEMU's monitor and pins them.
-kbd-smoke = []
-# The APIC diagnostic boot: once the ACPI tables are read, the local APIC (its mode, ID, version,
-# spurious register, LINT entries, error status) and each I/O APIC the MADT names (ID, version,
-# pins), and IRQ 0's line after the overrides, are reported on COM1, read without changing anything
-# (the interrupts stay on the 8259 pair); then the normal boot proceeds. The drivers are kernel
-# machinery the APIC personality builds on; the feature gates only the report.
-# tests/core/test_apic.py pins the lines.
-apic-smoke = []
-# The mouse diagnostic boot: the i8042 mouse's DPC reports on COM1 each
-# packet it assembles, and the mouse class driver each MOUSE_INPUT_DATA
-# record it is handed (flags, button flags, button data, raw buttons, the
-# motion). The driver itself is default-on kernel machinery; the feature
-# gates only the diagnostic lines. tests/core/test_mouse.py drives QEMU's
-# PS/2 mouse through QMP and pins them.
-mouse-smoke = []
-# The interrupt-nesting diagnostic boot: once the disk and the keyboard are
-# up, the keyboard's line is held at the interrupt controller while the
-# harness presses a key, the disk completes a command with interrupts
-# masked, and both interrupts are let in together — the disk's held behind
-# the keyboard's in service, delivered by the keyboard's end. Both must be
-# served and the interrupt audit stay clean; then the normal boot proceeds.
-# The tests/core/kernel nest-smoke case drives the key and pins the lines.
-nest-smoke = []
-# The nonpaged pool's growth diagnostic boot: before the first process, blocks
-# of 1 MiB are taken until they run past the old 16 MiB region, each window's
-# page table made on demand; every live directory must hold the new tables,
-# a directory made before the growth must read the new pages, and the tables
-# must stay when the blocks go. Then the kernel stack region's: a stack
-# past its old 16 MiB, its table made on demand and read through a directory
-# made before it; slots fenced so the first process's main thread takes a
-# stack whose table is made at its creation. Then the normal boot proceeds.
-# The tests/core/kernel pool-smoke case pins the COM1 lines.
-pool-smoke = []
-# The user-mode callback diagnostic boot: the first win32k service of a
-# process whose callback table user32 set issues callbacks through
-# user32's smoke slot on its way out (simple, nested, a fault handled in
-# the callback, an exception escaping a nested one, a user APC at a nested
-# return, the kernel stack's room check, NtCallbackReturn with none
-# outstanding) and reports them on COM1, then ends the process from a
-# callback two deep. The mechanism is default-on; the feature gates the
-# diagnostic and its entry (a reserved NtQuerySystemInformation class).
-# The tests/core/kernel
-# callback-smoke case pins the lines.
-callback-smoke = []
+# The test hooks: the diagnostic boots the on-target suite runs (the fault tests, the smoke
+# diagnostics of the interrupts, the disk, the keyboard, the mouse, the APICs, the interrupt
+# nesting, the pool's growth and the user-mode callbacks, and the stop screen's test stops), each
+# inert unless the kernel command line names it (`testhook=<name>`, `stoptest=<kind>`): see
+# kernel/src/boot/testhook.rs. One build serves every diagnostic boot. The Makefile's TEST_HOOKS
+# turns it on for every profile but release, and the suite for each of its builds; the release
+# image has none of it.
+test-hooks = []
 # The opt-in performance trace: the interval clock's interrupt samples the
 # interrupted context and its frame-pointer call stack into a static ring
 # buffer, and the boot's end dumps it on COM1 before the line the harness

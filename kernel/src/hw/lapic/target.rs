@@ -3,7 +3,7 @@
 
 use core::arch::asm;
 
-#[cfg(feature = "apic-smoke")]
+#[cfg(feature = "test-hooks")]
 use super::Lvt;
 use super::{choose, page_address, LocalApic, Mode, Register, Registers, Unusable};
 use crate::mem::dma;
@@ -139,7 +139,7 @@ pub fn open(madt_address: u64) -> Result<LocalApic<Hardware>, Unusable> {
 
 /// The local APIC on COM1 (the apic-smoke boot): its mode, ID, version, spurious register, LVT
 /// and error status, read without changing anything but the error status's latch.
-#[cfg(feature = "apic-smoke")]
+#[cfg(feature = "test-hooks")]
 pub fn smoke(madt_address: u64) {
     match open(madt_address) {
         Err(why) => crate::klog!(Debug, "apic", "apic-smoke: local apic unusable: {why}"),

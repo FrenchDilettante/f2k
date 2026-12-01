@@ -18,12 +18,12 @@ pub mod clock;
 mod controller;
 pub mod dpc;
 pub mod irql;
-#[cfg(all(target_arch = "x86", feature = "nest-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 mod nest_smoke;
 mod object;
 pub mod reserved;
 mod service;
-#[cfg(all(target_arch = "x86", feature = "irq-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 mod smoke;
 #[cfg(target_arch = "x86")]
 mod system;
@@ -32,13 +32,13 @@ mod test_support;
 mod vector;
 
 pub use self::controller::{Claim, Controller};
-#[cfg(all(target_arch = "x86", feature = "nest-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub use self::nest_smoke::run as nest_smoke;
 #[cfg(test)]
 pub use self::object::initialize;
 pub use self::object::InterruptObject;
 pub use self::service::{service_interrupt, Outcome};
-#[cfg(all(target_arch = "x86", feature = "irq-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub use self::smoke::run as smoke;
 #[cfg(target_arch = "x86")]
 pub use self::system::dispatch;

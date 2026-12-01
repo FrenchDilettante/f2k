@@ -139,8 +139,9 @@ def build_features(config: pytest.Config, wanted: list[str]) -> list[str]:
 def wanted_feature_sets(items: list[pytest.Item]) -> list[list[str]]:
     """The feature sets the selected tests' builds are made with, the plain one first, then in the
     order the tests come: a kernel case's (tests/core/kernel/test_kernel.py's `case` parameter's
-    `features`) or its module's FEATURES (tests/core/test_input.py). A test asking for one by other
-    means still gets it, built when it asks."""
+    `features`) or its module's FEATURES. A test asking for one by other means still gets it, built
+    when it asks. The diagnostic boots need none: they arm the test hooks every build has by kernel
+    option (`f2kboot.make_arguments`)."""
     sets: list[list[str]] = [[]]
     for item in items:
         callspec = getattr(item, "callspec", None)

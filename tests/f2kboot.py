@@ -323,10 +323,12 @@ def prebuild(feature_sets: list[list[str]], run_id: str, stop: threading.Event) 
 def make_arguments(features: list[str]) -> list[str]:
     """The make that builds `features`: the disk for the plain build, the kernel alone for the
     others (their disk is the plain one's, the kernel swapped in). Every build has the debug port,
-    COM1, which the boots log (the Makefile's DEBUGPORT)."""
+    COM1, which the boots log (the Makefile's DEBUGPORT), and the test hooks, the diagnostic boots a
+    test arms by kernel option (`testhook=<name>`, `stoptest=<kind>`; the Makefile's TEST_HOOKS):
+    one build serves them all, whatever the profile."""
     target = "kernel" if features else "disk"
     return ["make", target, f"CARGO_FEATURES={','.join(features)}", f"KERNEL_PROFILE={PROFILE}",
-            "DEBUGPORT=1"]
+            "DEBUGPORT=1", "TEST_HOOKS=1"]
 
 
 def swap_kernel(base: Path, files: Path, disk: Path) -> None:
@@ -449,6 +451,10 @@ def build_mismatch(build: Build, features: list[str], profile: str | None = None
         if read_stamp(path).get("debugport", "1") != "1":
             return (f"{path.name} was built without the debug port, which the boots log "
                     f"(`make disk`, DEBUGPORT=1, or run without --no-build)")
+        # A stamp from before the hooks has no line: those builds had none.
+        if read_stamp(path).get("testhooks", "0") != "1":
+            return (f"{path.name} was built without the test hooks, which the diagnostic boots "
+                    f"arm (`make disk TEST_HOOKS=1`, or run without --no-build)")
     want = feature_set(features)
     kernel = feature_set(read_stamp(build.kernel).get("features", ""))
     disk = feature_set(read_stamp(build.disk).get("features", ""))

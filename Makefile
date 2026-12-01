@@ -37,8 +37,19 @@ CARGO_FEATURES ?=
 # Recorded in the build stamps (debugport=), so a build without the port is never booted by the
 # suite. The perf-trace feature turns the port on too: its dump is the port's.
 DEBUGPORT ?= 1
+# The test hooks: TEST_HOOKS=1 builds the kernel with its `test-hooks` cargo feature, the diagnostic
+# boots the on-target suite runs (the fault tests, the smoke diagnostics, the stop screen's test
+# stops), each inert unless the kernel command line names it (`testhook=<name>`, `stoptest=<kind>`;
+# kernel/src/boot/testhook.rs), so one build serves them all. On for every profile but release (the
+# suite's checked, dev); off for release, the image for real machines. The suite passes TEST_HOOKS=1
+# itself. Recorded in the build stamps (testhooks=).
+TEST_HOOKS ?= $(if $(filter release,$(KERNEL_PROFILE)),0,1)
 comma := ,
-KERNEL_FEATURES = $(CARGO_FEATURES)$(if $(filter 1,$(DEBUGPORT)),$(if $(CARGO_FEATURES),$(comma))debugport)
+empty :=
+space := $(empty) $(empty)
+KERNEL_FEATURE_LIST = $(CARGO_FEATURES) $(if $(filter 1,$(DEBUGPORT)),debugport) \
+                      $(if $(filter 1,$(TEST_HOOKS)),test-hooks)
+KERNEL_FEATURES = $(subst $(space),$(comma),$(strip $(KERNEL_FEATURE_LIST)))
 FEATURE_FLAGS = $(if $(KERNEL_FEATURES),--features $(KERNEL_FEATURES),)
 # The boot loader's (kernel/loader): it reports a refused image on the same port.
 LOADER_FEATURE_FLAGS = $(if $(filter 1,$(DEBUGPORT)),--features debugport,)
@@ -47,7 +58,7 @@ LOADER_FEATURE_FLAGS = $(if $(filter 1,$(DEBUGPORT)),--features debugport,)
 # build, written once it succeeded.
 KERNEL_STAMP = $(KERNEL_ELF).build
 DISK_STAMP = $(DISK_IMG).build
-BUILD_STAMP = features=$(CARGO_FEATURES)\ndebugport=$(DEBUGPORT)\nprofile=$(KERNEL_PROFILE)
+BUILD_STAMP = features=$(CARGO_FEATURES)\ndebugport=$(DEBUGPORT)\ntesthooks=$(TEST_HOOKS)\nprofile=$(KERNEL_PROFILE)
 
 # The perf-trace build forces frame pointers for its stack walk. Cargo's RUSTFLAGS replaces the
 # target's rustflags in .cargo/config.toml, so the whole set is spelled out here — keep them in
@@ -219,6 +230,8 @@ help:
 	@echo "  TARGET=x86-f2k       - Rust target (default: x86-f2k)"
 	@echo "  DISK_IMG=...         - Disk image path"
 	@echo "  DEBUGPORT=1          - The kernel's debug port, COM1 (QEMU only): 1 (the default) or 0"
+	@echo "  TEST_HOOKS=1         - The suite's diagnostic boots in the kernel, inert unless named:"
+	@echo "                         1 for every profile but release (the default there: 0)"
 	@echo "  SMSS=1               - smss.exe on the disk (1, the default); 0 leaves it out (the minimal image)"
 	@echo "  CMDLINE='...'        - What make run and make vbox-image boot into: the program's path"
 	@echo "                         on the volume and its arguments (default: F2K's cmd.exe)"
@@ -359,9 +372,11 @@ run-uefi: cmd-disk
 
 # The cmd disk as a VirtualBox VDI, vbox-image/'s files laid over its volume after cmd.exe (so
 # `vbox-image/WINNT/system32/cmd.exe` replaces F2K's). VirtualBox is not QEMU: its kernel is built
-# without the debug port (DEBUGPORT above), and so are the cmd disk and the disk it is made from.
+# without the debug port (DEBUGPORT above) or the test hooks (TEST_HOOKS), and so are the cmd disk
+# and the disk it is made from.
 .PHONY: vbox-image
 vbox-image: DEBUGPORT = 0
+vbox-image: TEST_HOOKS = 0
 vbox-image: cmd-disk
 	python3 $(SCRIPTS_DIR)/vbox_image.py $(CMD_DISK_IMG) $(VBOX_EXTRAS) $(VBOX_VDI)
 
@@ -539,9 +554,11 @@ CLIPPY_LINTS = \
 check: userland
 	@echo "Checking code..."
 	cd $(USERLAND_DIR) && cargo clippy --release -- $(CLIPPY_LINTS)
-	# The kernel twice: without the debug port (an image for a real machine) and with it (QEMU's).
+	# The kernel three times: without the debug port (an image for a real machine), with it
+	# (QEMU's), and with the test hooks too (the suite's).
 	cd $(KERNEL_DIR) && cargo clippy -- $(CLIPPY_LINTS)
 	cd $(KERNEL_DIR) && cargo clippy --features debugport -- $(CLIPPY_LINTS)
+	cd $(KERNEL_DIR) && cargo clippy --features debugport,test-hooks -- $(CLIPPY_LINTS)
 	# The loader's build script reads the kernel's dev link (target/x86-f2k/debug/ntoskrnl) for its
 	# exports, so build that link first: a stale one fails the check on a new export.
 	cd $(KERNEL_DIR) && cargo build

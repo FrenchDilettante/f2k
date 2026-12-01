@@ -492,7 +492,7 @@ RAW_ACCESS_ALLOWED = {
     " the kernel window",
     "kernel/src/hw/vga.rs": "the text screen's cells, device memory through the kernel window",
     "kernel/src/mem/bootmem.rs": "the boot memory map and the frame database, before any process",
-    "kernel/src/mem/kstacks.rs": "(pool-smoke builds only) a fresh kernel stack's words, read"
+    "kernel/src/mem/kstacks.rs": "(test-hooks builds only) a fresh kernel stack's words, read"
     " through a directory made before its table",
     "kernel/src/mem/paging/boot.rs": "the boot loader's directory and the boot tables, through the"
     " kernel image window, before any process",

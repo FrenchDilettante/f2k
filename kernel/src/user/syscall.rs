@@ -566,14 +566,16 @@ fn serve(frame: &mut TrapFrame, passive: &mut At<Passive>) -> Result<(), NtStatu
 
     let mut args = [0u32; MAX_ARG_BYTES / 4];
     copy_user_args(frame.edx, arg_bytes, &mut args)?;
-    #[cfg(feature = "callback-smoke")]
-    if super::callback::smoke::claims(frame.eax, &args) {
+    #[cfg(feature = "test-hooks")]
+    let smoke = crate::boot::testhook::is(crate::boot::testhook::Hook::CallbackSmoke);
+    #[cfg(feature = "test-hooks")]
+    if smoke && super::callback::smoke::claims(frame.eax, &args) {
         super::callback::smoke::service(frame, &args, passive);
         return Ok(());
     }
     service(frame, &args[..arg_bytes as usize / 4], passive);
-    #[cfg(feature = "callback-smoke")]
-    if table == WIN32K_TABLE {
+    #[cfg(feature = "test-hooks")]
+    if smoke && table == WIN32K_TABLE {
         super::callback::smoke::run_once(passive);
     }
     // A service attaches to another process only for a scope inside it: the caller resumes on its

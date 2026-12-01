@@ -1,4 +1,5 @@
-"""apic - the local APIC and I/O APIC drivers read on QEMU's `pc` machine (the apic-smoke boot).
+"""apic - the local APIC and I/O APIC drivers read on QEMU's `pc` machine (the apic-smoke boot,
+its test hook armed by the kernel option `testhook=apic-smoke`).
 
 Once the ACPI tables are read, the kernel opens the boot processor's local APIC in the mode the
 firmware left it (xAPIC under SeaBIOS: the page at the MADT's 0xfee00000) and each I/O APIC the MADT
@@ -35,13 +36,14 @@ def test_acpi_apic_smoke(builder, log_path, boot_timeout, write_profile):
     """The local APIC's mode, ID, version, spurious register, LINT entries and error status, the I/O
     APIC's ID, version and pins, and IRQ 0's line after the overrides, read on `pc`; then
     hello.exe runs as on any boot."""
-    build = builder(["apic-smoke"])
+    build = builder([])
     expectation = f2kboot.Expectation(expects=EXPECTS, ordered=True,
                                       forbids=["KERNEL PANIC", "unusable", "unmappable"])
     log, stopped = f2kboot.boot(
         build,
         image="kernel",
         cmdline="hello.exe",
+        kernel_options="testhook=apic-smoke",
         log_path=log_path,
         timeout=boot_timeout(TIMEOUT),
         done=lambda log: expectation.check(log)[0] != "pending",

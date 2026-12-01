@@ -5,7 +5,7 @@ screen.
 
 Both boots start the base subsystems and the PCI scan (`needs`).
 
-- A boot held before its first program (the `stop-test` build's `stoptest=hold`), the screen still
+- A boot held before its first program (the kernel option `stoptest=hold`, a test hook), the screen still
   the boot console's: it shows the boot's screen-class lines (the boot line and the banner), from
   row 0, and none of the lines marked `sos`; with `sos`, those too, each without the debug port's
   `F2K: ` prefix (the frame database, each subsystem as it starts, the PCI scan, the RAM disk, the
@@ -29,8 +29,7 @@ import f2kboot
 
 MISSING = "NOSUCH.EXE"
 BANNER = "Fen\x88tre 2000 - Windows 2000 compatible OS in Rust"  # code page 437's ê
-# The build that can hold the boot, and the kernel option that does.
-FEATURES = ["stop-test"]
+# The kernel option that holds the boot (a test hook: kernel/src/boot/testhook.rs).
 HOLD = "stoptest=hold"
 # The lines the screen shows (screen-class), in their order, as their COM1 text starts.
 SCREEN_LINES = re.compile(r"F2K Booted Successfully$|Fen\S+tre 2000 ")
@@ -50,12 +49,12 @@ def held(log: str) -> bool:
 
 
 def boot_screen(builder, log_path: Path, timeout: float, *, cmdline: str, kernel_options: str,
-                done, features=()) -> tuple[str, f2kboot.TextScreen]:
-    """Boot the build with `features` with `cmdline` and `kernel_options` until `done`; the log and
+                done) -> tuple[str, f2kboot.TextScreen]:
+    """Boot the build with `cmdline` and `kernel_options` until `done`; the log and
     the whole text page."""
     screens: list[f2kboot.TextScreen] = []
     log, stopped = f2kboot.boot(
-        builder(list(features)),
+        builder([]),
         image="kernel",
         cmdline=cmdline,
         memory=f2kboot.RAM_MEMORY,
@@ -94,7 +93,7 @@ def test_the_boot_console_shows_the_screen_lines(builder, log_path, boot_timeout
     """A boot held before its first program: the screen-class lines on the screen, row 0 first, in
     the log's order; the `sos` lines only under `sos`."""
     log, screen = boot_screen(builder, log_path, boot_timeout(f2kboot.CORPUS_TIMEOUT), cmdline=MISSING,
-                              kernel_options=f"{HOLD} sos" if sos else HOLD, done=held, features=FEATURES)
+                              kernel_options=f"{HOLD} sos" if sos else HOLD, done=held)
     assert screen.text(0).rstrip() == "F2K Booted Successfully"
     assert screen.text(1).rstrip() == BANNER
     text = page(screen)

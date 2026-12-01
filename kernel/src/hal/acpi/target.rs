@@ -70,8 +70,13 @@ pub fn init() {
         (None, Firmware::Uefi) => Err(Missing::NoPointer { searched: false }),
     };
     report(&result, |line| crate::klog!(Debug, "acpi", "acpi: {line}"));
-    #[cfg(feature = "apic-smoke")]
-    if let Some(madt) = result.as_ref().ok().and_then(|acpi| acpi.madt.as_ref()) {
+    #[cfg(feature = "test-hooks")]
+    if let Some(madt) = result
+        .as_ref()
+        .ok()
+        .and_then(|acpi| acpi.madt.as_ref())
+        .filter(|_| crate::boot::testhook::is(crate::boot::testhook::Hook::ApicSmoke))
+    {
         crate::hw::lapic::smoke(madt.local_apic_address);
         crate::hw::ioapic::smoke(madt);
     }

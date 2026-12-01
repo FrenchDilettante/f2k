@@ -412,7 +412,7 @@ mod target {
 
 /// The I/O APICs on COM1 (the apic-smoke boot): each one's ID, version and pins, and IRQ 0's line
 /// after the overrides, read without changing anything.
-#[cfg(all(target_arch = "x86", feature = "apic-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn smoke(madt: &Madt) {
     for entry in madt.io_apics.iter() {
         let Some(chip) = open(entry) else {

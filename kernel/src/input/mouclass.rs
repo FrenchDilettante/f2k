@@ -302,19 +302,21 @@ mod target {
 
     /// The class service (see the module's description): the records kept, the reader woken.
     fn class_service(dispatch: &mut At<Dispatch>, records: &[MouseInputData]) -> usize {
-        #[cfg(feature = "mouse-smoke")]
-        for record in records {
-            crate::klog!(
-                Debug,
-                "mouse",
-                "mouse: record flags={:#06x} buttons={:#06x} data={} raw={:#x} x={} y={}",
-                record.flags,
-                record.button_flags,
-                record.button_data as i16,
-                record.raw_buttons,
-                record.last_x,
-                record.last_y
-            );
+        #[cfg(feature = "test-hooks")]
+        if crate::boot::testhook::is(crate::boot::testhook::Hook::MouseSmoke) {
+            for record in records {
+                crate::klog!(
+                    Debug,
+                    "mouse",
+                    "mouse: record flags={:#06x} buttons={:#06x} data={} raw={:#x} x={} y={}",
+                    record.flags,
+                    record.button_flags,
+                    record.button_data as i16,
+                    record.raw_buttons,
+                    record.last_x,
+                    record.last_y
+                );
+            }
         }
         let wake = {
             let mut class = CLASS.get(dispatch);

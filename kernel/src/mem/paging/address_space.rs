@@ -174,7 +174,7 @@ pub fn kernel_table_frames() -> u32 {
 
 /// Whether every live directory holds the master's tables of the on-demand regions (the pool's
 /// diagnostic's check).
-#[cfg(all(target_arch = "x86", feature = "pool-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn directories_in_step() -> bool {
     with_database(|database| {
         let Parts {
@@ -188,7 +188,7 @@ pub fn directories_in_step() -> bool {
 }
 
 /// How many process directories are live.
-#[cfg(all(target_arch = "x86", feature = "pool-smoke"))]
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn live_directories() -> u32 {
     with_database(|database| database.directories.live())
 }

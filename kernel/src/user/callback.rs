@@ -37,7 +37,7 @@
 use super::TrapFrame;
 use crate::status::*;
 
-#[cfg(feature = "callback-smoke")]
+#[cfg(feature = "test-hooks")]
 pub mod smoke;
 
 /// The kernel stack a callback needs below its issuer: Windows 2000's KERNEL_LARGE_STACK_COMMIT,
@@ -165,7 +165,7 @@ impl Reply {
 }
 
 #[cfg(target_arch = "x86")]
-#[cfg_attr(not(feature = "callback-smoke"), allow(unused_imports))]
+#[cfg_attr(not(feature = "test-hooks"), allow(unused_imports))]
 pub use target::{call_user_mode, call_user_mode_with_room, outstanding};
 
 #[cfg(target_arch = "x86")]
@@ -229,7 +229,7 @@ mod target {
     }
 
     /// How many callbacks the running thread has outstanding (the smoke boot's check).
-    #[cfg_attr(not(feature = "callback-smoke"), allow(dead_code))]
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
     pub fn outstanding() -> u32 {
         let mut at = raised::<Dispatch, _>(|dispatch| stacks(dispatch).callback_stack);
         let mut count = 0;

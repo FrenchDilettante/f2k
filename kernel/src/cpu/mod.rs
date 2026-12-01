@@ -102,10 +102,7 @@ impl ProcessorTables {
     }
 
     /// The GDT's address, to read it once loaded.
-    #[cfg_attr(
-        not(any(feature = "fault-test-ud", feature = "fault-test-gp")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
     pub fn gdt(&self) -> *const gdt::Gdt {
         self.gdt.get()
     }
