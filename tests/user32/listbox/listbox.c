@@ -317,7 +317,7 @@ static LRESULT sm(HWND h, UINT msg, WPARAM w, LPARAM l, const char *what)
 
     arm();
     r = SendMessageW(h, msg, w, l);
-    line("%s: ret=%ld err=%s", what, (long)r, le());
+    line("%s: ret=%ld err=%s", what, (long)r, leif(0));
     return r;
 }
 
@@ -404,11 +404,11 @@ static void sec_basic(void)
     t[0] = 0;
     arm();
     r = SendMessageW(lb, LB_GETTEXT, 2, (LPARAM)t);
-    line("LB_GETTEXT(2), SendMessageW: ret=%ld err=%s text \"%s\"", (long)r, le(), ws(t));
+    line("LB_GETTEXT(2), SendMessageW: ret=%ld err=%s text \"%s\"", (long)r, leif(0), ws(t));
     a[0] = 0;
     arm();
     r = SendMessageA(lb, LB_GETTEXT, 3, (LPARAM)a);
-    line("LB_GETTEXT(3), SendMessageA: ret=%ld err=%s text \"%s\"", (long)r, le(), a);
+    line("LB_GETTEXT(3), SendMessageA: ret=%ld err=%s text \"%s\"", (long)r, leif(0), a);
     sm(lb, LB_GETTEXT, 9, (LPARAM)t, "LB_GETTEXT(9), no such item");
     sm(lb, LB_GETTEXTLEN, 9, 0, "LB_GETTEXTLEN(9)");
     sm(lb, LB_FINDSTRING, (WPARAM)-1, (LPARAM)L"b", "LB_FINDSTRING(-1, \"b\")");
@@ -449,16 +449,16 @@ static void sec_basic(void)
         SetRect(&rc, -7, -7, -7, -7);
         arm();
         r = SendMessageW(lb, LB_GETITEMRECT, 3, (LPARAM)&rc);
-        line("LB_GETITEMRECT(3), top index 2: ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, le(), rc.left, rc.top,
+        line("LB_GETITEMRECT(3), top index 2: ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, leif(0), rc.left, rc.top,
              rc.right, rc.bottom);
         SetRect(&rc, -7, -7, -7, -7);
         arm();
         r = SendMessageW(lb, LB_GETITEMRECT, 0, (LPARAM)&rc);
-        line("LB_GETITEMRECT(0), above the top: ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, le(), rc.left, rc.top,
+        line("LB_GETITEMRECT(0), above the top: ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, leif(0), rc.left, rc.top,
              rc.right, rc.bottom);
         arm();
         r = SendMessageW(lb, LB_GETITEMRECT, 9, (LPARAM)&rc);
-        line("LB_GETITEMRECT(9): ret=%ld err=%s", (long)r, le());
+        line("LB_GETITEMRECT(9): ret=%ld err=%s", (long)r, leif(0));
     }
     sm(lb, LB_DELETESTRING, 1, 0, "LB_DELETESTRING(1)");
     sm(lb, LB_DELETESTRING, 9, 0, "LB_DELETESTRING(9)");
@@ -522,7 +522,7 @@ static void print_sel(HWND lb)
         k += sprintf(buf + k, " %d", items[i]);
     }
     line("  LB_GETSELCOUNT %ld, LB_GETSELITEMS ret=%ld err=%s:%s, LB_GETCARETINDEX %ld",
-         (long)SendMessageW(lb, LB_GETSELCOUNT, 0, 0), (long)n, le_of(e), buf,
+         (long)SendMessageW(lb, LB_GETSELCOUNT, 0, 0), (long)n, leif_of(e, 0), buf,
          (long)SendMessageW(lb, LB_GETCARETINDEX, 0, 0));
 }
 
@@ -625,13 +625,13 @@ static void sec_ownerfix(void)
     buf[0] = buf[1] = 0x77777777;
     arm();
     r = SendMessageW(lb, LB_GETTEXT, 1, (LPARAM)buf);
-    line("LB_GETTEXT(1): ret=%ld err=%s buffer 0x%lX 0x%lX", (long)r, le(), buf[0], buf[1]);
+    line("LB_GETTEXT(1): ret=%ld err=%s buffer 0x%lX 0x%lX", (long)r, leif(0), buf[0], buf[1]);
     sm(lb, LB_FINDSTRING, (WPARAM)-1, 0x2222, "LB_FINDSTRING(-1, 0x2222)");
     sm(lb, LB_GETITEMHEIGHT, 0, 0, "LB_GETITEMHEIGHT(0)");
     SetRect(&rc, -7, -7, -7, -7);
     arm();
     r = SendMessageW(lb, LB_GETITEMRECT, 2, (LPARAM)&rc);
-    line("LB_GETITEMRECT(2): ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, le(), rc.left, rc.top, rc.right,
+    line("LB_GETITEMRECT(2): ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, leif(0), rc.left, rc.top, rc.right,
          rc.bottom);
     print_events();
     InvalidateRect(lb, NULL, TRUE);
@@ -649,7 +649,7 @@ static void sec_ownerfix(void)
     print_events();
     arm();
     r = DestroyWindow(lb);
-    line("DestroyWindow(the list box): ret=%ld err=%s", (long)r, le());
+    line("DestroyWindow(the list box): ret=%ld err=%s", (long)r, leif(r == 0));
     print_events();
     close_parent(parent);
 }
@@ -697,7 +697,7 @@ static void sec_ownervar(void)
         SetRect(&rc, -7, -7, -7, -7);
         arm();
         r = SendMessageW(lb, LB_GETITEMRECT, i, (LPARAM)&rc);
-        line("  LB_GETITEMRECT(%d): ret=%ld err=%s rect=%ld %ld %ld %ld", i, (long)r, le(), rc.left, rc.top,
+        line("  LB_GETITEMRECT(%d): ret=%ld err=%s rect=%ld %ld %ld %ld", i, (long)r, leif(0), rc.left, rc.top,
              rc.right, rc.bottom);
     }
     sm(lb, LB_SETITEMHEIGHT, 2, 30, "LB_SETITEMHEIGHT(2, 30)");
@@ -707,7 +707,7 @@ static void sec_ownervar(void)
     SetRect(&rc, -7, -7, -7, -7);
     arm();
     r = SendMessageW(lb, LB_GETITEMRECT, 3, (LPARAM)&rc);
-    line("LB_GETITEMRECT(3): ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, le(), rc.left, rc.top, rc.right,
+    line("LB_GETITEMRECT(3): ret=%ld err=%s rect=%ld %ld %ld %ld", (long)r, leif(0), rc.left, rc.top, rc.right,
          rc.bottom);
     print_events();
     DestroyWindow(lb);
@@ -819,7 +819,7 @@ static void key(HWND lb, UINT vk, const char *name)
     arm();
     r = SendMessageW(lb, WM_KEYDOWN, vk, 0);
     e = GetLastError();
-    line("%s: ret=%ld err=%s; caret %ld, selection %ld, top %ld, LBN_SELCHANGE %d", name, (long)r, le_of(e),
+    line("%s: ret=%ld err=%s; caret %ld, selection %ld, top %ld, LBN_SELCHANGE %d", name, (long)r, leif_of(e, 0),
          (long)SendMessageW(lb, LB_GETCARETINDEX, 0, 0), (long)SendMessageW(lb, LB_GETCURSEL, 0, 0),
          (long)SendMessageW(lb, LB_GETTOPINDEX, 0, 0), selchanges());
 }
@@ -839,7 +839,7 @@ static void type_ahead(HWND parent, int from, WCHAR c)
     r = SendMessageW(lb, WM_CHAR, c, 0);
     e = GetLastError();
     line("a fresh list box at item %d, WM_CHAR '%c': ret=%ld err=%s; selection %ld, LBN_SELCHANGE %d", from, (char)c,
-         (long)r, le_of(e), (long)SendMessageW(lb, LB_GETCURSEL, 0, 0), selchanges());
+         (long)r, leif_of(e, 0), (long)SendMessageW(lb, LB_GETCURSEL, 0, 0), selchanges());
     DestroyWindow(lb);
     drain();
 }
@@ -948,7 +948,7 @@ static void dir_lb(HWND lb, UINT attr, const char *spec, const char *what)
     SendMessageW(lb, LB_RESETCONTENT, 0, 0);
     arm();
     r = SendMessageA(lb, LB_DIR, attr, (LPARAM)spec);
-    line("LB_DIR(%s, \"%s\"): ret=%ld err=%s", what, spec, (long)r, le());
+    line("LB_DIR(%s, \"%s\"): ret=%ld err=%s", what, spec, (long)r, leif(0));
     print_items(lb);
 }
 
@@ -967,11 +967,11 @@ static void select_ex(HWND parent, HWND lb, int index, int wide)
     arm();
     if (wide) {
         r = DlgDirSelectExW(parent, w, 64, LB_ID);
-        line("DlgDirSelectExW, \"%s\" selected: ret=%d err=%s buffer \"%s\"", index < 0 ? "none" : ws(t), r, le(),
+        line("DlgDirSelectExW, \"%s\" selected: ret=%d err=%s buffer \"%s\"", index < 0 ? "none" : ws(t), r, leif(r == 0),
              ws(w));
     } else {
         r = DlgDirSelectExA(parent, a, 64, LB_ID);
-        line("DlgDirSelectExA, \"%s\" selected: ret=%d err=%s buffer \"%s\"", index < 0 ? "none" : ws(t), r, le(), a);
+        line("DlgDirSelectExA, \"%s\" selected: ret=%d err=%s buffer \"%s\"", index < 0 ? "none" : ws(t), r, leif(r == 0), a);
     }
 }
 
@@ -1007,7 +1007,7 @@ static void sec_dir(void)
         strcpy(spec, "f2klbdir\\*.txt");
         arm();
         r = DlgDirListA(parent, spec, LB_ID, 0, DDL_DIRECTORY);
-        line("DlgDirListA(\"f2klbdir\\*.txt\", DDL_DIRECTORY): ret=%d err=%s buffer after \"%s\"", r, le(), spec);
+        line("DlgDirListA(\"f2klbdir\\*.txt\", DDL_DIRECTORY): ret=%d err=%s buffer after \"%s\"", r, leif(r == 0), spec);
         print_items(lb);
         select_ex(parent, lb, find(lb, L"a.txt"), 0);
         select_ex(parent, lb, find(lb, L"[sub]"), 0);
@@ -1018,7 +1018,7 @@ static void sec_dir(void)
         lstrcpyW(wspec, L"f2klbdir\\*");
         arm();
         r = DlgDirListW(parent, wspec, LB_ID, 0, DDL_READWRITE);
-        line("DlgDirListW(\"f2klbdir\\*\", DDL_READWRITE): ret=%d err=%s buffer after \"%s\"", r, le(), ws(wspec));
+        line("DlgDirListW(\"f2klbdir\\*\", DDL_READWRITE): ret=%d err=%s buffer after \"%s\"", r, leif(r == 0), ws(wspec));
         print_items(lb);
         select_ex(parent, lb, find(lb, L"noext"), 1);
         select_ex(parent, lb, find(lb, L"c.dat"), 1);
@@ -1029,12 +1029,12 @@ static void sec_dir(void)
         strcpy(spec, "f2knone\\*.*");
         arm();
         r = DlgDirListA(parent, spec, LB_ID, 0, DDL_READWRITE);
-        line("DlgDirListA(\"f2knone\\*.*\"), a missing directory: ret=%d err=%s buffer after \"%s\"", r, le(), spec);
+        line("DlgDirListA(\"f2knone\\*.*\"), a missing directory: ret=%d err=%s buffer after \"%s\"", r, leif(r == 0), spec);
         check_cwd(home);
         strcpy(spec, "f2klbdir\\*.txt");
         arm();
         r = DlgDirListA(parent, spec, 999, 0, DDL_READWRITE);
-        line("DlgDirListA(\"f2klbdir\\*.txt\"), no control 999: ret=%d err=%s", r, le());
+        line("DlgDirListA(\"f2klbdir\\*.txt\"), no control 999: ret=%d err=%s", r, leif(r == 0));
         check_cwd(home);
     }
     close_parent(parent);
@@ -1061,13 +1061,13 @@ static void sec_info(void)
         if (get != NULL) {
             arm();
             r = get(lb);
-            line("GetListBoxInfo(it): ret=%lu err=%s", r, le());
+            line("GetListBoxInfo(it): ret=%lu err=%s", r, leif(r == 0));
             arm();
             r = get(parent);
-            line("GetListBoxInfo(the parent, no list box): ret=%lu err=%s", r, le());
+            line("GetListBoxInfo(the parent, no list box): ret=%lu err=%s", r, leif(r == 0));
             arm();
             r = get(NULL);
-            line("GetListBoxInfo(NULL): ret=%lu err=%s", r, le());
+            line("GetListBoxInfo(NULL): ret=%lu err=%s", r, leif(r == 0));
         }
         SendMessageW(lb, LB_SETITEMHEIGHT, 0, 30);
         sm(lb, LB_GETLISTBOXINFO, 0, 0, "LB_GETLISTBOXINFO, items 30 high");
@@ -1185,7 +1185,7 @@ static void sec_dialog(void)
     }
     arm();
     id = DestroyWindow(dlg);
-    line("DestroyWindow(the dialog): ret=%d err=%s", id, le());
+    line("DestroyWindow(the dialog): ret=%d err=%s", id, leif(id == 0));
     drain();
 }
 

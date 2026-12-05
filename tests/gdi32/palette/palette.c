@@ -170,7 +170,7 @@ static void print_entries(const char *what, HPALETTE pal, UINT start, UINT count
     FillMemory(e, sizeof e, 0xEE);
     arm();
     n = GetPaletteEntries(pal, start, count, e);
-    line("GetPaletteEntries(%s, %u, %u): ret=%u err=%s %s", what, start, count, n, le(),
+    line("GetPaletteEntries(%s, %u, %u): ret=%u err=%s %s", what, start, count, n, leif(n == 0),
          entries_text(e, n <= 32 ? (int)n : 0));
 }
 
@@ -187,24 +187,24 @@ static void sec_create(void)
     arm();
     pal = make_palette();
     line("CreatePalette(4 entries: red, green, blue, grey): non-NULL %s err=%s GetObjectType=%lu",
-         yesno(pal != NULL), le(), (unsigned long)GetObjectType(pal));
+         yesno(pal != NULL), leif(pal == NULL), (unsigned long)GetObjectType(pal));
     if (pal == NULL) {
         return;
     }
     count = 0xEEEE;
     arm();
     r = GetObjectW(pal, sizeof count, &count);
-    line("GetObjectW(sizeof(WORD)): ret=%d err=%s count=%u", r, le(), count);
+    line("GetObjectW(sizeof(WORD)): ret=%d err=%s count=%u", r, leif(r == 0), count);
     arm();
     r = GetObjectW(pal, 0, NULL);
-    line("GetObjectW(0, NULL): ret=%d err=%s", r, le());
+    line("GetObjectW(0, NULL): ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 4);
     arm();
     n = GetPaletteEntries(pal, 0, 0, NULL);
-    line("GetPaletteEntries(it, 0, 0, NULL): ret=%u err=%s", n, le());
+    line("GetPaletteEntries(it, 0, 0, NULL): ret=%u err=%s", n, leif(n == 0));
     arm();
     n = GetPaletteEntries(pal, 0, 8, NULL);
-    line("GetPaletteEntries(it, 0, 8, NULL): ret=%u err=%s", n, le());
+    line("GetPaletteEntries(it, 0, 8, NULL): ret=%u err=%s", n, leif(n == 0));
     print_entries("it", pal, 2, 4);
     print_entries("it", pal, 5, 1);
     DeleteObject(pal);
@@ -214,7 +214,7 @@ static void sec_create(void)
     lp.palNumEntries = 0;
     arm();
     other = CreatePalette((LOGPALETTE *)&lp);
-    line("CreatePalette(0 entries): non-NULL %s err=%s", yesno(other != NULL), le());
+    line("CreatePalette(0 entries): non-NULL %s err=%s", yesno(other != NULL), leif(other == NULL));
     if (other != NULL) {
         print_entries("it", other, 0, 4);
         DeleteObject(other);
@@ -225,7 +225,7 @@ static void sec_create(void)
     lp.e[1].peBlue = 2;
     arm();
     other = CreatePalette((LOGPALETTE *)&lp);
-    line("CreatePalette(version 0x200, 2 entries): non-NULL %s err=%s", yesno(other != NULL), le());
+    line("CreatePalette(version 0x200, 2 entries): non-NULL %s err=%s", yesno(other != NULL), leif(other == NULL));
     if (other != NULL) {
         print_entries("it", other, 0, 2);
         DeleteObject(other);
@@ -234,7 +234,7 @@ static void sec_create(void)
     pal = (HPALETTE)GetStockObject(DEFAULT_PALETTE);
     arm();
     n = GetPaletteEntries(pal, 0, 0, NULL);
-    line("GetPaletteEntries(DEFAULT_PALETTE, 0, 0, NULL): ret=%u err=%s", n, le());
+    line("GetPaletteEntries(DEFAULT_PALETTE, 0, 0, NULL): ret=%u err=%s", n, leif(n == 0));
     print_entries("DEFAULT_PALETTE", pal, 0, 10);
     print_entries("DEFAULT_PALETTE", pal, 10, 10);
 }
@@ -256,30 +256,30 @@ static void sec_entries(void)
     e[2].peFlags = PC_RESERVED;
     arm();
     n = SetPaletteEntries(pal, 1, 2, e);
-    line("SetPaletteEntries(1, 2: yellow, cyan/PC_NOCOLLAPSE): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(1, 2: yellow, cyan/PC_NOCOLLAPSE): ret=%u err=%s", n, leif(n == 0));
     print_entries("it", pal, 0, 4);
     arm();
     n = SetPaletteEntries(pal, 3, 3, e);
-    line("SetPaletteEntries(3, 3): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(3, 3): ret=%u err=%s", n, leif(n == 0));
     print_entries("it", pal, 0, 4);
     arm();
     n = SetPaletteEntries(pal, 4, 1, e);
-    line("SetPaletteEntries(4, 1): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(4, 1): ret=%u err=%s", n, leif(n == 0));
     arm();
     n = SetPaletteEntries(pal, 0, 0, e);
-    line("SetPaletteEntries(0, 0): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(0, 0): ret=%u err=%s", n, leif(n == 0));
     arm();
     n = SetPaletteEntries(pal, 0, 1, &e[2]);
-    line("SetPaletteEntries(0, 1: magenta/PC_RESERVED): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(0, 1: magenta/PC_RESERVED): ret=%u err=%s", n, leif(n == 0));
     print_entries("it", pal, 0, 1);
     arm();
     n = SetPaletteEntries((HPALETTE)GetStockObject(DEFAULT_PALETTE), 0, 1, e);
-    line("SetPaletteEntries(DEFAULT_PALETTE, 0, 1): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(DEFAULT_PALETTE, 0, 1): ret=%u err=%s", n, leif(n == 0));
     print_entries("DEFAULT_PALETTE", (HPALETTE)GetStockObject(DEFAULT_PALETTE), 0, 1);
     DeleteObject(pal);
     arm();
     n = SetPaletteEntries(pal, 0, 1, e);
-    line("SetPaletteEntries(the palette, deleted): ret=%u err=%s", n, le());
+    line("SetPaletteEntries(the palette, deleted): ret=%u err=%s", n, leif(n == 0));
 }
 
 /* --- resize -------------------------------------------------------- */
@@ -292,27 +292,27 @@ static void sec_resize(void)
     pal = make_palette();
     arm();
     r = ResizePalette(pal, 6);
-    line("ResizePalette(4 to 6): ret=%d err=%s", r, le());
+    line("ResizePalette(4 to 6): ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 8);
     arm();
     r = ResizePalette(pal, 2);
-    line("ResizePalette(6 to 2): ret=%d err=%s", r, le());
+    line("ResizePalette(6 to 2): ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 8);
     arm();
     r = ResizePalette(pal, 3);
-    line("ResizePalette(2 to 3): ret=%d err=%s", r, le());
+    line("ResizePalette(2 to 3): ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 8);
     arm();
     r = ResizePalette(pal, 0);
-    line("ResizePalette(3 to 0): ret=%d err=%s", r, le());
+    line("ResizePalette(3 to 0): ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 8);
     arm();
     r = ResizePalette(pal, 1025);
-    line("ResizePalette(1025): ret=%d err=%s", r, le());
+    line("ResizePalette(1025): ret=%d err=%s", r, leif(r == 0));
     DeleteObject(pal);
     arm();
     r = ResizePalette((HPALETTE)GetStockObject(DEFAULT_PALETTE), 30);
-    line("ResizePalette(DEFAULT_PALETTE, 30): ret=%d err=%s", r, le());
+    line("ResizePalette(DEFAULT_PALETTE, 30): ret=%d err=%s", r, leif(r == 0));
     print_entries("DEFAULT_PALETTE", (HPALETTE)GetStockObject(DEFAULT_PALETTE), 18, 4);
 }
 
@@ -351,13 +351,13 @@ static void sec_nearest(void)
     for (i = 0; cols[i].name != NULL; i++) {
         arm();
         idx = GetNearestPaletteIndex(pal, cols[i].c);
-        line("GetNearestPaletteIndex(%s): ret=%u err=%s", cols[i].name, idx, le());
+        line("GetNearestPaletteIndex(%s): ret=%u err=%s", cols[i].name, idx, leif(idx == (UINT)-1));
     }
     for (i = 0; cols[i].name != NULL; i++) {
         arm();
         r = GetNearestColor(c.dc, cols[i].c);
         line("GetNearestColor(the memory DC, %s): ret=0x%08lX err=%s; the screen DC's the same: %s",
-             cols[i].name, (unsigned long)r, le(), yesno(GetNearestColor(sdc, cols[i].c) == r));
+             cols[i].name, (unsigned long)r, leif(r == CLR_INVALID), yesno(GetNearestColor(sdc, cols[i].c) == r));
     }
     GdiFlush();
     for (i = 0; cols[i].name != NULL; i++) {
@@ -369,7 +369,7 @@ static void sec_nearest(void)
         arm();
         r = GetNearestColor(c.dc, cols[i].c);
         line("GetNearestColor(the memory DC, the palette selected, %s): ret=0x%08lX err=%s", cols[i].name,
-             (unsigned long)r, le());
+             (unsigned long)r, leif(r == CLR_INVALID));
         set = SetPixel(c.dc, i, 1, cols[i].c);
         line("  SetPixel(%d, 1): ret=0x%08lX", i, (unsigned long)set);
     }
@@ -380,10 +380,10 @@ static void sec_nearest(void)
     }
     arm();
     idx = GetNearestPaletteIndex(NULL, RGB(0, 0, 0));
-    line("GetNearestPaletteIndex(NULL): ret=0x%X err=%s", idx, le());
+    line("GetNearestPaletteIndex(NULL): ret=0x%X err=%s", idx, leif(idx == (UINT)-1));
     arm();
     r = GetNearestColor(NULL, RGB(1, 2, 3));
-    line("GetNearestColor(NULL): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("GetNearestColor(NULL): ret=0x%08lX err=%s", (unsigned long)r, leif(r == CLR_INVALID));
     ReleaseDC(NULL, sdc);
     canvas_close(&c);
     DeleteObject(pal);
@@ -400,7 +400,7 @@ static void print_halftone(const char *what, HDC dc, HPALETTE *keep)
 
     arm();
     pal = CreateHalftonePalette(dc);
-    line("CreateHalftonePalette(%s): non-NULL %s err=%s", what, yesno(pal != NULL), le());
+    line("CreateHalftonePalette(%s): non-NULL %s err=%s", what, yesno(pal != NULL), leif(pal == NULL));
     if (pal == NULL) {
         return;
     }
@@ -463,54 +463,54 @@ static void sec_select(void)
     arm();
     prev = SelectPalette(mdc, pal, FALSE);
     line("SelectPalette(a memory DC, the palette, FALSE): non-NULL %s err=%s DEFAULT_PALETTE %s",
-         yesno(prev != NULL), le(), yesno(prev == def));
+         yesno(prev != NULL), leif(prev == NULL), yesno(prev == def));
     line("  GetCurrentObject(OBJ_PAL) the palette: %s", yesno(GetCurrentObject(mdc, OBJ_PAL) == pal));
     arm();
     n = RealizePalette(mdc);
-    line("  RealizePalette: ret=0x%X err=%s", n, le());
+    line("  RealizePalette: ret=0x%X err=%s", n, leif(n == 0));
     arm();
     n = RealizePalette(mdc);
-    line("  RealizePalette again: ret=0x%X err=%s", n, le());
+    line("  RealizePalette again: ret=0x%X err=%s", n, leif(n == 0));
     arm();
     r = UpdateColors(mdc);
-    line("  UpdateColors: ret=%d err=%s", r, le());
+    line("  UpdateColors: ret=%d err=%s", r, leif(r == 0));
     arm();
     prev = SelectPalette(mdc, def, TRUE);
     line("SelectPalette(the memory DC, DEFAULT_PALETTE, TRUE): the palette %s err=%s", yesno(prev == pal),
-         le());
+         leif(prev == NULL));
     arm();
     n = RealizePalette(mdc);
-    line("  RealizePalette: ret=0x%X err=%s", n, le());
+    line("  RealizePalette: ret=0x%X err=%s", n, leif(n == 0));
 
     sdc = GetDC(NULL);
     arm();
     prev = SelectPalette(sdc, pal, TRUE);
     line("SelectPalette(the screen DC, the palette, TRUE): DEFAULT_PALETTE %s err=%s", yesno(prev == def),
-         le());
+         leif(prev == NULL));
     arm();
     n = RealizePalette(sdc);
-    line("  RealizePalette: ret=0x%X err=%s", n, le());
+    line("  RealizePalette: ret=0x%X err=%s", n, leif(n == 0));
     arm();
     r = UpdateColors(sdc);
-    line("  UpdateColors: ret=%d err=%s", r, le());
+    line("  UpdateColors: ret=%d err=%s", r, leif(r == 0));
     arm();
     prev = SelectPalette(sdc, def, FALSE);
     line("SelectPalette(the screen DC, DEFAULT_PALETTE, FALSE): the palette %s err=%s", yesno(prev == pal),
-         le());
+         leif(prev == NULL));
     RealizePalette(sdc);
     ReleaseDC(NULL, sdc);
 
     brush = CreateSolidBrush(RGB(1, 2, 3));
     arm();
     prev = SelectPalette(mdc, (HPALETTE)brush, FALSE);
-    line("SelectPalette(a brush): non-NULL %s err=%s", yesno(prev != NULL), le());
+    line("SelectPalette(a brush): non-NULL %s err=%s", yesno(prev != NULL), leif(prev == NULL));
     DeleteObject(brush);
     arm();
     prev = SelectPalette(NULL, pal, FALSE);
-    line("SelectPalette(NULL DC): non-NULL %s err=%s", yesno(prev != NULL), le());
+    line("SelectPalette(NULL DC): non-NULL %s err=%s", yesno(prev != NULL), leif(prev == NULL));
     arm();
     n = RealizePalette(NULL);
-    line("RealizePalette(NULL): ret=0x%X err=%s", n, le());
+    line("RealizePalette(NULL): ret=0x%X err=%s", n, leif(n == 0));
     SelectPalette(mdc, def, FALSE);
     DeleteDC(mdc);
     DeleteObject(pal);
@@ -530,43 +530,43 @@ static void sec_system(void)
          GetDeviceCaps(sdc, NUMRESERVED), GetDeviceCaps(sdc, NUMCOLORS));
     arm();
     r = GetSystemPaletteUse(sdc);
-    line("GetSystemPaletteUse(the screen DC): ret=%u err=%s", r, le());
+    line("GetSystemPaletteUse(the screen DC): ret=%u err=%s", r, leif(r == 0));
     arm();
     prev = SetSystemPaletteUse(sdc, SYSPAL_STATIC);
-    line("SetSystemPaletteUse(SYSPAL_STATIC): ret=%u err=%s", prev, le());
+    line("SetSystemPaletteUse(SYSPAL_STATIC): ret=%u err=%s", prev, leif(prev == 0));
     arm();
     prev = SetSystemPaletteUse(sdc, SYSPAL_NOSTATIC);
-    line("SetSystemPaletteUse(SYSPAL_NOSTATIC): ret=%u err=%s now=%u", prev, le(), GetSystemPaletteUse(sdc));
+    line("SetSystemPaletteUse(SYSPAL_NOSTATIC): ret=%u err=%s now=%u", prev, leif(prev == 0), GetSystemPaletteUse(sdc));
     if (prev != SYSPAL_ERROR) {
         SetSystemPaletteUse(sdc, prev);
     }
     arm();
     prev = SetSystemPaletteUse(sdc, 7);
-    line("SetSystemPaletteUse(7): ret=%u err=%s", prev, le());
+    line("SetSystemPaletteUse(7): ret=%u err=%s", prev, leif(prev == 0));
     if (prev != SYSPAL_ERROR) {
         SetSystemPaletteUse(sdc, prev);
     }
     arm();
     r = GetSystemPaletteEntries(sdc, 0, 0, NULL);
-    line("GetSystemPaletteEntries(the screen DC, 0, 0, NULL): ret=%u err=%s", r, le());
+    line("GetSystemPaletteEntries(the screen DC, 0, 0, NULL): ret=%u err=%s", r, leif(r == 0));
     FillMemory(e, sizeof e, 0xEE);
     arm();
     r = GetSystemPaletteEntries(sdc, 0, 4, e);
-    line("GetSystemPaletteEntries(the screen DC, 0, 4): ret=%u err=%s %s", r, le(),
+    line("GetSystemPaletteEntries(the screen DC, 0, 4): ret=%u err=%s %s", r, leif(r == 0),
          entries_text(e, r <= 4 ? (int)r : 0));
     ReleaseDC(NULL, sdc);
 
     mdc = CreateCompatibleDC(NULL);
     arm();
     r = GetSystemPaletteUse(mdc);
-    line("GetSystemPaletteUse(a memory DC): ret=%u err=%s", r, le());
+    line("GetSystemPaletteUse(a memory DC): ret=%u err=%s", r, leif(r == 0));
     arm();
     r = GetSystemPaletteEntries(mdc, 0, 4, e);
-    line("GetSystemPaletteEntries(a memory DC, 0, 4): ret=%u err=%s", r, le());
+    line("GetSystemPaletteEntries(a memory DC, 0, 4): ret=%u err=%s", r, leif(r == 0));
     DeleteDC(mdc);
     arm();
     r = GetSystemPaletteUse(NULL);
-    line("GetSystemPaletteUse(NULL): ret=%u err=%s", r, le());
+    line("GetSystemPaletteUse(NULL): ret=%u err=%s", r, leif(r == 0));
 }
 
 /* --- animate ------------------------------------------------------- */
@@ -594,15 +594,15 @@ static void sec_animate(void)
     arm();
     r = AnimatePalette(pal, 0, 4, e);
     line("AnimatePalette(0, 4: 102233 202233/PC_RESERVED 302233/PC_RESERVED 402233/PC_RESERVED):"
-         " ret=%d err=%s", r, le());
+         " ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 4);
     arm();
     r = AnimatePalette(pal, 3, 4, e);
-    line("AnimatePalette(3, 4): ret=%d err=%s", r, le());
+    line("AnimatePalette(3, 4): ret=%d err=%s", r, leif(r == 0));
     print_entries("it", pal, 0, 4);
     arm();
     r = AnimatePalette(pal, 6, 1, e);
-    line("AnimatePalette(6, 1): ret=%d err=%s", r, le());
+    line("AnimatePalette(6, 1): ret=%d err=%s", r, leif(r == 0));
     DeleteObject(pal);
 }
 
@@ -636,7 +636,7 @@ static void dib_pal_colors(const char *what, HDC dc)
     arm();
     bmp = CreateDIBSection(dc, (BITMAPINFO *)&bi, DIB_PAL_COLORS, (void **)&bits, NULL, 0);
     line("CreateDIBSection(8 bpp, DIB_PAL_COLORS {3, 2, 1, 0}, %s): non-NULL %s err=%s", what,
-         yesno(bmp != NULL), le());
+         yesno(bmp != NULL), leif(bmp == NULL));
     if (bmp == NULL || bits == NULL) {
         return;
     }
@@ -647,7 +647,7 @@ static void dib_pal_colors(const char *what, HDC dc)
     FillMemory(q, sizeof q, 0xEE);
     arm();
     n = GetDIBColorTable(dc, 0, 8, q);
-    line("  GetDIBColorTable(0, 8): ret=%u err=%s", n, le());
+    line("  GetDIBColorTable(0, 8): ret=%u err=%s", n, leif(n == 0));
     for (i = 0; i < (int)n && i < 8; i++) {
         line("    %d: %02X%02X%02X/%u GetPixel(%d, 0)=0x%06lX", i, q[i].rgbRed, q[i].rgbGreen, q[i].rgbBlue,
              q[i].rgbReserved, i, i < 4 ? (unsigned long)GetPixel(dc, i, 0) : 0ul);
@@ -658,7 +658,7 @@ static void dib_pal_colors(const char *what, HDC dc)
     q[0].rgbReserved = 0;
     arm();
     n = SetDIBColorTable(dc, 0, 1, q);
-    line("  SetDIBColorTable(0, 1: 123456): ret=%u err=%s GetPixel(0, 0)=0x%06lX", n, le(),
+    line("  SetDIBColorTable(0, 1: 123456): ret=%u err=%s GetPixel(0, 0)=0x%06lX", n, leif(n == 0),
          (unsigned long)GetPixel(dc, 0, 0));
     SelectObject(dc, old);
     DeleteObject(bmp);
@@ -684,7 +684,7 @@ static void sec_dibpal(void)
 static void print_ca(const char *what, BOOL r, const COLORADJUSTMENT *ca)
 {
     line("%s: ret=%d err=%s caSize=%u caFlags=%u caIlluminantIndex=%u gamma=%u,%u,%u black=%u white=%u"
-         " contrast=%d brightness=%d colorfulness=%d tint=%d", what, r, le(), ca->caSize, ca->caFlags,
+         " contrast=%d brightness=%d colorfulness=%d tint=%d", what, r, leif(r == 0), ca->caSize, ca->caFlags,
          ca->caIlluminantIndex, ca->caRedGamma, ca->caGreenGamma, ca->caBlueGamma, ca->caReferenceBlack,
          ca->caReferenceWhite, ca->caContrast, ca->caBrightness, ca->caColorfulness, ca->caRedGreenTint);
 }
@@ -709,25 +709,25 @@ static void sec_adjust(void)
     arm();
     r = SetColorAdjustment(dc, &set);
     line("SetColorAdjustment(red gamma 20000, contrast 50, brightness -30, CA_NEGATIVE): ret=%d err=%s", r,
-         le());
+         leif(r == 0));
     FillMemory(&ca, sizeof ca, 0xEE);
     r = GetColorAdjustment(dc, &ca);
     print_ca("  GetColorAdjustment", r, &ca);
     set.caRedGamma = 1000;
     arm();
     r = SetColorAdjustment(dc, &set);
-    line("SetColorAdjustment(red gamma 1000): ret=%d err=%s", r, le());
+    line("SetColorAdjustment(red gamma 1000): ret=%d err=%s", r, leif(r == 0));
     set.caRedGamma = 20000;
     set.caSize = 4;
     arm();
     r = SetColorAdjustment(dc, &set);
-    line("SetColorAdjustment(caSize 4): ret=%d err=%s", r, le());
+    line("SetColorAdjustment(caSize 4): ret=%d err=%s", r, leif(r == 0));
     FillMemory(&ca, sizeof ca, 0xEE);
     r = GetColorAdjustment(dc, &ca);
     print_ca("  GetColorAdjustment", r, &ca);
     arm();
     r = GetColorAdjustment(NULL, &ca);
-    line("GetColorAdjustment(NULL): ret=%d err=%s", r, le());
+    line("GetColorAdjustment(NULL): ret=%d err=%s", r, leif(r == 0));
     DeleteDC(dc);
 }
 
@@ -755,22 +755,22 @@ static void sec_gamma(void)
             }
         }
     }
-    line("GetDeviceGammaRamp(the screen DC): ret=%d err=%s; i<<8: %s; i*257: %s", r, le(),
+    line("GetDeviceGammaRamp(the screen DC): ret=%d err=%s; i<<8: %s; i*257: %s", r, leif(r == 0),
          yesno(r && ident8), yesno(r && ident257));
     if (r) {
         arm();
         r = SetDeviceGammaRamp(sdc, ramp);
-        line("SetDeviceGammaRamp(the screen DC, the ramp read): ret=%d err=%s", r, le());
+        line("SetDeviceGammaRamp(the screen DC, the ramp read): ret=%d err=%s", r, leif(r == 0));
     }
     ReleaseDC(NULL, sdc);
     mdc = CreateCompatibleDC(NULL);
     arm();
     r = GetDeviceGammaRamp(mdc, ramp);
-    line("GetDeviceGammaRamp(a memory DC): ret=%d err=%s", r, le());
+    line("GetDeviceGammaRamp(a memory DC): ret=%d err=%s", r, leif(r == 0));
     DeleteDC(mdc);
     arm();
     r = GetDeviceGammaRamp(NULL, ramp);
-    line("GetDeviceGammaRamp(NULL): ret=%d err=%s", r, le());
+    line("GetDeviceGammaRamp(NULL): ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

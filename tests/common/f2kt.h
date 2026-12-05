@@ -16,9 +16,12 @@
  *   timings (timing-shaped facts print as a verdict against a band).
  *
  * - The last-error value is armed with a sentinel before a call
- *   (`arm()`) and printed through `le()`: "-" when the call left it
- *   untouched, the number otherwise. This pins both the error codes
- *   and which calls clear or keep the value on success.
+ *   (`arm()`) and printed through `leif(failed)`: the error number when
+ *   the observed call failed (`failed` is its failure test, e.g.
+ *   `h == NULL` or `r == 0`), "-" otherwise. The last error is defined
+ *   only on failure; what a successful call leaves there is machine
+ *   junk, so it is not printed. A call that fails without setting the
+ *   error still prints "-", which pins that.
  *
  * - A fixture is a list of sections. With no argument every
  *   non-terminal section runs in order; `<fixture> <section>` runs
@@ -121,33 +124,45 @@ static void arm(void)
     SetLastError(F2KT_UNTOUCHED);
 }
 
-/* The last error as printed: "-" when the sentinel survived. Rotates
- * through a few buffers so one line can carry several values; call it
- * from the reporting (main) thread only. */
-static const char *le(void)
+/* The last error gated on the observed call's failure: `failed` is the
+ * call's failure test (e.g. h == NULL, r == 0). On success the leftover
+ * value is not printed ("-" always); on failure the sentinel still
+ * prints "-", which pins that the call failed without setting it.
+ * Rotates through a few buffers so one line can carry several values;
+ * call it from the reporting (main) thread only. */
+static const char *leif(int failed)
 {
     static char bufs[4][16];
     static int next;
-    DWORD e = GetLastError();
-    char *b = bufs[next++ & 3];
+    DWORD e;
+    char *b;
 
+    if (!failed) {
+        return "-";
+    }
+    e = GetLastError();
     if (e == F2KT_UNTOUCHED) {
         return "-";
     }
+    b = bufs[next++ & 3];
     sprintf(b, "%lu", e);
     return b;
 }
 
 /* The same, for a value captured earlier (by a child thread). */
-static const char *le_of(DWORD e)
+static const char *leif_of(DWORD e, int failed)
 {
     static char bufs[4][16];
     static int next;
-    char *b = bufs[next++ & 3];
+    char *b;
 
+    if (!failed) {
+        return "-";
+    }
     if (e == F2KT_UNTOUCHED) {
         return "-";
     }
+    b = bufs[next++ & 3];
     sprintf(b, "%lu", e);
     return b;
 }
@@ -161,7 +176,7 @@ static const char *yesno(int v)
  * a negative count): a unit below 0x100 as its byte (but for 0x80-0x9F,
  * which code page 1252 does not map one to one), any other as <U+XXXX>;
  * "(null)" for NULL. It calls no API, so the last error stays as the call
- * under observation left it. Rotates through a few buffers, as le() does. */
+ * under observation left it. Rotates through a few buffers, as leif() does. */
 static const char *wsn(const WCHAR *s, int count)
 {
     static char bufs[4][1024];

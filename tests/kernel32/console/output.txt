@@ -1,13 +1,9 @@
-# F2K capture of console (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:52.32
-console F2KT-SOURCE-CRC=0x666AD541
+console F2KT-SOURCE-CRC=0x7C8CD537
 >>> console.exe info
 == info
-CreateFileA(CONOUT$): valid yes err=0
-CreateFileA(CONIN$): valid yes err=0
+CreateFileA(CONOUT$): valid yes err=-
+CreateFileA(CONIN$): valid yes err=-
 GetConsoleScreenBufferInfo(CONOUT$): ret=1 err=-
 buffer size: 80 x 300
 window size: 80 x 25

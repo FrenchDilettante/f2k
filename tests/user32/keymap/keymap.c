@@ -276,27 +276,27 @@ static void sec_layouts(void)
 
     arm();
     cur = GetKeyboardLayout(0);
-    line("GetKeyboardLayout(0): non-NULL %s err=%s", yesno(cur != NULL), le());
+    line("GetKeyboardLayout(0): non-NULL %s err=%s", yesno(cur != NULL), leif(cur == 0));
     arm();
     mine = GetKeyboardLayout(GetCurrentThreadId());
-    line("GetKeyboardLayout(the thread's id): the same %s err=%s", yesno(mine == cur), le());
+    line("GetKeyboardLayout(the thread's id): the same %s err=%s", yesno(mine == cur), leif(mine == 0));
     if (!have(pGetKeyboardLayoutList, "GetKeyboardLayoutList")) {
         return;
     }
     arm();
     n = pGetKeyboardLayoutList(0, NULL);
-    line("GetKeyboardLayoutList(0, NULL): at least 1 %s err=%s", yesno(n >= 1), le());
+    line("GetKeyboardLayoutList(0, NULL): at least 1 %s err=%s", yesno(n >= 1), leif(n == 0));
     memset(list, 0, sizeof list);
     arm();
     filled = pGetKeyboardLayoutList(MAX_LAYOUTS, list);
-    line("GetKeyboardLayoutList(64, buffer): the count before %s err=%s", yesno(filled == n), le());
+    line("GetKeyboardLayoutList(64, buffer): the count before %s err=%s", yesno(filled == n), leif(filled == 0));
     line("  the thread's layout in it: %s", yesno(in_list(cur, list, filled)));
     line("  every entry non-NULL: %s", yesno(!in_list(NULL, list, filled)));
     one[0] = NULL;
     arm();
     r = pGetKeyboardLayoutList(1, one);
     line("GetKeyboardLayoutList(1, buffer): 1 %s, the list's first %s err=%s", yesno(r == 1),
-         yesno(one[0] == list[0]), le());
+         yesno(one[0] == list[0]), leif(r == 0));
 }
 
 /* --- load ------------------------------------------------------------ */
@@ -321,14 +321,14 @@ static void sec_load(void)
     }
     arm();
     a = pLoadKeyboardLayoutA("00000409", KLF_NOTELLSHELL_);
-    line("LoadKeyboardLayoutA(\"00000409\", KLF_NOTELLSHELL): non-NULL %s err=%s", yesno(a != NULL), le());
+    line("LoadKeyboardLayoutA(\"00000409\", KLF_NOTELLSHELL): non-NULL %s err=%s", yesno(a != NULL), leif(a == NULL));
     word = (DWORD)a;
     line("  low word 0x0409 %s, high word 0x0409 %s", yesno(LOWORD(word) == 0x0409),
          yesno(HIWORD(word) == 0x0409));
     added = a != NULL && !in_list(a, before, n);
     arm();
     w = pLoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL_);
-    line("LoadKeyboardLayoutW(\"00000409\", KLF_NOTELLSHELL): the same HKL %s err=%s", yesno(w == a), le());
+    line("LoadKeyboardLayoutW(\"00000409\", KLF_NOTELLSHELL): the same HKL %s err=%s", yesno(w == a), leif(w == NULL));
     m = pGetKeyboardLayoutList(MAX_LAYOUTS, after);
     line("  in the list after: %s, the thread's layout unchanged: %s", yesno(in_list(a, after, m)),
          yesno(GetKeyboardLayout(0) != a || in_list(a, before, n)));
@@ -336,7 +336,7 @@ static void sec_load(void)
     arm();
     bogus = pLoadKeyboardLayoutA("0000F00D", KLF_NOTELLSHELL_);
     line("LoadKeyboardLayoutA(\"0000F00D\"): non-NULL %s, the US HKL %s, the thread's own %s err=%s",
-         yesno(bogus != NULL), yesno(bogus == a), yesno(bogus == GetKeyboardLayout(0)), le());
+         yesno(bogus != NULL), yesno(bogus == a), yesno(bogus == GetKeyboardLayout(0)), leif(bogus == NULL));
     if (bogus != NULL && bogus != a && !in_list(bogus, before, n)) {
         pUnloadKeyboardLayout(bogus);
     }
@@ -352,7 +352,7 @@ static void sec_load(void)
 
     arm();
     ok = pUnloadKeyboardLayout((HKL)0x0F2F0F2F);
-    line("UnloadKeyboardLayout(a bogus HKL): ret=%d err=%s", ok, le());
+    line("UnloadKeyboardLayout(a bogus HKL): ret=%d err=%s", ok, leif(ok == 0));
 }
 
 /* --- activate -------------------------------------------------------- */
@@ -374,29 +374,29 @@ static void sec_activate(void)
     arm();
     r = pGetKeyboardLayoutNameA(name);
     line("GetKeyboardLayoutNameA (the thread's own): ret=%d, eight characters %s err=%s", r,
-         yesno(strlen(name) == 8), le());
+         yesno(strlen(name) == 8), leif(r == 0));
 
     arm();
     prev = pActivateKeyboardLayout(us, 0);
-    line("ActivateKeyboardLayout(US, 0): the thread's own returned %s err=%s", yesno(prev == mine), le());
+    line("ActivateKeyboardLayout(US, 0): the thread's own returned %s err=%s", yesno(prev == mine), leif(prev == NULL));
     line("  GetKeyboardLayout(0) is US: %s", yesno(GetKeyboardLayout(0) == us));
     memset(name, 0, sizeof name);
     arm();
     r = pGetKeyboardLayoutNameA(name);
-    line("GetKeyboardLayoutNameA: ret=%d \"%s\" err=%s", r, name, le());
+    line("GetKeyboardLayoutNameA: ret=%d \"%s\" err=%s", r, name, leif(r == 0));
     memset(wname, 0, sizeof wname);
     arm();
     r = pGetKeyboardLayoutNameW(wname);
-    line("GetKeyboardLayoutNameW: ret=%d \"%s\" err=%s", r, ws(wname), le());
+    line("GetKeyboardLayoutNameW: ret=%d \"%s\" err=%s", r, ws(wname), leif(r == 0));
 
     arm();
     back = pActivateKeyboardLayout(mine, 0);
-    line("ActivateKeyboardLayout(the thread's own, 0): US returned %s err=%s", yesno(back == us), le());
+    line("ActivateKeyboardLayout(the thread's own, 0): US returned %s err=%s", yesno(back == us), leif(back == NULL));
     line("  GetKeyboardLayout(0) the thread's own again: %s", yesno(GetKeyboardLayout(0) == mine));
 
     arm();
     prev = pActivateKeyboardLayout((HKL)0x0F2F0F2F, 0);
-    line("ActivateKeyboardLayout(a bogus HKL, 0): non-NULL %s err=%s", yesno(prev != NULL), le());
+    line("ActivateKeyboardLayout(a bogus HKL, 0): non-NULL %s err=%s", yesno(prev != NULL), leif(prev == NULL));
     line("  the thread's layout unchanged: %s", yesno(GetKeyboardLayout(0) == mine));
     us_release();
 }
@@ -486,11 +486,11 @@ static void sec_mapvk(void)
          pMapVirtualKeyA(VK_RETURN, 0), pMapVirtualKeyW(VK_F1, 0));
     arm();
     a = pMapVirtualKeyExA('A', 4, us);
-    line("MapVirtualKeyExA('A', 4, US): ret=%u err=%s", a, le());
+    line("MapVirtualKeyExA('A', 4, US): ret=%u err=%s", a, leif(a == 0));
     arm();
     a = pMapVirtualKeyExA(0x1E, 0, NULL);
     line("MapVirtualKeyExA('A', VK_TO_VSC, NULL): as the thread's layout %s err=%s",
-         yesno(a == pMapVirtualKeyA('A', 0)), le());
+         yesno(a == pMapVirtualKeyA('A', 0)), leif(a == 0));
     us_release();
 }
 
@@ -524,13 +524,13 @@ static void sec_vkscan(void)
     line("VkKeyScanExW(0x00-0x7F, US) the same: %s", yesno(w_same));
     arm();
     r = pVkKeyScanExW(0x00E9, us);
-    line("VkKeyScanExW(U+00E9, US): %04X err=%s", (unsigned)(WORD)r, le());
+    line("VkKeyScanExW(U+00E9, US): %04X err=%s", (unsigned)(WORD)r, leif(r == -1));
     arm();
     r = pVkKeyScanExW(0x20AC, us);
-    line("VkKeyScanExW(U+20AC, US): %04X err=%s", (unsigned)(WORD)r, le());
+    line("VkKeyScanExW(U+20AC, US): %04X err=%s", (unsigned)(WORD)r, leif(r == -1));
     arm();
     r = pVkKeyScanExA((CHAR)0xE9, us);
-    line("VkKeyScanExA(0xE9, US): %04X err=%s", (unsigned)(WORD)r, le());
+    line("VkKeyScanExA(0xE9, US): %04X err=%s", (unsigned)(WORD)r, leif(r == -1));
 
     /* Letters and digits, on any Latin layout: no shift state, the letter's
      * or digit's own key. */
@@ -650,7 +650,7 @@ static void sec_toascii(void)
     build_state(&kstates[1], state);
     arm();
     r = pToUnicodeEx('A', pMapVirtualKeyExA('A', 0, us), state, wbuf, 0, 0, us);
-    line("ToUnicodeEx('A', buffer of 0): ret=%d err=%s", r, le());
+    line("ToUnicodeEx('A', buffer of 0): ret=%d err=%s", r, leif(r == 0));
 
     /* The thread's own layout: letters and digits, alike on any Latin
      * layout. */
@@ -695,11 +695,11 @@ static void key_name(LONG lparam, const char *what)
     memset(w, 0, sizeof w);
     arm();
     ra = pGetKeyNameTextA(lparam, a, 64);
-    ea = le();
+    ea = leif(ra == 0);
     arm();
     rw = pGetKeyNameTextW(lparam, w, 64);
     line("  0x%08lX%s: A ret=%d \"%s\" err=%s, W ret=%d \"%s\" err=%s", (unsigned long)lparam, what, ra, a,
-         ea, rw, ws(w), le());
+         ea, rw, ws(w), leif(rw == 0));
 }
 
 static void sec_keyname(void)
@@ -740,16 +740,16 @@ static void sec_keyname(void)
     memset(a, 'x', sizeof a);
     arm();
     r = pGetKeyNameTextA(0x2AL << 16, a, 4);
-    line("GetKeyNameTextA(Shift, buffer of 4): ret=%d \"%.4s\" err=%s", r, a, le());
+    line("GetKeyNameTextA(Shift, buffer of 4): ret=%d \"%.4s\" err=%s", r, a, leif(r == 0));
     memset(w, 'x', sizeof w);
     arm();
     r = pGetKeyNameTextW(0x2AL << 16, w, 4);
-    line("GetKeyNameTextW(Shift, buffer of 4): ret=%d \"%s\" err=%s", r, wsn(w, 4), le());
+    line("GetKeyNameTextW(Shift, buffer of 4): ret=%d \"%s\" err=%s", r, wsn(w, 4), leif(r == 0));
     a[0] = 'x';
     arm();
     r = pGetKeyNameTextA(0x2AL << 16, a, 0);
     line("GetKeyNameTextA(Shift, buffer of 0): ret=%d, the buffer untouched %s err=%s", r, yesno(a[0] == 'x'),
-         le());
+         leif(r == 0));
     us_restore();
     us_release();
 }
@@ -776,7 +776,7 @@ static void sec_oemscan(void)
         line("%s", buf);
     }
     arm();
-    line("OemKeyScan(0x0141): %08lX err=%s", (unsigned long)pOemKeyScan(0x0141), le());
+    line("OemKeyScan(0x0141): %08lX err=%s", (unsigned long)pOemKeyScan(0x0141), leif(0));
     us_restore();
     us_release();
 }
@@ -794,11 +794,11 @@ static void sec_kbtype(void)
     for (i = 0; i < 4; i++) {
         arm();
         r = pGetKeyboardType(i);
-        line("GetKeyboardType(%d): %d err=%s", i, r, le());
+        line("GetKeyboardType(%d): %d err=%s", i, r, leif(r == 0));
     }
     arm();
     cp = pGetKBCodePage();
-    line("GetKBCodePage: GetOEMCP's %s err=%s", yesno(cp == GetOEMCP()), le());
+    line("GetKBCodePage: GetOEMCP's %s err=%s", yesno(cp == GetOEMCP()), leif(cp == 0));
 }
 
 /* --- inject ---------------------------------------------------------- */
@@ -818,24 +818,24 @@ static void sec_inject(void)
     li.dwTime = 0;
     arm();
     r = pGetLastInputInfo(&li);
-    line("GetLastInputInfo(cbSize 0): ret=%d err=%s", r, le());
+    line("GetLastInputInfo(cbSize 0): ret=%d err=%s", r, leif(r == 0));
     li.cbSize = sizeof li;
     li.dwTime = 0;
     arm();
     r = pGetLastInputInfo(&li);
     now = GetTickCount();
-    line("GetLastInputInfo(cbSize 8): ret=%d err=%s, dwTime at or before GetTickCount %s", r, le(),
+    line("GetLastInputInfo(cbSize 8): ret=%d err=%s, dwTime at or before GetTickCount %s", r, leif(r == 0),
          yesno(li.dwTime <= now));
 
     Sleep(100);
     t0 = GetTickCount();
     arm();
     pkeybd_event(VK_F24_, 0, 0, 0);
-    line("keybd_event(VK_F24, down): err=%s", le());
+    line("keybd_event(VK_F24, down): err=%s", leif(0));
     down = GetAsyncKeyState(VK_F24_);
     arm();
     pkeybd_event(VK_F24_, 0, KEYEVENTF_KEYUP, 0);
-    line("keybd_event(VK_F24, up): err=%s", le());
+    line("keybd_event(VK_F24, up): err=%s", leif(0));
     up = GetAsyncKeyState(VK_F24_);
     line("GetAsyncKeyState(VK_F24) between: down %s; after: down %s", yesno(down < 0), yesno(up < 0));
     li.cbSize = sizeof li;
@@ -846,7 +846,7 @@ static void sec_inject(void)
 
     arm();
     r = pBlockInput(FALSE);
-    line("BlockInput(FALSE): ret=%d err=%s", r, le());
+    line("BlockInput(FALSE): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* ------------------------------------------------------------------ */

@@ -315,9 +315,9 @@ static void print_state(HMENU m, UINT item, UINT flags, const char *what)
     arm();
     s = GetMenuState(m, item, flags);
     if (s == (UINT)-1) {
-        line("GetMenuState(%s): ret=-1 err=%s", what, le());
+        line("GetMenuState(%s): ret=-1 err=%s", what, leif(s == -1));
     } else {
-        line("GetMenuState(%s): ret=0x%X err=%s", what, s, le());
+        line("GetMenuState(%s): ret=0x%X err=%s", what, s, leif(s == -1));
     }
 }
 
@@ -333,50 +333,50 @@ static void sec_load(void)
 
     arm();
     w = LoadMenuW(inst, MAKEINTRESOURCEW(MENU_ID));
-    line("LoadMenuW(200): non-NULL %s err=%s", yesno(w != NULL), le());
+    line("LoadMenuW(200): non-NULL %s err=%s", yesno(w != NULL), leif(w == NULL));
     arm();
     r = IsMenu(w);
-    line("IsMenu(LoadMenuW's): ret=%d err=%s", r, le());
+    line("IsMenu(LoadMenuW's): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     a = LoadMenuA(inst, MAKEINTRESOURCEA(MENU_ID));
-    line("LoadMenuA(200): non-NULL %s err=%s the same menu as LoadMenuW's %s", yesno(a != NULL), le(),
+    line("LoadMenuA(200): non-NULL %s err=%s the same menu as LoadMenuW's %s", yesno(a != NULL), leif(a == NULL),
          yesno(a == w));
     arm();
     r = IsMenu(a);
-    line("IsMenu(LoadMenuA's): ret=%d err=%s", r, le());
+    line("IsMenu(LoadMenuA's): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     named = LoadMenuW(inst, L"#200");
     line("LoadMenuW(\"#200\"): non-NULL %s err=%s the same menu as LoadMenuW's %s", yesno(named != NULL),
-         le(), yesno(named == w));
+         leif(named == NULL), yesno(named == w));
 
     arm();
     missing = LoadMenuW(inst, MAKEINTRESOURCEW(ID_NONE));
-    line("LoadMenuW(299): non-NULL %s err=%s", yesno(missing != NULL), le());
+    line("LoadMenuW(299): non-NULL %s err=%s", yesno(missing != NULL), leif(missing == NULL));
     arm();
     missing = LoadMenuA(inst, MAKEINTRESOURCEA(ID_NONE));
-    line("LoadMenuA(299): non-NULL %s err=%s", yesno(missing != NULL), le());
+    line("LoadMenuA(299): non-NULL %s err=%s", yesno(missing != NULL), leif(missing == NULL));
 
     arm();
     r = DestroyMenu(w);
-    line("DestroyMenu(LoadMenuW's): ret=%d err=%s", r, le());
+    line("DestroyMenu(LoadMenuW's): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu(w);
-    line("IsMenu(it) after: ret=%d err=%s", r, le());
+    line("IsMenu(it) after: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyMenu(w);
-    line("DestroyMenu(it) again: ret=%d err=%s", r, le());
+    line("DestroyMenu(it) again: ret=%d err=%s", r, leif(r == 0));
 
     if (a != NULL && a != w) {
         arm();
         r = DestroyMenu(a);
-        line("DestroyMenu(LoadMenuA's): ret=%d err=%s", r, le());
+        line("DestroyMenu(LoadMenuA's): ret=%d err=%s", r, leif(r == 0));
     }
     if (named != NULL && named != w && named != a) {
         arm();
         r = DestroyMenu(named);
-        line("DestroyMenu(\"#200\"'s): ret=%d err=%s", r, le());
+        line("DestroyMenu(\"#200\"'s): ret=%d err=%s", r, leif(r == 0));
     }
 }
 
@@ -393,21 +393,21 @@ static void print_position(HMENU m, const char *menu_name, int pos)
 
     arm();
     id = GetMenuItemID(m, pos);
-    line("GetMenuItemID(%s, %d): ret=%ld err=%s", menu_name, pos, as_long(id), le());
+    line("GetMenuItemID(%s, %d): ret=%ld err=%s", menu_name, pos, as_long(id), leif(id == 0));
     arm();
     s = GetMenuState(m, pos, MF_BYPOSITION);
     if (s == (UINT)-1) {
-        line("GetMenuState(%s, %d, MF_BYPOSITION): ret=-1 err=%s", menu_name, pos, le());
+        line("GetMenuState(%s, %d, MF_BYPOSITION): ret=-1 err=%s", menu_name, pos, leif(s == -1));
     } else {
-        line("GetMenuState(%s, %d, MF_BYPOSITION): ret=0x%X err=%s", menu_name, pos, s, le());
+        line("GetMenuState(%s, %d, MF_BYPOSITION): ret=0x%X err=%s", menu_name, pos, s, leif(s == -1));
     }
     arm();
     sub = GetSubMenu(m, pos);
-    line("GetSubMenu(%s, %d): non-NULL %s err=%s", menu_name, pos, yesno(sub != NULL), le());
+    line("GetSubMenu(%s, %d): non-NULL %s err=%s", menu_name, pos, yesno(sub != NULL), leif(sub == NULL));
     lstrcpyW(buf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, pos, buf, 32, MF_BYPOSITION);
-    line("GetMenuStringW(%s, %d, 32, MF_BYPOSITION): ret=%d err=%s buffer \"%s\"", menu_name, pos, n, le(),
+    line("GetMenuStringW(%s, %d, 32, MF_BYPOSITION): ret=%d err=%s buffer \"%s\"", menu_name, pos, n, leif(n == 0),
          ws(buf));
 }
 
@@ -426,19 +426,19 @@ static void sec_items(void)
 
     arm();
     n = GetMenuItemCount(m);
-    line("GetMenuItemCount(bar): ret=%d err=%s", n, le());
+    line("GetMenuItemCount(bar): ret=%d err=%s", n, leif(n == -1));
     arm();
     n = GetMenuItemCount(file);
-    line("GetMenuItemCount(File): ret=%d err=%s", n, le());
+    line("GetMenuItemCount(File): ret=%d err=%s", n, leif(n == -1));
     arm();
     n = GetMenuItemCount(view);
-    line("GetMenuItemCount(View): ret=%d err=%s", n, le());
+    line("GetMenuItemCount(View): ret=%d err=%s", n, leif(n == -1));
     arm();
     n = GetMenuItemCount(recent);
-    line("GetMenuItemCount(Recent): ret=%d err=%s", n, le());
+    line("GetMenuItemCount(Recent): ret=%d err=%s", n, leif(n == -1));
     arm();
     n = GetMenuItemCount(NULL);
-    line("GetMenuItemCount(NULL): ret=%d err=%s", n, le());
+    line("GetMenuItemCount(NULL): ret=%d err=%s", n, leif(n == -1));
 
     for (i = 0; i <= 3; i++) {
         print_position(m, "bar", i);
@@ -450,10 +450,10 @@ static void sec_items(void)
 
     arm();
     again = GetSubMenu(m, 0);
-    line("GetSubMenu(bar, 0) again: the same popup %s err=%s", yesno(again == file), le());
+    line("GetSubMenu(bar, 0) again: the same popup %s err=%s", yesno(again == file), leif(again == NULL));
     arm();
     again = GetSubMenu(file, 3);
-    line("GetSubMenu(File, 3) again: the same popup %s err=%s", yesno(again == recent), le());
+    line("GetSubMenu(File, 3) again: the same popup %s err=%s", yesno(again == recent), leif(again == NULL));
 
     print_state(m, ID_NEW, MF_BYCOMMAND, "bar, 201 New, MF_BYCOMMAND");
     print_state(m, ID_OPEN, MF_BYCOMMAND, "bar, 202 Open, MF_BYCOMMAND");
@@ -467,54 +467,54 @@ static void sec_items(void)
     lstrcpyW(wbuf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, ID_EXIT, wbuf, 32, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 203, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetMenuStringW(bar, 203, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     lstrcpyW(wbuf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, ID_FIRST, wbuf, 32, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 205, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetMenuStringW(bar, 205, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     lstrcpyW(wbuf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, ID_HELP, wbuf, 32, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 220, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetMenuStringW(bar, 220, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     lstrcpyW(wbuf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, ID_NONE, wbuf, 32, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 299, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetMenuStringW(bar, 299, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     lstrcpyW(wbuf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, ID_EXIT, wbuf, 3, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 203, 3, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetMenuStringW(bar, 203, 3, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     lstrcpyW(wbuf, UNFILLED_W);
     arm();
     n = GetMenuStringW(m, ID_EXIT, wbuf, 1, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 203, 1, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetMenuStringW(bar, 203, 1, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     n = GetMenuStringW(m, ID_EXIT, NULL, 0, MF_BYCOMMAND);
-    line("GetMenuStringW(bar, 203, NULL, 0, MF_BYCOMMAND): ret=%d err=%s", n, le());
+    line("GetMenuStringW(bar, 203, NULL, 0, MF_BYCOMMAND): ret=%d err=%s", n, leif(n == 0));
 
     lstrcpyA(abuf, UNFILLED_A);
     arm();
     n = GetMenuStringA(m, ID_EXIT, abuf, 32, MF_BYCOMMAND);
-    line("GetMenuStringA(bar, 203, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), abuf);
+    line("GetMenuStringA(bar, 203, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), abuf);
     lstrcpyA(abuf, UNFILLED_A);
     arm();
     n = GetMenuStringA(m, 0, abuf, 32, MF_BYPOSITION);
-    line("GetMenuStringA(bar, 0, 32, MF_BYPOSITION): ret=%d err=%s buffer \"%s\"", n, le(), abuf);
+    line("GetMenuStringA(bar, 0, 32, MF_BYPOSITION): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), abuf);
     lstrcpyA(abuf, UNFILLED_A);
     arm();
     n = GetMenuStringA(file, 2, abuf, 32, MF_BYPOSITION);
-    line("GetMenuStringA(File, 2, 32, MF_BYPOSITION): ret=%d err=%s buffer \"%s\"", n, le(), abuf);
+    line("GetMenuStringA(File, 2, 32, MF_BYPOSITION): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), abuf);
     lstrcpyA(abuf, UNFILLED_A);
     arm();
     n = GetMenuStringA(m, ID_NONE, abuf, 32, MF_BYCOMMAND);
-    line("GetMenuStringA(bar, 299, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), abuf);
+    line("GetMenuStringA(bar, 299, 32, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), abuf);
     lstrcpyA(abuf, UNFILLED_A);
     arm();
     n = GetMenuStringA(m, ID_EXIT, abuf, 3, MF_BYCOMMAND);
-    line("GetMenuStringA(bar, 203, 3, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, le(), abuf);
+    line("GetMenuStringA(bar, 203, 3, MF_BYCOMMAND): ret=%d err=%s buffer \"%s\"", n, leif(n == 0), abuf);
     arm();
     n = GetMenuStringA(m, ID_EXIT, NULL, 0, MF_BYCOMMAND);
-    line("GetMenuStringA(bar, 203, NULL, 0, MF_BYCOMMAND): ret=%d err=%s", n, le());
+    line("GetMenuStringA(bar, 203, NULL, 0, MF_BYCOMMAND): ret=%d err=%s", n, leif(n == 0));
 
     DestroyMenu(m);
 }
@@ -528,9 +528,9 @@ static void check_item(HMENU m, UINT item, UINT flags, const char *what)
     arm();
     r = CheckMenuItem(m, item, flags);
     if (r == (DWORD)-1) {
-        line("CheckMenuItem(%s): ret=-1 err=%s", what, le());
+        line("CheckMenuItem(%s): ret=-1 err=%s", what, leif(r == -1));
     } else {
-        line("CheckMenuItem(%s): ret=0x%lX err=%s", what, r, le());
+        line("CheckMenuItem(%s): ret=0x%lX err=%s", what, r, leif(r == -1));
     }
 }
 
@@ -547,7 +547,7 @@ static void radio(HMENU m, UINT first, UINT last, UINT check, UINT flags, const 
 
     arm();
     r = CheckMenuRadioItem(m, first, last, check, flags);
-    line("CheckMenuRadioItem(%s): ret=%d err=%s", what, r, le());
+    line("CheckMenuRadioItem(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_check(void)
@@ -600,7 +600,7 @@ static void enable_item(HMENU m, UINT item, UINT flags, const char *what)
 
     arm();
     r = EnableMenuItem(m, item, flags);
-    line("EnableMenuItem(%s): ret=%ld err=%s", what, (long)r, le());
+    line("EnableMenuItem(%s): ret=%ld err=%s", what, (long)r, leif(r == -1));
 }
 
 static void sec_enable(void)
@@ -660,78 +660,78 @@ static void sec_window(void)
     wc.lpszClassName = L"F2KMenusWindow";
     arm();
     atom = RegisterClassW(&wc);
-    line("RegisterClassW(F2KMenusWindow): atom nonzero %s err=%s", yesno(atom != 0), le());
+    line("RegisterClassW(F2KMenusWindow): atom nonzero %s err=%s", yesno(atom != 0), leif(atom == 0));
 
     arm();
     h = CreateWindowExW(0, L"F2KMenusWindow", L"menus", WS_OVERLAPPEDWINDOW, 0, 0, 320, 200, NULL, NULL,
                         inst, NULL);
     line("CreateWindowExW(F2KMenusWindow, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
 
     arm();
     got = GetMenu(h);
-    line("GetMenu(window) with none: NULL %s err=%s", yesno(got == NULL), le());
+    line("GetMenu(window) with none: NULL %s err=%s", yesno(got == NULL), leif(got == NULL));
 
     m = load_menu();
     line("LoadMenuW(200): non-NULL %s", yesno(m != NULL));
     arm();
     r = SetMenu(h, m);
-    line("SetMenu(window, menu): ret=%d err=%s", r, le());
+    line("SetMenu(window, menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     got = GetMenu(h);
-    line("GetMenu(window): the menu %s err=%s", yesno(got == m), le());
+    line("GetMenu(window): the menu %s err=%s", yesno(got == m), leif(got == NULL));
 
     arm();
     r = SetMenu(h, NULL);
-    line("SetMenu(window, NULL): ret=%d err=%s", r, le());
+    line("SetMenu(window, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     got = GetMenu(h);
-    line("GetMenu(window): NULL %s err=%s", yesno(got == NULL), le());
+    line("GetMenu(window): NULL %s err=%s", yesno(got == NULL), leif(got == NULL));
     arm();
     r = IsMenu(m);
-    line("IsMenu(menu) once taken off: ret=%d err=%s", r, le());
+    line("IsMenu(menu) once taken off: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = SetMenu(h, m);
-    line("SetMenu(window, menu) again: ret=%d err=%s", r, le());
+    line("SetMenu(window, menu) again: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyWindow(h);
-    line("DestroyWindow(window): ret=%d err=%s", r, le());
+    line("DestroyWindow(window): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu(m);
-    line("IsMenu(menu) after its window's destruction: ret=%d err=%s", r, le());
+    line("IsMenu(menu) after its window's destruction: ret=%d err=%s", r, leif(r == 0));
 
     m2 = load_menu();
     arm();
     h = CreateWindowExW(0, L"F2KMenusWindow", L"menus", WS_OVERLAPPEDWINDOW, 0, 0, 320, 200, NULL, m2,
                         inst, NULL);
     line("CreateWindowExW(F2KMenusWindow, WS_OVERLAPPEDWINDOW, hMenu the menu): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     arm();
     got = GetMenu(h);
-    line("GetMenu(window): the menu %s err=%s", yesno(got == m2), le());
+    line("GetMenu(window): the menu %s err=%s", yesno(got == m2), leif(got == NULL));
 
     arm();
     child = CreateWindowExW(0, L"F2KMenusWindow", L"child", WS_CHILD, 0, 0, 50, 50, h, (HMENU)7, inst,
                             NULL);
-    line("CreateWindowExW(F2KMenusWindow, WS_CHILD, id 7): non-NULL %s err=%s", yesno(child != NULL), le());
+    line("CreateWindowExW(F2KMenusWindow, WS_CHILD, id 7): non-NULL %s err=%s", yesno(child != NULL), leif(child == NULL));
     m = load_menu();
     arm();
     r = SetMenu(child, m);
-    line("SetMenu(child window, a second menu): ret=%d err=%s", r, le());
+    line("SetMenu(child window, a second menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu(m);
-    line("IsMenu(the second menu) after: ret=%d err=%s", r, le());
+    line("IsMenu(the second menu) after: ret=%d err=%s", r, leif(r == 0));
     DestroyMenu(m);
 
     m = load_menu();
     DestroyMenu(m);
     arm();
     r = SetMenu(h, m);
-    line("SetMenu(window, a destroyed menu): ret=%d err=%s", r, le());
+    line("SetMenu(window, a destroyed menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     got = GetMenu(h);
-    line("GetMenu(window): the menu it was created with %s err=%s", yesno(got == m2), le());
+    line("GetMenu(window): the menu it was created with %s err=%s", yesno(got == m2), leif(got == NULL));
 
     DestroyWindow(h);
 }
@@ -770,7 +770,7 @@ static void register_handles_class(const WCHAR *name)
     wc.lpszClassName = name;
     arm();
     atom = RegisterClassW(&wc);
-    line("RegisterClassW(%s): atom nonzero %s err=%s", ws(name), yesno(atom != 0), le());
+    line("RegisterClassW(%s): atom nonzero %s err=%s", ws(name), yesno(atom != 0), leif(atom == 0));
     handles_class = name;
     app_icon = LoadIconA(NULL, IDI_APPLICATION);
 }
@@ -859,22 +859,22 @@ static void sec_kinds(void)
 
     arm();
     o[0] = make(K_WINDOW);
-    line("CreateWindowExW(F2KKindsWindow, WS_POPUP, hidden): non-NULL %s err=%s", yesno(o[0] != NULL), le());
+    line("CreateWindowExW(F2KKindsWindow, WS_POPUP, hidden): non-NULL %s err=%s", yesno(o[0] != NULL), leif(o[0] == NULL));
     arm();
     o[1] = make(K_MENU);
-    line("CreateMenu: non-NULL %s err=%s", yesno(o[1] != NULL), le());
+    line("CreateMenu: non-NULL %s err=%s", yesno(o[1] != NULL), leif(o[1] == NULL));
     o[2] = (HANDLE)load_menu();
     line("LoadMenuW(200): non-NULL %s", yesno(o[2] != NULL));
     arm();
     o[3] = make(K_TABLE);
-    line("CreateAcceleratorTableW(one entry): non-NULL %s err=%s", yesno(o[3] != NULL), le());
+    line("CreateAcceleratorTableW(one entry): non-NULL %s err=%s", yesno(o[3] != NULL), leif(o[3] == NULL));
     o[4] = (HANDLE)LoadCursorA(NULL, IDC_ARROW);
     line("LoadCursorA(NULL, IDC_ARROW): non-NULL %s", yesno(o[4] != NULL));
     o[5] = (HANDLE)app_icon;
     line("LoadIconA(NULL, IDI_APPLICATION): non-NULL %s", yesno(o[5] != NULL));
     arm();
     o[6] = make(K_ICON);
-    line("CopyIcon(the application icon): non-NULL %s err=%s the same icon %s", yesno(o[6] != NULL), le(),
+    line("CopyIcon(the application icon): non-NULL %s err=%s the same icon %s", yesno(o[6] != NULL), leif(o[6] == NULL),
          yesno(o[6] == o[5]));
 
     distinct = 1;
@@ -896,19 +896,19 @@ static void sec_kinds(void)
     for (i = 0; i < KINDS_OBJECTS; i++) {
         arm();
         r = IsWindow((HWND)o[i]);
-        line("IsWindow(%s): ret=%d err=%s", object_names[i], r, le());
+        line("IsWindow(%s): ret=%d err=%s", object_names[i], r, leif(r == 0));
         arm();
         r = IsMenu((HMENU)o[i]);
-        line("IsMenu(%s): ret=%d err=%s", object_names[i], r, le());
+        line("IsMenu(%s): ret=%d err=%s", object_names[i], r, leif(r == 0));
         arm();
         n = GetMenuItemCount((HMENU)o[i]);
-        line("GetMenuItemCount(%s): ret=%d err=%s", object_names[i], n, le());
+        line("GetMenuItemCount(%s): ret=%d err=%s", object_names[i], n, leif(n == -1));
         arm();
         n = CopyAcceleratorTableW((HACCEL)o[i], NULL, 0);
-        line("CopyAcceleratorTableW(%s, NULL, 0): ret=%d err=%s", object_names[i], n, le());
+        line("CopyAcceleratorTableW(%s, NULL, 0): ret=%d err=%s", object_names[i], n, leif(n == 0));
         arm();
         style = GetWindowLongW((HWND)o[i], GWL_STYLE);
-        line("GetWindowLongW(%s, GWL_STYLE): nonzero %s err=%s", object_names[i], yesno(style != 0), le());
+        line("GetWindowLongW(%s, GWL_STYLE): nonzero %s err=%s", object_names[i], yesno(style != 0), leif(style == 0));
     }
 
     /* Each kind's destruction on handles of the other kinds. Each call
@@ -916,40 +916,40 @@ static void sec_kinds(void)
      * none of these destroys anything on Windows. */
     arm();
     r = DestroyMenu((HMENU)o[0]);
-    line("DestroyMenu(window): ret=%d err=%s", r, le());
+    line("DestroyMenu(window): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyMenu((HMENU)o[3]);
-    line("DestroyMenu(table): ret=%d err=%s", r, le());
+    line("DestroyMenu(table): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyMenu((HMENU)o[6]);
-    line("DestroyMenu(CopyIcon's icon): ret=%d err=%s", r, le());
+    line("DestroyMenu(CopyIcon's icon): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyAcceleratorTable((HACCEL)o[1]);
-    line("DestroyAcceleratorTable(CreateMenu's menu): ret=%d err=%s", r, le());
+    line("DestroyAcceleratorTable(CreateMenu's menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyAcceleratorTable((HACCEL)o[0]);
-    line("DestroyAcceleratorTable(window): ret=%d err=%s", r, le());
+    line("DestroyAcceleratorTable(window): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyAcceleratorTable((HACCEL)o[6]);
-    line("DestroyAcceleratorTable(CopyIcon's icon): ret=%d err=%s", r, le());
+    line("DestroyAcceleratorTable(CopyIcon's icon): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyIcon((HICON)o[1]);
-    line("DestroyIcon(CreateMenu's menu): ret=%d err=%s", r, le());
+    line("DestroyIcon(CreateMenu's menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyIcon((HICON)o[0]);
-    line("DestroyIcon(window): ret=%d err=%s", r, le());
+    line("DestroyIcon(window): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyIcon((HICON)o[3]);
-    line("DestroyIcon(table): ret=%d err=%s", r, le());
+    line("DestroyIcon(table): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyWindow((HWND)o[1]);
-    line("DestroyWindow(CreateMenu's menu): ret=%d err=%s", r, le());
+    line("DestroyWindow(CreateMenu's menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyWindow((HWND)o[3]);
-    line("DestroyWindow(table): ret=%d err=%s", r, le());
+    line("DestroyWindow(table): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyWindow((HWND)o[6]);
-    line("DestroyWindow(CopyIcon's icon): ret=%d err=%s", r, le());
+    line("DestroyWindow(CopyIcon's icon): ret=%d err=%s", r, leif(r == 0));
 
     line("after them: IsWindow(window) %d, IsMenu(CreateMenu's menu) %d, IsMenu(menu 200) %d, "
          "CopyAcceleratorTableW(table, NULL, 0) %d",
@@ -959,29 +959,29 @@ static void sec_kinds(void)
     /* Each object destroyed by its own kind's call. */
     arm();
     r = DestroyIcon((HICON)o[6]);
-    line("DestroyIcon(CopyIcon's icon): ret=%d err=%s", r, le());
+    line("DestroyIcon(CopyIcon's icon): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyAcceleratorTable((HACCEL)o[3]);
-    line("DestroyAcceleratorTable(table): ret=%d err=%s", r, le());
+    line("DestroyAcceleratorTable(table): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyMenu((HMENU)o[2]);
-    line("DestroyMenu(menu 200): ret=%d err=%s", r, le());
+    line("DestroyMenu(menu 200): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyMenu((HMENU)o[1]);
-    line("DestroyMenu(CreateMenu's menu): ret=%d err=%s", r, le());
+    line("DestroyMenu(CreateMenu's menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DestroyWindow((HWND)o[0]);
-    line("DestroyWindow(window): ret=%d err=%s", r, le());
+    line("DestroyWindow(window): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = IsWindow((HWND)o[0]);
-    line("IsWindow(the destroyed window): ret=%d err=%s", r, le());
+    line("IsWindow(the destroyed window): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu((HMENU)o[1]);
-    line("IsMenu(the destroyed CreateMenu's menu): ret=%d err=%s", r, le());
+    line("IsMenu(the destroyed CreateMenu's menu): ret=%d err=%s", r, leif(r == 0));
     arm();
     n = CopyAcceleratorTableW((HACCEL)o[3], NULL, 0);
-    line("CopyAcceleratorTableW(the destroyed table, NULL, 0): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(the destroyed table, NULL, 0): ret=%d err=%s", n, leif(n == 0));
 
     UnregisterClassW(L"F2KKindsWindow", GetModuleHandleW(NULL));
 }
@@ -996,6 +996,7 @@ typedef struct {
     int calls;
     int yes;
     DWORD first_err;
+    int first_failed;
     int same_err;
 } tally_t;
 
@@ -1004,6 +1005,7 @@ static void tally_init(tally_t *t)
     t->calls = 0;
     t->yes = 0;
     t->first_err = F2KT_UNTOUCHED;
+    t->first_failed = 0;
     t->same_err = 0;
 }
 
@@ -1018,6 +1020,7 @@ static void tally(tally_t *t, int kind, HANDLE h)
     e = GetLastError();
     if (t->calls == 0) {
         t->first_err = e;
+        t->first_failed = (r == 0);
     }
     if (e == t->first_err) {
         t->same_err++;
@@ -1030,7 +1033,7 @@ static void tally(tally_t *t, int kind, HANDLE h)
 
 static void print_tally(const char *what, const tally_t *t)
 {
-    line("%s: %d of %d, the first call's err=%s, the same err in %d", what, t->yes, t->calls, le_of(t->first_err),
+    line("%s: %d of %d, the first call's err=%s, the same err in %d", what, t->yes, t->calls, leif_of(t->first_err, t->first_failed),
          t->same_err);
 }
 
@@ -1314,22 +1317,22 @@ static void sec_slots(void)
     line("a window and a menu: non-NULL %s %s", yesno(w1 != NULL), yesno(m != NULL));
     arm();
     r = IsWindow((HWND)(DWORD)low_of(w1));
-    line("IsWindow(the window's low word, high word 0): ret=%d err=%s", r, le());
+    line("IsWindow(the window's low word, high word 0): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsWindow((HWND)(0xFFFF0000u | low_of(w1)));
-    line("IsWindow(the window's low word, high word 0xFFFF): ret=%d err=%s", r, le());
+    line("IsWindow(the window's low word, high word 0xFFFF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsWindow((HWND)((DWORD)w1 + 0x10000u));
-    line("IsWindow(the window's handle, high word one more): ret=%d err=%s", r, le());
+    line("IsWindow(the window's handle, high word one more): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu((HMENU)(DWORD)low_of(m));
-    line("IsMenu(the menu's low word, high word 0): ret=%d err=%s", r, le());
+    line("IsMenu(the menu's low word, high word 0): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu((HMENU)(0xFFFF0000u | low_of(m)));
-    line("IsMenu(the menu's low word, high word 0xFFFF): ret=%d err=%s", r, le());
+    line("IsMenu(the menu's low word, high word 0xFFFF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu((HMENU)((DWORD)m + 0x10000u));
-    line("IsMenu(the menu's handle, high word one more): ret=%d err=%s", r, le());
+    line("IsMenu(the menu's handle, high word one more): ret=%d err=%s", r, leif(r == 0));
     unmake(K_MENU, m);
     unmake(K_WINDOW, w1);
 
@@ -1646,18 +1649,18 @@ static void sec_bar(void)
     print_bar(h, "created with the menu");
     arm();
     r = SetMenu(h, NULL);
-    line("SetMenu(h, NULL): ret=%d err=%s", r, le());
+    line("SetMenu(h, NULL): ret=%d err=%s", r, leif(r == 0));
     print_bar(h, "without the menu");
     arm();
     r = SetMenu(h, m);
-    line("SetMenu(h, menu): ret=%d err=%s", r, le());
+    line("SetMenu(h, menu): ret=%d err=%s", r, leif(r == 0));
     print_bar(h, "with the menu again");
     arm();
     r = DrawMenuBar(h);
-    line("DrawMenuBar(h): ret=%d err=%s", r, le());
+    line("DrawMenuBar(h): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DrawMenuBar(NULL);
-    line("DrawMenuBar(NULL): ret=%d err=%s", r, le());
+    line("DrawMenuBar(NULL): ret=%d err=%s", r, leif(r == 0));
 
     ShowWindow(h, SW_SHOWNOACTIVATE);
     pump_queued();
@@ -1668,7 +1671,7 @@ static void sec_bar(void)
     pump_queued();
     arm();
     r = IsMenu(m);
-    line("IsMenu(the menu) after its window's destruction: ret=%d err=%s", r, le());
+    line("IsMenu(the menu) after its window's destruction: ret=%d err=%s", r, leif(r == 0));
     UnregisterClassW(L"F2KMenusBar", inst);
 }
 
@@ -1991,7 +1994,7 @@ static void type_menu_keys(const char *what, const stroke_t *strokes, int n)
     SetTimer(key_window, GUARD_TIMER, GUARD_MS, NULL);
     arm();
     sent = send_input((UINT)n, in, (int)sizeof(f2k_input));
-    line("SendInput(%d events): ret=%u err=%s", n, sent, le());
+    line("SendInput(%d events): ret=%u err=%s", n, sent, leif(sent == 0));
     ended = pump_menu_batch();
     KillTimer(key_window, GUARD_TIMER);
     line("the menu loop ended: %s", yesno(ended));
@@ -2040,7 +2043,7 @@ static void open_key_window(const WCHAR *class_name, const char *class_text)
     }
     arm();
     r = SetForegroundWindow(key_window);
-    line("SetForegroundWindow(h): ret=%d err=%s", r, le());
+    line("SetForegroundWindow(h): ret=%d err=%s", r, leif(r == 0));
     SetFocus(key_window);
     pump_queued();
     line("the foreground window: %s; the focus: %s", yesno(GetForegroundWindow() == key_window),
@@ -2262,7 +2265,7 @@ static void dump_menu(HMENU m, const char *name, int hex)
 
     arm();
     n = GetMenuItemCount(m);
-    line("  %s: GetMenuItemCount ret=%d err=%s", name, n, le());
+    line("  %s: GetMenuItemCount ret=%d err=%s", name, n, leif(n == -1));
     for (i = 0; i < n && i < 32; i++) {
         id = GetMenuItemID(m, i);
         s = GetMenuState(m, i, MF_BYPOSITION);
@@ -2284,7 +2287,7 @@ static void append_w(HMENU m, UINT flags, UINT id, const WCHAR *text, const char
 
     arm();
     r = AppendMenuW(m, flags, id, text);
-    line("AppendMenuW(%s): ret=%d err=%s", what, r, le());
+    line("AppendMenuW(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void insert_w(HMENU m, UINT pos, UINT flags, UINT id, const WCHAR *text, const char *what)
@@ -2293,7 +2296,7 @@ static void insert_w(HMENU m, UINT pos, UINT flags, UINT id, const WCHAR *text, 
 
     arm();
     r = InsertMenuW(m, pos, flags, id, text);
-    line("InsertMenuW(%s): ret=%d err=%s", what, r, le());
+    line("InsertMenuW(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void modify_w(HMENU m, UINT pos, UINT flags, UINT id, const WCHAR *text, const char *what)
@@ -2302,7 +2305,7 @@ static void modify_w(HMENU m, UINT pos, UINT flags, UINT id, const WCHAR *text, 
 
     arm();
     r = ModifyMenuW(m, pos, flags, id, text);
-    line("ModifyMenuW(%s): ret=%d err=%s", what, r, le());
+    line("ModifyMenuW(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void delete_item(HMENU m, UINT pos, UINT flags, const char *what)
@@ -2311,7 +2314,7 @@ static void delete_item(HMENU m, UINT pos, UINT flags, const char *what)
 
     arm();
     r = DeleteMenu(m, pos, flags);
-    line("DeleteMenu(%s): ret=%d err=%s", what, r, le());
+    line("DeleteMenu(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void remove_item(HMENU m, UINT pos, UINT flags, const char *what)
@@ -2320,7 +2323,7 @@ static void remove_item(HMENU m, UINT pos, UINT flags, const char *what)
 
     arm();
     r = RemoveMenu(m, pos, flags);
-    line("RemoveMenu(%s): ret=%d err=%s", what, r, le());
+    line("RemoveMenu(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 /* --- edit ---------------------------------------------------------- */
@@ -2332,13 +2335,13 @@ static void sec_edit(void)
 
     arm();
     p = CreatePopupMenu();
-    line("CreatePopupMenu: non-NULL %s err=%s", yesno(p != NULL), le());
+    line("CreatePopupMenu: non-NULL %s err=%s", yesno(p != NULL), leif(p == NULL));
     append_w(p, MF_STRING, 301, L"&One", "popup, MF_STRING, 301 &One");
     append_w(p, MF_STRING, 302, L"&Two", "popup, MF_STRING, 302 &Two");
     append_w(p, MF_SEPARATOR, 0, NULL, "popup, MF_SEPARATOR, 0, NULL");
     arm();
     r = AppendMenuA(p, MF_STRING | MF_CHECKED, 303, "T&hree");
-    line("AppendMenuA(popup, MF_STRING | MF_CHECKED, 303 T&hree): ret=%d err=%s", r, le());
+    line("AppendMenuA(popup, MF_STRING | MF_CHECKED, 303 T&hree): ret=%d err=%s", r, leif(r == 0));
     append_w(p, MF_STRING | MF_GRAYED, 304, L"Four", "popup, MF_STRING | MF_GRAYED, 304 Four");
     append_w(p, MF_STRING, 308, NULL, "popup, MF_STRING, 308, NULL text");
     append_w(NULL, MF_STRING, 309, L"Nowhere", "NULL, MF_STRING, 309 Nowhere");
@@ -2355,12 +2358,12 @@ static void sec_edit(void)
              "popup, 399 (no such item), MF_BYCOMMAND | MF_STRING, 311 Lost");
     arm();
     r = InsertMenuA(p, 1, MF_BYPOSITION | MF_STRING, 312, "Zero (A)");
-    line("InsertMenuA(popup, 1, MF_BYPOSITION | MF_STRING, 312 Zero (A)): ret=%d err=%s", r, le());
+    line("InsertMenuA(popup, 1, MF_BYPOSITION | MF_STRING, 312 Zero (A)): ret=%d err=%s", r, leif(r == 0));
     dump_menu(p, "popup", 0);
 
     arm();
     bar = CreateMenu();
-    line("CreateMenu: non-NULL %s err=%s", yesno(bar != NULL), le());
+    line("CreateMenu: non-NULL %s err=%s", yesno(bar != NULL), leif(bar == NULL));
     append_w(bar, MF_POPUP | MF_STRING, (UINT)p, L"&Edit", "bar, MF_POPUP | MF_STRING, the popup, &Edit");
     append_w(bar, MF_STRING, 320, L"&Go", "bar, MF_STRING, 320 &Go");
     dump_menu(bar, "bar", 0);
@@ -2375,7 +2378,7 @@ static void sec_edit(void)
              "popup, 1, MF_BYPOSITION | MF_STRING | MF_CHECKED, 322 Checked");
     arm();
     r = ModifyMenuA(p, 2, MF_BYPOSITION | MF_STRING, 323, "Changed (A)");
-    line("ModifyMenuA(popup, 2, MF_BYPOSITION | MF_STRING, 323 Changed (A)): ret=%d err=%s", r, le());
+    line("ModifyMenuA(popup, 2, MF_BYPOSITION | MF_STRING, 323 Changed (A)): ret=%d err=%s", r, leif(r == 0));
     modify_w(p, 304, MF_BYCOMMAND | MF_SEPARATOR, 0, NULL, "popup, 304 Four, MF_BYCOMMAND | MF_SEPARATOR");
     modify_w(p, 303, MF_BYCOMMAND | MF_STRING, 303, L"Three again",
              "popup, 303 (checked), MF_BYCOMMAND | MF_STRING, 303 Three again");
@@ -2390,7 +2393,7 @@ static void sec_edit(void)
     dump_menu(bar, "bar", 0);
     arm();
     got = GetSubMenu(bar, 1);
-    line("  GetSubMenu(bar, 1): the second popup %s err=%s", yesno(got == more), le());
+    line("  GetSubMenu(bar, 1): the second popup %s err=%s", yesno(got == more), leif(got == NULL));
 
     delete_item(p, 0, MF_BYPOSITION, "popup, 0, MF_BYPOSITION");
     delete_item(bar, 321, MF_BYCOMMAND, "bar, 321 (in the popup), MF_BYCOMMAND");
@@ -2416,24 +2419,24 @@ static void sec_edit(void)
     remove_item(bar2, 0, MF_BYPOSITION, "the second bar, 0 &Removed (popup K), MF_BYPOSITION");
     arm();
     r = IsMenu(kept);
-    line("  IsMenu(popup K) after: ret=%d err=%s", r, le());
+    line("  IsMenu(popup K) after: ret=%d err=%s", r, leif(r == 0));
     dump_menu(kept, "popup K", 0);
     delete_item(bar2, 0, MF_BYPOSITION, "the second bar, 0 &Deleted (popup D), MF_BYPOSITION");
     arm();
     r = IsMenu(gone);
-    line("  IsMenu(popup D) after: ret=%d err=%s", r, le());
+    line("  IsMenu(popup D) after: ret=%d err=%s", r, leif(r == 0));
     dump_menu(bar2, "the second bar", 0);
 
     /* DestroyMenu of the bar takes its popups with it. */
     arm();
     r = DestroyMenu(bar);
-    line("DestroyMenu(bar): ret=%d err=%s", r, le());
+    line("DestroyMenu(bar): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu(p);
-    line("  IsMenu(the popup) after: ret=%d err=%s", r, le());
+    line("  IsMenu(the popup) after: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu(more);
-    line("  IsMenu(the second popup) after: ret=%d err=%s", r, le());
+    line("  IsMenu(the second popup) after: ret=%d err=%s", r, leif(r == 0));
     DestroyMenu(bar2);
     DestroyMenu(kept);
 }
@@ -2469,7 +2472,7 @@ static void get_info_w(HMENU m, UINT item, BOOL by_position, UINT size, UINT mas
     mi.cch = cch;
     arm();
     r = GetMenuItemInfoW(m, item, by_position, (LPMENUITEMINFOW)&mi);
-    line("GetMenuItemInfoW(%s): ret=%d err=%s", what, r, le());
+    line("GetMenuItemInfoW(%s): ret=%d err=%s", what, r, leif(r == 0));
     print_mii(&mi);
     if (with_buffer) {
         line("  buffer \"%s\" dwTypeData the buffer %s", ws(buf), yesno(mi.dwTypeData == (void *)buf));
@@ -2492,7 +2495,7 @@ static void get_info_a(HMENU m, UINT item, BOOL by_position, UINT size, UINT mas
     mi.cch = cch;
     arm();
     r = GetMenuItemInfoA(m, item, by_position, (LPMENUITEMINFOA)&mi);
-    line("GetMenuItemInfoA(%s): ret=%d err=%s", what, r, le());
+    line("GetMenuItemInfoA(%s): ret=%d err=%s", what, r, leif(r == 0));
     print_mii(&mi);
     if (with_buffer) {
         line("  buffer \"%s\" dwTypeData the buffer %s", buf, yesno(mi.dwTypeData == (void *)buf));
@@ -2513,7 +2516,7 @@ static void set_info_w(HMENU m, UINT item, BOOL by_position, mii_t *mi, const ch
 
     arm();
     r = SetMenuItemInfoW(m, item, by_position, (LPMENUITEMINFOW)mi);
-    line("SetMenuItemInfoW(%s): ret=%d err=%s", what, r, le());
+    line("SetMenuItemInfoW(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_info(void)
@@ -2599,7 +2602,7 @@ static void sec_info(void)
     mi.dwTypeData = "&Beta (A)";
     arm();
     r = SetMenuItemInfoA(p, 0, TRUE, (LPMENUITEMINFOA)&mi);
-    line("SetMenuItemInfoA(A, 0, MIIM_STRING &Beta (A)): ret=%d err=%s", r, le());
+    line("SetMenuItemInfoA(A, 0, MIIM_STRING &Beta (A)): ret=%d err=%s", r, leif(r == 0));
     get_info_w(p, 0, TRUE, MII_SIZE, MIIM_STRING, 1, 20, "A, 0 after, MIIM_STRING");
     mii_init(&mi, MIIM_FTYPE);
     mi.fType = MFT_RADIOCHECK | MFT_RIGHTJUSTIFY;
@@ -2619,7 +2622,7 @@ static void sec_info(void)
     set_info_w(p, 0, TRUE, &mi, "A, 0, MIIM_ID 421");
     arm();
     id = GetMenuItemID(p, 0);
-    line("  GetMenuItemID(A, 0) after: ret=%ld err=%s", as_long(id), le());
+    line("  GetMenuItemID(A, 0) after: ret=%ld err=%s", as_long(id), leif(id == 0));
     mii_init(&mi, MIIM_DATA);
     mi.dwItemData = 0x1234;
     set_info_w(p, 0, TRUE, &mi, "A, 0, MIIM_DATA 0x1234");
@@ -2659,7 +2662,7 @@ static void sec_info(void)
     get_info_w(p, 3, TRUE, MII_SIZE, MIIM_SUBMENU | MIIM_ID, 1, 20, "A, 3 after, MIIM_SUBMENU | MIIM_ID");
     arm();
     r = IsMenu(attached);
-    line("  IsMenu(menu B) after: ret=%d err=%s", r, le());
+    line("  IsMenu(menu B) after: ret=%d err=%s", r, leif(r == 0));
     known_menu_b = sub;
 
     /* Calls that fail. */
@@ -2689,7 +2692,7 @@ static void insert_item_w(HMENU m, UINT item, BOOL by_position, mii_t *mi, const
 
     arm();
     r = InsertMenuItemW(m, item, by_position, (LPMENUITEMINFOW)mi);
-    line("InsertMenuItemW(%s): ret=%d err=%s", what, r, le());
+    line("InsertMenuItemW(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_insitem(void)
@@ -2753,7 +2756,7 @@ static void sec_insitem(void)
     mi.dwTypeData = "Wide? no (A)";
     arm();
     r = InsertMenuItemA(p, (UINT)-1, TRUE, (LPMENUITEMINFOA)&mi);
-    line("InsertMenuItemA(A, -1, by position, MIIM_ID | MIIM_STRING 512 Wide? no (A)): ret=%d err=%s", r, le());
+    line("InsertMenuItemA(A, -1, by position, MIIM_ID | MIIM_STRING 512 Wide? no (A)): ret=%d err=%s", r, leif(r == 0));
     mii_init(&mi, MIIM_TYPE | MIIM_ID);
     mi.cbSize = MII_NT4_SIZE;
     mi.fType = MFT_STRING;
@@ -2790,7 +2793,7 @@ static void get_default(HMENU m, UINT by_position, UINT flags, const char *what)
 
     arm();
     r = GetMenuDefaultItem(m, by_position, flags);
-    line("GetMenuDefaultItem(%s): ret=%ld err=%s", what, as_long(r), le());
+    line("GetMenuDefaultItem(%s): ret=%ld err=%s", what, as_long(r), leif(r == -1));
 }
 
 static void set_default(HMENU m, UINT item, UINT by_position, const char *what)
@@ -2799,7 +2802,7 @@ static void set_default(HMENU m, UINT item, UINT by_position, const char *what)
 
     arm();
     r = SetMenuDefaultItem(m, item, by_position);
-    line("SetMenuDefaultItem(%s): ret=%d err=%s", what, r, le());
+    line("SetMenuDefaultItem(%s): ret=%d err=%s", what, r, leif(r == -1));
 }
 
 /* The default item, each way of asking. */
@@ -2925,7 +2928,7 @@ static void register_owner(void)
     wc.lpszClassName = OWNER_CLASS;
     arm();
     atom = RegisterClassW(&wc);
-    line("RegisterClassW(F2KMenusOwner): atom nonzero %s err=%s", yesno(atom != 0), le());
+    line("RegisterClassW(F2KMenusOwner): atom nonzero %s err=%s", yesno(atom != 0), leif(atom == 0));
 }
 
 static void unregister_owner(void)
@@ -2957,7 +2960,7 @@ static HWND owner_window(DWORD ex_style, DWORD style, HWND parent, const char *w
     arm();
     h = CreateWindowExW(ex_style, OWNER_CLASS, L"menus", style, 40, 40, 320, 200, parent, NULL,
                         GetModuleHandleW(NULL), NULL);
-    line("CreateWindowExW(F2KMenusOwner, %s): non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("CreateWindowExW(F2KMenusOwner, %s): non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -2967,7 +2970,7 @@ static HMENU system_menu(HWND h, BOOL revert, const char *what)
 
     arm();
     m = GetSystemMenu(h, revert);
-    line("GetSystemMenu(%s): non-NULL %s err=%s", what, yesno(m != NULL), le());
+    line("GetSystemMenu(%s): non-NULL %s err=%s", what, yesno(m != NULL), leif(m == NULL));
     return m;
 }
 
@@ -2983,7 +2986,7 @@ static void sec_sysmenu(void)
     sys = system_menu(h, FALSE, "the window, FALSE");
     arm();
     r = IsMenu(sys);
-    line("  IsMenu(it): ret=%d err=%s", r, le());
+    line("  IsMenu(it): ret=%d err=%s", r, leif(r == 0));
     dump_menu(sys, "system menu", 1);
     again = system_menu(h, FALSE, "the window, FALSE, again");
     line("  the same menu %s", yesno(again == sys));
@@ -2994,7 +2997,7 @@ static void sec_sysmenu(void)
     system_menu(h, TRUE, "the window, TRUE");
     arm();
     r = IsMenu(sys);
-    line("  IsMenu(the copy) after: ret=%d err=%s", r, le());
+    line("  IsMenu(the copy) after: ret=%d err=%s", r, leif(r == 0));
     again = system_menu(h, FALSE, "the window, FALSE, after the revert");
     line("  the copy reverted from %s", yesno(again == sys));
     dump_menu(again, "system menu", 1);
@@ -3029,10 +3032,10 @@ static void sec_sysmenu(void)
     sys = system_menu(h, FALSE, "the first window, FALSE");
     arm();
     r = DestroyWindow(h);
-    line("DestroyWindow(the first window): ret=%d err=%s", r, le());
+    line("DestroyWindow(the first window): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsMenu(sys);
-    line("  IsMenu(its system menu) after: ret=%d err=%s", r, le());
+    line("  IsMenu(its system menu) after: ret=%d err=%s", r, leif(r == 0));
     system_menu(h, FALSE, "the destroyed window, FALSE");
     system_menu(NULL, FALSE, "NULL, FALSE");
     unregister_owner();
@@ -3047,7 +3050,7 @@ static void item_rect(HWND h, HMENU m, UINT pos, RECT *rc, const char *what)
     SetRect(rc, -1, -1, -1, -1);
     arm();
     r = GetMenuItemRect(h, m, pos, rc);
-    line("GetMenuItemRect(%s): ret=%d err=%s", what, r, le());
+    line("GetMenuItemRect(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_itemrect(void)
@@ -3070,7 +3073,7 @@ static void sec_itemrect(void)
     cy = GetSystemMetrics(SM_CYMENUCHECK);
     line("GetMenuCheckMarkDimensions: nonzero %s err=%s width (low word) is SM_CXMENUCHECK %s height (high word) "
          "is SM_CYMENUCHECK %s",
-         yesno(dims != 0), le_of(err), yesno(LOWORD(dims) == cx), yesno(HIWORD(dims) == cy));
+         yesno(dims != 0), leif_of(err, dims == 0), yesno(LOWORD(dims) == cx), yesno(HIWORD(dims) == cy));
 
     /* The bar: 0 &File (a popup), 1 &Edit (a popup), 2 &Help (220). */
     bar = CreateMenu();
@@ -3085,7 +3088,7 @@ static void sec_itemrect(void)
     h = CreateWindowExW(0, OWNER_CLASS, L"menus", WS_OVERLAPPEDWINDOW, 40, 40, 320, 200, NULL, bar,
                         GetModuleHandleW(NULL), NULL);
     line("CreateWindowExW(F2KMenusOwner, WS_OVERLAPPEDWINDOW, hidden, the bar): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     item_rect(h, bar, 0, &r[0], "the hidden window, the bar, 0");
 
     ShowWindow(h, SW_SHOWNORMAL);
@@ -3232,7 +3235,7 @@ static void track(HMENU popup, HWND owner, int ex, UINT flags, int x, int y, con
     SetEvent(track_done);
     WaitForSingleObject(thread, WAIT_MS);
     CloseHandle(thread);
-    line("%s(%s): ret=%d err=%s, ended %s", ex ? "TrackPopupMenuEx" : "TrackPopupMenu", what, r, le_of(err),
+    line("%s(%s): ret=%d err=%s, ended %s", ex ? "TrackPopupMenuEx" : "TrackPopupMenu", what, r, leif_of(err, r == 0),
          ended[track_stage]);
     print_track_records(popup);
     drain_menus();
@@ -3250,7 +3253,7 @@ static void sec_track(void)
     track_owner = CreateWindowExW(0, OWNER_CLASS, L"menus", WS_POPUP | WS_CAPTION | WS_VISIBLE, 40, 40, 200, 120,
                                   NULL, NULL, GetModuleHandleW(NULL), NULL);
     line("CreateWindowExW(F2KMenusOwner, WS_POPUP | WS_CAPTION | WS_VISIBLE): non-NULL %s err=%s",
-         yesno(track_owner != NULL), le());
+         yesno(track_owner != NULL), leif(track_owner == NULL));
     SetForegroundWindow(track_owner);
     drain_menus();
     line("SetForegroundWindow(it): the foreground %s", yesno(GetForegroundWindow() == track_owner));
@@ -3346,7 +3349,7 @@ static void sec_cues(void)
     cues = 7;
     arm();
     r = SystemParametersInfoW(SPI_GETKEYBOARDCUES, 0, &cues, 0);
-    line("SystemParametersInfoW(SPI_GETKEYBOARDCUES): ret=%d err=%s value=%d", r, le(), cues);
+    line("SystemParametersInfoW(SPI_GETKEYBOARDCUES): ret=%d err=%s value=%d", r, leif(r == 0), cues);
 
     UnregisterClassW(L"F2KMenusCues", inst);
     ZeroMemory(&wc, sizeof wc);
@@ -3399,7 +3402,7 @@ static void sec_cues(void)
     *p++ = 0;
     arm();
     d = CreateDialogIndirectParamW(inst, t, NULL, cues_dialog_proc, 0);
-    line("CreateDialogIndirectParamW(a hidden dialog of no controls): non-NULL %s err=%s", yesno(d != NULL), le());
+    line("CreateDialogIndirectParamW(a hidden dialog of no controls): non-NULL %s err=%s", yesno(d != NULL), leif(d == NULL));
     if (d != NULL) {
         line("  WM_QUERYUISTATE 0x%lX", (unsigned long)SendMessageW(d, WM_QUERYUISTATE, 0, 0));
         DestroyWindow(d);
@@ -3603,7 +3606,7 @@ static void underline_keys(const char *what, const stroke_t *strokes, int n, int
         }
         arm();
         sent = send_input((UINT)n, in, (int)sizeof(f2k_input));
-        line("%s: SendInput(%d events) ret=%u err=%s", what, n, sent, le());
+        line("%s: SendInput(%d events) ret=%u err=%s", what, n, sent, leif(sent == 0));
     }
     SetTimer(key_window, GUARD_TIMER, GUARD_MS, NULL);
     start = GetTickCount();
@@ -3926,9 +3929,9 @@ static void em_track(HMENU popup, int x, int y, int from_other, const char *what
         cancels += track_records[i].msg == WM_CANCELMODE;
     }
     line("TrackPopupMenu(the popup, TPM_RETURNCMD, the window), %s: ret=%d err=%s, ended %s", what,
-         r, le_of(err), ended[em_stage]);
+         r, leif_of(err, r == 0), ended[em_stage]);
     if (em_called) {
-        line("  EndMenu: ret=%d err=%s", em_ret, le_of(em_err));
+        line("  EndMenu: ret=%d err=%s", em_ret, leif_of(em_err, em_ret == 0));
     } else {
         line("  EndMenu: not called");
     }
@@ -3951,7 +3954,7 @@ static void sec_endmenu(void)
     }
     arm();
     r = end_menu();
-    line("EndMenu(), no menu active: ret=%d err=%s", r, le());
+    line("EndMenu(), no menu active: ret=%d err=%s", r, leif(r == 0));
 
     register_owner();
     em_done = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -3959,7 +3962,7 @@ static void sec_endmenu(void)
     track_owner = CreateWindowExW(0, OWNER_CLASS, L"menus", WS_POPUP | WS_CAPTION | WS_VISIBLE, 40, 40,
                                   200, 120, NULL, NULL, GetModuleHandleW(NULL), NULL);
     line("CreateWindowExW(F2KMenusOwner, WS_POPUP | WS_CAPTION | WS_VISIBLE): non-NULL %s err=%s",
-         yesno(track_owner != NULL), le());
+         yesno(track_owner != NULL), leif(track_owner == NULL));
     SetForegroundWindow(track_owner);
     drain_menus();
     line("SetForegroundWindow(it): the foreground %s", yesno(GetForegroundWindow() == track_owner));
@@ -3977,7 +3980,7 @@ static void sec_endmenu(void)
     em_track(popup, x, y, 1, "EndMenu from a second thread 200 ms in");
     arm();
     r = end_menu();
-    line("EndMenu() once the menus have ended: ret=%d err=%s", r, le());
+    line("EndMenu() once the menus have ended: ret=%d err=%s", r, leif(r == 0));
 
     DestroyMenu(popup);
     DestroyWindow(track_owner);

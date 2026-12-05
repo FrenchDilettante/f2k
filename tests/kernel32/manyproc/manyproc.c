@@ -106,6 +106,7 @@ static void sec_alive(void)
     char args[160];
     HANDLE ready;
     HANDLE go;
+    BOOL ok;
     int made = 0;
     int readied = 0;
     int active = 0;
@@ -125,15 +126,16 @@ static void sec_alive(void)
     ready = CreateSemaphoreA(NULL, 0, CHILDREN, ready_name);
     go = CreateEventA(NULL, TRUE, FALSE, go_name);
     if (ready == NULL || go == NULL) {
-        line("the semaphore and the event: not made err=%s", le());
+        line("the semaphore and the event: not made err=%s", leif(ready == NULL || go == NULL));
         return;
     }
     sprintf(args, "hold %s %s", ready_name, go_name);
 
     for (i = 0; i < CHILDREN; i++) {
         arm();
-        if (!start_kid(args, &kids[i])) {
-            line("CreateProcessA, child %d: failed err=%s", i + 1, le());
+        ok = start_kid(args, &kids[i]);
+        if (!ok) {
+            line("CreateProcessA, child %d: failed err=%s", i + 1, leif(ok == 0));
             break;
         }
         CloseHandle(kids[i].hThread);
@@ -195,14 +197,16 @@ static void sec_reuse(void)
     HANDLE h;
     DWORD w;
     DWORD code = 0;
+    BOOL ok;
 
     if (!find_kid()) {
         line("mpkid.exe's path: too long");
         return;
     }
     arm();
-    if (!start_kid("quit", &a)) {
-        line("child A: not started err=%s", le());
+    ok = start_kid("quit", &a);
+    if (!ok) {
+        line("child A: not started err=%s", leif(ok == 0));
         return;
     }
     w = WaitForSingleObject(a.hProcess, CHILD_MS);
@@ -211,7 +215,7 @@ static void sec_reuse(void)
 
     arm();
     h = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, a.dwProcessId);
-    line("OpenProcess by A's id, A ended, its handles open: opened %s err=%s", yesno(h != NULL), le());
+    line("OpenProcess by A's id, A ended, its handles open: opened %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         CloseHandle(h);
     }
@@ -219,8 +223,9 @@ static void sec_reuse(void)
     CloseHandle(a.hProcess);
 
     arm();
-    if (!start_kid("quit", &b)) {
-        line("child B, A's handles closed: not started err=%s", le());
+    ok = start_kid("quit", &b);
+    if (!ok) {
+        line("child B, A's handles closed: not started err=%s", leif(ok == 0));
         return;
     }
     line("child B, started once A's handles were closed: its process id A's %s, its thread id A's %s",

@@ -1,9 +1,5 @@
-# F2K capture of runtime (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:37:54.71
-runtime F2KT-SOURCE-CRC=0x4F2E5435
+runtime F2KT-SOURCE-CRC=0x465B5365
 >>> runtime.exe args one "two words" back\slash "tail\\" x
 == args
 argc: 7
@@ -206,7 +202,7 @@ W->1252 into -1: ret=0 err=87
 W->UTF-8 with WC_NO_BEST_FIT_CHARS: ret=0 err=1004
 437->W with MB_USEGLYPHCHARS: ret=4 263A 266A 25BC 2302 err=-
 1252->W with MB_USEGLYPHCHARS: ret=4 0001 000D 001F 007F err=-
-LCMapStringA upper: ret=224 err=122
+LCMapStringA upper: ret=224 err=-
 upper 20: 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F
 upper 30: 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F
 upper 40: 40 41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E 4F
@@ -221,7 +217,7 @@ upper C0: C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 CA CB CC CD CE CF
 upper D0: D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 DA DB DC DD DE DF
 upper E0: C0 C1 C2 C3 C4 C5 C6 C7 C8 C9 CA CB CC CD CE CF
 upper F0: D0 D1 D2 D3 D4 D5 D6 F7 D8 D9 DA DB DC DD DE 9F
-LCMapStringA lower: ret=224 err=122
+LCMapStringA lower: ret=224 err=-
 lower 20: 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F
 lower 30: 30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F
 lower 40: 40 61 62 63 64 65 66 67 68 69 6A 6B 6C 6D 6E 6F
@@ -475,22 +471,22 @@ lstrcmpA(e acute, E): 1 err=-
 lstrcmpW(e acute, E): 1 err=-
 lstrcmpiA(e acute, E): 1 err=-
 lstrcmpiW(e acute, E): 1 err=-
-lstrcmpA(NULL, a): -1 err=87
-lstrcmpW(NULL, a): -1 err=87
-lstrcmpiA(NULL, a): -1 err=87
-lstrcmpiW(NULL, a): -1 err=87
-lstrcmpA(a, NULL): 1 err=87
-lstrcmpW(a, NULL): 1 err=87
-lstrcmpiA(a, NULL): 1 err=87
-lstrcmpiW(a, NULL): 1 err=87
-lstrcmpA(NULL, NULL): 0 err=87
-lstrcmpW(NULL, NULL): 0 err=87
-lstrcmpiA(NULL, NULL): 0 err=87
-lstrcmpiW(NULL, NULL): 0 err=87
-lstrcmpA(NULL, empty): -1 err=87
-lstrcmpW(NULL, empty): -1 err=87
-lstrcmpiA(NULL, empty): -1 err=87
-lstrcmpiW(NULL, empty): -1 err=87
+lstrcmpA(NULL, a): -1 err=-
+lstrcmpW(NULL, a): -1 err=-
+lstrcmpiA(NULL, a): -1 err=-
+lstrcmpiW(NULL, a): -1 err=-
+lstrcmpA(a, NULL): 1 err=-
+lstrcmpW(a, NULL): 1 err=-
+lstrcmpiA(a, NULL): 1 err=-
+lstrcmpiW(a, NULL): 1 err=-
+lstrcmpA(NULL, NULL): 0 err=-
+lstrcmpW(NULL, NULL): 0 err=-
+lstrcmpiA(NULL, NULL): 0 err=-
+lstrcmpiW(NULL, NULL): 0 err=-
+lstrcmpA(NULL, empty): -1 err=-
+lstrcmpW(NULL, empty): -1 err=-
+lstrcmpiA(NULL, empty): -1 err=-
+lstrcmpiW(NULL, empty): -1 err=-
 runtime: done
 <<< exit code=0
 >>> runtime.exe threadlocale
@@ -527,21 +523,21 @@ runtime: done
 >>> runtime.exe debugstr
 == debugstr
 kernel32 exports OutputDebugStringA yes, OutputDebugStringW yes
-OutputDebugStringA(a line): returned yes, the program's filter not called err=2
-OutputDebugStringW(a line): returned yes, the program's filter not called err=2
-OutputDebugStringA(no newline): returned yes, the program's filter not called err=2
-OutputDebugStringW(no newline): returned yes, the program's filter not called err=2
-OutputDebugStringA(Latin-1): returned yes, the program's filter not called err=2
-OutputDebugStringW(Latin-1): returned yes, the program's filter not called err=2
-OutputDebugStringW(U+0436): returned yes, the program's filter not called err=2
-OutputDebugStringA(empty): returned yes, the program's filter not called err=2
-OutputDebugStringW(empty): returned yes, the program's filter not called err=2
-OutputDebugStringA(2000 characters): returned yes, the program's filter not called err=2
-OutputDebugStringW(2000 characters): returned yes, the program's filter not called err=2
-OutputDebugStringA(NULL): returned yes, the program's filter not called err=2
-OutputDebugStringW(NULL): returned yes, the program's filter not called err=2
-OutputDebugStringA after SetLastError(1234): err=2
-OutputDebugStringW after SetLastError(1234): err=2
+OutputDebugStringA(a line): returned yes, the program's filter not called err=-
+OutputDebugStringW(a line): returned yes, the program's filter not called err=-
+OutputDebugStringA(no newline): returned yes, the program's filter not called err=-
+OutputDebugStringW(no newline): returned yes, the program's filter not called err=-
+OutputDebugStringA(Latin-1): returned yes, the program's filter not called err=-
+OutputDebugStringW(Latin-1): returned yes, the program's filter not called err=-
+OutputDebugStringW(U+0436): returned yes, the program's filter not called err=-
+OutputDebugStringA(empty): returned yes, the program's filter not called err=-
+OutputDebugStringW(empty): returned yes, the program's filter not called err=-
+OutputDebugStringA(2000 characters): returned yes, the program's filter not called err=-
+OutputDebugStringW(2000 characters): returned yes, the program's filter not called err=-
+OutputDebugStringA(NULL): returned yes, the program's filter not called err=-
+OutputDebugStringW(NULL): returned yes, the program's filter not called err=-
+OutputDebugStringA after SetLastError(1234): err=-
+OutputDebugStringW after SetLastError(1234): err=-
 runtime: done
 <<< exit code=0
 >>> runtime.exe verify

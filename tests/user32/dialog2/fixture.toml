@@ -12,11 +12,6 @@ separate = ["msgboxex", "msgboxind"]
 # The modal dialogs end themselves at once; each message box takes its watcher a tick or two.
 timeout = 60
 
-[pending]
-# What F2K does differently; drop each entry once its block passes.
-aorw = "DialogBoxIndirectParamAorW's lines are hand-corrected to err=- (60199a36, after DialogBoxParamW's clean capture, whose template has no edit); F2K leaves err=0, the edit's text lock, as the modeless CreateDialogIndirectParamW twins' uncorrected err=0 shows Windows 2000's creation does: the two lines need a clean recapture"
-modal = "the six successful DialogBoxIndirectParamW/A lines are hand-corrected to err=- (60199a36, after DialogBoxParamW's clean capture, whose template has no edit); F2K leaves err=0, the edit's text lock, as the modeless CreateDialogIndirectParamW twins' uncorrected err=0 shows Windows 2000's creation does (EndDialog inside WM_INITDIALOG too: no show, no loop): the lines need a clean recapture"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers around them (the watcher thread, the

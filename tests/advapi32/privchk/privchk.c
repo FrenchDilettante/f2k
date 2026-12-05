@@ -200,7 +200,7 @@ static HANDLE open_token(DWORD access, const char *access_name)
 
     arm();
     r = OpenProcessToken(GetCurrentProcess(), access, &token);
-    line("OpenProcessToken(GetCurrentProcess(), %s): ret=%d err=%s, %s", access_name, r, le(),
+    line("OpenProcessToken(GetCurrentProcess(), %s): ret=%d err=%s, %s", access_name, r, leif(r == NULL),
          r && token != NULL ? "a handle" : "no handle");
     return r ? token : NULL;
 }
@@ -218,7 +218,7 @@ static void set_priv(HANDLE token, const char *name, DWORD luid, DWORD attribute
     arm();
     r = AdjustTokenPrivileges(token, FALSE, &tp, 0, NULL, NULL);
     line("AdjustTokenPrivileges(%s %s): ret=%d err=%s", name,
-         attributes & SE_PRIVILEGE_ENABLED ? "enable" : "disable", r, le());
+         attributes & SE_PRIVILEGE_ENABLED ? "enable" : "disable", r, leif(r == 0));
 }
 
 /* PrivilegeCheck of one privilege (required enabled), printed. */
@@ -236,9 +236,9 @@ static void run_priv_check(HANDLE token, const char *label, DWORD luid)
     arm();
     r = p_priv_check(token, &ps, &result);
     if (result == (BOOL)F2KT_UNTOUCHED) {
-        line("PrivilegeCheck(%s): ret=%d err=%s result untouched", label, r, le());
+        line("PrivilegeCheck(%s): ret=%d err=%s result untouched", label, r, leif(r == 0));
     } else {
-        line("PrivilegeCheck(%s): ret=%d err=%s result=%d", label, r, le(), result);
+        line("PrivilegeCheck(%s): ret=%d err=%s result=%d", label, r, leif(r == 0), result);
     }
 }
 
@@ -251,9 +251,9 @@ static void run_membership(HANDLE token, const char *tname, const void *sid, con
     arm();
     r = p_check_member(token, (PSID)sid, &is);
     if (is == (BOOL)F2KT_UNTOUCHED) {
-        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember untouched", tname, sname, r, le());
+        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember untouched", tname, sname, r, leif(r == 0));
     } else {
-        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember=%d", tname, sname, r, le(), is);
+        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember=%d", tname, sname, r, leif(r == 0), is);
     }
 }
 
@@ -285,7 +285,7 @@ static void sec_lookup(void)
         luid.HighPart = (LONG)F2KT_UNTOUCHED;
         arm();
         r = LookupPrivilegeValueA(NULL, priv_names[i], &luid);
-        line("LookupPrivilegeValueA(NULL, \"%s\"): ret=%d err=%s luid=%s", priv_names[i], r, le(),
+        line("LookupPrivilegeValueA(NULL, \"%s\"): ret=%d err=%s luid=%s", priv_names[i], r, leif(r == 0),
              luid.LowPart == F2KT_UNTOUCHED ? "untouched" : luid_text(&luid));
         if (!r) {
             continue;
@@ -293,7 +293,7 @@ static void sec_lookup(void)
         size = 0;
         arm();
         r = p_lookup_name_a(NULL, &luid, name, &size);
-        line("LookupPrivilegeNameA(%s, no buffer): ret=%d err=%s; the size needed %s", priv_names[i], r, le(),
+        line("LookupPrivilegeNameA(%s, no buffer): ret=%d err=%s; the size needed %s", priv_names[i], r, leif(r == 0),
              size == 0 ? "unset" : "set");
         if (size == 0 || size > sizeof name) {
             continue;
@@ -302,16 +302,16 @@ static void sec_lookup(void)
         arm();
         r = p_lookup_name_a(NULL, &luid, name, &size);
         line("LookupPrivilegeNameA(%s, the size asked for): ret=%d err=%s name=%s; the size now %lu",
-             priv_names[i], r, le(), r ? name : "-", size);
+             priv_names[i], r, leif(r == 0), r ? name : "-", size);
         size--;
         arm();
         r = p_lookup_name_a(NULL, &luid, name, &size);
-        line("LookupPrivilegeNameA(%s, one short): ret=%d err=%s", priv_names[i], r, le());
+        line("LookupPrivilegeNameA(%s, one short): ret=%d err=%s", priv_names[i], r, leif(r == 0));
         wsize = sizeof name_w / sizeof name_w[0];
         memset(name_w, 0xCC, sizeof name_w);
         arm();
         r = p_lookup_name_w(NULL, &luid, name_w, &wsize);
-        line("LookupPrivilegeNameW(%s, 128 units) (W): ret=%d err=%s name=%s", priv_names[i], r, le(),
+        line("LookupPrivilegeNameW(%s, 128 units) (W): ret=%d err=%s name=%s", priv_names[i], r, leif(r == 0),
              r ? ws(name_w) : "-");
     }
     /* An unknown LUID, and an unknown or NULL name. */
@@ -320,20 +320,20 @@ static void sec_lookup(void)
     size = sizeof name;
     arm();
     r = p_lookup_name_a(NULL, &luid, name, &size);
-    line("LookupPrivilegeNameA(an unknown LUID): ret=%d err=%s", r, le());
+    line("LookupPrivilegeNameA(an unknown LUID): ret=%d err=%s", r, leif(r == 0));
     wsize = sizeof name_w / sizeof name_w[0];
     arm();
     r = p_lookup_name_w(NULL, &luid, name_w, &wsize);
-    line("LookupPrivilegeNameW(an unknown LUID) (W): ret=%d err=%s", r, le());
+    line("LookupPrivilegeNameW(an unknown LUID) (W): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = LookupPrivilegeValueA(NULL, "SeNoSuchPrivilege", &luid);
-    line("LookupPrivilegeValueA(an unknown name): ret=%d err=%s", r, le());
+    line("LookupPrivilegeValueA(an unknown name): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = LookupPrivilegeValueW(NULL, L"SeNoSuchPrivilege", &luid);
-    line("LookupPrivilegeValueW(an unknown name) (W): ret=%d err=%s", r, le());
+    line("LookupPrivilegeValueW(an unknown name) (W): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = LookupPrivilegeValueA(NULL, NULL, &luid);
-    line("LookupPrivilegeValueA(a NULL name): ret=%d err=%s", r, le());
+    line("LookupPrivilegeValueA(a NULL name): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- check --------------------------------------------------------------- */
@@ -357,7 +357,7 @@ static void sec_check(void)
     result = (BOOL)F2KT_UNTOUCHED;
     arm();
     r = p_priv_check(token, &ps, &result);
-    line("PrivilegeCheck(an empty set): ret=%d err=%s result=%d", r, le(), result);
+    line("PrivilegeCheck(an empty set): ret=%d err=%s result=%d", r, leif(r == 0), result);
 
     run_priv_check(token, "SeShutdownPrivilege, disabled", SHUTDOWN_LUID);
     set_priv(token, "SeShutdownPrivilege", SHUTDOWN_LUID, SE_PRIVILEGE_ENABLED);
@@ -391,7 +391,7 @@ static void sec_adjust(void)
     }
     arm();
     r = LookupPrivilegeValueA(NULL, "SeSecurityPrivilege", &luid);
-    line("LookupPrivilegeValueA(NULL, \"SeSecurityPrivilege\"): ret=%d err=%s luid=%s", r, le(),
+    line("LookupPrivilegeValueA(NULL, \"SeSecurityPrivilege\"): ret=%d err=%s luid=%s", r, leif(r == 0),
          r ? luid_text(&luid) : "-");
     if (!r) {
         CloseHandle(token);
@@ -405,7 +405,7 @@ static void sec_adjust(void)
     arm();
     r = AdjustTokenPrivileges(token, FALSE, &set, sizeof previous, tp, &len);
     count = tp->PrivilegeCount;
-    line("AdjustTokenPrivileges(enable SeSecurityPrivilege, PreviousState): ret=%d err=%s", r, le());
+    line("AdjustTokenPrivileges(enable SeSecurityPrivilege, PreviousState): ret=%d err=%s", r, leif(r == 0));
     line("  PreviousState: count %s; ReturnLength %s; one entry's size: %s", count == 0xCCCCCCCCu ? "untouched" : "set",
          len == F2KT_UNTOUCHED ? "untouched" : "set",
          yesno(len != F2KT_UNTOUCHED && len == sizeof(DWORD) + count * sizeof(LUID_AND_ATTRIBUTES)));
@@ -414,7 +414,7 @@ static void sec_adjust(void)
              tp->Privileges[0].Attributes);
         arm();
         r = AdjustTokenPrivileges(token, FALSE, tp, 0, NULL, NULL);
-        line("AdjustTokenPrivileges(NewState = that PreviousState, put back): ret=%d err=%s", r, le());
+        line("AdjustTokenPrivileges(NewState = that PreviousState, put back): ret=%d err=%s", r, leif(r == 0));
     } else {
         set_priv(token, "SeSecurityPrivilege", SECURITY_LUID, 0);
     }
@@ -441,16 +441,16 @@ static void sec_membership(void)
     arm();
     r = p_alloc_sid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
                     0, 0, 0, 0, 0, 0, &admins);
-    line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s; %s", r, le(),
+    line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s; %s", r, leif(r == 0),
          r && admins != NULL ? sid_text(admins) : "-");
     len = sizeof wk;
     arm();
     r = p_wk_sid(WK_BUILTIN_ADMINS, NULL, wk, &len);
-    line("CreateWellKnownSid(BuiltinAdministrators): ret=%d err=%s; %s", r, le(), r ? sid_text(wk) : "-");
+    line("CreateWellKnownSid(BuiltinAdministrators): ret=%d err=%s; %s", r, leif(r == 0), r ? sid_text(wk) : "-");
     if (r && admins != NULL) {
         arm();
         r = p_equal_sid(admins, (PSID)wk);
-        line("EqualSid(the two): ret=%d err=%s", r, le());
+        line("EqualSid(the two): ret=%d err=%s", r, leif(r == 0));
     }
 
     run_membership(NULL, "NULL", &sid_everyone, "Everyone (S-1-1-0)");
@@ -470,7 +470,7 @@ static void sec_membership(void)
     if (admins != NULL) {
         arm();
         freed = p_free_sid(admins);
-        line("FreeSid: returned NULL: %s err=%s", yesno(freed == NULL), le());
+        line("FreeSid: returned NULL: %s err=%s", yesno(freed == NULL), leif(freed == NULL));
     }
 }
 
@@ -497,16 +497,16 @@ static void sec_duplicate(void)
     }
     arm();
     r = p_dup_token(token, SecurityImpersonation, &dup);
-    line("DuplicateToken(SecurityImpersonation): ret=%d err=%s, %s", r, le(),
+    line("DuplicateToken(SecurityImpersonation): ret=%d err=%s, %s", r, leif(r == 0),
          r && dup != NULL ? "a handle" : "no handle");
     if (r && dup != NULL) {
         arm();
         r = GetTokenInformation(dup, TokenType, info, sizeof info, &len);
-        line("GetTokenInformation(TokenType of the duplicate): ret=%d err=%s type=%lu", r, le(),
+        line("GetTokenInformation(TokenType of the duplicate): ret=%d err=%s type=%lu", r, leif(r == 0),
              r ? info[0] : 0);
         arm();
         r = GetTokenInformation(dup, TokenImpersonationLevel, info, sizeof info, &len);
-        line("GetTokenInformation(TokenImpersonationLevel of the duplicate): ret=%d err=%s level=%lu", r, le(),
+        line("GetTokenInformation(TokenImpersonationLevel of the duplicate): ret=%d err=%s level=%lu", r, leif(r == 0),
              r ? info[0] : 0);
         run_priv_check(dup, "SeShutdownPrivilege on the duplicate, disabled", SHUTDOWN_LUID);
         arm();
@@ -541,7 +541,7 @@ static void sec_tokengroups(void)
     len = F2KT_UNTOUCHED;
     arm();
     r = p_adjust_groups(token, FALSE, NULL, 0, NULL, &len);
-    line("AdjustTokenGroups(ResetToDefault=FALSE, NewState NULL): ret=%d err=%s; ReturnLength %s", r, le(),
+    line("AdjustTokenGroups(ResetToDefault=FALSE, NewState NULL): ret=%d err=%s; ReturnLength %s", r, leif(r == 0),
          len == F2KT_UNTOUCHED ? "untouched" : "set");
 
     memset(&ng, 0, sizeof ng);
@@ -551,7 +551,7 @@ static void sec_tokengroups(void)
     len = F2KT_UNTOUCHED;
     arm();
     r = p_adjust_groups(token, FALSE, &ng, 4, NULL, &len);
-    line("AdjustTokenGroups(NewState one group, PreviousState 4 bytes): ret=%d err=%s; ReturnLength %s", r, le(),
+    line("AdjustTokenGroups(NewState one group, PreviousState 4 bytes): ret=%d err=%s; ReturnLength %s", r, leif(r == 0),
          len == F2KT_UNTOUCHED ? "untouched" : "set");
     if (len != F2KT_UNTOUCHED) {
         line("  the ReturnLength %lu, past a DWORD: %s", len, yesno(len > sizeof(DWORD)));
@@ -559,7 +559,7 @@ static void sec_tokengroups(void)
     len = F2KT_UNTOUCHED;
     arm();
     r = p_adjust_groups(token, TRUE, NULL, 0, NULL, &len);
-    line("AdjustTokenGroups(ResetToDefault=TRUE, NewState NULL): ret=%d err=%s; ReturnLength %s", r, le(),
+    line("AdjustTokenGroups(ResetToDefault=TRUE, NewState NULL): ret=%d err=%s; ReturnLength %s", r, leif(r == 0),
          len == F2KT_UNTOUCHED ? "untouched" : "set");
     CloseHandle(token);
 }
@@ -582,13 +582,13 @@ static void sec_setinfo(void)
     }
     arm();
     r = p_set_token_info(token, 0xFFFF, &dummy, sizeof dummy);
-    line("SetTokenInformation(class 0xFFFF): ret=%d err=%s", r, le());
+    line("SetTokenInformation(class 0xFFFF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_set_token_info(token, TI_TOKEN_USER, &dummy, 4);
-    line("SetTokenInformation(TokenUser, a 4-byte buffer): ret=%d err=%s", r, le());
+    line("SetTokenInformation(TokenUser, a 4-byte buffer): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_set_token_info(token, TI_TOKEN_TYPE, &dummy, 4);
-    line("SetTokenInformation(TokenType, a read-only class): ret=%d err=%s", r, le());
+    line("SetTokenInformation(TokenType, a read-only class): ret=%d err=%s", r, leif(r == 0));
     CloseHandle(token);
 }
 
@@ -611,32 +611,32 @@ static void sec_duprestrict(void)
     }
     arm();
     r = p_dup_token_ex(token, TOKEN_QUERY, NULL, SecurityImpersonation, TokenImpersonation, &dup);
-    line("DuplicateTokenEx(TOKEN_QUERY, SecurityImpersonation, TokenImpersonation): ret=%d err=%s, %s", r, le(),
+    line("DuplicateTokenEx(TOKEN_QUERY, SecurityImpersonation, TokenImpersonation): ret=%d err=%s, %s", r, leif(r == 0),
          r && dup != NULL ? "a handle" : "no handle");
     if (r && dup != NULL) {
         arm();
         r = GetTokenInformation(dup, TokenType, info, sizeof info, &len);
-        line("GetTokenInformation(TokenType of the copy): ret=%d err=%s type=%lu", r, le(), r ? info[0] : 0);
+        line("GetTokenInformation(TokenType of the copy): ret=%d err=%s type=%lu", r, leif(r == 0), r ? info[0] : 0);
         arm();
         r = GetTokenInformation(dup, TokenImpersonationLevel, info, sizeof info, &len);
-        line("GetTokenInformation(TokenImpersonationLevel of the copy): ret=%d err=%s level=%lu", r, le(),
+        line("GetTokenInformation(TokenImpersonationLevel of the copy): ret=%d err=%s level=%lu", r, leif(r == 0),
              r ? info[0] : 0);
         arm();
         r = p_is_restricted(dup);
-        line("IsTokenRestricted(the DuplicateTokenEx copy): ret=%d err=%s", r, le());
+        line("IsTokenRestricted(the DuplicateTokenEx copy): ret=%d err=%s", r, leif(r == 0));
         CloseHandle(dup);
     }
     arm();
     r = p_is_restricted(token);
-    line("IsTokenRestricted(the primary token): ret=%d err=%s", r, le());
+    line("IsTokenRestricted(the primary token): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_create_restricted(token, 0, 0, NULL, 0, NULL, 0, NULL, &rest);
-    line("CreateRestrictedToken(flags 0, nothing disabled or restricted): ret=%d err=%s, %s", r, le(),
+    line("CreateRestrictedToken(flags 0, nothing disabled or restricted): ret=%d err=%s, %s", r, leif(r == 0),
          r && rest != NULL ? "a handle" : "no handle");
     if (r && rest != NULL) {
         arm();
         r = p_is_restricted(rest);
-        line("IsTokenRestricted(the restricted copy): ret=%d err=%s", r, le());
+        line("IsTokenRestricted(the restricted copy): ret=%d err=%s", r, leif(r == 0));
         CloseHandle(rest);
     }
     CloseHandle(token);
@@ -655,7 +655,7 @@ static void sec_threadtok(void)
     }
     arm();
     r = p_open_thread_token(GetCurrentThread(), TOKEN_QUERY, FALSE, &tt);
-    line("OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, OpenAsSelf=FALSE): ret=%d err=%s, %s", r, le(),
+    line("OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, OpenAsSelf=FALSE): ret=%d err=%s, %s", r, leif(r == 0),
          r && tt != NULL ? "a handle" : "no handle");
     if (tt != NULL) {
         CloseHandle(tt);
@@ -663,21 +663,21 @@ static void sec_threadtok(void)
     }
     arm();
     r = p_impersonate_self(SecurityImpersonation);
-    line("ImpersonateSelf(SecurityImpersonation): ret=%d err=%s", r, le());
+    line("ImpersonateSelf(SecurityImpersonation): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_open_thread_token(GetCurrentThread(), TOKEN_QUERY, TRUE, &tt);
-    line("OpenThreadToken(after ImpersonateSelf, OpenAsSelf=TRUE): ret=%d err=%s, %s", r, le(),
+    line("OpenThreadToken(after ImpersonateSelf, OpenAsSelf=TRUE): ret=%d err=%s, %s", r, leif(r == 0),
          r && tt != NULL ? "a handle" : "no handle");
     if (tt != NULL) {
         CloseHandle(tt);
     }
     arm();
     r = p_set_thread_token(NULL, NULL);
-    line("SetThreadToken(NULL, NULL) (revert the impersonation): ret=%d err=%s", r, le());
+    line("SetThreadToken(NULL, NULL) (revert the impersonation): ret=%d err=%s", r, leif(r == 0));
     thr = GetCurrentThread();
     arm();
     r = p_set_thread_token(&thr, NULL);
-    line("SetThreadToken(&current thread, NULL): ret=%d err=%s", r, le());
+    line("SetThreadToken(&current thread, NULL): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- lookupdisp ---------------------------------------------------------- */
@@ -697,7 +697,7 @@ static void sec_lookupdisp(void)
     lang = F2KT_UNTOUCHED;
     arm();
     r = p_lookup_display_a(NULL, "SeShutdownPrivilege", NULL, &cch, &lang);
-    line("LookupPrivilegeDisplayNameA(NULL, SeShutdownPrivilege, no buffer): ret=%d err=%s; cch %s lang %s", r, le(),
+    line("LookupPrivilegeDisplayNameA(NULL, SeShutdownPrivilege, no buffer): ret=%d err=%s; cch %s lang %s", r, leif(r == 0),
          cch == 0 ? "unset" : "set", lang == F2KT_UNTOUCHED ? "untouched" : "set");
     if (cch != 0 && cch <= sizeof disp) {
         cch = sizeof disp;
@@ -705,19 +705,19 @@ static void sec_lookupdisp(void)
         arm();
         r = p_lookup_display_a(NULL, "SeShutdownPrivilege", disp, &cch, &lang);
         line("LookupPrivilegeDisplayNameA(room): ret=%d err=%s; cch %lu, lang 0x%04lX, 0x0409: %s (the text never prints)",
-             r, le(), cch, lang, yesno(lang == 0x0409));
+             r, leif(r == 0), cch, lang, yesno(lang == 0x0409));
     }
     cch = sizeof dispw / sizeof dispw[0];
     lang = F2KT_UNTOUCHED;
     arm();
     r = p_lookup_display_w(NULL, L"SeShutdownPrivilege", dispw, &cch, &lang);
     line("LookupPrivilegeDisplayNameW(NULL, L\"SeShutdownPrivilege\") (W): ret=%d err=%s; cch %lu, lang 0x%04lX, 0x0409: %s",
-         r, le(), cch, lang, yesno(lang == 0x0409));
+         r, leif(r == 0), cch, lang, yesno(lang == 0x0409));
     cch = sizeof disp;
     lang = F2KT_UNTOUCHED;
     arm();
     r = p_lookup_display_a(NULL, "SeNoSuchPrivilege", disp, &cch, &lang);
-    line("LookupPrivilegeDisplayNameA(an unknown name): ret=%d err=%s", r, le());
+    line("LookupPrivilegeDisplayNameA(an unknown name): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- main --------------------------------------------------------------- */

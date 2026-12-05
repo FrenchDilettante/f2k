@@ -99,6 +99,8 @@ static HANDLE out(void)
     return GetStdHandle(STD_OUTPUT_HANDLE);
 }
 
+/* The last error of an earlier capture, as printed: "-" when the
+ * sentinel survived. Rotates through a few buffers. */
 static const char *le_of(DWORD e)
 {
     static char bufs[4][16];
@@ -110,6 +112,15 @@ static const char *le_of(DWORD e)
     }
     sprintf(b, "%lu", e);
     return b;
+}
+
+/* The gated form of the captured-error print. */
+static const char *leif_of(DWORD e, int failed)
+{
+    if (!failed) {
+        return "-";
+    }
+    return le_of(e);
 }
 
 /* `s` with every occurrence of the parent's directory as <home>. */
@@ -137,13 +148,15 @@ static int emit(int count)
     char buf[64];
     DWORD written, e;
     int i, len;
+    BOOL ok;
 
     for (i = 1; i <= count; i++) {
         len = sprintf(buf, "pipekid: line %d\r\n", i);
         SetLastError(UNTOUCHED);
-        if (!WriteFile(out(), buf, (DWORD)len, &written, NULL)) {
+        ok = WriteFile(out(), buf, (DWORD)len, &written, NULL);
+        if (!ok) {
             e = GetLastError();
-            say(GetStdHandle(STD_ERROR_HANDLE), "emit: line %d not written, err=%s", i, le_of(e));
+            say(GetStdHandle(STD_ERROR_HANDLE), "emit: line %d not written, err=%s", i, leif_of(e, ok == 0));
             return (int)e;
         }
     }
@@ -196,9 +209,10 @@ static void count(void)
     }
     if (r) {
         say(out(), "count: %lu lines, %lu bytes; the last read: ret=%d, 0 bytes, err=%s", lines, bytes, r,
-            le_of(e));
+            leif_of(e, r == 0));
     } else {
-        say(out(), "count: %lu lines, %lu bytes; the last read: ret=%d err=%s", lines, bytes, r, le_of(e));
+        say(out(), "count: %lu lines, %lu bytes; the last read: ret=%d err=%s", lines, bytes, r,
+            leif_of(e, r == 0));
     }
 }
 
@@ -219,9 +233,10 @@ static void report_handle(const char *name, HANDLE h)
     e = GetLastError();
     flags = UNTOUCHED;
     if (GetHandleInformation(h, &flags)) {
-        say(out(), "%s: type %lu err=%s, flags 0x%lX", name, type, le_of(e), flags);
+        say(out(), "%s: type %lu err=%s, flags 0x%lX", name, type, leif_of(e, type == FILE_TYPE_UNKNOWN), flags);
     } else {
-        say(out(), "%s: type %lu err=%s, GetHandleInformation err=%lu", name, type, le_of(e), GetLastError());
+        say(out(), "%s: type %lu err=%s, GetHandleInformation err=%lu", name, type,
+            leif_of(e, type == FILE_TYPE_UNKNOWN), GetLastError());
     }
 }
 
@@ -236,6 +251,7 @@ static int blob(DWORD size)
 {
     BYTE *buf = (BYTE *)malloc(size + 1);
     DWORD i, written = 0, e;
+    BOOL ok;
 
     if (buf == NULL) {
         say(GetStdHandle(STD_ERROR_HANDLE), "blob: no memory");
@@ -245,9 +261,10 @@ static int blob(DWORD size)
         buf[i] = (BYTE)(i % 251);
     }
     SetLastError(UNTOUCHED);
-    if (!WriteFile(out(), buf, size, &written, NULL)) {
+    ok = WriteFile(out(), buf, size, &written, NULL);
+    if (!ok) {
         e = GetLastError();
-        say(GetStdHandle(STD_ERROR_HANDLE), "blob: not written, err=%s", le_of(e));
+        say(GetStdHandle(STD_ERROR_HANDLE), "blob: not written, err=%s", leif_of(e, ok == 0));
         free(buf);
         return (int)e;
     }
@@ -296,7 +313,7 @@ static void crtin(void)
         r = GetConsoleMode(GetStdHandle(std_ids[i]), &mode);
         e = GetLastError();
         say(out(), "crtin: %s: _isatty %s; GetConsoleMode ret=%d err=%s", std_names[i],
-            _isatty(i) ? "yes" : "no", r, le_of(e));
+            _isatty(i) ? "yes" : "no", r, leif_of(e, r == 0));
     }
     while (fgets(buf, sizeof buf, stdin) != NULL) {
         lines++;
@@ -331,10 +348,10 @@ static void peek_line(const char *label, HANDLE h)
     r = PeekNamedPipe(h, buf, sizeof buf, &rd, &total, &left);
     e = GetLastError();
     if (r && rd <= sizeof buf) {
-        say(out(), "peekin: PeekNamedPipe(%s): ret=%d err=%s; read %lu, total %lu [%s]", label, r, le_of(e),
-            rd, total, esc(buf, (int)rd));
+        say(out(), "peekin: PeekNamedPipe(%s): ret=%d err=%s; read %lu, total %lu [%s]", label, r,
+            leif_of(e, r == 0), rd, total, esc(buf, (int)rd));
     } else {
-        say(out(), "peekin: PeekNamedPipe(%s): ret=%d err=%s", label, r, le_of(e));
+        say(out(), "peekin: PeekNamedPipe(%s): ret=%d err=%s", label, r, leif_of(e, r == 0));
     }
 }
 
@@ -348,8 +365,8 @@ static void peekin(void)
     SetLastError(UNTOUCHED);
     r = ReadFile(GetStdHandle(STD_INPUT_HANDLE), buf, sizeof buf, &n, NULL);
     e = GetLastError();
-    say(out(), "peekin: ReadFile 64: ret=%d n=%s err=%s [%s]", r, le_of(n), le_of(e),
-        esc(buf, r && n <= sizeof buf ? (int)n : 0));
+    say(out(), "peekin: ReadFile 64: ret=%d n=%s err=%s [%s]", r, leif_of(n, n != UNTOUCHED),
+        leif_of(e, r == 0), esc(buf, r && n <= sizeof buf ? (int)n : 0));
     peek_line("stdin, drained", GetStdHandle(STD_INPUT_HANDLE));
     peek_line("stdout", GetStdHandle(STD_OUTPUT_HANDLE));
 }
@@ -392,6 +409,7 @@ static int command(void)
     PROCESS_INFORMATION pi;
     const char *rest;
     DWORD code = 1;
+    BOOL ok;
 
     say(out(), "/c: command line [%s]", scrub(GetCommandLineA()));
     rest = after_switch(GetCommandLineA());
@@ -408,8 +426,9 @@ static int command(void)
     si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     SetLastError(UNTOUCHED);
-    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
-        say(out(), "/c: not started, err=%s", le_of(GetLastError()));
+    ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    if (!ok) {
+        say(out(), "/c: not started, err=%s", leif_of(GetLastError(), ok == 0));
         return 1;
     }
     CloseHandle(pi.hThread);

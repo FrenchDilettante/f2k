@@ -148,11 +148,11 @@ static void named_events(int wide)
     arm();
     n1 = wide ? CreateEventW(NULL, TRUE, FALSE, L"F2K.sync.event")
               : CreateEventA(NULL, TRUE, FALSE, "F2K.sync.event");
-    line("named event%s: created %s err=%s", tag, yesno(n1 != NULL), le());
+    line("named event%s: created %s err=%s", tag, yesno(n1 != NULL), leif(n1 == NULL));
     arm();
     n2 = wide ? CreateEventW(NULL, FALSE, TRUE, L"F2K.sync.event")
               : CreateEventA(NULL, FALSE, TRUE, "F2K.sync.event");
-    p1 = le();
+    p1 = leif(n2 == NULL);
     line("named event again%s: created %s err=%s, initial state ignored: %s", tag, yesno(n2 != NULL), p1,
          poll(n1));
     SetEvent(n2);
@@ -161,16 +161,16 @@ static void named_events(int wide)
     arm();
     o = wide ? OpenEventW(EVENT_ALL_ACCESS, FALSE, L"F2K.sync.event")
              : OpenEventA(EVENT_ALL_ACCESS, FALSE, "F2K.sync.event");
-    line("OpenEvent%s: opened %s err=%s", aw, yesno(o != NULL), le());
+    line("OpenEvent%s: opened %s err=%s", aw, yesno(o != NULL), leif(o == NULL));
     ResetEvent(o);
     line("reset through the opened handle%s: %s", tag, wr(WaitForSingleObject(n1, 0)));
     arm();
     t = wide ? OpenEventW(EVENT_ALL_ACCESS, FALSE, L"F2K.sync.nosuch")
              : OpenEventA(EVENT_ALL_ACCESS, FALSE, "F2K.sync.nosuch");
-    line("OpenEvent%s(missing): null %s err=%s", aw, yesno(t == NULL), le());
+    line("OpenEvent%s(missing): null %s err=%s", aw, yesno(t == NULL), leif(t == NULL));
     arm();
     t = wide ? CreateMutexW(NULL, FALSE, L"F2K.sync.event") : CreateMutexA(NULL, FALSE, "F2K.sync.event");
-    line("CreateMutex%s on the event's name: null %s err=%s", aw, yesno(t == NULL), le());
+    line("CreateMutex%s on the event's name: null %s err=%s", aw, yesno(t == NULL), leif(t == NULL));
     if (t != NULL) {
         CloseHandle(t);
     }
@@ -191,11 +191,11 @@ static void sec_event(void)
     line("manual, initially set: %s, still %s", p1, p2);
     arm();
     r = ResetEvent(m);
-    p1 = le();
+    p1 = leif(r == 0);
     line("ResetEvent: ret=%d err=%s, now %s", r, p1, poll(m));
     arm();
     r = SetEvent(m);
-    p1 = le();
+    p1 = leif(r == 0);
     line("SetEvent: ret=%d err=%s, now %s", r, p1, poll(m));
     CloseHandle(m);
 
@@ -236,12 +236,12 @@ static void sec_event(void)
 
     arm();
     r = SetEvent((HANDLE)0x1234);
-    line("SetEvent(bogus): ret=%d err=%s", r, le());
+    line("SetEvent(bogus): ret=%d err=%s", r, leif(r == 0));
     shared_event = CreateEvent(NULL, TRUE, FALSE, NULL);
     t = start(event_waiter, NULL);
     arm();
     r = SetEvent(t);
-    line("SetEvent(thread handle): ret=%d err=%s", r, le());
+    line("SetEvent(thread handle): ret=%d err=%s", r, leif(r == 0));
     SetEvent(shared_event);
     join(t);
     CloseHandle(shared_event);
@@ -262,7 +262,7 @@ static void named_semaphores(int wide)
     arm();
     n2 = wide ? CreateSemaphoreW(NULL, 0, 1, L"F2K.sync.semaphore")
               : CreateSemaphoreA(NULL, 0, 1, "F2K.sync.semaphore");
-    line("named semaphore again%s: created %s err=%s", tag, yesno(n2 != NULL), le());
+    line("named semaphore again%s: created %s err=%s", tag, yesno(n2 != NULL), leif(n2 == NULL));
     prev = -1;
     ReleaseSemaphore(n2, 2, &prev);
     line("release through the second handle%s: previous %ld (the first creation's counts hold)", tag, prev);
@@ -289,11 +289,11 @@ static void sec_semaphore(void)
     prev = -1;
     arm();
     r = ReleaseSemaphore(s, 1, &prev);
-    line("release 1: ret=%d previous %ld err=%s", r, prev, le());
+    line("release 1: ret=%d previous %ld err=%s", r, prev, leif(r == 0));
     prev = -1;
     arm();
     r = ReleaseSemaphore(s, 3, &prev);
-    line("release 3 past the maximum: ret=%d previous %ld err=%s", r, prev, le());
+    line("release 3 past the maximum: ret=%d previous %ld err=%s", r, prev, leif(r == 0));
     p1 = poll(s);
     p2 = poll(s);
     line("count unchanged by the refused release: %s %s", p1, p2);
@@ -302,18 +302,18 @@ static void sec_semaphore(void)
     line("release 3 from zero: ret=%d previous %ld", r, prev);
     arm();
     r = ReleaseSemaphore(s, 0, &prev);
-    line("release 0: ret=%d err=%s", r, le());
+    line("release 0: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(s);
 
     arm();
     s = CreateSemaphore(NULL, 4, 3, NULL);
-    line("initial above maximum: null %s err=%s", yesno(s == NULL), le());
+    line("initial above maximum: null %s err=%s", yesno(s == NULL), leif(s == NULL));
     arm();
     s = CreateSemaphore(NULL, 0, 0, NULL);
-    line("maximum zero: null %s err=%s", yesno(s == NULL), le());
+    line("maximum zero: null %s err=%s", yesno(s == NULL), leif(s == NULL));
     arm();
     s = CreateSemaphore(NULL, -1, 3, NULL);
-    line("negative initial: null %s err=%s", yesno(s == NULL), le());
+    line("negative initial: null %s err=%s", yesno(s == NULL), leif(s == NULL));
 
     named_semaphores(0);
     named_semaphores(1);
@@ -354,11 +354,11 @@ static void named_mutexes(int wide)
     n1 = wide ? CreateMutexW(NULL, TRUE, L"F2K.sync.mutex") : CreateMutexA(NULL, TRUE, "F2K.sync.mutex");
     arm();
     n2 = wide ? CreateMutexW(NULL, TRUE, L"F2K.sync.mutex") : CreateMutexA(NULL, TRUE, "F2K.sync.mutex");
-    line("named mutex again%s: created %s err=%s", tag, yesno(n2 != NULL), le());
+    line("named mutex again%s: created %s err=%s", tag, yesno(n2 != NULL), leif(n2 == NULL));
     arm();
     o = wide ? OpenMutexW(MUTEX_ALL_ACCESS, FALSE, L"F2K.sync.mutex")
              : OpenMutexA(MUTEX_ALL_ACCESS, FALSE, "F2K.sync.mutex");
-    line("OpenMutex%s: opened %s err=%s", aw, yesno(o != NULL), le());
+    line("OpenMutex%s: opened %s err=%s", aw, yesno(o != NULL), leif(o == NULL));
     r1 = ReleaseMutex(o);
     r2 = ReleaseMutex(n2);
     line("releases through the opened then the second handle (owned once)%s: %d %d", tag, r1, r2);
@@ -379,14 +379,14 @@ static void sec_mutex(void)
     line("created owned: recursive waits %s %s", p1, p2);
     join(start(mutex_prober, NULL));
     line("another thread: wait %s, ReleaseMutex ret=%d err=%s", wr(child_wait), child_release,
-         le_of(child_release_err));
+         leif_of(child_release_err, child_release == 0));
     r1 = ReleaseMutex(shared_mutex);
     r2 = ReleaseMutex(shared_mutex);
     r3 = ReleaseMutex(shared_mutex);
     line("three releases: %d %d %d", r1, r2, r3);
     arm();
     r = ReleaseMutex(shared_mutex);
-    line("a fourth release: ret=%d err=%s", r, le());
+    line("a fourth release: ret=%d err=%s", r, leif(r == 0));
     join(start(mutex_prober, NULL));
     line("unowned: another thread waits %s and releases ret=%d", wr(child_wait), child_release);
     CloseHandle(shared_mutex);
@@ -398,7 +398,7 @@ static void sec_mutex(void)
     line("next wait: %s", wr(w));
     arm();
     r = ReleaseMutex(shared_mutex);
-    line("release after taking an abandoned mutex: ret=%d err=%s", r, le());
+    line("release after taking an abandoned mutex: ret=%d err=%s", r, leif(r == 0));
     line("then a normal wait: %s", wr(WaitForSingleObject(shared_mutex, 0)));
     ReleaseMutex(shared_mutex);
     CloseHandle(shared_mutex);
@@ -473,22 +473,22 @@ static void sec_waitmulti(void)
     line("any over 64, the last signaled: %s", wr(WaitForMultipleObjects(64, ev, FALSE, 0)));
     arm();
     w = WaitForMultipleObjects(65, ev, FALSE, 0);
-    line("any over 65: %s err=%s", wr(w), le());
+    line("any over 65: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     arm();
     w = WaitForMultipleObjects(0, ev, FALSE, 0);
-    line("an empty array: %s err=%s", wr(w), le());
+    line("an empty array: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     hs[0] = ev[0];
     hs[1] = ev[0];
     arm();
     w = WaitForMultipleObjects(2, hs, TRUE, 0);
-    line("all with a duplicate: %s err=%s", wr(w), le());
+    line("all with a duplicate: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     arm();
     w = WaitForMultipleObjects(2, hs, FALSE, 0);
-    line("any with a duplicate: %s err=%s", wr(w), le());
+    line("any with a duplicate: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     hs[1] = (HANDLE)0x1234;
     arm();
     w = WaitForMultipleObjects(2, hs, FALSE, 0);
-    line("any with a bogus handle: %s err=%s", wr(w), le());
+    line("any with a bogus handle: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     for (i = 0; i < 65; i++) {
         if (ev[i] != NULL) {
             CloseHandle(ev[i]);
@@ -497,14 +497,14 @@ static void sec_waitmulti(void)
     hs[1] = ev[1];
     arm();
     w = WaitForMultipleObjects(2, hs, FALSE, 0);
-    line("any over closed handles: %s err=%s", wr(w), le());
+    line("any over closed handles: %s err=%s", wr(w), leif(w == WAIT_FAILED));
 
     arm();
     w = WaitForSingleObject((HANDLE)0x1234, 0);
-    line("single on a bogus handle: %s err=%s", wr(w), le());
+    line("single on a bogus handle: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     arm();
     w = WaitForSingleObject(NULL, 0);
-    line("single on NULL: %s err=%s", wr(w), le());
+    line("single on NULL: %s err=%s", wr(w), leif(w == WAIT_FAILED));
     line("single on the current process: %s", wr(WaitForSingleObject(GetCurrentProcess(), 0)));
     line("single on the current thread: %s", wr(WaitForSingleObject(GetCurrentThread(), 0)));
 
@@ -583,7 +583,7 @@ static void sec_apc(void)
     Sleep(100);
     arm();
     q = QueueUserAPC(apc_fn, h, 1);
-    line("QueueUserAPC to an alertable sleeper: ret=%d err=%s", q, le());
+    line("QueueUserAPC to an alertable sleeper: ret=%d err=%s", q, leif(q == 0));
     join(h);
     line("SleepEx returned %s, APCs run [%s]", wr(sleep_result), apc_trail);
 
@@ -625,7 +625,7 @@ static void sec_apc(void)
     join_within(h, APC_SPENT_MS);
     arm();
     q = QueueUserAPC(apc_fn, h, 7);
-    line("QueueUserAPC to a closed handle: ret=%d err=%s", q, le());
+    line("QueueUserAPC to a closed handle: ret=%d err=%s", q, leif(q == 0));
     CloseHandle(apc_ready);
 }
 
@@ -752,7 +752,7 @@ static void sec_handles(void)
     e = CreateEvent(NULL, TRUE, FALSE, NULL);
     arm();
     r = DuplicateHandle(GetCurrentProcess(), e, GetCurrentProcess(), &d, 0, FALSE, DUPLICATE_SAME_ACCESS);
-    line("DuplicateHandle(event): ret=%d err=%s, a different handle %s", r, le(), yesno(d != e));
+    line("DuplicateHandle(event): ret=%d err=%s, a different handle %s", r, leif(r == 0), yesno(d != e));
     SetEvent(d);
     line("set through the duplicate, seen through the original: %s", wr(WaitForSingleObject(e, 0)));
     CloseHandle(e);
@@ -765,22 +765,22 @@ static void sec_handles(void)
     Sleep(100);
     arm();
     r = CloseHandle(e);
-    line("close a handle another thread waits on: ret=%d err=%s", r, le());
+    line("close a handle another thread waits on: ret=%d err=%s", r, leif(r == 0));
     join(h);
     line("the waiter's wait ended with %s", wr(closed_wait));
 
     arm();
     r = CloseHandle(e);
-    line("close it again: ret=%d err=%s", r, le());
+    line("close it again: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(NULL);
-    line("close NULL: ret=%d err=%s", r, le());
+    line("close NULL: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(INVALID_HANDLE_VALUE);
-    line("close INVALID_HANDLE_VALUE (the process pseudo-handle): ret=%d err=%s", r, le());
+    line("close INVALID_HANDLE_VALUE (the process pseudo-handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(GetCurrentThread());
-    line("close the thread pseudo-handle: ret=%d err=%s", r, le());
+    line("close the thread pseudo-handle: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- pingpong ------------------------------------------------------ */
@@ -897,7 +897,7 @@ static void leak_open(const char *label, const char *name)
     arm();
     h = OpenEventA(EVENT_ALL_ACCESS, FALSE, name);
     line("%s: OpenEventA(%s) after the closes: %s err=%s", label, name,
-         h != NULL ? "opened" : "NULL", le());
+         h != NULL ? "opened" : "NULL", leif(h == NULL));
     if (h != NULL) {
         CloseHandle(h);
     }
@@ -918,7 +918,7 @@ static void leak_case(const char *label, LPTHREAD_START_ROUTINE routine)
     Sleep(100);
     arm();
     r = TerminateThread(t, 1);
-    line("%s: started %s; TerminateThread ret=%d err=%s", label, wr(w), r, le());
+    line("%s: started %s; TerminateThread ret=%d err=%s", label, wr(w), r, leif(r == 0));
     w = WaitForSingleObject(t, WAIT_MS);
     line("%s: the thread's end %s", label, wr(w));
     CloseHandle(t);
@@ -954,25 +954,25 @@ static void sec_access(void)
     h = OpenEventA(SYNCHRONIZE, FALSE, "f2kt-access-event");
     arm();
     r = SetEvent(h);
-    line("event, SYNCHRONIZE: SetEvent ret=%d err=%s", r, le());
+    line("event, SYNCHRONIZE: SetEvent ret=%d err=%s", r, leif(r == 0));
     arm();
     r = ResetEvent(h);
-    line("event, SYNCHRONIZE: ResetEvent ret=%d err=%s", r, le());
+    line("event, SYNCHRONIZE: ResetEvent ret=%d err=%s", r, leif(r == 0));
     arm();
     w = WaitForSingleObject(h, 0);
-    line("event, SYNCHRONIZE: wait %s err=%s", wr(w), le());
+    line("event, SYNCHRONIZE: wait %s err=%s", wr(w), leif(w == WAIT_FAILED));
     CloseHandle(h);
     h = OpenEventA(EVENT_MODIFY_STATE, FALSE, "f2kt-access-event");
     arm();
     r = SetEvent(h);
-    line("event, EVENT_MODIFY_STATE: SetEvent ret=%d err=%s", r, le());
+    line("event, EVENT_MODIFY_STATE: SetEvent ret=%d err=%s", r, leif(r == 0));
     arm();
     w = WaitForSingleObject(h, 0);
-    line("event, EVENT_MODIFY_STATE: wait %s err=%s", wr(w), le());
+    line("event, EVENT_MODIFY_STATE: wait %s err=%s", wr(w), leif(w == WAIT_FAILED));
     CloseHandle(h);
     arm();
     h = OpenEventA(0, FALSE, "f2kt-access-event");
-    line("event: OpenEventA(0) a handle %s err=%s", yesno(h != NULL), le());
+    line("event: OpenEventA(0) a handle %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         CloseHandle(h);
     }
@@ -980,13 +980,13 @@ static void sec_access(void)
     DuplicateHandle(cur, full, cur, &dup, SYNCHRONIZE, FALSE, 0);
     arm();
     r = SetEvent(dup);
-    line("event, duplicated SYNCHRONIZE: SetEvent ret=%d err=%s", r, le());
+    line("event, duplicated SYNCHRONIZE: SetEvent ret=%d err=%s", r, leif(r == 0));
     CloseHandle(dup);
     dup = NULL;
     DuplicateHandle(cur, full, cur, &dup, GENERIC_WRITE, FALSE, 0);
     arm();
     r = SetEvent(dup);
-    line("event, duplicated GENERIC_WRITE: SetEvent ret=%d err=%s", r, le());
+    line("event, duplicated GENERIC_WRITE: SetEvent ret=%d err=%s", r, leif(r == 0));
     CloseHandle(dup);
     CloseHandle(full);
 
@@ -995,7 +995,7 @@ static void sec_access(void)
     w = WaitForSingleObject(h, 0);
     arm();
     r = ReleaseMutex(h);
-    line("mutex, SYNCHRONIZE: wait %s, ReleaseMutex ret=%d err=%s", wr(w), r, le());
+    line("mutex, SYNCHRONIZE: wait %s, ReleaseMutex ret=%d err=%s", wr(w), r, leif(r == 0));
     CloseHandle(h);
     CloseHandle(full);
 
@@ -1004,17 +1004,17 @@ static void sec_access(void)
     prev = -7;
     arm();
     r = ReleaseSemaphore(h, 1, &prev);
-    line("semaphore, SYNCHRONIZE: ReleaseSemaphore ret=%d prev %ld err=%s", r, prev, le());
+    line("semaphore, SYNCHRONIZE: ReleaseSemaphore ret=%d prev %ld err=%s", r, prev, leif(r == 0));
     CloseHandle(h);
     h = OpenSemaphoreA(SEMAPHORE_MODIFY_STATE, FALSE, "f2kt-access-semaphore");
     prev = -7;
     arm();
     r = ReleaseSemaphore(h, 1, &prev);
     line("semaphore, SEMAPHORE_MODIFY_STATE: ReleaseSemaphore ret=%d prev %ld err=%s", r, prev,
-         le());
+         leif(r == 0));
     arm();
     w = WaitForSingleObject(h, 0);
-    line("semaphore, SEMAPHORE_MODIFY_STATE: wait %s err=%s", wr(w), le());
+    line("semaphore, SEMAPHORE_MODIFY_STATE: wait %s err=%s", wr(w), leif(w == WAIT_FAILED));
     CloseHandle(h);
     CloseHandle(full);
 
@@ -1023,10 +1023,10 @@ static void sec_access(void)
     due.QuadPart = -10000000;
     arm();
     r = SetWaitableTimer(h, &due, 0, NULL, NULL, FALSE);
-    line("timer, SYNCHRONIZE: SetWaitableTimer ret=%d err=%s", r, le());
+    line("timer, SYNCHRONIZE: SetWaitableTimer ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CancelWaitableTimer(h);
-    line("timer, SYNCHRONIZE: CancelWaitableTimer ret=%d err=%s", r, le());
+    line("timer, SYNCHRONIZE: CancelWaitableTimer ret=%d err=%s", r, leif(r == 0));
     CloseHandle(h);
     CloseHandle(full);
 
@@ -1035,7 +1035,7 @@ static void sec_access(void)
     h = OpenFileMappingA(FILE_MAP_READ, FALSE, "f2kt-access-mapping");
     arm();
     view = MapViewOfFile(h, FILE_MAP_WRITE, 0, 0, 0);
-    line("mapping, FILE_MAP_READ: a write view %s err=%s", yesno(view != NULL), le());
+    line("mapping, FILE_MAP_READ: a write view %s err=%s", yesno(view != NULL), leif(view == NULL));
     if (view != NULL) {
         UnmapViewOfFile(view);
     }
@@ -1049,11 +1049,11 @@ static void sec_access(void)
     n = 0;
     arm();
     r = WriteFile(dup, "x", 1, &n, NULL);
-    line("file, duplicated GENERIC_READ: WriteFile ret=%d wrote %lu err=%s", r, n, le());
+    line("file, duplicated GENERIC_READ: WriteFile ret=%d wrote %lu err=%s", r, n, leif(r == 0));
     n = 0;
     arm();
     r = WriteFile(file, "x", 1, &n, NULL);
-    line("file, its open: WriteFile ret=%d wrote %lu err=%s", r, n, le());
+    line("file, its open: WriteFile ret=%d wrote %lu err=%s", r, n, leif(r == 0));
     CloseHandle(dup);
     CloseHandle(file);
     DeleteFileA("f2kacc.tmp");
@@ -1068,39 +1068,39 @@ static void sec_unicode(void)
 
     arm();
     n1 = CreateEventW(NULL, TRUE, FALSE, cjk);
-    line("CreateEventW(CJK name): created %s err=%s", yesno(n1 != NULL), le());
+    line("CreateEventW(CJK name): created %s err=%s", yesno(n1 != NULL), leif(n1 == NULL));
     arm();
     n2 = CreateEventW(NULL, TRUE, FALSE, cjk);
-    line("CreateEventW(CJK name) again: created %s err=%s", yesno(n2 != NULL), le());
+    line("CreateEventW(CJK name) again: created %s err=%s", yesno(n2 != NULL), leif(n2 == NULL));
     arm();
     o = OpenEventW(EVENT_ALL_ACCESS, FALSE, cjk);
-    line("OpenEventW(CJK name): opened %s err=%s", yesno(o != NULL), le());
+    line("OpenEventW(CJK name): opened %s err=%s", yesno(o != NULL), leif(o == NULL));
     SetEvent(o);
     line("set through the open, seen through the create: %s", wr(WaitForSingleObject(n1, 0)));
     arm();
     t = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"F2K.sync.\x4E8B");
-    line("OpenEventW(its first character only): null %s err=%s", yesno(t == NULL), le());
+    line("OpenEventW(its first character only): null %s err=%s", yesno(t == NULL), leif(t == NULL));
     arm();
     t = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"F2K.SYNC.\x4E8B\x4EF6");
-    line("OpenEventW(other case): null %s err=%s", yesno(t == NULL), le());
+    line("OpenEventW(other case): null %s err=%s", yesno(t == NULL), leif(t == NULL));
     arm();
     t = CreateEventA(NULL, TRUE, FALSE, "F2K.sync.??");
-    line("CreateEventA(its ANSI form, two question marks): created %s err=%s", yesno(t != NULL), le());
+    line("CreateEventA(its ANSI form, two question marks): created %s err=%s", yesno(t != NULL), leif(t == NULL));
     if (t != NULL) {
         CloseHandle(t);
     }
     arm();
     m = CreateMutexW(NULL, FALSE, pair);
-    line("CreateMutexW(surrogate pair name): created %s err=%s", yesno(m != NULL), le());
+    line("CreateMutexW(surrogate pair name): created %s err=%s", yesno(m != NULL), leif(m == NULL));
     arm();
     t = OpenMutexW(MUTEX_ALL_ACCESS, FALSE, pair);
-    line("OpenMutexW(surrogate pair name): opened %s err=%s", yesno(t != NULL), le());
+    line("OpenMutexW(surrogate pair name): opened %s err=%s", yesno(t != NULL), leif(t == NULL));
     if (t != NULL) {
         CloseHandle(t);
     }
     arm();
     t = CreateSemaphoreW(NULL, 0, 1, cjk);
-    line("CreateSemaphoreW on the event's CJK name: null %s err=%s", yesno(t == NULL), le());
+    line("CreateSemaphoreW on the event's CJK name: null %s err=%s", yesno(t == NULL), leif(t == NULL));
     if (t != NULL) {
         CloseHandle(t);
     }

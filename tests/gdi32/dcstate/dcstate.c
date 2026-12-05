@@ -226,7 +226,7 @@ static void print_org(const char *what, HDC dc)
     p.x = p.y = -7;
     arm();
     r = GetDCOrgEx(dc, &p);
-    line("GetDCOrgEx(%s): ret=%d err=%s %ld,%ld", what, r, le(), (long)p.x, (long)p.y);
+    line("GetDCOrgEx(%s): ret=%d err=%s %ld,%ld", what, r, leif(r == 0), (long)p.x, (long)p.y);
 }
 
 static void sec_org(void)
@@ -284,7 +284,7 @@ static void sec_ic(void)
 
     arm();
     ic = CreateICA("DISPLAY", NULL, NULL, NULL);
-    line("CreateICA(\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(ic != NULL), le());
+    line("CreateICA(\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(ic != NULL), leif(ic == NULL));
     if (ic != NULL) {
         line("  GetObjectType: %lu", (unsigned long)GetObjectType(ic));
         sdc = GetDC(NULL);
@@ -296,7 +296,7 @@ static void sec_ic(void)
         ReleaseDC(NULL, sdc);
         arm();
         old = SelectObject(ic, GetStockObject(ANSI_VAR_FONT));
-        line("  SelectObject(ANSI_VAR_FONT): non-NULL %s err=%s", yesno(old != NULL), le());
+        line("  SelectObject(ANSI_VAR_FONT): non-NULL %s err=%s", yesno(old != NULL), leif(old == NULL));
         ZeroMemory(&tm, sizeof tm);
         ZeroMemory(&mtm, sizeof mtm);
         GetTextMetricsA(ic, &tm);
@@ -308,14 +308,14 @@ static void sec_ic(void)
              yesno(tm.tmHeight == mtm.tmHeight && tm.tmAveCharWidth == mtm.tmAveCharWidth));
         arm();
         r = PatBlt(ic, 0, 0, 4, 4, BLACKNESS);
-        line("  PatBlt(BLACKNESS): ret=%d err=%s", r, le());
+        line("  PatBlt(BLACKNESS): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = DeleteDC(ic);
-        line("  DeleteDC: ret=%d err=%s", r, le());
+        line("  DeleteDC: ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     ic = CreateICW(L"DISPLAY", NULL, NULL, NULL);
-    line("CreateICW(L\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(ic != NULL), le());
+    line("CreateICW(L\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(ic != NULL), leif(ic == NULL));
     if (ic != NULL) {
         line("  GetObjectType: %lu GetDeviceCaps(TECHNOLOGY): %d", (unsigned long)GetObjectType(ic),
              GetDeviceCaps(ic, TECHNOLOGY));
@@ -323,7 +323,7 @@ static void sec_ic(void)
     }
     arm();
     ic = CreateICA("F2KNOSUCHDRIVER", NULL, NULL, NULL);
-    line("CreateICA(\"F2KNOSUCHDRIVER\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(ic != NULL), le());
+    line("CreateICA(\"F2KNOSUCHDRIVER\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(ic != NULL), leif(ic == NULL));
     if (ic != NULL) {
         DeleteDC(ic);
     }
@@ -350,32 +350,32 @@ static void sec_resetdc(void)
     arm();
     r = ResetDCA(mdc, &dma);
     line("ResetDCA(a memory DC, the display's DEVMODE): non-NULL %s err=%s the same DC %s",
-         yesno(r != NULL), le(), yesno(r == mdc));
+         yesno(r != NULL), leif(r == NULL), yesno(r == mdc));
     arm();
     r = ResetDCW(mdc, &dmw);
     line("ResetDCW(a memory DC, the display's DEVMODE): non-NULL %s err=%s the same DC %s",
-         yesno(r != NULL), le(), yesno(r == mdc));
+         yesno(r != NULL), leif(r == NULL), yesno(r == mdc));
     arm();
     ok = CancelDC(mdc);
-    line("CancelDC(a memory DC): ret=%d err=%s", ok, le());
+    line("CancelDC(a memory DC): ret=%d err=%s", ok, leif(ok == 0));
     DeleteDC(mdc);
 
     ddc = CreateDCA("DISPLAY", NULL, NULL, NULL);
     arm();
     r = ResetDCA(ddc, &dma);
     line("ResetDCA(CreateDCA(\"DISPLAY\"), the display's DEVMODE): non-NULL %s err=%s the same DC %s",
-         yesno(r != NULL), le(), yesno(r == ddc));
+         yesno(r != NULL), leif(r == NULL), yesno(r == ddc));
     arm();
     r = ResetDCW(ddc, &dmw);
-    line("ResetDCW(the same): non-NULL %s err=%s the same DC %s", yesno(r != NULL), le(),
+    line("ResetDCW(the same): non-NULL %s err=%s the same DC %s", yesno(r != NULL), leif(r == NULL),
          yesno(r == ddc));
     arm();
     ok = CancelDC(ddc);
-    line("CancelDC(the display DC): ret=%d err=%s", ok, le());
+    line("CancelDC(the display DC): ret=%d err=%s", ok, leif(ok == 0));
     DeleteDC(ddc);
     arm();
     ok = CancelDC(NULL);
-    line("CancelDC(NULL): ret=%d err=%s", ok, le());
+    line("CancelDC(NULL): ret=%d err=%s", ok, leif(ok == 0));
 }
 
 /* --- bounds -------------------------------------------------------- */
@@ -388,7 +388,7 @@ static void print_bounds(HDC dc, const char *what, UINT flags)
     SetRect(&r, -7, -7, -7, -7);
     arm();
     ret = GetBoundsRect(dc, &r, flags);
-    line("GetBoundsRect(%s): ret=0x%X err=%s rect=%s", what, ret, le(), rect_text(&r));
+    line("GetBoundsRect(%s): ret=0x%X err=%s rect=%s", what, ret, leif(ret == 0), rect_text(&r));
 }
 
 static void sec_bounds(void)
@@ -403,7 +403,7 @@ static void sec_bounds(void)
     print_bounds(c.dc, "a new DC, 0", 0);
     arm();
     ret = SetBoundsRect(c.dc, NULL, DCB_ENABLE);
-    line("SetBoundsRect(NULL, DCB_ENABLE): ret=0x%X err=%s", ret, le());
+    line("SetBoundsRect(NULL, DCB_ENABLE): ret=0x%X err=%s", ret, leif(ret == 0));
     print_bounds(c.dc, "0", 0);
     PatBlt(c.dc, 2, 3, 4, 5, BLACKNESS);
     print_bounds(c.dc, "after PatBlt 2,3 4x5, 0", 0);
@@ -414,22 +414,22 @@ static void sec_bounds(void)
     SetRect(&r, 10, 10, 12, 14);
     arm();
     ret = SetBoundsRect(c.dc, &r, DCB_ACCUMULATE);
-    line("SetBoundsRect(10,10-12,14, DCB_ACCUMULATE): ret=0x%X err=%s", ret, le());
+    line("SetBoundsRect(10,10-12,14, DCB_ACCUMULATE): ret=0x%X err=%s", ret, leif(ret == 0));
     print_bounds(c.dc, "0", 0);
     PatBlt(c.dc, 1, 1, 2, 2, BLACKNESS);
     print_bounds(c.dc, "after PatBlt 1,1 2x2, 0", 0);
     arm();
     ret = SetBoundsRect(c.dc, NULL, DCB_RESET);
-    line("SetBoundsRect(NULL, DCB_RESET): ret=0x%X err=%s", ret, le());
+    line("SetBoundsRect(NULL, DCB_RESET): ret=0x%X err=%s", ret, leif(ret == 0));
     print_bounds(c.dc, "0", 0);
     arm();
     ret = SetBoundsRect(c.dc, NULL, DCB_DISABLE);
-    line("SetBoundsRect(NULL, DCB_DISABLE): ret=0x%X err=%s", ret, le());
+    line("SetBoundsRect(NULL, DCB_DISABLE): ret=0x%X err=%s", ret, leif(ret == 0));
     PatBlt(c.dc, 5, 5, 3, 3, BLACKNESS);
     print_bounds(c.dc, "after PatBlt 5,5 3x3, 0", 0);
     arm();
     ret = SetBoundsRect(NULL, NULL, DCB_ENABLE);
-    line("SetBoundsRect(NULL DC): ret=0x%X err=%s", ret, le());
+    line("SetBoundsRect(NULL DC): ret=0x%X err=%s", ret, leif(ret == 0));
     canvas_close(&c);
 }
 
@@ -450,22 +450,22 @@ static void sec_relabs(void)
     dc = CreateCompatibleDC(NULL);
     arm();
     r = get(dc, 0);
-    line("GetRelAbs(a new DC): ret=%d err=%s", r, le());
+    line("GetRelAbs(a new DC): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = set(dc, RELATIVE);
-    line("SetRelAbs(RELATIVE): previous=%d err=%s now=%d", r, le(), get(dc, 0));
+    line("SetRelAbs(RELATIVE): previous=%d err=%s now=%d", r, leif(r == 0), get(dc, 0));
     arm();
     r = set(dc, ABSOLUTE);
-    line("SetRelAbs(ABSOLUTE): previous=%d err=%s now=%d", r, le(), get(dc, 0));
+    line("SetRelAbs(ABSOLUTE): previous=%d err=%s now=%d", r, leif(r == 0), get(dc, 0));
     arm();
     r = set(dc, 3);
-    line("SetRelAbs(3): ret=%d err=%s now=%d", r, le(), get(dc, 0));
+    line("SetRelAbs(3): ret=%d err=%s now=%d", r, leif(r == 0), get(dc, 0));
     arm();
     r = set(NULL, RELATIVE);
-    line("SetRelAbs(NULL, RELATIVE): ret=%d err=%s", r, le());
+    line("SetRelAbs(NULL, RELATIVE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = get(NULL, 0);
-    line("GetRelAbs(NULL): ret=%d err=%s", r, le());
+    line("GetRelAbs(NULL): ret=%d err=%s", r, leif(r == 0));
     DeleteDC(dc);
 }
 
@@ -500,10 +500,10 @@ static void sec_layout(void)
 
     arm();
     r = get(c.dc);
-    line("GetLayout(a new DC): ret=0x%lX err=%s", (unsigned long)r, le());
+    line("GetLayout(a new DC): ret=0x%lX err=%s", (unsigned long)r, leif(r == 0));
     arm();
     r = set(c.dc, LAYOUT_RTL);
-    line("SetLayout(LAYOUT_RTL): previous=0x%lX err=%s now=0x%lX", (unsigned long)r, le(),
+    line("SetLayout(LAYOUT_RTL): previous=0x%lX err=%s now=0x%lX", (unsigned long)r, leif(r == 0),
          (unsigned long)get(c.dc));
     canvas_fill(&c, 0x00FFFFFF);
     PatBlt(c.dc, 0, 0, 3, 1, BLACKNESS);
@@ -515,7 +515,7 @@ static void sec_layout(void)
     arm();
     r = set(c.dc, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED);
     line("SetLayout(LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED): previous=0x%lX err=%s now=0x%lX",
-         (unsigned long)r, le(), (unsigned long)get(c.dc));
+         (unsigned long)r, leif(r == 0), (unsigned long)get(c.dc));
     canvas_fill(&c, 0x00FFFFFF);
     PatBlt(c.dc, 0, 0, 3, 1, BLACKNESS);
     BitBlt(c.dc, 0, 1, 4, 1, src.dc, 0, 0, SRCCOPY);
@@ -523,7 +523,7 @@ static void sec_layout(void)
 
     arm();
     r = set(c.dc, 0);
-    line("SetLayout(0): previous=0x%lX err=%s now=0x%lX", (unsigned long)r, le(), (unsigned long)get(c.dc));
+    line("SetLayout(0): previous=0x%lX err=%s now=0x%lX", (unsigned long)r, leif(r == 0), (unsigned long)get(c.dc));
     canvas_fill(&c, 0x00FFFFFF);
     PatBlt(c.dc, 0, 0, 3, 1, BLACKNESS);
     BitBlt(c.dc, 0, 1, 4, 1, src.dc, 0, 0, SRCCOPY);
@@ -531,14 +531,14 @@ static void sec_layout(void)
 
     arm();
     r = set(c.dc, 0x80);
-    line("SetLayout(0x80): ret=0x%lX err=%s now=0x%lX", (unsigned long)r, le(), (unsigned long)get(c.dc));
+    line("SetLayout(0x80): ret=0x%lX err=%s now=0x%lX", (unsigned long)r, leif(r == 0), (unsigned long)get(c.dc));
     set(c.dc, 0);
     arm();
     r = get(NULL);
-    line("GetLayout(NULL): ret=0x%lX err=%s", (unsigned long)r, le());
+    line("GetLayout(NULL): ret=0x%lX err=%s", (unsigned long)r, leif(r == 0));
     arm();
     r = set(NULL, LAYOUT_RTL);
-    line("SetLayout(NULL, LAYOUT_RTL): ret=0x%lX err=%s", (unsigned long)r, le());
+    line("SetLayout(NULL, LAYOUT_RTL): ret=0x%lX err=%s", (unsigned long)r, leif(r == 0));
     canvas_close(&src);
     canvas_close(&c);
 }
@@ -568,37 +568,37 @@ static void sec_dccolor(void)
     }
     arm();
     r = get_brush(c.dc);
-    line("GetDCBrushColor(a new DC): ret=0x%06lX err=%s", (unsigned long)r, le());
+    line("GetDCBrushColor(a new DC): ret=0x%06lX err=%s", (unsigned long)r, leif(r == CLR_INVALID));
     arm();
     r = get_pen(c.dc);
-    line("GetDCPenColor(a new DC): ret=0x%06lX err=%s", (unsigned long)r, le());
+    line("GetDCPenColor(a new DC): ret=0x%06lX err=%s", (unsigned long)r, leif(r == CLR_INVALID));
 
     arm();
     dcb = GetStockObject(DC_BRUSH);
-    line("GetStockObject(DC_BRUSH): non-NULL %s err=%s GetObjectType=%lu", yesno(dcb != NULL), le(),
+    line("GetStockObject(DC_BRUSH): non-NULL %s err=%s GetObjectType=%lu", yesno(dcb != NULL), leif(dcb == NULL),
          (unsigned long)GetObjectType(dcb));
     ZeroMemory(&lb, sizeof lb);
     arm();
     n = GetObjectW(dcb, sizeof lb, &lb);
-    line("  GetObjectW(LOGBRUSH): ret=%d err=%s lbStyle=%u lbColor=0x%06lX", n, le(), lb.lbStyle,
+    line("  GetObjectW(LOGBRUSH): ret=%d err=%s lbStyle=%u lbColor=0x%06lX", n, leif(n == 0), lb.lbStyle,
          (unsigned long)lb.lbColor);
     arm();
     dcp = GetStockObject(DC_PEN);
-    line("GetStockObject(DC_PEN): non-NULL %s err=%s GetObjectType=%lu", yesno(dcp != NULL), le(),
+    line("GetStockObject(DC_PEN): non-NULL %s err=%s GetObjectType=%lu", yesno(dcp != NULL), leif(dcp == NULL),
          (unsigned long)GetObjectType(dcp));
     ZeroMemory(&lp, sizeof lp);
     arm();
     n = GetObjectW(dcp, sizeof lp, &lp);
-    line("  GetObjectW(LOGPEN): ret=%d err=%s lopnStyle=%u lopnWidth=%ld lopnColor=0x%06lX", n, le(),
+    line("  GetObjectW(LOGPEN): ret=%d err=%s lopnStyle=%u lopnWidth=%ld lopnColor=0x%06lX", n, leif(n == 0),
          lp.lopnStyle, (long)lp.lopnWidth.x, (unsigned long)lp.lopnColor);
 
     arm();
     r = set_brush(c.dc, RGB(255, 0, 0));
-    line("SetDCBrushColor(red): previous=0x%06lX err=%s now=0x%06lX", (unsigned long)r, le(),
+    line("SetDCBrushColor(red): previous=0x%06lX err=%s now=0x%06lX", (unsigned long)r, leif(0),
          (unsigned long)get_brush(c.dc));
     arm();
     r = set_pen(c.dc, RGB(0, 255, 0));
-    line("SetDCPenColor(green): previous=0x%06lX err=%s now=0x%06lX", (unsigned long)r, le(),
+    line("SetDCPenColor(green): previous=0x%06lX err=%s now=0x%06lX", (unsigned long)r, leif(0),
          (unsigned long)get_pen(c.dc));
     canvas_fill(&c, 0x00FFFFFF);
     SelectObject(c.dc, dcb);
@@ -620,20 +620,20 @@ static void sec_dccolor(void)
 
     arm();
     r = set_brush(c.dc, 0x01000002);
-    line("SetDCBrushColor(PALETTEINDEX(2)): previous=0x%06lX err=%s now=0x%08lX", (unsigned long)r, le(),
+    line("SetDCBrushColor(PALETTEINDEX(2)): previous=0x%06lX err=%s now=0x%08lX", (unsigned long)r, leif(0),
          (unsigned long)get_brush(c.dc));
     arm();
     r = set_brush(NULL, RGB(255, 0, 0));
-    line("SetDCBrushColor(NULL, red): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetDCBrushColor(NULL, red): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     arm();
     r = get_brush(NULL);
-    line("GetDCBrushColor(NULL): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("GetDCBrushColor(NULL): ret=0x%08lX err=%s", (unsigned long)r, leif(r == CLR_INVALID));
     arm();
     r = set_pen(NULL, RGB(255, 0, 0));
-    line("SetDCPenColor(NULL, red): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetDCPenColor(NULL, red): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     arm();
     r = get_pen(NULL);
-    line("GetDCPenColor(NULL): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("GetDCPenColor(NULL): ret=0x%08lX err=%s", (unsigned long)r, leif(r == CLR_INVALID));
     canvas_close(&c);
 }
 
@@ -646,22 +646,22 @@ static void sec_batch(void)
 
     arm();
     r = GdiGetBatchLimit();
-    line("GdiGetBatchLimit: ret=%lu err=%s", (unsigned long)r, le());
+    line("GdiGetBatchLimit: ret=%lu err=%s", (unsigned long)r, leif(r == 0));
     arm();
     r = GdiSetBatchLimit(1);
-    line("GdiSetBatchLimit(1): previous=%lu err=%s now=%lu", (unsigned long)r, le(),
+    line("GdiSetBatchLimit(1): previous=%lu err=%s now=%lu", (unsigned long)r, leif(r == 0),
          (unsigned long)GdiGetBatchLimit());
     arm();
     r = GdiSetBatchLimit(10000);
-    line("GdiSetBatchLimit(10000): ret=%lu err=%s now=%lu", (unsigned long)r, le(),
+    line("GdiSetBatchLimit(10000): ret=%lu err=%s now=%lu", (unsigned long)r, leif(r == 0),
          (unsigned long)GdiGetBatchLimit());
     arm();
     r = GdiSetBatchLimit(0);
-    line("GdiSetBatchLimit(0): previous=%lu err=%s now=%lu", (unsigned long)r, le(),
+    line("GdiSetBatchLimit(0): previous=%lu err=%s now=%lu", (unsigned long)r, leif(r == 0),
          (unsigned long)GdiGetBatchLimit());
     arm();
     ok = GdiFlush();
-    line("GdiFlush: ret=%d err=%s", ok, le());
+    line("GdiFlush: ret=%d err=%s", ok, leif(ok == 0));
 }
 
 /* --- aspect -------------------------------------------------------- */
@@ -677,18 +677,18 @@ static void sec_aspect(void)
     sz.cx = sz.cy = -7;
     arm();
     r = GetAspectRatioFilterEx(dc, &sz);
-    line("GetAspectRatioFilterEx(a new DC): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("GetAspectRatioFilterEx(a new DC): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     arm();
     prev = SetMapperFlags(dc, ASPECT_FILTERING);
-    line("SetMapperFlags(ASPECT_FILTERING): previous=0x%lX err=%s", (unsigned long)prev, le());
+    line("SetMapperFlags(ASPECT_FILTERING): previous=0x%lX err=%s", (unsigned long)prev, leif(prev == 0));
     sz.cx = sz.cy = -7;
     arm();
     r = GetAspectRatioFilterEx(dc, &sz);
-    line("GetAspectRatioFilterEx: ret=%d err=%s %ld,%ld; ASPECTX=%d ASPECTY=%d", r, le(), (long)sz.cx,
+    line("GetAspectRatioFilterEx: ret=%d err=%s %ld,%ld; ASPECTX=%d ASPECTY=%d", r, leif(r == 0), (long)sz.cx,
          (long)sz.cy, GetDeviceCaps(dc, ASPECTX), GetDeviceCaps(dc, ASPECTY));
     arm();
     r = GetAspectRatioFilterEx(NULL, &sz);
-    line("GetAspectRatioFilterEx(NULL): ret=%d err=%s", r, le());
+    line("GetAspectRatioFilterEx(NULL): ret=%d err=%s", r, leif(r == 0));
     DeleteDC(dc);
 }
 
@@ -733,24 +733,24 @@ static void sec_enumobj(void)
     e.stop = 0;
     arm();
     r = EnumObjects(dc, OBJ_PEN, (GOBJENUMPROC)enum_object, (LPARAM)&e);
-    line("EnumObjects(OBJ_PEN): ret=%d err=%s pens=%d", r, le(), e.n);
+    line("EnumObjects(OBJ_PEN): ret=%d err=%s pens=%d", r, leif(r == 0), e.n);
     e.type = OBJ_BRUSH;
     e.n = 0;
     arm();
     r = EnumObjects(dc, OBJ_BRUSH, (GOBJENUMPROC)enum_object, (LPARAM)&e);
-    line("EnumObjects(OBJ_BRUSH): ret=%d err=%s brushes=%d", r, le(), e.n);
+    line("EnumObjects(OBJ_BRUSH): ret=%d err=%s brushes=%d", r, leif(r == 0), e.n);
     e.type = OBJ_BRUSH;
     e.n = 0;
     e.stop = 2;
     arm();
     r = EnumObjects(dc, OBJ_BRUSH, (GOBJENUMPROC)enum_object, (LPARAM)&e);
     line("EnumObjects(OBJ_BRUSH), the callback answering 0 at the second: ret=%d err=%s calls=%d", r,
-         le(), e.n);
+         leif(r == 0), e.n);
     e.n = 0;
     e.stop = 0;
     arm();
     r = EnumObjects(dc, OBJ_FONT, (GOBJENUMPROC)enum_object, (LPARAM)&e);
-    line("EnumObjects(OBJ_FONT): ret=%d err=%s calls=%d", r, le(), e.n);
+    line("EnumObjects(OBJ_FONT): ret=%d err=%s calls=%d", r, leif(r == 0), e.n);
     DeleteDC(dc);
 }
 
@@ -782,14 +782,14 @@ static void sec_curobj(void)
         arm();
         h = GetCurrentObject(dc, curs[i].type);
         line("GetCurrentObject(a new memory DC, %s): non-NULL %s err=%s the stock object %s", curs[i].name,
-             yesno(h != NULL), le(), yesno(h == GetStockObject(curs[i].stock)));
+             yesno(h != NULL), leif(h == NULL), yesno(h == GetStockObject(curs[i].stock)));
     }
     arm();
     h = GetCurrentObject(dc, OBJ_BITMAP);
     ZeroMemory(&bm, sizeof bm);
     n = GetObjectA(h, sizeof bm, &bm);
     line("GetCurrentObject(OBJ_BITMAP): non-NULL %s err=%s GetObjectA=%d %ldx%ld, %u bpp", yesno(h != NULL),
-         le(), n, (long)bm.bmWidth, (long)bm.bmHeight, bm.bmBitsPixel);
+         leif(h == NULL), n, (long)bm.bmWidth, (long)bm.bmHeight, bm.bmBitsPixel);
     pen = CreatePen(PS_DOT, 1, RGB(1, 2, 3));
     brush = CreateSolidBrush(RGB(4, 5, 6));
     SelectObject(dc, pen);
@@ -799,7 +799,7 @@ static void sec_curobj(void)
     arm();
     h = GetCurrentObject(dc, OBJ_EXTPEN);
     line("GetCurrentObject(OBJ_EXTPEN), a CreatePen pen selected: non-NULL %s err=%s the pen %s",
-         yesno(h != NULL), le(), yesno(h == pen));
+         yesno(h != NULL), leif(h == NULL), yesno(h == pen));
     SelectObject(dc, GetStockObject(BLACK_PEN));
     SelectObject(dc, GetStockObject(WHITE_BRUSH));
     DeleteObject(pen);
@@ -812,22 +812,22 @@ static void sec_curobj(void)
     arm();
     h = GetCurrentObject(dc, OBJ_EXTPEN);
     line("GetCurrentObject(OBJ_EXTPEN), an ExtCreatePen pen selected: non-NULL %s err=%s the pen %s",
-         yesno(h != NULL), le(), yesno(h == pen));
+         yesno(h != NULL), leif(h == NULL), yesno(h == pen));
     arm();
     h = GetCurrentObject(dc, OBJ_PEN);
-    line("GetCurrentObject(OBJ_PEN), the same: non-NULL %s err=%s the pen %s", yesno(h != NULL), le(),
+    line("GetCurrentObject(OBJ_PEN), the same: non-NULL %s err=%s the pen %s", yesno(h != NULL), leif(h == NULL),
          yesno(h == pen));
     SelectObject(dc, GetStockObject(BLACK_PEN));
     DeleteObject(pen);
     arm();
     h = GetCurrentObject(dc, 99);
-    line("GetCurrentObject(99): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("GetCurrentObject(99): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     arm();
     h = GetCurrentObject(dc, OBJ_DC);
-    line("GetCurrentObject(OBJ_DC): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("GetCurrentObject(OBJ_DC): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     arm();
     h = GetCurrentObject(NULL, OBJ_PEN);
-    line("GetCurrentObject(NULL, OBJ_PEN): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("GetCurrentObject(NULL, OBJ_PEN): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     DeleteDC(dc);
 }
 

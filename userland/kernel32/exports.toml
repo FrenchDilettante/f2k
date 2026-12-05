@@ -3697,6 +3697,9 @@ ordinal = 188
 
 [[export]]
 name = "FlushViewOfFile"
+group = "files"
+args = ["ptr lpBaseAddress", "u32 dwNumberOfBytesToFlush"]
+impl = { native = "FlushViewOfFile" }
 ordinal = 192
 
 

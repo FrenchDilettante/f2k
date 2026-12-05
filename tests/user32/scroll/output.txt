@@ -1,12 +1,8 @@
-# F2K capture of scroll (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.39
-scroll F2KT-SOURCE-CRC=0x278F2ECF
+scroll F2KT-SOURCE-CRC=0x465E8267
 >>> scroll.exe info
 == info
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL): non-NULL yes err=-
   style WS_VSCROLL yes WS_HSCROLL yes; the client area narrower by a bar, shorter by a bar
 GetScrollInfo(the window, SB_VERT): ret=1 err=-
@@ -98,7 +94,7 @@ scroll: done
 <<< exit code=0
 >>> scroll.exe added
 == added
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE): non-NULL yes err=-
   style WS_VSCROLL no WS_HSCROLL no; the client area narrower by nothing, shorter by nothing
 GetScrollInfo(the window (no bars), SB_VERT): ret=0 err=1447
@@ -106,7 +102,7 @@ GetScrollInfo(the window (no bars), SB_VERT): ret=0 err=1447
 GetScrollInfo(the window (no bars), SB_HORZ): ret=0 err=1447
   nMin=untouched nMax=untouched nPage=untouched nPos=untouched nTrackPos=untouched
 GetScrollPos(the window (no bars), SB_VERT): ret=0 err=1447
-GetScrollRange(the window (no bars), SB_VERT): ret=1 err=1447 min=0 max=0
+GetScrollRange(the window (no bars), SB_VERT): ret=1 err=- min=0 max=0
 SetScrollInfo(the window, 0-99, page 10, pos 30, SB_VERT): ret=30 err=-
   style WS_VSCROLL yes WS_HSCROLL no; the client area narrower by a bar, shorter by nothing
 GetScrollInfo(the window, SB_VERT): ret=1 err=-
@@ -123,7 +119,7 @@ scroll: done
 <<< exit code=0
 >>> scroll.exe control
 == control
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE): non-NULL yes err=-
 CreateWindowExW("ScrollBar", SBS_VERT, id 101): non-NULL yes err=-
 CreateWindowExW("ScrollBar", SBS_HORZ, id 102): non-NULL yes err=-
@@ -135,7 +131,7 @@ GetScrollInfo(the SBS_HORZ control, SB_CTL): ret=1 err=-
   nMin=0 nMax=0 nPage=0 nPos=0 nTrackPos=0
 GetScrollInfo(the SBS_VERT control, SB_VERT): ret=0 err=1447
   nMin=untouched nMax=untouched nPage=untouched nPos=untouched nTrackPos=untouched
-SetScrollInfo(the SBS_VERT control, 0-99, page 10, pos 95, SB_CTL): ret=90 err=5
+SetScrollInfo(the SBS_VERT control, 0-99, page 10, pos 95, SB_CTL): ret=90 err=-
 GetScrollInfo(the SBS_VERT control, SB_CTL): ret=1 err=-
   nMin=0 nMax=99 nPage=10 nPos=90 nTrackPos=90
 SetScrollInfo(the SBS_VERT control, SIF_POS -1, SB_CTL): ret=0 err=5
@@ -152,13 +148,13 @@ SetScrollInfo(the SBS_VERT control, SIF_POS 5, SB_VERT): ret=0 err=1447
   style WS_VSCROLL no WS_HSCROLL no; the client area narrower by nothing, shorter by nothing
 SendMessageW(the SBS_VERT control, SBM_GETSCROLLINFO, SIF_ALL): ret=1 err=-
   nMin=0 nMax=99 nPage=10 nPos=0 nTrackPos=0
-SendMessageW(the SBS_VERT control, SBM_SETSCROLLINFO, SIF_POS 42): ret=42 err=5
+SendMessageW(the SBS_VERT control, SBM_SETSCROLLINFO, SIF_POS 42): ret=42 err=-
 GetScrollPos(the SBS_VERT control, SB_CTL): ret=42 err=-
 SendMessageW(the SBS_HORZ control, SBM_SETRANGE 5, 25): ret=0 err=-
 SendMessageW(the SBS_HORZ control, SBM_GETRANGE): ret=1638405 err=- min=5 max=25
-SendMessageW(the SBS_HORZ control, SBM_SETPOS 30): ret=5 err=5
+SendMessageW(the SBS_HORZ control, SBM_SETPOS 30): ret=5 err=-
 SendMessageW(the SBS_HORZ control, SBM_GETPOS): ret=25 err=-
-SendMessageW(the SBS_HORZ control, SBM_SETPOS 10): ret=25 err=5
+SendMessageW(the SBS_HORZ control, SBM_SETPOS 10): ret=25 err=-
 SendMessageW(the SBS_HORZ control, SBM_GETPOS): ret=10 err=-
 GetScrollInfo(the SBS_HORZ control, SB_CTL): ret=1 err=-
   nMin=5 nMax=25 nPage=0 nPos=10 nTrackPos=10
@@ -166,7 +162,7 @@ scroll: done
 <<< exit code=0
 >>> scroll.exe posrange
 == posrange
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL): non-NULL yes err=-
 GetScrollRange(the window, SB_VERT): ret=1 err=- min=0 max=100
 GetScrollPos(the window, SB_VERT): ret=0 err=-
@@ -215,7 +211,7 @@ SetScrollPos(NULL, SB_VERT, 5): ret=0 err=1400
 GetScrollPos(NULL, SB_VERT): ret=0 err=1400
 a second window, hidden, without bars: non-NULL yes
 GetScrollPos(the second window, SB_VERT): ret=0 err=1447
-GetScrollRange(the second window, SB_VERT): ret=1 err=1447 min=0 max=0
+GetScrollRange(the second window, SB_VERT): ret=1 err=- min=0 max=0
 SetScrollPos(the second window, SB_VERT, 5): ret=0 err=1447
   style WS_VSCROLL no WS_HSCROLL no; the client area narrower by nothing, shorter by nothing
 SetScrollRange(the second window, SB_HORZ, 0, 10): ret=1 err=-
@@ -223,16 +219,16 @@ SetScrollRange(the second window, SB_HORZ, 0, 10): ret=1 err=-
 GetScrollPos(the second window, SB_HORZ): ret=0 err=-
 CreateWindowExW("ScrollBar", SBS_VERT, id 101): non-NULL yes err=-
 GetScrollRange(the control, SB_CTL): ret=1 err=- min=0 max=0
-SetScrollRange(the control, SB_CTL, 0, 10): ret=1 err=5
+SetScrollRange(the control, SB_CTL, 0, 10): ret=1 err=-
 SetScrollPos(the control, SB_CTL, 7): ret=0 err=5
-SetScrollPos(the control, SB_CTL, 70): ret=7 err=5
+SetScrollPos(the control, SB_CTL, 70): ret=7 err=-
 GetScrollPos(the control, SB_CTL): ret=10 err=-
 GetScrollRange(the control, SB_CTL): ret=1 err=- min=0 max=10
 scroll: done
 <<< exit code=0
 >>> scroll.exe show
 == show
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL): non-NULL yes err=-
   style WS_VSCROLL yes WS_HSCROLL yes; the client area narrower by a bar, shorter by a bar
 SetScrollInfo(the window, 0-99, page 10, pos 30, SB_VERT): ret=30 err=-
@@ -274,7 +270,7 @@ scroll: done
 <<< exit code=0
 >>> scroll.exe enable
 == enable
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL): non-NULL yes err=-
 SetScrollInfo(the window, 0-99, page 10, pos 30, SB_VERT): ret=30 err=-
 SetScrollInfo(the window, 0-99, page 10, pos 30, SB_HORZ): ret=30 err=-
@@ -335,7 +331,7 @@ scroll: done
 <<< exit code=0
 >>> scroll.exe scrollex
 == scrollex
-RegisterClassW(F2KScrollWin): atom nonzero yes err=2
+RegisterClassW(F2KScrollWin): atom nonzero yes err=-
 CreateWindowExW(F2KScrollWin, WS_EX_TOPMOST, WS_POPUP | WS_VISIBLE, 200x100): non-NULL yes err=-
   the client area 200x100: yes
 ScrollWindowEx(0, -10, NULL, NULL, 0): ret=SIMPLEREGION err=-

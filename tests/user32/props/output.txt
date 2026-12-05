@@ -1,9 +1,5 @@
-# F2K capture of props (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.24
-props F2KT-SOURCE-CRC=0xD61500CD
+props F2KT-SOURCE-CRC=0xB49BA78E
 >>> props.exe string
 == string
 setup: the window created: yes
@@ -157,13 +153,13 @@ EnumPropsExW(h), the callback answering FALSE at its second call:
   F2KPropsTwo = 0x2222
   the order: as set
 EnumPropsW(a window with no properties):
-  ret=4215804 err=-, 0 call(s), the window passed is h: -
+  ret=4215812 err=-, 0 call(s), the window passed is h: -
 EnumPropsExW(a window with no properties):
   ret=0 err=-, 0 call(s), the window passed is h: -
 EnumPropsW(NULL):
-  ret=-1 err=1400, 0 call(s), the window passed is h: -
+  ret=-1 err=-, 0 call(s), the window passed is h: -
 EnumPropsW(a destroyed window):
-  ret=-1 err=1400, 0 call(s), the window passed is h: -
+  ret=-1 err=-, 0 call(s), the window passed is h: -
 EnumPropsExW(h), the callback removing each property it is given:
   ret=1 err=-, 4 call(s), the window passed is h: yes
   F2KPropsOne = 0x1111
@@ -173,6 +169,6 @@ EnumPropsExW(h), the callback removing each property it is given:
   the order: as set
   each RemovePropW answered the value given: yes
 EnumPropsW(h) after:
-  ret=4215804 err=-, 0 call(s), the window passed is h: -
+  ret=4215812 err=-, 0 call(s), the window passed is h: -
 props: done
 <<< exit code=0

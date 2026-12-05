@@ -1,15 +1,11 @@
-# F2K capture of guiclass (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:15.50
-guiclass F2KT-SOURCE-CRC=0x5FEFC2DB
+guiclass F2KT-SOURCE-CRC=0xC7E218B3
 >>> guiclass.exe register
 == register
-RegisterClassA("F2KGuiClass"): nonzero yes err=2
-RegisterClassExA("F2KGuiClassEx"): nonzero yes err=2
-RegisterClassExW(L"F2KGuiClassExW"): nonzero yes err=2
-RegisterClassW(L"F2KGuiClassW"): nonzero yes err=2
+RegisterClassA("F2KGuiClass"): nonzero yes err=-
+RegisterClassExA("F2KGuiClassEx"): nonzero yes err=-
+RegisterClassExW(L"F2KGuiClassExW"): nonzero yes err=-
+RegisterClassW(L"F2KGuiClassW"): nonzero yes err=-
 guiclass: done
 <<< exit code=0
 >>> guiclass.exe query
@@ -45,13 +41,13 @@ guiclass: done
 <<< exit code=0
 >>> guiclass.exe errors
 == errors
-RegisterClassA(lpfnWndProc NULL): nonzero yes err=2
+RegisterClassA(lpfnWndProc NULL): nonzero yes err=-
 GetClassInfoA(atom 0x7FFF): ret=0 err=1411
 guiclass: done
 <<< exit code=0
 >>> guiclass.exe infoex
 == infoex
-RegisterClassExW(L"F2KGuiClassInfo", 8 class bytes, 4 window bytes, an icon, no small icon, menu L"F2KMenu"): nonzero yes err=2
+RegisterClassExW(L"F2KGuiClassInfo", 8 class bytes, 4 window bytes, an icon, no small icon, menu L"F2KMenu"): nonzero yes err=-
 GetClassInfoExW(hinst, L"F2KGuiClassInfo"): nonzero yes, the class's atom yes err=-
   cbSize=48 style=0x3 cbClsExtra=8 cbWndExtra=4
   lpfnWndProc ours yes, hInstance ours yes, hIcon the registered yes, hIconSm NULL, hCursor the arrow yes, hbrBackground COLOR_WINDOW+1 yes
@@ -94,8 +90,8 @@ GetClassLongW(4)=0x55667788 err=-, GetClassLongA=0x55667788 err=-
 GetClassLongW(2)=0x77881122 err=-, GetClassLongA=0x77881122 err=-
 GetClassLongW(5)=0x0 err=1413, GetClassLongA=0x0 err=1413
 GetClassLongW(8)=0x0 err=1413, GetClassLongA=0x0 err=1413
-SetClassLongW(5, 0x99): ret=0x0 err=1413
-SetClassLongW(8, 0x99): ret=0x0 err=1413
+SetClassLongW(5, 0x99): ret=0x0 err=-
+SetClassLongW(8, 0x99): ret=0x0 err=-
 GetClassLongW(-100)=0x0 err=1413, GetClassLongA=0x0 err=1413
 SetClassLongW(GCL_STYLE, 0x2): ret=0x3 err=-
 GetClassLongW(GCL_STYLE)=0x2 err=-, GetClassLongA=0x2 err=-

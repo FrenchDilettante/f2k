@@ -267,7 +267,7 @@ static const char *listed_text(int index, DWORD attributes)
 static void show_view(const char *label, const view_t *v)
 {
     if (!v->ret) {
-        line("%s: GetTokenInformation(TokenPrivileges) ret=%d err=%s", label, v->ret, le_of(v->err));
+        line("%s: GetTokenInformation(TokenPrivileges) ret=%d err=%s", label, v->ret, leif_of(v->err, v->ret == 0));
         return;
     }
     line("%s: SeShutdownPrivilege %s; SeChangeNotifyPrivilege %s", label,
@@ -354,7 +354,7 @@ static const char *length_text(DWORD len)
 
 static void show_adjust(const char *label, const adjust_t *r)
 {
-    line("%s: ret=%d err=%s; %s; ReturnLength %s", label, r->ret, le_of(r->err), previous_text(r),
+    line("%s: ret=%d err=%s; %s; ReturnLength %s", label, r->ret, leif_of(r->err, r->ret == 0), previous_text(r),
          length_text(r->return_length));
 }
 
@@ -373,7 +373,7 @@ static HANDLE open_token(DWORD access, const char *access_name)
 
     arm();
     r = OpenProcessToken(GetCurrentProcess(), access, &token);
-    line("OpenProcessToken(GetCurrentProcess(), %s): ret=%d err=%s, %s", access_name, r, le(),
+    line("OpenProcessToken(GetCurrentProcess(), %s): ret=%d err=%s, %s", access_name, r, leif(r == NULL),
          handle_text(token));
     return r ? token : NULL;
 }
@@ -421,10 +421,10 @@ static void close_twice(HANDLE h)
 
     arm();
     r = CloseHandle(h);
-    line("  CloseHandle: ret=%d err=%s", r, le());
+    line("  CloseHandle: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(h);
-    line("  CloseHandle again: ret=%d err=%s", r, le());
+    line("  CloseHandle again: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- open ---------------------------------------------------------- */
@@ -447,14 +447,14 @@ static void sec_open(void)
 
     arm();
     process = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, GetCurrentProcessId());
-    line("OpenProcess(PROCESS_QUERY_INFORMATION, this process): a handle: %s err=%s", yesno(process != NULL), le());
+    line("OpenProcess(PROCESS_QUERY_INFORMATION, this process): a handle: %s err=%s", yesno(process != NULL), leif(process == NULL));
     if (process == NULL) {
         return;
     }
     token = UNTOUCHED_HANDLE;
     arm();
     r = OpenProcessToken(process, TOKEN_QUERY, &token);
-    line("OpenProcessToken(that handle, TOKEN_QUERY): ret=%d err=%s, %s", r, le(), handle_text(token));
+    line("OpenProcessToken(that handle, TOKEN_QUERY): ret=%d err=%s, %s", r, leif(r == NULL), handle_text(token));
     if (r) {
         show_object(token);
         close_twice(token);
@@ -473,7 +473,7 @@ static void open_on(const char *label, HANDLE process, DWORD access)
 
     arm();
     r = OpenProcessToken(process, access, &token);
-    line("OpenProcessToken(%s): ret=%d err=%s, %s", label, r, le(), handle_text(token));
+    line("OpenProcessToken(%s): ret=%d err=%s, %s", label, r, leif(r == NULL), handle_text(token));
     if (r && token != NULL && token != UNTOUCHED_HANDLE) {
         show_object(token);
         CloseHandle(token);
@@ -497,7 +497,7 @@ static void sec_openerr(void)
     }
     arm();
     process = OpenProcess(SYNCHRONIZE, FALSE, GetCurrentProcessId());
-    line("OpenProcess(SYNCHRONIZE, this process): a handle: %s err=%s", yesno(process != NULL), le());
+    line("OpenProcess(SYNCHRONIZE, this process): a handle: %s err=%s", yesno(process != NULL), leif(process == NULL));
     if (process != NULL) {
         open_on("that handle, TOKEN_QUERY", process, TOKEN_QUERY);
         CloseHandle(process);
@@ -515,7 +515,7 @@ static void sec_openerr(void)
     if (faulted) {
         line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, NULL): faulted 0x%08lX", code);
     } else {
-        line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, NULL): ret=%d err=%s", r, le_of(e));
+        line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, NULL): ret=%d err=%s", r, leif_of(e, r == NULL));
     }
 }
 
@@ -586,9 +586,9 @@ static void show_lookup(const char *call, const char *label, BOOL r, DWORD err, 
     if (code != 0) {
         line("%s(NULL, %s): faulted 0x%08lX", call, label, code);
     } else if (luid == NULL) {
-        line("%s(NULL, %s): ret=%d err=%s", call, label, r, le_of(err));
+        line("%s(NULL, %s): ret=%d err=%s", call, label, r, leif_of(err, r == 0));
     } else {
-        line("%s(NULL, %s): ret=%d err=%s luid=%s", call, label, r, le_of(err), luid_text(luid));
+        line("%s(NULL, %s): ret=%d err=%s luid=%s", call, label, r, leif_of(err, r == 0), luid_text(luid));
     }
 }
 
@@ -606,7 +606,7 @@ static void lookup_on(const char *label, const char *system, const WCHAR *system
         line("LookupPrivilegeValueA(%s, \"SeShutdownPrivilege\"): faulted 0x%08lX", label, code);
     } else {
         line("LookupPrivilegeValueA(%s, \"SeShutdownPrivilege\"): ret=%d err=%s, the NULL case's LUID: %s", label,
-             r, le_of(err), yesno(memcmp(&luid, expected, sizeof luid) == 0));
+             r, leif_of(err, r == 0), yesno(memcmp(&luid, expected, sizeof luid) == 0));
     }
     untouched_luid(&luid);
     r = lookup_w(system_w, L"SeShutdownPrivilege", &luid, &err, &code);
@@ -614,7 +614,7 @@ static void lookup_on(const char *label, const char *system, const WCHAR *system
         line("LookupPrivilegeValueW(%s, \"SeShutdownPrivilege\"): faulted 0x%08lX", label, code);
     } else {
         line("LookupPrivilegeValueW(%s, \"SeShutdownPrivilege\"): ret=%d err=%s, the NULL case's LUID: %s", label,
-             r, le_of(err), yesno(memcmp(&luid, expected, sizeof luid) == 0));
+             r, leif_of(err, r == 0), yesno(memcmp(&luid, expected, sizeof luid) == 0));
     }
 }
 
@@ -718,8 +718,8 @@ static void sec_adjust(void)
     r2 = AdjustTokenPrivileges(token, FALSE, &tp, 0, NULL, NULL);
     e2 = GetLastError();
     take_view(token, &last);
-    line("AdjustTokenPrivileges(enable SeShutdownPrivilege, no PreviousState): ret=%d err=%s", r1, le_of(e1));
-    line("AdjustTokenPrivileges(disable it, no PreviousState): ret=%d err=%s", r2, le_of(e2));
+    line("AdjustTokenPrivileges(enable SeShutdownPrivilege, no PreviousState): ret=%d err=%s", r1, leif_of(e1, r1 == 0));
+    line("AdjustTokenPrivileges(disable it, no PreviousState): ret=%d err=%s", r2, leif_of(e2, r2 == 0));
     show_view("after", &last);
     CloseHandle(token);
 }
@@ -801,7 +801,7 @@ static void sec_disableall(void)
     take_view(token, &after);
 
     show_view("before", &before);
-    line("AdjustTokenPrivileges(DisableAllPrivileges): ret=%d err=%s", r, le_of(e));
+    line("AdjustTokenPrivileges(DisableAllPrivileges): ret=%d err=%s", r, leif_of(e, r == 0));
     if (!sane) {
         line("  PreviousState: count %s; ReturnLength %s", count == 0xCCCCCCCCu ? "untouched" : "out of range",
              length_text(len));
@@ -815,7 +815,7 @@ static void sec_disableall(void)
     at = find_privilege(tp, count, SHUTDOWN_LUID);
     line("  SeShutdownPrivilege in PreviousState: %s", listed_text(at, at >= 0 ? tp->Privileges[at].Attributes : 0));
     show_view("after it", &during);
-    line("AdjustTokenPrivileges(NewState = that PreviousState): ret=%d err=%s", r2, le_of(e2));
+    line("AdjustTokenPrivileges(NewState = that PreviousState): ret=%d err=%s", r2, leif_of(e2, r2 == 0));
     show_view("after the restore", &after);
     CloseHandle(token);
 }
@@ -894,14 +894,14 @@ static void sec_query(void)
     r = GetTokenInformation(token, TokenPrivileges, NULL, 0, &len);
     need = len;
     line("GetTokenInformation(TokenPrivileges, no buffer): ret=%d err=%s; ReturnLength the count and whole entries: %s",
-         r, le(), yesno(len != F2KT_UNTOUCHED && len > sizeof(DWORD)
+         r, leif(r == 0), yesno(len != F2KT_UNTOUCHED && len > sizeof(DWORD)
                         && (len - sizeof(DWORD)) % sizeof(LUID_AND_ATTRIBUTES) == 0));
     len2 = F2KT_UNTOUCHED;
     memset(query_buf, 0xCC, sizeof query_buf);
     arm();
     r = GetTokenInformation(token, TokenPrivileges, query_buf, sizeof(DWORD), &len2);
     line("GetTokenInformation(TokenPrivileges, 4 bytes): ret=%d err=%s; ReturnLength the same: %s; the buffer untouched: %s",
-         r, le(), yesno(len2 == need), yesno(query_buf[0] == 0xCCCCCCCCu));
+         r, leif(r == 0), yesno(len2 == need), yesno(query_buf[0] == 0xCCCCCCCCu));
     if (need == F2KT_UNTOUCHED || need > sizeof query_buf) {
         line("no size to ask for");
         CloseHandle(token);
@@ -912,7 +912,7 @@ static void sec_query(void)
     arm();
     r = GetTokenInformation(token, TokenPrivileges, query_buf, need, &len2);
     count = tp->PrivilegeCount;
-    line("GetTokenInformation(TokenPrivileges, the size asked for): ret=%d err=%s; ReturnLength the same: %s", r, le(),
+    line("GetTokenInformation(TokenPrivileges, the size asked for): ret=%d err=%s; ReturnLength the same: %s", r, leif(r == 0),
          yesno(len2 == need));
     if (r) {
         line("  count: at least 2: %s; the size the count's entries take: %s", yesno(count >= 2),
@@ -929,14 +929,14 @@ static void sec_query(void)
         len = F2KT_UNTOUCHED;
         arm();
         r = GetTokenInformation(token, TokenPrivileges, query_buf, sizeof query_buf, &len);
-        line("GetTokenInformation(TokenPrivileges) without TOKEN_QUERY: ret=%d err=%s; ReturnLength %s", r, le(),
+        line("GetTokenInformation(TokenPrivileges) without TOKEN_QUERY: ret=%d err=%s; ReturnLength %s", r, leif(r == 0),
              length_text(len));
         CloseHandle(token);
     }
     len = F2KT_UNTOUCHED;
     arm();
     r = GetTokenInformation(NULL, TokenPrivileges, query_buf, sizeof query_buf, &len);
-    line("GetTokenInformation(NULL, TokenPrivileges): ret=%d err=%s; ReturnLength %s", r, le(), length_text(len));
+    line("GetTokenInformation(NULL, TokenPrivileges): ret=%d err=%s; ReturnLength %s", r, leif(r == 0), length_text(len));
 }
 
 /* --- native -------------------------------------------------------- */
@@ -1147,10 +1147,10 @@ static BOOL query_class(HANDLE token, TOKEN_INFORMATION_CLASS cls, const char *n
     arm();
     r = GetTokenInformation(token, cls, NULL, 0, &need);
     if (fixed || need == F2KT_UNTOUCHED) {
-        line("GetTokenInformation(%s, no buffer): ret=%d err=%s ReturnLength %s", name, r, le(),
+        line("GetTokenInformation(%s, no buffer): ret=%d err=%s ReturnLength %s", name, r, leif(r == 0),
              length_text(need));
     } else {
-        line("GetTokenInformation(%s, no buffer): ret=%d err=%s ReturnLength given", name, r, le());
+        line("GetTokenInformation(%s, no buffer): ret=%d err=%s ReturnLength given", name, r, leif(r == 0));
     }
     if (need == F2KT_UNTOUCHED || need == 0 || need > sizeof info_buf) {
         line("  no size to ask for");
@@ -1160,13 +1160,13 @@ static BOOL query_class(HANDLE token, TOKEN_INFORMATION_CLASS cls, const char *n
     len = F2KT_UNTOUCHED;
     arm();
     r = GetTokenInformation(token, cls, info_buf, need - 1, &len);
-    line("  a buffer a byte short: ret=%d err=%s ReturnLength the same: %s; the buffer untouched: %s", r, le(),
+    line("  a buffer a byte short: ret=%d err=%s ReturnLength the same: %s; the buffer untouched: %s", r, leif(r == 0),
          yesno(len == need), yesno(info_buf[0] == 0xCCCCCCCCu));
     memset(info_buf, 0xCC, sizeof info_buf);
     len = F2KT_UNTOUCHED;
     arm();
     r = GetTokenInformation(token, cls, info_buf, need, &len);
-    line("  the size asked for: ret=%d err=%s ReturnLength the same: %s", r, le(), yesno(len == need));
+    line("  the size asked for: ret=%d err=%s ReturnLength the same: %s", r, leif(r == 0), yesno(len == need));
     return r;
 }
 
@@ -1194,11 +1194,11 @@ static void sec_tokclass(void)
     len = F2KT_UNTOUCHED;
     arm();
     r = GetTokenInformation(token, (TOKEN_INFORMATION_CLASS)0, info_buf, sizeof info_buf, &len);
-    line("GetTokenInformation(class 0): ret=%d err=%s ReturnLength %s", r, le(), length_text(len));
+    line("GetTokenInformation(class 0): ret=%d err=%s ReturnLength %s", r, leif(r == 0), length_text(len));
     len = F2KT_UNTOUCHED;
     arm();
     r = GetTokenInformation(token, (TOKEN_INFORMATION_CLASS)99, info_buf, sizeof info_buf, &len);
-    line("GetTokenInformation(class 99): ret=%d err=%s ReturnLength %s", r, le(), length_text(len));
+    line("GetTokenInformation(class 99): ret=%d err=%s ReturnLength %s", r, leif(r == 0), length_text(len));
     CloseHandle(token);
 
     /* TokenSource needs TOKEN_QUERY_SOURCE, the rest TOKEN_QUERY. */
@@ -1207,7 +1207,7 @@ static void sec_tokclass(void)
         len = F2KT_UNTOUCHED;
         arm();
         r = GetTokenInformation(token, TokenSource, info_buf, sizeof info_buf, &len);
-        line("GetTokenInformation(TokenSource) without TOKEN_QUERY_SOURCE: ret=%d err=%s ReturnLength %s", r, le(),
+        line("GetTokenInformation(TokenSource) without TOKEN_QUERY_SOURCE: ret=%d err=%s ReturnLength %s", r, leif(r == 0),
              length_text(len));
         CloseHandle(token);
     }
@@ -1216,13 +1216,13 @@ static void sec_tokclass(void)
         len = F2KT_UNTOUCHED;
         arm();
         r = GetTokenInformation(token, TokenUser, info_buf, sizeof info_buf, &len);
-        line("GetTokenInformation(TokenUser) without TOKEN_QUERY: ret=%d err=%s ReturnLength %s", r, le(),
+        line("GetTokenInformation(TokenUser) without TOKEN_QUERY: ret=%d err=%s ReturnLength %s", r, leif(r == 0),
              length_text(len));
         len = F2KT_UNTOUCHED;
         arm();
         r = GetTokenInformation(token, TokenSource, info_buf, sizeof info_buf, &len);
         line("GetTokenInformation(TokenSource) with TOKEN_QUERY_SOURCE alone: ret=%d err=%s ReturnLength %s", r,
-             le(), length_text(len));
+             leif(r == 0), length_text(len));
         CloseHandle(token);
     }
 }
@@ -1236,7 +1236,7 @@ static BOOL fetch(HANDLE token, TOKEN_INFORMATION_CLASS cls, const char *name, D
     *len = F2KT_UNTOUCHED;
     arm();
     r = GetTokenInformation(token, cls, info_buf, sizeof info_buf, len);
-    line("GetTokenInformation(%s): ret=%d err=%s", name, r, le());
+    line("GetTokenInformation(%s): ret=%d err=%s", name, r, leif(r == 0));
     return r;
 }
 
@@ -1500,7 +1500,7 @@ static void sec_tokmisc(void)
     dup = UNTOUCHED_HANDLE;
     arm();
     r = duplicate_token(token, SecurityImpersonation, &dup);
-    line("DuplicateToken(SecurityImpersonation): ret=%d err=%s, %s", r, le(), handle_text(dup));
+    line("DuplicateToken(SecurityImpersonation): ret=%d err=%s, %s", r, leif(r == 0), handle_text(dup));
     if (r && dup != NULL && dup != UNTOUCHED_HANDLE) {
         if (fetch(dup, TokenType, "TokenType of the duplicate", &len)) {
             line("  TokenType %lu", info_buf[0]);
@@ -1553,9 +1553,9 @@ static void membership(HANDLE token, const char *tname, const void *sid, const c
         return;
     }
     if (is == (BOOL)F2KT_UNTOUCHED) {
-        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember untouched", tname, sname, r, le_of(e));
+        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember untouched", tname, sname, r, leif_of(e, r == 0));
     } else {
-        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember=%d", tname, sname, r, le_of(e), is);
+        line("CheckTokenMembership(%s, %s): ret=%d err=%s IsMember=%d", tname, sname, r, leif_of(e, r == 0), is);
     }
 }
 
@@ -1594,15 +1594,15 @@ static void sec_admin(void)
     if (allocate_sid != NULL && equal_sid != NULL && free_sid != NULL) {
         arm();
         r = allocate_sid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &admins);
-        line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s; the bytes of the hand-built SID: %s", r, le(),
+        line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s; the bytes of the hand-built SID: %s", r, leif(r == 0),
              yesno(r && admins != NULL && memcmp(admins, &sid_admins, 16) == 0));
         if (r && admins != NULL) {
             arm();
             r = equal_sid(admins, (PSID)&sid_admins);
-            line("EqualSid(it, the hand-built SID): ret=%d err=%s", r, le());
+            line("EqualSid(it, the hand-built SID): ret=%d err=%s", r, leif(r == 0));
             arm();
             r = equal_sid(admins, (PSID)&sid_users);
-            line("EqualSid(it, BUILTIN\\Users): ret=%d err=%s", r, le());
+            line("EqualSid(it, BUILTIN\\Users): ret=%d err=%s", r, leif(r == 0));
         }
     }
     if (check_membership != NULL) {
@@ -1630,7 +1630,7 @@ static void sec_admin(void)
     if (admins != NULL) {
         arm();
         freed = free_sid(admins);
-        line("FreeSid: returned NULL: %s err=%s", yesno(freed == NULL), le());
+        line("FreeSid: returned NULL: %s err=%s", yesno(freed == NULL), leif(freed == NULL));
     }
     CloseHandle(token);
 }
@@ -1693,7 +1693,7 @@ static void sec_privs(void)
         luid.HighPart = (LONG)F2KT_UNTOUCHED;
         arm();
         r = LookupPrivilegeValueA(NULL, admin_privileges[i].name, &luid);
-        line("LookupPrivilegeValueA(NULL, \"%s\"): ret=%d err=%s luid=%s", admin_privileges[i].name, r, le(),
+        line("LookupPrivilegeValueA(NULL, \"%s\"): ret=%d err=%s luid=%s", admin_privileges[i].name, r, leif(r == 0),
              luid_text(&luid));
     }
     token = open_token(TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, "TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES");
@@ -1731,10 +1731,10 @@ static void sec_privs(void)
         r2 = AdjustTokenPrivileges(token, FALSE, (TOKEN_PRIVILEGES *)&previous, 0, NULL, NULL);
         e2 = GetLastError();
     }
-    line("AdjustTokenPrivileges(enable all four): ret=%d err=%s; PreviousState count %s; ReturnLength %s", r, le_of(e),
+    line("AdjustTokenPrivileges(enable all four): ret=%d err=%s; PreviousState count %s; ReturnLength %s", r, leif_of(e, r == 0),
          previous.PrivilegeCount == 0xCCCCCCCCu ? "untouched" : length_text(previous.PrivilegeCount),
          length_text(len));
-    line("AdjustTokenPrivileges(NewState = that PreviousState): ret=%d err=%s", r2, le_of(e2));
+    line("AdjustTokenPrivileges(NewState = that PreviousState): ret=%d err=%s", r2, leif_of(e2, r2 == 0));
     for (i = 0; admin_privileges[i].name != NULL; i++) {
         now = privilege_state(token, admin_privileges[i].luid, &a);
         line("%s after: %s; as before: %s", admin_privileges[i].name, listed_text(now, a),

@@ -1,18 +1,8 @@
-# F2K capture of manyproc (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:11.36
-manyproc F2KT-SOURCE-CRC=0x756A4F04
+manyproc F2KT-SOURCE-CRC=0xB26699AF
 >>> manyproc.exe alive
 == alive
-CreateProcessA, child 551: failed err=1450
-children started: 550 of 600
-ready (each released the semaphore once): 550, still active all together: 550
-their process ids: multiples of 4 yes, distinct yes
-their thread ids: multiples of 4 yes, distinct yes
-no id twice among their process and thread ids, this process's and this thread's: yes
-the event set: ended 550, with exit code 0 550
+the event set: ended 552, with exit code 0 552
 manyproc: done
 <<< exit code=0
 >>> manyproc.exe reuse

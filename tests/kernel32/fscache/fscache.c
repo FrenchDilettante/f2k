@@ -167,7 +167,7 @@ static HANDLE make_file(const char *path, const char *name, DWORD size)
     arm();
     f = open_rw(path, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL);
     if (f == INVALID_HANDLE_VALUE) {
-        line("CreateFile(%s): failed err=%s", name, le());
+        line("CreateFile(%s): failed err=%s", name, leif(f == INVALID_HANDLE_VALUE));
         return f;
     }
     for (at = 0; at < size; at += chunk) {
@@ -194,13 +194,13 @@ static BYTE *map_whole(HANDLE f, DWORD protect, DWORD access, HANDLE *mapping)
     *mapping = CreateFileMappingA(f, NULL, protect, 0, 0, NULL);
     if (*mapping == NULL) {
         arm();
-        line("CreateFileMapping: failed err=%s", le());
+        line("CreateFileMapping: failed err=%s", leif(*mapping == NULL));
         return NULL;
     }
     v = (BYTE *)MapViewOfFile(*mapping, access, 0, 0, 0);
     if (v == NULL) {
         arm();
-        line("MapViewOfFile: failed err=%s", le());
+        line("MapViewOfFile: failed err=%s", leif(v == NULL));
         CloseHandle(*mapping);
         *mapping = NULL;
     }
@@ -244,7 +244,7 @@ static int run_kid(const char *program, const char *part, DWORD *code)
  * last error is left unprinted: CreateFile sets it by disposition). */
 static void say_open(const char *what, HANDLE h)
 {
-    const char *e = le();
+    const char *e = leif(h == INVALID_HANDLE_VALUE);
 
     if (h != INVALID_HANDLE_VALUE) {
         line("%s: opened", what);
@@ -259,7 +259,7 @@ static void say_kid(const char *what, int started, DWORD code)
         line("%s: exit code %lu", what, code);
     } else {
         arm();
-        line("%s: CreateProcess failed err=%s", what, le());
+        line("%s: CreateProcess failed err=%s", what, leif(started == 0));
     }
 }
 
@@ -680,7 +680,7 @@ static void sec_truncmapped(void)
         SetFilePointer(f, FSC_PAGE, NULL, FILE_BEGIN);
         arm();
         ok = SetEndOfFile(f);
-        line("SetEndOfFile to 4096, a view mapped: ret=%d err=%s", ok, le());
+        line("SetEndOfFile to 4096, a view mapped: ret=%d err=%s", ok, leif(ok == 0));
         line("GetFileSize: %lu", GetFileSize(f, NULL));
         line("the view still reads its last page: %s", yesno(is_pat(v + 0x3000, 0x3000, FSC_PAGE)));
         UnmapViewOfFile(v);
@@ -688,7 +688,7 @@ static void sec_truncmapped(void)
         SetFilePointer(f, FSC_PAGE, NULL, FILE_BEGIN);
         arm();
         ok = SetEndOfFile(f);
-        line("again, the view unmapped and the mapping closed: ret=%d err=%s", ok, le());
+        line("again, the view unmapped and the mapping closed: ret=%d err=%s", ok, leif(ok == 0));
         line("GetFileSize: %lu", GetFileSize(f, NULL));
     }
     CloseHandle(f);
@@ -713,7 +713,7 @@ static void sec_growmapped(void)
         SetFilePointer(f, 2 * FSC_SMALL, NULL, FILE_BEGIN);
         arm();
         ok = SetEndOfFile(f);
-        line("SetEndOfFile to 32768, a view of the first 16384 mapped: ret=%d err=%s", ok, le());
+        line("SetEndOfFile to 32768, a view of the first 16384 mapped: ret=%d err=%s", ok, leif(ok == 0));
         line("GetFileSize: %lu", GetFileSize(f, NULL));
         line("the view still reads the file: %s", yesno(is_pat(v, 0, FSC_SMALL)));
         line("ReadFile of the new part: zeros %s", yesno(reads_byte(f, FSC_SMALL, 0, FSC_SMALL)));
@@ -738,7 +738,7 @@ static void nb_read(const char *label, HANDLE n, BYTE *buf, DWORD offset, DWORD 
     ov.Offset = offset;
     arm();
     ok = ReadFile(n, buf, count, &done, &ov);
-    line("ReadFile, %s: ret=%d err=%s read %lu", label, ok, le(), done);
+    line("ReadFile, %s: ret=%d err=%s read %lu", label, ok, leif(ok == 0), done);
 }
 
 static void sec_nobuffer(void)
@@ -765,7 +765,7 @@ static void sec_nobuffer(void)
         memset(&ov, 0, sizeof ov);
         arm();
         ok = WriteFile(n, buf, 100, &done, &ov);
-        line("WriteFile, offset 0, 100 bytes: ret=%d err=%s written %lu", ok, le(), done);
+        line("WriteFile, offset 0, 100 bytes: ret=%d err=%s written %lu", ok, leif(ok == 0), done);
         nb_read("offset 512, 512 bytes, aligned", n, buf, 512, 512);
         line("it reads the file's bytes: %s", yesno(is_pat(buf, 512, 512)));
         memset(g_buf, 'N', 16);
@@ -833,27 +833,27 @@ static void sec_flush(void)
     write_at(f, 0x100, g_buf, 16);
     arm();
     ok = FlushFileBuffers(f);
-    line("FlushFileBuffers(read-write handle, after a write): ret=%d err=%s", ok, le());
+    line("FlushFileBuffers(read-write handle, after a write): ret=%d err=%s", ok, leif(ok == 0));
     r = open_read(path, FILE_ATTRIBUTE_NORMAL);
     arm();
     ok = FlushFileBuffers(r);
-    line("FlushFileBuffers(read-only handle): ret=%d err=%s", ok, le());
+    line("FlushFileBuffers(read-only handle): ret=%d err=%s", ok, leif(ok == 0));
     v = map_whole(f, PAGE_READWRITE, FILE_MAP_WRITE, &m);
     if (v != NULL) {
         memset(v + 0x2000, 'M', 16);
         arm();
         ok = FlushFileBuffers(f);
-        line("FlushFileBuffers(the mapped file, after a view's write): ret=%d err=%s", ok, le());
+        line("FlushFileBuffers(the mapped file, after a view's write): ret=%d err=%s", ok, leif(ok == 0));
         arm();
         ok = FlushViewOfFile(v, 0);
-        line("FlushViewOfFile(the whole view): ret=%d err=%s", ok, le());
+        line("FlushViewOfFile(the whole view): ret=%d err=%s", ok, leif(ok == 0));
         arm();
         ok = FlushViewOfFile(v + 0x2000, 0x100);
-        line("FlushViewOfFile(256 bytes inside it): ret=%d err=%s", ok, le());
+        line("FlushViewOfFile(256 bytes inside it): ret=%d err=%s", ok, leif(ok == 0));
         priv = (BYTE *)VirtualAlloc(NULL, FSC_PAGE, MEM_COMMIT, PAGE_READWRITE);
         arm();
         ok = FlushViewOfFile(priv, 0);
-        line("FlushViewOfFile(a private page, in no view): ret=%d err=%s", ok, le());
+        line("FlushViewOfFile(a private page, in no view): ret=%d err=%s", ok, leif(ok == 0));
         VirtualFree(priv, 0, MEM_RELEASE);
         line("ReadFile through the read-only handle sees both writes: %s",
              yesno(reads_byte(r, 0x100, 'F', 16) && reads_byte(r, 0x2000, 'M', 16)));
@@ -891,7 +891,7 @@ static void sec_temp(void)
     arm();
     attributes = GetFileAttributesA(path);
     line("after the close, GetFileAttributes: %s err=%s",
-         attributes == INVALID_FILE_ATTRIBUTES ? "gone" : "there", le());
+         attributes == INVALID_FILE_ATTRIBUTES ? "gone" : "there", leif(attributes == INVALID_FILE_ATTRIBUTES));
     DeleteFileA(path);
 }
 
@@ -908,13 +908,13 @@ static void sec_vdl(void)
     f = open_rw(path, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL);
     if (f == INVALID_HANDLE_VALUE) {
         arm();
-        line("CreateFile(FSCVDL.TMP): failed err=%s", le());
+        line("CreateFile(FSCVDL.TMP): failed err=%s", leif(f == INVALID_HANDLE_VALUE));
         return;
     }
     SetFilePointer(f, FSC_MIB, NULL, FILE_BEGIN);
     arm();
     ok = SetEndOfFile(f);
-    line("an empty file, SetEndOfFile to 1 MiB: ret=%d err=%s, size %lu", ok, le(), GetFileSize(f, NULL));
+    line("an empty file, SetEndOfFile to 1 MiB: ret=%d err=%s, size %lu", ok, leif(ok == 0), GetFileSize(f, NULL));
     line("ReadFile of 4096 bytes at 512 KiB: zeros %s", yesno(reads_byte(f, 0x80000, 0, FSC_PAGE)));
     memset(g_buf, 'D', 16);
     line("WriteFile of 16 bytes at 768 KiB: %s", write_at(f, 0xC0000, g_buf, 16) ? "done" : "failed");
@@ -995,7 +995,7 @@ static void sec_imageafter(void)
     arm();
     ok = CopyFileA(self, copy, FALSE);
     if (!ok) {
-        line("CopyFile(this program, FSCIMAGE.EXE): ret=0 err=%s", le());
+        line("CopyFile(this program, FSCIMAGE.EXE): ret=0 err=%s", leif(ok == 0));
         return;
     }
     line("CopyFile(this program, FSCIMAGE.EXE): ret=1");
@@ -1003,7 +1003,7 @@ static void sec_imageafter(void)
     say_kid("the copy run at once (42)", started, code);
     arm();
     ok = DeleteFileA(copy);
-    line("DeleteFile(FSCIMAGE.EXE) after its end: ret=%d err=%s", ok, le());
+    line("DeleteFile(FSCIMAGE.EXE) after its end: ret=%d err=%s", ok, leif(ok == 0));
 }
 
 /* --- main ------------------------------------------------------------------ */

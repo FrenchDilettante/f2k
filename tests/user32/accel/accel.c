@@ -286,13 +286,13 @@ static void try_case(HWND h, HWND target, HACCEL table, int ansi, UINT msg, WPAR
     arm();
     if (ansi && alias_translate != NULL) {
         r = alias_translate(target, table, &m);
-        line("TranslateAccelerator(%s): ret=%d err=%s", what, r, le());
+        line("TranslateAccelerator(%s): ret=%d err=%s", what, r, leif(r == 0));
     } else if (ansi) {
         r = TranslateAcceleratorA(target, table, &m);
-        line("TranslateAcceleratorA(%s): ret=%d err=%s", what, r, le());
+        line("TranslateAcceleratorA(%s): ret=%d err=%s", what, r, leif(r == 0));
     } else {
         r = TranslateAcceleratorW(target, table, &m);
-        line("TranslateAcceleratorW(%s): ret=%d err=%s", what, r, le());
+        line("TranslateAcceleratorW(%s): ret=%d err=%s", what, r, leif(r == 0));
     }
     pump(h, ansi);
     print_received();
@@ -314,12 +314,12 @@ static HWND open_window(const char *class_name, int ansi)
         wca.lpszClassName = class_name;
         arm();
         a = RegisterClassA(&wca);
-        line("RegisterClassA(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le());
+        line("RegisterClassA(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif(a == 0));
         arm();
         h = CreateWindowExA(0, class_name, "accel", WS_OVERLAPPEDWINDOW, 0, 0, 320, 200, NULL, NULL,
                             GetModuleHandleA(NULL), NULL);
         line("CreateWindowExA(%s, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL %s err=%s", class_name,
-             yesno(h != NULL), le());
+             yesno(h != NULL), leif(h == NULL));
         return h;
     }
     MultiByteToWideChar(CP_ACP, 0, class_name, -1, wname, 64);
@@ -329,12 +329,12 @@ static HWND open_window(const char *class_name, int ansi)
     wcw.lpszClassName = wname;
     arm();
     a = RegisterClassW(&wcw);
-    line("RegisterClassW(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le());
+    line("RegisterClassW(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif(a == 0));
     arm();
     h = CreateWindowExW(0, wname, L"accel", WS_OVERLAPPEDWINDOW, 0, 0, 320, 200, NULL, NULL,
                         GetModuleHandleW(NULL), NULL);
     line("CreateWindowExW(%s, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL %s err=%s", class_name,
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -344,7 +344,7 @@ static HACCEL load_table(void)
 
     arm();
     t = LoadAcceleratorsW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(TABLE_ID));
-    line("LoadAcceleratorsW(300): non-NULL %s err=%s", yesno(t != NULL), le());
+    line("LoadAcceleratorsW(300): non-NULL %s err=%s", yesno(t != NULL), leif(t == NULL));
     return t;
 }
 
@@ -366,7 +366,7 @@ static void destroy_table(HACCEL t, const char *what)
 
     arm();
     r = DestroyAcceleratorTable(t);
-    line("DestroyAcceleratorTable(%s): ret=%d err=%s", what, r, le());
+    line("DestroyAcceleratorTable(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_load(void)
@@ -382,39 +382,39 @@ static void sec_load(void)
 
     arm();
     w = LoadAcceleratorsW(inst, MAKEINTRESOURCEW(TABLE_ID));
-    line("LoadAcceleratorsW(300): non-NULL %s err=%s", yesno(w != NULL), le());
+    line("LoadAcceleratorsW(300): non-NULL %s err=%s", yesno(w != NULL), leif(w == NULL));
     arm();
     w2 = LoadAcceleratorsW(inst, MAKEINTRESOURCEW(TABLE_ID));
-    line("LoadAcceleratorsW(300) again: non-NULL %s err=%s the same table %s", yesno(w2 != NULL), le(),
+    line("LoadAcceleratorsW(300) again: non-NULL %s err=%s the same table %s", yesno(w2 != NULL), leif(w2 == NULL),
          yesno(w2 == w));
     arm();
     a = LoadAcceleratorsA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(TABLE_ID));
     line("LoadAcceleratorsA(300): non-NULL %s err=%s the same table as LoadAcceleratorsW's %s",
-         yesno(a != NULL), le(), yesno(a == w));
+         yesno(a != NULL), leif(a == NULL), yesno(a == w));
     arm();
     named = LoadAcceleratorsW(inst, L"#300");
     line("LoadAcceleratorsW(\"#300\"): non-NULL %s err=%s the same table as LoadAcceleratorsW's %s",
-         yesno(named != NULL), le(), yesno(named == w));
+         yesno(named != NULL), leif(named == NULL), yesno(named == w));
     arm();
     missing = LoadAcceleratorsW(inst, MAKEINTRESOURCEW(MISSING_ID));
-    line("LoadAcceleratorsW(399): non-NULL %s err=%s", yesno(missing != NULL), le());
+    line("LoadAcceleratorsW(399): non-NULL %s err=%s", yesno(missing != NULL), leif(missing == NULL));
     arm();
     missing = LoadAcceleratorsA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(MISSING_ID));
-    line("LoadAcceleratorsA(399): non-NULL %s err=%s", yesno(missing != NULL), le());
+    line("LoadAcceleratorsA(399): non-NULL %s err=%s", yesno(missing != NULL), leif(missing == NULL));
 
     arm();
     n = CopyAcceleratorTableW(w, NULL, 0);
-    line("CopyAcceleratorTableW(table, NULL, 0): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(table, NULL, 0): ret=%d err=%s", n, leif(n == 0));
     memset(tw, 0xEE, sizeof tw);
     arm();
     n = CopyAcceleratorTableW(w, tw, 16);
-    line("CopyAcceleratorTableW(table, buffer, 16): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(table, buffer, 16): ret=%d err=%s", n, leif(n == 0));
     print_entries(tw, n);
 
     memset(ta, 0xEE, sizeof ta);
     arm();
     n = CopyAcceleratorTableA(w, ta, 16);
-    line("CopyAcceleratorTableA(table, buffer, 16): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableA(table, buffer, 16): ret=%d err=%s", n, leif(n == 0));
     print_entries(ta, n);
     same = 1;
     for (i = 0; i < n && i < 16; i++) {
@@ -427,19 +427,19 @@ static void sec_load(void)
     memset(ta, 0xEE, sizeof ta);
     arm();
     n = CopyAcceleratorTableW(w, ta, 3);
-    line("CopyAcceleratorTableW(table, buffer, 3): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(table, buffer, 3): ret=%d err=%s", n, leif(n == 0));
     print_entries(ta, n < 3 ? n : 3);
     line("  the entry past the third untouched: %s", yesno(ta[3].fVirt == 0xEE && ta[3].key == 0xEEEE &&
                                                            ta[3].cmd == 0xEEEE));
 
     arm();
     n = CopyAcceleratorTableW(NULL, NULL, 0);
-    line("CopyAcceleratorTableW(NULL, NULL, 0): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(NULL, NULL, 0): ret=%d err=%s", n, leif(n == 0));
 
     destroy_table(w, "LoadAcceleratorsW's");
     arm();
     n = CopyAcceleratorTableW(w, NULL, 0);
-    line("CopyAcceleratorTableW(it, NULL, 0) after: ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(it, NULL, 0) after: ret=%d err=%s", n, leif(n == 0));
     destroy_table(w, "it, again");
     if (w2 != NULL && w2 != w) {
         destroy_table(w2, "the second LoadAcceleratorsW's");
@@ -519,7 +519,7 @@ static void sec_ansi(void)
     h = open_window("F2KAccelAnsi", 1);
     arm();
     t = LoadAcceleratorsA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(TABLE_ID));
-    line("LoadAcceleratorsA(300): non-NULL %s err=%s", yesno(t != NULL), le());
+    line("LoadAcceleratorsA(300): non-NULL %s err=%s", yesno(t != NULL), leif(t == NULL));
 
     set_modifiers(0, 0, 0);
     try_case(h, h, t, 1, WM_KEYDOWN, VK_F5, KEY_LPARAM(SCAN_F5), "WM_KEYDOWN F5");
@@ -562,7 +562,7 @@ static void sec_alias(void)
     h = open_window("F2KAccelAlias", 1);
     arm();
     t = LoadAcceleratorsA(GetModuleHandleA(NULL), MAKEINTRESOURCEA(TABLE_ID));
-    line("LoadAcceleratorsA(300): non-NULL %s err=%s", yesno(t != NULL), le());
+    line("LoadAcceleratorsA(300): non-NULL %s err=%s", yesno(t != NULL), leif(t == NULL));
 
     set_modifiers(0, 0, 0);
     try_case(h, h, t, 1, WM_KEYDOWN, VK_F5, KEY_LPARAM(SCAN_F5), "WM_KEYDOWN F5");
@@ -597,7 +597,7 @@ static void sec_menu(void)
     window_popup = GetSubMenu(window_menu, 0);
     arm();
     r = SetMenu(h, window_menu);
-    line("SetMenu(window, menu 310): ret=%d err=%s", r, le());
+    line("SetMenu(window, menu 310): ret=%d err=%s", r, leif(r == 0));
 
     set_modifiers(0, 0, 0);
     try_case(h, h, t, 0, WM_KEYDOWN, VK_F5, KEY_LPARAM(SCAN_F5), "WM_KEYDOWN F5, Refresh's command");
@@ -607,13 +607,13 @@ static void sec_menu(void)
     try_case(h, h, t, 0, WM_KEYDOWN, 'Z', KEY_LPARAM(SCAN_Z), "WM_KEYDOWN Z, Ctrl down, Undo's command (grayed)");
     arm();
     r = EnableMenuItem(window_menu, ID_UNDO, MF_BYCOMMAND | MF_ENABLED);
-    line("EnableMenuItem(menu, 304 Undo, MF_ENABLED): ret=%ld err=%s", (long)r, le());
+    line("EnableMenuItem(menu, 304 Undo, MF_ENABLED): ret=%ld err=%s", (long)r, leif(r == -1));
     try_case(h, h, t, 0, WM_KEYDOWN, 'Z', KEY_LPARAM(SCAN_Z), "WM_KEYDOWN Z, Ctrl down, Undo's command (enabled)");
 
     set_modifiers(0, 0, 0);
     arm();
     r = EnableWindow(h, FALSE);
-    line("EnableWindow(window, FALSE): ret=%d err=%s", r, le());
+    line("EnableWindow(window, FALSE): ret=%d err=%s", r, leif(r == 0));
     try_case(h, h, t, 0, WM_KEYDOWN, VK_F5, KEY_LPARAM(SCAN_F5), "WM_KEYDOWN F5, the window disabled");
     EnableWindow(h, TRUE);
 
@@ -646,7 +646,7 @@ static HACCEL create(ACCEL *e, int n, int ansi, const char *what)
     arm();
     t = ansi ? CreateAcceleratorTableA(e, n) : CreateAcceleratorTableW(e, n);
     line("CreateAcceleratorTable%s(%s): non-NULL %s err=%s", ansi ? "A" : "W", what, yesno(t != NULL),
-         le());
+         leif(t == NULL));
     return t;
 }
 
@@ -659,7 +659,7 @@ static void copy_back(HACCEL t, int ansi, const char *what)
     memset(e, 0xEE, sizeof e);
     arm();
     n = ansi ? CopyAcceleratorTableA(t, e, 16) : CopyAcceleratorTableW(t, e, 16);
-    line("CopyAcceleratorTable%s(%s, buffer, 16): ret=%d err=%s", ansi ? "A" : "W", what, n, le());
+    line("CopyAcceleratorTable%s(%s, buffer, 16): ret=%d err=%s", ansi ? "A" : "W", what, n, leif(n == 0));
     print_entries(e, n);
 }
 
@@ -687,7 +687,7 @@ static void sec_create(void)
     __try {
         arm();
         t = CreateAcceleratorTableW(NULL, 1);
-        line("CreateAcceleratorTableW(NULL, count 1): non-NULL %s err=%s", yesno(t != NULL), le());
+        line("CreateAcceleratorTableW(NULL, count 1): non-NULL %s err=%s", yesno(t != NULL), leif(t == NULL));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         faulted = 1;
     }
@@ -699,7 +699,7 @@ static void sec_create(void)
     t = create(one, 1, 0, "Ctrl+S, 401");
     arm();
     n = CopyAcceleratorTableW(t, NULL, 0);
-    line("CopyAcceleratorTableW(it, NULL, 0): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(it, NULL, 0): ret=%d err=%s", n, leif(n == 0));
     copy_back(t, 0, "it");
     t2 = create(one, 1, 0, "the same entry again");
     line("  the same table as the first: %s", yesno(t2 == t));
@@ -708,7 +708,7 @@ static void sec_create(void)
     destroy_table(t, "the first, again");
     arm();
     n = CopyAcceleratorTableW(t, NULL, 0);
-    line("CopyAcceleratorTableW(the first, NULL, 0) after: ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(the first, NULL, 0) after: ret=%d err=%s", n, leif(n == 0));
 
     /* fVirt's other bits: 0x80 (the resource's last-entry flag) and 0x40. */
     set_entry(&three[0], 0x80 | FVIRTKEY, VK_F6, 402);
@@ -738,7 +738,7 @@ static void sec_create(void)
     t = create(many, MANY, 0, "1000 entries");
     arm();
     n = CopyAcceleratorTableW(t, NULL, 0);
-    line("CopyAcceleratorTableW(it, NULL, 0): ret=%d err=%s", n, le());
+    line("CopyAcceleratorTableW(it, NULL, 0): ret=%d err=%s", n, leif(n == 0));
     memset(many_back, 0xEE, sizeof many_back);
     arm();
     n = CopyAcceleratorTableW(t, many_back, MANY);
@@ -749,7 +749,7 @@ static void sec_create(void)
             same = 0;
         }
     }
-    line("CopyAcceleratorTableW(it, buffer, 1000): ret=%d err=%s, every entry as given %s", n, le(),
+    line("CopyAcceleratorTableW(it, buffer, 1000): ret=%d err=%s, every entry as given %s", n, leif(n == 0),
          yesno(same));
     destroy_table(t, "it");
 

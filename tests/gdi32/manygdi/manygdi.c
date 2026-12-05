@@ -90,7 +90,7 @@ static void sec_quota(void)
         arm();
         h = CreateSolidBrush(RGB(made & 0xFF, (made >> 8) & 0xFF, 0x40));
         if (h == NULL) {
-            e = le();
+            e = leif(h == NULL);
             break;
         }
         brushes[made++] = h;
@@ -114,17 +114,17 @@ static void sec_quota(void)
     freed = (DWORD)brushes[made - 1];
     arm();
     i = DeleteObject(brushes[made - 1]);
-    line("DeleteObject(the last): ret=%d err=%s", i, le());
+    line("DeleteObject(the last): ret=%d err=%s", i, leif(i == 0));
     arm();
     h = CreateSolidBrush(RGB(1, 2, 3));
-    e = le();
+    e = leif(h == NULL);
     line("CreateSolidBrush after it: non-NULL %s err=%s, the freed one's low word %s", yesno(h != NULL),
          e, yesno(h != NULL && LOWORD((DWORD)h) == LOWORD(freed)));
     if (h != NULL) {
         brushes[made - 1] = h;
         arm();
         h = CreateSolidBrush(RGB(4, 5, 6));
-        e = le();
+        e = leif(h == NULL);
         line("CreateSolidBrush again: non-NULL %s err=%s", yesno(h != NULL), e);
         if (h != NULL && made < QUOTA_BOUND) {
             brushes[made++] = h;
@@ -158,7 +158,7 @@ static void sec_reuse(void)
     x = (DWORD)a;
     arm();
     r = DeleteObject(a);
-    line("a brush made and deleted: made %s, DeleteObject ret=%d err=%s", yesno(a != NULL), r, le());
+    line("a brush made and deleted: made %s, DeleteObject ret=%d err=%s", yesno(a != NULL), r, leif(r == 0));
     b = CreateSolidBrush(RGB(0x40, 0x50, 0x60));
     y = (DWORD)b;
     line("another made at once: non-NULL %s", yesno(b != NULL));
@@ -239,7 +239,7 @@ static void sec_foreign(void)
     si.cb = sizeof si;
     arm();
     ok = CreateProcessA(path, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-    line("CreateProcessA(manygdi.exe --child): ret=%d err=%s", ok, le());
+    line("CreateProcessA(manygdi.exe --child): ret=%d err=%s", ok, leif(ok == 0));
     if (!ok) {
         DeleteObject(h);
         return;
@@ -260,11 +260,11 @@ static void sec_foreign(void)
     CloseHandle(pi.hProcess);
     arm();
     got = GetObjectA(h, sizeof lb, &lb);
-    line("here after, GetObjectA(the brush, LOGBRUSH): ret=%d err=%s color 0x%06lX", got, le(),
+    line("here after, GetObjectA(the brush, LOGBRUSH): ret=%d err=%s color 0x%06lX", got, leif(got == 0),
          got != 0 ? (unsigned long)lb.lbColor : 0ul);
     arm();
     ok = DeleteObject(h);
-    line("here, DeleteObject(the brush): ret=%d err=%s", ok, le());
+    line("here, DeleteObject(the brush): ret=%d err=%s", ok, leif(ok == 0));
 }
 
 /* --- raw ----------------------------------------------------------- */

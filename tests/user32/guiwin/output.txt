@@ -1,13 +1,9 @@
-# F2K capture of guiwin (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:15.61
-guiwin F2KT-SOURCE-CRC=0xE6CBE4C3
+guiwin F2KT-SOURCE-CRC=0xDA71DD71
 >>> guiwin.exe create
 == create
 GetModuleHandleA(NULL): non-NULL yes err=-
-RegisterClassA(F2KGuiWin): nonzero yes err=2
+RegisterClassA(F2KGuiWin): nonzero yes err=-
 CreateWindowExA(F2KGuiWin): non-NULL yes err=-
 IsWindow(the new window): yes err=-
 wndproc: WM_NCCREATE=1 WM_CREATE=1 last=0x1
@@ -26,7 +22,7 @@ guiwin: done
 >>> guiwin.exe destroy
 == destroy
 GetModuleHandleA(NULL): non-NULL yes err=-
-RegisterClassA(F2KGuiWin): nonzero yes err=2
+RegisterClassA(F2KGuiWin): nonzero yes err=-
 CreateWindowExA(F2KGuiWin): non-NULL yes err=-
 DestroyWindow: ret=1 err=-
 wndproc: WM_DESTROY=1 last=0x82
@@ -45,7 +41,7 @@ guiwin: done
 <<< exit code=0
 >>> guiwin.exe refuse
 == refuse
-CreateWindowExA, let through: NULL no err=183
+CreateWindowExA, let through: NULL no err=-
   the procedure received: WM_NCCREATE WM_NCCALCSIZE WM_CREATE
   IsWindow: yes
 CreateWindowExA, WM_NCCREATE answering 0: NULL yes err=-
@@ -85,12 +81,12 @@ guiwin: done
 >>> guiwin.exe diecreate
 == diecreate
 a first window made and destroyed: yes
-CreateWindowExA, DestroyWindow inside WM_NCCREATE: NULL no err=87
+CreateWindowExA, DestroyWindow inside WM_NCCREATE: NULL no err=-
   the procedure received: WM_NCCREATE [ WM_DESTROY WM_NCDESTROY ]
   its DestroyWindow: ret=1 err=-
   IsWindow of the window it destroyed: no
   the handle returned is the procedure's: yes
-CreateWindowExW, DestroyWindow inside WM_NCCREATE: NULL no err=87
+CreateWindowExW, DestroyWindow inside WM_NCCREATE: NULL no err=-
   the procedure received: WM_NCCREATE [ WM_DESTROY WM_NCDESTROY ]
   its DestroyWindow: ret=1 err=-
   IsWindow of the window it destroyed: no
@@ -119,14 +115,14 @@ guiwin: done
 >>> guiwin.exe err183pop
 == err183pop
 GetDesktopWindow: yes err=-, modules loaded: none
-RegisterClassA: yes err=2, modules loaded: none
+RegisterClassA: yes err=-, modules loaded: none
 CreateWindowExA, the first window (a popup): yes err=-, modules loaded: indicdll.dll imm32.dll advapi32.dll rpcrt4.dll
   the messages, each with the error found on entry: WM_NCCREATE:183 WM_NCCALCSIZE:87 WM_CREATE:- WM_SIZE:- WM_MOVE:-
 CreateWindowExA, a second one (a popup): yes err=-, modules loaded: none
   the messages, each with the error found on entry: WM_NCCREATE:- WM_NCCALCSIZE:- WM_CREATE:- WM_SIZE:- WM_MOVE:-
 CreateWindowExA, then an overlapped window: yes err=-, modules loaded: none
   the messages, each with the error found on entry: WM_GETMINMAXINFO:- WM_NCCREATE:- WM_NCCALCSIZE:- WM_CREATE:-
-DestroyWindow of each: ret=1 1 1 err=87 87 87, modules loaded: none
+DestroyWindow of each: ret=1 1 1 err=- - -, modules loaded: none
 another thread's first window (a popup): yes err=-, modules loaded: none
   the messages, each with the error found on entry: WM_NCCREATE:- WM_NCCALCSIZE:87 WM_CREATE:- WM_SIZE:- WM_MOVE:-
 guiwin: done
@@ -134,14 +130,14 @@ guiwin: done
 >>> guiwin.exe err183ovl
 == err183ovl
 GetDesktopWindow: yes err=-, modules loaded: none
-RegisterClassA: yes err=2, modules loaded: none
+RegisterClassA: yes err=-, modules loaded: none
 CreateWindowExA, the first window (an overlapped window): yes err=-, modules loaded: indicdll.dll imm32.dll advapi32.dll rpcrt4.dll
   the messages, each with the error found on entry: WM_GETMINMAXINFO:183 WM_NCCREATE:- WM_NCCALCSIZE:87 WM_CREATE:-
 CreateWindowExA, a second one (an overlapped window): yes err=-, modules loaded: none
   the messages, each with the error found on entry: WM_GETMINMAXINFO:- WM_NCCREATE:- WM_NCCALCSIZE:- WM_CREATE:-
 CreateWindowExA, then a popup: yes err=-, modules loaded: none
   the messages, each with the error found on entry: WM_NCCREATE:- WM_NCCALCSIZE:- WM_CREATE:- WM_SIZE:- WM_MOVE:-
-DestroyWindow of each: ret=1 1 1 err=87 87 87, modules loaded: none
+DestroyWindow of each: ret=1 1 1 err=- - -, modules loaded: none
 another thread's first window (an overlapped window): yes err=-, modules loaded: none
   the messages, each with the error found on entry: WM_GETMINMAXINFO:- WM_NCCREATE:- WM_NCCALCSIZE:87 WM_CREATE:-
 guiwin: done

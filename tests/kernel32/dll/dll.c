@@ -83,52 +83,52 @@ static void sec_load(void)
 
     arm();
     h = LoadLibraryA("f2kcom.dll");
-    line("LoadLibraryA(f2kcom.dll): loaded %s err=%s", yesno(h != NULL), le());
+    line("LoadLibraryA(f2kcom.dll): loaded %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return;
     }
     arm();
     again = LoadLibraryA("f2kcom.dll");
-    line("LoadLibraryA(f2kcom.dll), again: same module %s err=%s", yesno(again == h), le());
+    line("LoadLibraryA(f2kcom.dll), again: same module %s err=%s", yesno(again == h), leif(again == NULL));
     arm();
     again = LoadLibraryA("F2KCOM.DLL");
-    line("LoadLibraryA(F2KCOM.DLL), another case: same module %s err=%s", yesno(again == h), le());
+    line("LoadLibraryA(F2KCOM.DLL), another case: same module %s err=%s", yesno(again == h), leif(again == NULL));
     arm();
     again = GetModuleHandleA("f2kcom.dll");
-    line("GetModuleHandleA(f2kcom.dll): same module %s err=%s", yesno(again == h), le());
+    line("GetModuleHandleA(f2kcom.dll): same module %s err=%s", yesno(again == h), leif(again == NULL));
     arm();
-    GetModuleFileNameA(h, path, sizeof path);
-    line("GetModuleFileNameA(f2kcom): %s err=%s", basename_upper(path, base, sizeof base), le());
+    r = GetModuleFileNameA(h, path, sizeof path);
+    line("GetModuleFileNameA(f2kcom): %s err=%s", basename_upper(path, base, sizeof base), leif(r == 0));
 
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary, of three loads: ret=%d err=%s", r, le());
+    line("FreeLibrary, of three loads: ret=%d err=%s", r, leif(r == 0));
     arm();
     again = GetModuleHandleA("f2kcom.dll");
-    line("GetModuleHandleA, after one FreeLibrary: same module %s err=%s", yesno(again == h), le());
+    line("GetModuleHandleA, after one FreeLibrary: same module %s err=%s", yesno(again == h), leif(again == NULL));
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary, of two: ret=%d err=%s", r, le());
+    line("FreeLibrary, of two: ret=%d err=%s", r, leif(r == 0));
     arm();
     again = GetModuleHandleA("f2kcom.dll");
-    line("GetModuleHandleA, after two: same module %s err=%s", yesno(again == h), le());
+    line("GetModuleHandleA, after two: same module %s err=%s", yesno(again == h), leif(again == NULL));
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary, the last: ret=%d err=%s", r, le());
+    line("FreeLibrary, the last: ret=%d err=%s", r, leif(r == 0));
     arm();
     again = GetModuleHandleA("f2kcom.dll");
-    line("GetModuleHandleA, after the last FreeLibrary: ret null %s err=%s", yesno(again == NULL), le());
+    line("GetModuleHandleA, after the last FreeLibrary: ret null %s err=%s", yesno(again == NULL), leif(again == NULL));
 
     arm();
     again = LoadLibraryA("nosuch.dll");
-    line("LoadLibraryA(nosuch.dll): ret null %s err=%s", yesno(again == NULL), le());
+    line("LoadLibraryA(nosuch.dll): ret null %s err=%s", yesno(again == NULL), leif(again == NULL));
     arm();
     again = LoadLibraryA("f2kcom");
-    line("LoadLibraryA(f2kcom), no extension: loaded %s err=%s", yesno(again != NULL), le());
+    line("LoadLibraryA(f2kcom), no extension: loaded %s err=%s", yesno(again != NULL), leif(again == NULL));
     if (again != NULL) {
         arm();
         r = FreeLibrary(again);
-        line("FreeLibrary, the extensionless load: ret=%d err=%s", r, le());
+        line("FreeLibrary, the extensionless load: ret=%d err=%s", r, leif(r == 0));
     }
 }
 
@@ -142,40 +142,40 @@ static void sec_proc(void)
 
     arm();
     h = LoadLibraryA("f2kcom.dll");
-    line("LoadLibraryA(f2kcom.dll): loaded %s err=%s", yesno(h != NULL), le());
+    line("LoadLibraryA(f2kcom.dll): loaded %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return;
     }
 
     arm();
     sum = GetProcAddress(h, "f2k_sum");
-    line("GetProcAddress(f2k_sum): found %s err=%s", yesno(sum != NULL), le());
+    line("GetProcAddress(f2k_sum): found %s err=%s", yesno(sum != NULL), leif(sum == NULL));
     arm();
     fp = GetProcAddress(h, "f2k_greet");
-    line("GetProcAddress(f2k_greet): found %s err=%s", yesno(fp != NULL), le());
+    line("GetProcAddress(f2k_greet): found %s err=%s", yesno(fp != NULL), leif(fp == NULL));
     arm();
     fp = GetProcAddress(h, "f2k_next");
-    line("GetProcAddress(f2k_next): found %s err=%s", yesno(fp != NULL), le());
+    line("GetProcAddress(f2k_next): found %s err=%s", yesno(fp != NULL), leif(fp == NULL));
     arm();
     fp = GetProcAddress(h, "f2k_nosuch");
-    line("GetProcAddress(f2k_nosuch): ret null %s err=%s", yesno(fp == NULL), le());
+    line("GetProcAddress(f2k_nosuch): ret null %s err=%s", yesno(fp == NULL), leif(fp == NULL));
 
     arm();
     fp = GetProcAddress(h, (LPCSTR)(DWORD)1);
-    line("GetProcAddress(ordinal 1) is f2k_sum: %s err=%s", yesno(fp != NULL && fp == sum), le());
+    line("GetProcAddress(ordinal 1) is f2k_sum: %s err=%s", yesno(fp != NULL && fp == sum), leif(fp == NULL));
     arm();
     fp = GetProcAddress(h, (LPCSTR)(DWORD)3);
-    line("GetProcAddress(ordinal 3): found %s err=%s", yesno(fp != NULL), le());
+    line("GetProcAddress(ordinal 3): found %s err=%s", yesno(fp != NULL), leif(fp == NULL));
     arm();
     fp = GetProcAddress(h, (LPCSTR)(DWORD)99);
-    line("GetProcAddress(ordinal 99): ret null %s err=%s", yesno(fp == NULL), le());
+    line("GetProcAddress(ordinal 99): ret null %s err=%s", yesno(fp == NULL), leif(fp == NULL));
     arm();
     fp = GetProcAddress(h, NULL);
-    line("GetProcAddress(NULL): ret null %s err=%s", yesno(fp == NULL), le());
+    line("GetProcAddress(NULL): ret null %s err=%s", yesno(fp == NULL), leif(fp == NULL));
 
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary: ret=%d err=%s", r, le());
+    line("FreeLibrary: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- call ---------------------------------------------------------- */
@@ -190,7 +190,7 @@ static void sec_call(void)
 
     arm();
     h = LoadLibraryA("f2kcom.dll");
-    line("LoadLibraryA(f2kcom.dll): loaded %s err=%s", yesno(h != NULL), le());
+    line("LoadLibraryA(f2kcom.dll): loaded %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return;
     }
@@ -211,11 +211,11 @@ static void sec_call(void)
     }
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary: ret=%d err=%s", r, le());
+    line("FreeLibrary: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     h = LoadLibraryA("f2kcom.dll");
-    line("LoadLibraryA(f2kcom.dll), reloaded: loaded %s err=%s", yesno(h != NULL), le());
+    line("LoadLibraryA(f2kcom.dll), reloaded: loaded %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         next = (next_fn)GetProcAddress(h, "f2k_next");
         if (next != NULL) {
@@ -223,7 +223,7 @@ static void sec_call(void)
         }
         arm();
         r = FreeLibrary(h);
-        line("FreeLibrary: ret=%d err=%s", r, le());
+        line("FreeLibrary: ret=%d err=%s", r, leif(r == 0));
     }
 }
 
@@ -315,7 +315,7 @@ static void loadex_block(int wide)
     unload_com();
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", NULL, 0);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, 0): loaded %s err=%s", fn, yesno(h != NULL), e);
     if (h != NULL) {
         line("  GetModuleHandleA finds the same module: %s", yesno(GetModuleHandleA("f2kcom.dll") == h));
@@ -330,7 +330,7 @@ static void loadex_block(int wide)
         }
         arm();
         r = FreeLibrary(h);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary: ret=%d err=%s; unloaded %s", r, e, yesno(GetModuleHandleA("f2kcom.dll") == NULL));
     }
 
@@ -338,25 +338,25 @@ static void loadex_block(int wide)
     unload_com();
     arm();
     h = load_ex(wide, com_path, com_path_w, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-    e = le();
+    e = leif(h == NULL);
     line("%s(<the program's directory>\\f2kcom.dll, LOAD_WITH_ALTERED_SEARCH_PATH): loaded %s err=%s", fn,
          yesno(h != NULL), e);
     if (h != NULL) {
         line("  GetModuleHandleA finds the same module: %s", yesno(GetModuleHandleA("f2kcom.dll") == h));
         arm();
         r = FreeLibrary(h);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary: ret=%d err=%s; unloaded %s", r, e, yesno(GetModuleHandleA("f2kcom.dll") == NULL));
     }
     unload_com();
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, LOAD_WITH_ALTERED_SEARCH_PATH): loaded %s err=%s", fn, yesno(h != NULL), e);
     if (h != NULL) {
         arm();
         r = FreeLibrary(h);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary: ret=%d err=%s; unloaded %s", r, e, yesno(GetModuleHandleA("f2kcom.dll") == NULL));
     }
 
@@ -364,7 +364,7 @@ static void loadex_block(int wide)
     unload_com();
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", NULL, LOAD_LIBRARY_AS_DATAFILE);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, LOAD_LIBRARY_AS_DATAFILE): a handle %s err=%s", fn, yesno(h != NULL), e);
     if (h != NULL) {
         line("  its low bit set %s, \"MZ\" at it (low bits cleared) %s", yesno(((DWORD)h & 1) != 0),
@@ -373,7 +373,7 @@ static void loadex_block(int wide)
         line("  GetProcAddress(f2k_sum) on it: %s", sum_through(h, NULL));
         arm();
         r = FreeLibrary(h);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary: ret=%d err=%s", r, e);
     }
 
@@ -383,21 +383,21 @@ static void loadex_block(int wide)
     line("LoadLibraryA(f2kcom.dll) first: loaded %s", yesno(normal != NULL));
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", NULL, LOAD_LIBRARY_AS_DATAFILE);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, LOAD_LIBRARY_AS_DATAFILE), loaded already: a handle %s, the loaded module %s, its low "
          "bit set %s err=%s",
          fn, yesno(h != NULL), yesno(h != NULL && h == normal), yesno(((DWORD)h & 1) != 0), e);
     if (h != NULL) {
         arm();
         r = FreeLibrary(h);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary of it: ret=%d err=%s; the module still loaded %s", r, e,
              yesno(GetModuleHandleA("f2kcom.dll") == normal));
     }
     if (normal != NULL) {
         arm();
         r = FreeLibrary(normal);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary of LoadLibraryA's: ret=%d err=%s; unloaded %s", r, e,
              yesno(GetModuleHandleA("f2kcom.dll") == NULL));
     }
@@ -406,7 +406,7 @@ static void loadex_block(int wide)
     unload_com();
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", NULL, DONT_RESOLVE_DLL_REFERENCES);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, DONT_RESOLVE_DLL_REFERENCES): loaded %s err=%s", fn, yesno(h != NULL), e);
     if (h != NULL) {
         line("  GetModuleHandleA finds the same module: %s", yesno(GetModuleHandleA("f2kcom.dll") == h));
@@ -423,13 +423,13 @@ static void loadex_block(int wide)
         if (again != NULL) {
             arm();
             r = FreeLibrary(again);
-            e = le();
+            e = leif(r == 0);
             line("  FreeLibrary of LoadLibraryA's: ret=%d err=%s; still loaded %s", r, e,
                  yesno(GetModuleHandleA("f2kcom.dll") == h));
         }
         arm();
         r = FreeLibrary(h);
-        e = le();
+        e = leif(r == 0);
         line("  FreeLibrary: ret=%d err=%s; unloaded %s", r, e, yesno(GetModuleHandleA("f2kcom.dll") == NULL));
     }
 
@@ -437,29 +437,29 @@ static void loadex_block(int wide)
     unload_com();
     arm();
     h = load_ex(wide, "nosuch.dll", L"nosuch.dll", NULL, 0);
-    e = le();
+    e = leif(h == NULL);
     line("%s(nosuch.dll, 0): ret null %s err=%s", fn, yesno(h == NULL), e);
     arm();
     h = load_ex(wide, "nosuch.dll", L"nosuch.dll", NULL, LOAD_LIBRARY_AS_DATAFILE);
-    e = le();
+    e = leif(h == NULL);
     line("%s(nosuch.dll, LOAD_LIBRARY_AS_DATAFILE): ret null %s err=%s", fn, yesno(h == NULL), e);
     if (h != NULL) {
         FreeLibrary(h);
     }
     arm();
     h = load_ex(wide, "nosuch.dll", L"nosuch.dll", NULL, DONT_RESOLVE_DLL_REFERENCES);
-    e = le();
+    e = leif(h == NULL);
     line("%s(nosuch.dll, DONT_RESOLVE_DLL_REFERENCES): ret null %s err=%s", fn, yesno(h == NULL), e);
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", (HANDLE)1, 0);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, a file handle of 1, 0): ret null %s err=%s", fn, yesno(h == NULL), e);
     if (h != NULL) {
         FreeLibrary(h);
     }
     arm();
     h = load_ex(wide, "f2kcom.dll", L"f2kcom.dll", NULL, 0x80000000);
-    e = le();
+    e = leif(h == NULL);
     line("%s(f2kcom.dll, 0x80000000): ret null %s err=%s", fn, yesno(h == NULL), e);
     if (h != NULL) {
         FreeLibrary(h);

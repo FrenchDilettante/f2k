@@ -1,12 +1,8 @@
-# F2K capture of mousein (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:55.93
-mousein F2KT-SOURCE-CRC=0x5D9A4614
+mousein F2KT-SOURCE-CRC=0xF8106F8D
 >>> mousein.exe hittest
 == hittest
-RegisterClassW(F2KMouseinHittest): atom nonzero yes err=2
+RegisterClassW(F2KMouseinHittest): atom nonzero yes err=-
 CreateWindowExW(F2KMouseinHittest, visible, top-most, centred, 320x240): non-NULL yes err=-
 CreateWindowExW(Button, BS_PUSHBUTTON, id 101): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
@@ -28,7 +24,7 @@ mousein: done
 <<< exit code=0
 >>> mousein.exe move
 == move
-RegisterClassW(F2KMouseinMove): atom nonzero yes err=2
+RegisterClassW(F2KMouseinMove): atom nonzero yes err=-
 CreateWindowExW(F2KMouseinMove, visible, top-most, centred, 320x240): non-NULL yes err=-
 CreateWindowExW(Button, BS_PUSHBUTTON, id 101): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
@@ -44,7 +40,7 @@ mousein: done
 <<< exit code=0
 >>> mousein.exe click
 == click
-RegisterClassW(F2KMouseinClick): atom nonzero yes err=2
+RegisterClassW(F2KMouseinClick): atom nonzero yes err=-
 CreateWindowExW(F2KMouseinClick, visible, top-most, centred, 320x240): non-NULL yes err=-
 CreateWindowExW(Button, BS_PUSHBUTTON, id 101): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
@@ -62,7 +58,7 @@ mousein: done
 <<< exit code=0
 >>> mousein.exe capture
 == capture
-RegisterClassW(F2KMouseinCapture): atom nonzero yes err=2
+RegisterClassW(F2KMouseinCapture): atom nonzero yes err=-
 CreateWindowExW(F2KMouseinCapture, visible, top-most, centred, 320x240): non-NULL yes err=-
 CreateWindowExW(Button, BS_PUSHBUTTON, id 101): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
@@ -96,7 +92,7 @@ mousein: done
 <<< exit code=0
 >>> mousein.exe button
 == button
-RegisterClassW(F2KMouseinButton): atom nonzero yes err=2
+RegisterClassW(F2KMouseinButton): atom nonzero yes err=-
 CreateWindowExW(F2KMouseinButton, visible, top-most, centred, 320x240): non-NULL yes err=-
 CreateWindowExW(Button, BS_PUSHBUTTON, id 101): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-

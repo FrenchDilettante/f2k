@@ -404,12 +404,12 @@ static HWND open_parent(void)
     arm();
     a = RegisterClassW(&wc);
     err = GetLastError();
-    line("RegisterClassW(F2KControlsParent): atom nonzero %s err=%s", yesno(a != 0), le_of(err));
+    line("RegisterClassW(F2KControlsParent): atom nonzero %s err=%s", yesno(a != 0), leif_of(err, a == 0));
     arm();
     h = CreateWindowExW(0, PARENT_CLASS, L"F2K controls", WS_POPUP | WS_BORDER | WS_VISIBLE, 40, 40,
                         322, 322, NULL, NULL, instance(), NULL);
     err = GetLastError();
-    line("CreateWindowExW(F2KControlsParent, visible): non-NULL %s err=%s", yesno(h != NULL), le_of(err));
+    line("CreateWindowExW(F2KControlsParent, visible): non-NULL %s err=%s", yesno(h != NULL), leif_of(err, h == NULL));
     drain();
     reset_commands();
     return h;
@@ -491,7 +491,7 @@ static void sec_create(void)
         h[i] = make_control(parent, L"Button", &buttons[i], i);
         err = GetLastError();
         line("CreateWindowExW(\"Button\", %s, id %d): non-NULL %s err=%s", buttons[i].name, buttons[i].id,
-             yesno(h[i] != NULL), le_of(err));
+             yesno(h[i] != NULL), leif_of(err, h[i] == NULL));
         if (h[i] == NULL) {
             continue;
         }
@@ -501,20 +501,20 @@ static void sec_create(void)
              (unsigned long)GetWindowLongW(h[i], GWL_STYLE), (long)GetWindowLongW(h[i], GWL_ID), ws(text));
         arm();
         code = SendMessageW(h[i], WM_GETDLGCODE, 0, 0);
-        line("  WM_GETDLGCODE: ret=0x%04lX err=%s", (unsigned long)code, le());
+        line("  WM_GETDLGCODE: ret=0x%04lX err=%s", (unsigned long)code, leif(0));
         arm();
         check = SendMessageW(h[i], BM_GETCHECK, 0, 0);
-        line("  BM_GETCHECK: ret=%ld err=%s", (long)check, le());
+        line("  BM_GETCHECK: ret=%ld err=%s", (long)check, leif(0));
         arm();
         state = SendMessageW(h[i], BM_GETSTATE, 0, 0);
-        line("  BM_GETSTATE: ret=0x%04lX err=%s", (unsigned long)state, le());
+        line("  BM_GETSTATE: ret=0x%04lX err=%s", (unsigned long)state, leif(0));
     }
     arm();
     a = CreateWindowExA(0, "BUTTON", "Narrow", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 170, 10, 140, 20,
                         parent, (HMENU)120, instance(), NULL);
     err = GetLastError();
     line("CreateWindowExA(\"BUTTON\", BS_PUSHBUTTON, id 120): non-NULL %s err=%s", yesno(a != NULL),
-         le_of(err));
+         leif_of(err, a == NULL));
     if (a != NULL) {
         line("  class %s style=0x%08lX IsWindowUnicode %s", class_of(a),
              (unsigned long)GetWindowLongW(a, GWL_STYLE), yesno(IsWindowUnicode(a)));
@@ -536,11 +536,11 @@ static void set_check(HWND *h, int i, WPARAM state)
     arm();
     r = SendMessageW(h[i], BM_SETCHECK, state, 0);
     line("BM_SETCHECK(%d, %s, %lu): ret=%ld err=%s", buttons[i].id, buttons[i].name, (unsigned long)state,
-         (long)r, le());
+         (long)r, leif(0));
     arm();
     check = SendMessageW(h[i], BM_GETCHECK, 0, 0);
     st = SendMessageW(h[i], BM_GETSTATE, 0, 0);
-    line("  BM_GETCHECK: ret=%ld err=%s BM_GETSTATE=0x%04lX", (long)check, le(), (unsigned long)st);
+    line("  BM_GETCHECK: ret=%ld err=%s BM_GETSTATE=0x%04lX", (long)check, leif(0), (unsigned long)st);
     drain();
     print_commands();
 }
@@ -582,7 +582,7 @@ static void click(HWND *h, int i, const char *what)
     reset_commands();
     arm();
     r = SendMessageW(h[i], BM_CLICK, 0, 0);
-    line("BM_CLICK(%d, %s%s): ret=%ld err=%s", buttons[i].id, buttons[i].name, what, (long)r, le());
+    line("BM_CLICK(%d, %s%s): ret=%ld err=%s", buttons[i].id, buttons[i].name, what, (long)r, leif(0));
     drain();
     print_commands();
     line("  BM_GETCHECK=%ld BM_GETSTATE=0x%04lX focus %s", (long)SendMessageW(h[i], BM_GETCHECK, 0, 0),
@@ -641,7 +641,7 @@ static void set_style(HWND *h, int i, DWORD style, const char *name)
 
     arm();
     r = SendMessageW(h[i], BM_SETSTYLE, style, TRUE);
-    line("BM_SETSTYLE(%d, %s, redraw): ret=%ld err=%s", buttons[i].id, name, (long)r, le());
+    line("BM_SETSTYLE(%d, %s, redraw): ret=%ld err=%s", buttons[i].id, name, (long)r, leif(0));
     line("  style=0x%08lX WM_GETDLGCODE=0x%04lX", (unsigned long)GetWindowLongW(h[i], GWL_STYLE),
          (unsigned long)SendMessageW(h[i], WM_GETDLGCODE, 0, 0));
 }
@@ -669,12 +669,12 @@ static void sec_default(void)
 
     arm();
     r = SendMessageW(h[0], BM_SETSTATE, TRUE, 0);
-    line("BM_SETSTATE(101, TRUE): ret=%ld err=%s BM_GETSTATE=0x%04lX pushed %s", (long)r, le(),
+    line("BM_SETSTATE(101, TRUE): ret=%ld err=%s BM_GETSTATE=0x%04lX pushed %s", (long)r, leif(0),
          (unsigned long)SendMessageW(h[0], BM_GETSTATE, 0, 0),
          yesno((SendMessageW(h[0], BM_GETSTATE, 0, 0) & BST_PUSHED) != 0));
     arm();
     r = SendMessageW(h[0], BM_SETSTATE, FALSE, 0);
-    line("BM_SETSTATE(101, FALSE): ret=%ld err=%s BM_GETSTATE=0x%04lX", (long)r, le(),
+    line("BM_SETSTATE(101, FALSE): ret=%ld err=%s BM_GETSTATE=0x%04lX", (long)r, leif(0),
          (unsigned long)SendMessageW(h[0], BM_GETSTATE, 0, 0));
     SetFocus(h[0]);
     line("SetFocus(101): focus %s BM_GETSTATE=0x%04lX focus bit %s", focus_label(),
@@ -709,7 +709,7 @@ static void sec_static(void)
         s = make_control(parent, L"Static", &statics[i], i);
         err = GetLastError();
         line("CreateWindowExW(\"Static\", %s, id %d): non-NULL %s err=%s", statics[i].name, statics[i].id,
-             yesno(s != NULL), le_of(err));
+             yesno(s != NULL), leif_of(err, s == NULL));
         if (s == NULL) {
             continue;
         }
@@ -723,7 +723,7 @@ static void sec_static(void)
         arm();
         r = SendMessageW(s, WM_GETTEXT, 64, (LPARAM)wbuf);
         line("  class %s style=0x%08lX WM_GETTEXT: ret=%ld err=%s \"%s\"", class_of(s),
-             (unsigned long)GetWindowLongW(s, GWL_STYLE), (long)r, le(), ws(wbuf));
+             (unsigned long)GetWindowLongW(s, GWL_STYLE), (long)r, leif(0), ws(wbuf));
         line("  WM_GETTEXTLENGTH=%ld WM_GETDLGCODE=0x%04lX STM_GETICON non-NULL %s",
              (long)SendMessageW(s, WM_GETTEXTLENGTH, 0, 0), (unsigned long)SendMessageW(s, WM_GETDLGCODE, 0, 0),
              yesno(SendMessageW(s, STM_GETICON, 0, 0) != 0));
@@ -732,36 +732,36 @@ static void sec_static(void)
     if (first != NULL) {
         arm();
         r = SendMessageW(first, WM_SETTEXT, 0, (LPARAM)L"New <\x00E9> text");
-        line("WM_SETTEXT(201, L\"New <U+00E9> text\"): ret=%ld err=%s", (long)r, le());
+        line("WM_SETTEXT(201, L\"New <U+00E9> text\"): ret=%ld err=%s", (long)r, leif(0));
         wbuf[0] = 0;
         arm();
         r = SendMessageW(first, WM_GETTEXT, 64, (LPARAM)wbuf);
-        line("  SendMessageW WM_GETTEXT: ret=%ld err=%s \"%s\"", (long)r, le(), ws(wbuf));
+        line("  SendMessageW WM_GETTEXT: ret=%ld err=%s \"%s\"", (long)r, leif(0), ws(wbuf));
         abuf[0] = 0;
         arm();
         r = SendMessageA(first, WM_GETTEXT, 64, (LPARAM)abuf);
-        line("  SendMessageA WM_GETTEXT: ret=%ld err=%s \"%s\"", (long)r, le(), abuf);
+        line("  SendMessageA WM_GETTEXT: ret=%ld err=%s \"%s\"", (long)r, leif(0), abuf);
         lstrcpyW(wbuf, L"xxxxxxxx");
         arm();
         r = SendMessageW(first, WM_GETTEXT, 4, (LPARAM)wbuf);
-        line("  SendMessageW WM_GETTEXT, 4 units: ret=%ld err=%s \"%s\"", (long)r, le(), ws(wbuf));
+        line("  SendMessageW WM_GETTEXT, 4 units: ret=%ld err=%s \"%s\"", (long)r, leif(0), ws(wbuf));
         arm();
         r = SendMessageA(first, WM_GETTEXTLENGTH, 0, 0);
-        line("  SendMessageA WM_GETTEXTLENGTH: ret=%ld err=%s", (long)r, le());
+        line("  SendMessageA WM_GETTEXTLENGTH: ret=%ld err=%s", (long)r, leif(0));
     }
     if (frame != NULL) {
         arm();
         r = SendMessageW(frame, WM_SETTEXT, 0, (LPARAM)L"framed");
         wbuf[0] = 0;
         SendMessageW(frame, WM_GETTEXT, 64, (LPARAM)wbuf);
-        line("WM_SETTEXT(207, SS_BLACKFRAME, L\"framed\"): ret=%ld err=%s read back \"%s\"", (long)r, le(),
+        line("WM_SETTEXT(207, SS_BLACKFRAME, L\"framed\"): ret=%ld err=%s read back \"%s\"", (long)r, leif(0),
              ws(wbuf));
     }
     arm();
     a = CreateWindowExA(0, "STATIC", "Narrow static", WS_CHILD | WS_VISIBLE | SS_LEFT, 170, 300, 140, 20,
                         parent, (HMENU)220, instance(), NULL);
     err = GetLastError();
-    line("CreateWindowExA(\"STATIC\", SS_LEFT, id 220): non-NULL %s err=%s", yesno(a != NULL), le_of(err));
+    line("CreateWindowExA(\"STATIC\", SS_LEFT, id 220): non-NULL %s err=%s", yesno(a != NULL), leif_of(err, a == NULL));
     if (a != NULL) {
         wbuf[0] = 0;
         SendMessageW(a, WM_GETTEXT, 64, (LPARAM)wbuf);
@@ -807,7 +807,7 @@ static void sec_icon(void)
                         instance(), NULL);
     err = GetLastError();
     line("CreateWindowExW(\"Static\", SS_ICON, empty text, 0x0): non-NULL %s err=%s", yesno(s != NULL),
-         le_of(err));
+         leif_of(err, s == NULL));
     if (s == NULL) {
         close_parent(parent);
         return;
@@ -816,35 +816,35 @@ static void sec_icon(void)
          (unsigned long)SendMessageW(s, WM_GETDLGCODE, 0, 0));
     arm();
     r = SendMessageW(s, STM_GETICON, 0, 0);
-    line("STM_GETICON: non-NULL %s err=%s", yesno(r != 0), le());
+    line("STM_GETICON: non-NULL %s err=%s", yesno(r != 0), leif(0));
 
     arm();
     r = SendMessageW(s, STM_SETICON, (WPARAM)app, 0);
-    line("STM_SETICON(IDI_APPLICATION): previous non-NULL %s err=%s", yesno(r != 0), le());
+    line("STM_SETICON(IDI_APPLICATION): previous non-NULL %s err=%s", yesno(r != 0), leif(0));
     arm();
     r = SendMessageW(s, STM_GETICON, 0, 0);
-    line("STM_GETICON: == IDI_APPLICATION %s err=%s", yesno((HICON)r == app), le());
+    line("STM_GETICON: == IDI_APPLICATION %s err=%s", yesno((HICON)r == app), leif(0));
     print_size(s);
 
     arm();
     r = SendMessageW(s, STM_SETIMAGE, IMAGE_ICON, (LPARAM)hand);
     line("STM_SETIMAGE(IMAGE_ICON, IDI_HAND): previous == IDI_APPLICATION %s non-NULL %s err=%s",
-         yesno((HICON)r == app), yesno(r != 0), le());
+         yesno((HICON)r == app), yesno(r != 0), leif(0));
     arm();
     r = SendMessageW(s, STM_GETIMAGE, IMAGE_ICON, 0);
-    line("STM_GETIMAGE(IMAGE_ICON): == IDI_HAND %s err=%s", yesno((HICON)r == hand), le());
+    line("STM_GETIMAGE(IMAGE_ICON): == IDI_HAND %s err=%s", yesno((HICON)r == hand), leif(0));
     arm();
     r = SendMessageW(s, STM_GETICON, 0, 0);
-    line("STM_GETICON: == IDI_HAND %s err=%s", yesno((HICON)r == hand), le());
+    line("STM_GETICON: == IDI_HAND %s err=%s", yesno((HICON)r == hand), leif(0));
     arm();
     r = SendMessageW(s, STM_GETIMAGE, IMAGE_BITMAP, 0);
-    line("STM_GETIMAGE(IMAGE_BITMAP): non-NULL %s err=%s", yesno(r != 0), le());
+    line("STM_GETIMAGE(IMAGE_BITMAP): non-NULL %s err=%s", yesno(r != 0), leif(0));
     arm();
     r = SendMessageW(s, STM_SETICON, 0, 0);
-    line("STM_SETICON(NULL): previous == IDI_HAND %s err=%s", yesno((HICON)r == hand), le());
+    line("STM_SETICON(NULL): previous == IDI_HAND %s err=%s", yesno((HICON)r == hand), leif(0));
     arm();
     r = SendMessageW(s, STM_GETICON, 0, 0);
-    line("STM_GETICON: non-NULL %s err=%s", yesno(r != 0), le());
+    line("STM_GETICON: non-NULL %s err=%s", yesno(r != 0), leif(0));
 
     text = CreateWindowExW(0, L"Static", L"Text", WS_CHILD | WS_VISIBLE | SS_LEFT, 10, 60, 140, 20, parent,
                            (HMENU)302, instance(), NULL);
@@ -852,11 +852,11 @@ static void sec_icon(void)
         arm();
         r = SendMessageW(text, STM_SETICON, (WPARAM)app, 0);
         line("STM_SETICON(IDI_APPLICATION) on an SS_LEFT static: previous non-NULL %s err=%s",
-             yesno(r != 0), le());
+             yesno(r != 0), leif(0));
         arm();
         r = SendMessageW(text, STM_GETICON, 0, 0);
         line("  STM_GETICON: == IDI_APPLICATION %s non-NULL %s err=%s style=0x%08lX", yesno((HICON)r == app),
-             yesno(r != 0), le(), (unsigned long)GetWindowLongW(text, GWL_STYLE));
+             yesno(r != 0), leif(0), (unsigned long)GetWindowLongW(text, GWL_STYLE));
     }
     drain();
     print_commands();
@@ -883,15 +883,15 @@ static void sec_ownerdraw(void)
     b = CreateWindowExW(0, L"Button", L"Draw me", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 10, 10, 140,
                         20, parent, (HMENU)7, instance(), NULL);
     line("CreateWindowExW(Button, WS_CHILD|WS_VISIBLE|BS_OWNERDRAW, id 7): non-NULL %s err=%s id=%d",
-         yesno(b != NULL), le(), b != NULL ? (int)GetWindowLongW(b, GWL_ID) : 0);
+         yesno(b != NULL), leif(b == NULL), b != NULL ? (int)GetWindowLongW(b, GWL_ID) : 0);
     ownerdraw_button = b;
     drain();
     arm();
     r = InvalidateRect(b, NULL, TRUE);
-    line("InvalidateRect(the button, NULL, TRUE): ret=%d err=%s", r, le());
+    line("InvalidateRect(the button, NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UpdateWindow(b);
-    line("UpdateWindow(the button): ret=%d err=%s", r, le());
+    line("UpdateWindow(the button): ret=%d err=%s", r, leif(r == 0));
     print_drawitems();
     close_parent(parent);
 }
@@ -1011,11 +1011,11 @@ static void sec_drawdc(void)
     arm();
     a = CreateWindowExW(0, L"Button", L"Font", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 10, 10, 140, 20, parent,
                         (HMENU)8, instance(), NULL);
-    line("CreateWindowExW(Button, BS_OWNERDRAW, id 8): non-NULL %s err=%s", yesno(a != NULL), le());
+    line("CreateWindowExW(Button, BS_OWNERDRAW, id 8): non-NULL %s err=%s", yesno(a != NULL), leif(a == NULL));
     arm();
     b = CreateWindowExW(0, L"Button", L"No font", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 10, 40, 140, 20, parent,
                         (HMENU)9, instance(), NULL);
-    line("CreateWindowExW(Button, BS_OWNERDRAW, id 9): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateWindowExW(Button, BS_OWNERDRAW, id 9): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (a == NULL || b == NULL) {
         close_parent(parent);
         return;
@@ -1023,7 +1023,7 @@ static void sec_drawdc(void)
     ownerdraw_button = a;
     arm();
     r = SendMessageW(a, WM_SETFONT, (WPARAM)gui, FALSE);
-    line("WM_SETFONT(id 8, DEFAULT_GUI_FONT, FALSE): ret=%ld err=%s", (long)r, le());
+    line("WM_SETFONT(id 8, DEFAULT_GUI_FONT, FALSE): ret=%ld err=%s", (long)r, leif(0));
     line("WM_GETFONT(id 8): DEFAULT_GUI_FONT %s", yesno((HGDIOBJ)SendMessageW(a, WM_GETFONT, 0, 0) == gui));
     line("WM_GETFONT(id 9): NULL %s", yesno(SendMessageW(b, WM_GETFONT, 0, 0) == 0));
     drain();
@@ -1089,7 +1089,7 @@ static void raise_parent(HWND parent)
 
     arm();
     r = SetWindowPos(parent, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    line("SetWindowPos(the parent, HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE): ret=%d err=%s", r, le());
+    line("SetWindowPos(the parent, HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* A control painted (its frame and client) and on the screen: the
@@ -1139,7 +1139,7 @@ static void sec_edges(void)
         arm();
         s = make_edged(parent, &edged[i], i);
         line("CreateWindowExW(\"Static\", %s, id %d, 120x30): non-NULL %s err=%s", edged[i].name, edged[i].id,
-             yesno(s != NULL), le());
+             yesno(s != NULL), leif(s == NULL));
         if (s == NULL) {
             continue;
         }
@@ -1226,7 +1226,7 @@ static void sec_centred(void)
         arm();
         s = make_edged(parent, &centred[i], i);
         line("CreateWindowExW(\"Static\", %s, id %d, 120x30, \"0.\"): non-NULL %s err=%s", centred[i].name,
-             centred[i].id, yesno(s != NULL), le());
+             centred[i].id, yesno(s != NULL), leif(s == NULL));
         if (s == NULL) {
             continue;
         }
@@ -1412,7 +1412,7 @@ static void static_mouse(HWND parent, HWND h, const char *name)
     c.y = (r.top + r.bottom) / 2;
     arm();
     hit = SendMessageW(h, WM_NCHITTEST, 0, MAKELPARAM((WORD)c.x, (WORD)c.y));
-    line("WM_NCHITTEST(%s, its centre): ret=%ld err=%s", name, (long)hit, le());
+    line("WM_NCHITTEST(%s, its centre): ret=%ld err=%s", name, (long)hit, leif(0));
     reset_commands();
     post_mouse(h, click_msgs, points, 2);
     line("click on %s (WM_LBUTTONDOWN, WM_LBUTTONUP posted):", name);

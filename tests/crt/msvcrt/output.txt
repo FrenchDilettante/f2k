@@ -1,9 +1,5 @@
-# F2K capture of msvcrt (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:59.71
-msvcrt F2KT-SOURCE-CRC=0xF3461E76
+msvcrt F2KT-SOURCE-CRC=0x751B1226
 >>> msvcrt.exe math
 == math
 2.5 [4004000000000000]: ceil 3 [4008000000000000] errno 0, floor 2 [4000000000000000] errno 0, fabs 2.5 [4004000000000000]

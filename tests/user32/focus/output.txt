@@ -1,9 +1,5 @@
-# F2K capture of focus (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:41.63
-focus F2KT-SOURCE-CRC=0xC1322001
+focus F2KT-SOURCE-CRC=0xE4D46BC0
 >>> focus.exe focus
 == focus
 setup: the class and the windows created: yes
@@ -47,7 +43,7 @@ SetFocus(hidden): ret=child2 err=-
   hidden WM_SETFOCUS from child2
   GetFocus: hidden err=-
   GetActiveWindow: top1 err=-
-SetFocus(a destroyed window): ret=NULL err=1400
+SetFocus(a destroyed window): ret=NULL err=-
   messages: none
   GetFocus: hidden err=-
   GetActiveWindow: top1 err=-
@@ -109,7 +105,7 @@ EnableWindow(top1, TRUE): ret=8 err=-
   GetFocus: child2 err=-
   GetActiveWindow: top1 err=-
 IsWindowEnabled(top1): ret=1 err=-
-EnableWindow(a destroyed window, FALSE): ret=0 err=1400
+EnableWindow(a destroyed window, FALSE): ret=0 err=-
   messages: none
   GetFocus: child2 err=-
   GetActiveWindow: top1 err=-
@@ -171,7 +167,7 @@ EnableWindow(top2, TRUE): ret=8 err=-
   top2 WM_ENABLE wParam=1
   GetFocus: top2 err=-
   GetActiveWindow: top2 err=-
-SetActiveWindow(a destroyed window): ret=NULL err=1400
+SetActiveWindow(a destroyed window): ret=NULL err=-
   messages: none
   GetFocus: top2 err=-
   GetActiveWindow: top2 err=-

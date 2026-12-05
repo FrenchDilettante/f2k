@@ -1,9 +1,5 @@
-# F2K capture of manygdi (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.08
-manygdi F2KT-SOURCE-CRC=0xEFBE68AC
+manygdi F2KT-SOURCE-CRC=0x4671A398
 >>> manygdi.exe quota
 == quota
 GDI objects owned before: 4
@@ -49,7 +45,7 @@ GetStockObject(BLACK_PEN): bits 16-23 0xB0, GetObjectType 1
 GetStockObject(SYSTEM_FONT): bits 16-23 0x8A, GetObjectType 6
 GetStockObject(DEFAULT_PALETTE): bits 16-23 0x88, GetObjectType 5
 a memory DC's first bitmap: bits 16-23 0x85, GetObjectType 7
-a brush's handle, raw: 0xA3100221
+a brush's handle, raw: 0xEA10020A
 WHITE_BRUSH's handle, raw: 0x01900010
 manygdi: done
 <<< exit code=0

@@ -231,7 +231,7 @@ static void try_create(int wide, const char *label, const char *rel, const WCHAR
     arm();
     h = wide ? CreateFileW(wat(wrel), access, 0, NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL)
              : open_file(rel, access, 0, disposition);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     if (h != INVALID_HANDLE_VALUE) {
         CloseHandle(h);
     }
@@ -307,7 +307,7 @@ static void sec_write(void)
          SetFilePointer(h, 0, NULL, FILE_CURRENT));
     arm();
     r = FlushFileBuffers(h);
-    line("FlushFileBuffers: ret=%d err=%s", r, le());
+    line("FlushFileBuffers: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(h);
     line("size after close: %lu", file_size("W.BIN"));
     line("size after close (W): %lu", file_size_w(L"W.BIN"));
@@ -317,7 +317,7 @@ static void sec_write(void)
     line("read back: %lu bytes, match %s", got, yesno(got == sizeof wbuf && memcmp(rbuf, wbuf, got) == 0));
     arm();
     r = WriteFile(h, wbuf, 10, &put, NULL);
-    line("write through a read-only handle: ret=%d err=%s", r, le());
+    line("write through a read-only handle: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(h);
 
     h = open_file("W.BIN", GENERIC_READ | GENERIC_WRITE, 0, OPEN_EXISTING);
@@ -337,7 +337,7 @@ static void sec_write(void)
     SetFilePointer(h, 1000, NULL, FILE_BEGIN);
     arm();
     r = SetEndOfFile(h);
-    e = le();
+    e = leif(r == 0);
     line("SetEndOfFile at 1000: ret=%d err=%s, size %lu", r, e, GetFileSize(h, NULL));
     SetFilePointer(h, 70000, NULL, FILE_BEGIN);
     r = SetEndOfFile(h);
@@ -351,7 +351,7 @@ static void sec_write(void)
          yesno(ok));
     arm();
     r = WriteFile(h, wbuf, 0, &put, NULL);
-    line("zero-byte write: ret=%d put %lu err=%s", r, put, le());
+    line("zero-byte write: ret=%d put %lu err=%s", r, put, leif(r == 0));
     CloseHandle(h);
 }
 
@@ -368,7 +368,7 @@ static void share_case(int wide, const char *label, DWORD a1, DWORD s1, DWORD a2
     h2 = wide ? CreateFileW(wat(L"S.TXT"), a2, s2, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL)
               : open_file("S.TXT", a2, s2, OPEN_EXISTING);
     line("%s%s: %s err=%s", label, wide ? " (W)" : "", h2 == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened",
-         le());
+         leif(h2 == INVALID_HANDLE_VALUE));
     if (h2 != INVALID_HANDLE_VALUE) {
         CloseHandle(h2);
     }
@@ -398,22 +398,22 @@ static void share_block(int wide)
     h = open_file("S.TXT", GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
     arm();
     r = wide ? DeleteFileW(wat(L"S.TXT")) : DeleteFileA(at("S.TXT"));
-    line("DeleteFile%s of an open file: ret=%d err=%s", aw, r, le());
+    line("DeleteFile%s of an open file: ret=%d err=%s", aw, r, leif(r == 0));
     CloseHandle(h);
     arm();
     r = wide ? DeleteFileW(wat(L"S.TXT")) : DeleteFileA(at("S.TXT"));
-    line("DeleteFile%s after closing: ret=%d err=%s", aw, r, le());
+    line("DeleteFile%s after closing: ret=%d err=%s", aw, r, leif(r == 0));
 
     arm();
     h = wide ? CreateFileW(wat(L"T.TMP"), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL)
              : CreateFileA(at("T.TMP"), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("FILE_FLAG_DELETE_ON_CLOSE%s: created %s err=%s, exists while open %s", tag,
          yesno(h != INVALID_HANDLE_VALUE), e, yesno(attrs_of(wide, "T.TMP", L"T.TMP") != INVALID_FILE_ATTRIBUTES));
     CloseHandle(h);
     arm();
     a = attrs_of(wide, "T.TMP", L"T.TMP");
-    line("after close%s: attributes 0x%08lX err=%s", tag, a, le());
+    line("after close%s: attributes 0x%08lX err=%s", tag, a, leif(a == INVALID_FILE_ATTRIBUTES));
 }
 
 static void sec_share(void)
@@ -479,40 +479,40 @@ static void names_block(int wide)
     write_text("M1.TXT", "move me");
     arm();
     r = wide ? MoveFileW(wat(L"M1.TXT"), wat(L"M2.TXT")) : MoveFileA(at("M1.TXT"), at("M2.TXT"));
-    e = le();
+    e = leif(r == 0);
     line("MoveFile%s rename: ret=%d err=%s, old gone %s, new size %lu", aw, r, e,
          yesno(attrs_of(wide, "M1.TXT", L"M1.TXT") == INVALID_FILE_ATTRIBUTES), size_of(wide, "M2.TXT", L"M2.TXT"));
     write_text("M3.TXT", "other");
     arm();
     r = wide ? MoveFileW(wat(L"M2.TXT"), wat(L"M3.TXT")) : MoveFileA(at("M2.TXT"), at("M3.TXT"));
-    line("MoveFile%s onto an existing file: ret=%d err=%s", aw, r, le());
+    line("MoveFile%s onto an existing file: ret=%d err=%s", aw, r, leif(r == 0));
     CreateDirectoryA(at("MD"), NULL);
     arm();
     r = wide ? MoveFileW(wat(L"M2.TXT"), wat(L"MD\\M2.TXT")) : MoveFileA(at("M2.TXT"), at("MD\\M2.TXT"));
-    line("MoveFile%s into a subdirectory: ret=%d err=%s", aw, r, le());
+    line("MoveFile%s into a subdirectory: ret=%d err=%s", aw, r, leif(r == 0));
     arm();
     r = wide ? MoveFileW(wat(L"NOSUCH.TXT"), wat(L"X.TXT")) : MoveFileA(at("NOSUCH.TXT"), at("X.TXT"));
-    line("MoveFile%s of a missing file: ret=%d err=%s", aw, r, le());
+    line("MoveFile%s of a missing file: ret=%d err=%s", aw, r, leif(r == 0));
 
     arm();
     r = wide ? CopyFileW(wat(L"M3.TXT"), wat(L"C1.TXT"), TRUE) : CopyFileA(at("M3.TXT"), at("C1.TXT"), TRUE);
-    e = le();
+    e = leif(r == 0);
     line("CopyFile%s: ret=%d err=%s, size %lu", aw, r, e, size_of(wide, "C1.TXT", L"C1.TXT"));
     arm();
     r = wide ? CopyFileW(wat(L"M3.TXT"), wat(L"C1.TXT"), TRUE) : CopyFileA(at("M3.TXT"), at("C1.TXT"), TRUE);
-    line("CopyFile%s onto an existing file, failing if it exists: ret=%d err=%s", aw, r, le());
+    line("CopyFile%s onto an existing file, failing if it exists: ret=%d err=%s", aw, r, leif(r == 0));
     arm();
     r = wide ? CopyFileW(wat(L"MD\\M2.TXT"), wat(L"C1.TXT"), FALSE)
              : CopyFileA(at("MD\\M2.TXT"), at("C1.TXT"), FALSE);
-    e = le();
+    e = leif(r == 0);
     line("CopyFile%s overwriting: ret=%d err=%s, size %lu", aw, r, e, size_of(wide, "C1.TXT", L"C1.TXT"));
 
     arm();
     r = wide ? DeleteFileW(wat(L"NOSUCH.TXT")) : DeleteFileA(at("NOSUCH.TXT"));
-    line("DeleteFile%s(missing): ret=%d err=%s", aw, r, le());
+    line("DeleteFile%s(missing): ret=%d err=%s", aw, r, leif(r == 0));
     arm();
     r = wide ? DeleteFileW(wat(L"MD")) : DeleteFileA(at("MD"));
-    line("DeleteFile%s(a directory): ret=%d err=%s", aw, r, le());
+    line("DeleteFile%s(a directory): ret=%d err=%s", aw, r, leif(r == 0));
     if (wide) {
         SetFileAttributesW(wat(L"C1.TXT"), FILE_ATTRIBUTE_READONLY);
     } else {
@@ -521,7 +521,7 @@ static void names_block(int wide)
     line("read-only attribute set%s: 0x%08lX", tag, attrs_of(wide, "C1.TXT", L"C1.TXT"));
     arm();
     r = wide ? DeleteFileW(wat(L"C1.TXT")) : DeleteFileA(at("C1.TXT"));
-    line("DeleteFile%s(read-only): ret=%d err=%s", aw, r, le());
+    line("DeleteFile%s(read-only): ret=%d err=%s", aw, r, leif(r == 0));
     if (wide) {
         SetFileAttributesW(wat(L"C1.TXT"), FILE_ATTRIBUTE_NORMAL);
     } else {
@@ -529,18 +529,18 @@ static void names_block(int wide)
     }
     arm();
     r = wide ? DeleteFileW(wat(L"C1.TXT")) : DeleteFileA(at("C1.TXT"));
-    line("after clearing it%s: ret=%d err=%s", tag, r, le());
+    line("after clearing it%s: ret=%d err=%s", tag, r, leif(r == 0));
 
     write_text("A Long Created Name.txt", "long");
     arm();
     if (wide) {
         n = GetShortPathNameW(wat(L"A Long Created Name.txt"), wb, MAX_PATH);
-        e = le();
+        e = leif(n == 0);
         wp = wcsrchr(wb, L'\\');
         sn = n != 0 ? ws(wp != NULL ? wp + 1 : wb) : "";
     } else {
         n = GetShortPathNameA(at("A Long Created Name.txt"), buf, sizeof buf);
-        e = le();
+        e = leif(n == 0);
         p = strrchr(buf, '\\');
         sn = n != 0 ? (p != NULL ? p + 1 : buf) : "";
     }
@@ -586,29 +586,29 @@ static void dirs_block(int wide)
 
     arm();
     r = wide ? CreateDirectoryW(wat(L"D1"), NULL) : CreateDirectoryA(at("D1"), NULL);
-    e = le();
+    e = leif(r == 0);
     line("CreateDirectory%s: ret=%d err=%s, attributes 0x%08lX", aw, r, e, attrs_of(wide, "D1", L"D1"));
     arm();
     r = wide ? CreateDirectoryW(wat(L"D1"), NULL) : CreateDirectoryA(at("D1"), NULL);
-    line("CreateDirectory%s again: ret=%d err=%s", aw, r, le());
+    line("CreateDirectory%s again: ret=%d err=%s", aw, r, leif(r == 0));
     arm();
     r = wide ? CreateDirectoryW(wat(L"NODIR\\D2"), NULL) : CreateDirectoryA(at("NODIR\\D2"), NULL);
-    line("CreateDirectory%s under a missing parent: ret=%d err=%s", aw, r, le());
+    line("CreateDirectory%s under a missing parent: ret=%d err=%s", aw, r, leif(r == 0));
     write_text("D1\\F.TXT", "in a directory");
     arm();
     r = wide ? RemoveDirectoryW(wat(L"D1")) : RemoveDirectoryA(at("D1"));
-    line("RemoveDirectory%s(not empty): ret=%d err=%s", aw, r, le());
+    line("RemoveDirectory%s(not empty): ret=%d err=%s", aw, r, leif(r == 0));
     DeleteFileA(at("D1\\F.TXT"));
     arm();
     r = wide ? RemoveDirectoryW(wat(L"D1")) : RemoveDirectoryA(at("D1"));
-    line("RemoveDirectory%s(empty): ret=%d err=%s", aw, r, le());
+    line("RemoveDirectory%s(empty): ret=%d err=%s", aw, r, leif(r == 0));
     arm();
     r = wide ? RemoveDirectoryW(wat(L"D1")) : RemoveDirectoryA(at("D1"));
-    line("RemoveDirectory%s(missing): ret=%d err=%s", aw, r, le());
+    line("RemoveDirectory%s(missing): ret=%d err=%s", aw, r, leif(r == 0));
     write_text("NOTADIR.TXT", "x");
     arm();
     r = wide ? RemoveDirectoryW(wat(L"NOTADIR.TXT")) : RemoveDirectoryA(at("NOTADIR.TXT"));
-    line("RemoveDirectory%s(a file): ret=%d err=%s", aw, r, le());
+    line("RemoveDirectory%s(a file): ret=%d err=%s", aw, r, leif(r == 0));
 }
 
 static void sec_dirs(void)
@@ -687,7 +687,7 @@ static void sec_times(void)
     h = open_file("TIME.TXT", GENERIC_READ | GENERIC_WRITE, 0, OPEN_EXISTING);
     arm();
     r = SetFileTime(h, NULL, NULL, &ft);
-    line("SetFileTime(last write = 2001-02-03 04:05:06): ret=%d err=%s", r, le());
+    line("SetFileTime(last write = 2001-02-03 04:05:06): ret=%d err=%s", r, leif(r == 0));
     CloseHandle(h);
     h = open_file("TIME.TXT", GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
     GetFileTime(h, &ct, &at_, &back);
@@ -785,7 +785,7 @@ static void move_ex(int wide, const char *from, const WCHAR *wfrom, const char *
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         faulted = 1;
     }
-    e = le();
+    e = leif(r == 0);
     if (faulted) {
         line("MoveFileEx%s(%s, %s, %s): faulted", aw, from, to != NULL ? to : "NULL", flag_names);
     } else if (to == NULL) {
@@ -910,7 +910,7 @@ static void try_lock(const char *who, HANDLE h, DWORD offset, DWORD length)
 
     arm();
     r = lock_file(h, offset, 0, length, 0);
-    e = le();
+    e = leif(r == 0);
     line("LockFile(%s, %lu, %lu): ret=%d err=%s", who, offset, length, r, e);
 }
 
@@ -921,7 +921,7 @@ static void try_unlock(const char *who, HANDLE h, DWORD offset, DWORD length)
 
     arm();
     r = unlock_file(h, offset, 0, length, 0);
-    e = le();
+    e = leif(r == 0);
     line("UnlockFile(%s, %lu, %lu): ret=%d err=%s", who, offset, length, r, e);
 }
 
@@ -937,7 +937,7 @@ static void try_read(const char *who, HANDLE h, DWORD offset, DWORD length)
     SetFilePointer(h, offset, NULL, FILE_BEGIN);
     arm();
     r = ReadFile(h, buf, length, &got, NULL);
-    e = le();
+    e = leif(r == 0);
     line("  ReadFile(%s, %lu bytes at %lu): ret=%d got %lu err=%s, the pointer at %lu", who, length, offset, r,
          got, e, SetFilePointer(h, 0, NULL, FILE_CURRENT));
 }
@@ -953,7 +953,7 @@ static void try_write(const char *who, HANDLE h, DWORD offset, DWORD length)
     SetFilePointer(h, offset, NULL, FILE_BEGIN);
     arm();
     r = WriteFile(h, buf, length, &put, NULL);
-    e = le();
+    e = leif(r == 0);
     line("  WriteFile(%s, %lu bytes at %lu): ret=%d put %lu err=%s, the pointer at %lu", who, length, offset, r,
          put, e, SetFilePointer(h, 0, NULL, FILE_CURRENT));
 }
@@ -1128,7 +1128,7 @@ static void overwrite_case(int wide, const char *label, DWORD a1, DWORD s1, DWOR
                             FILE_ATTRIBUTE_NORMAL, NULL)
               : CreateFileA(at("O.TXT"), a2, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, disposition,
                             FILE_ATTRIBUTE_NORMAL, NULL);
-    e = le();
+    e = leif(h2 == INVALID_HANDLE_VALUE);
     if (h2 != INVALID_HANDLE_VALUE) {
         CloseHandle(h2);
     }
@@ -1168,7 +1168,7 @@ static void overwrite_block(int wide)
                             FILE_ATTRIBUTE_NORMAL, NULL)
               : CreateFileA(at("O.TXT"), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS,
                             FILE_ATTRIBUTE_NORMAL, NULL);
-    e = le();
+    e = leif(h2 == INVALID_HANDLE_VALUE);
     if (h2 != INVALID_HANDLE_VALUE) {
         CloseHandle(h2);
     }
@@ -1219,12 +1219,12 @@ static void ov_io(const char *label, int write, HANDLE h, BYTE *buf, DWORD n, OV
     r = write ? WriteFile(h, buf, n, &done, ov) : ReadFile(h, buf, n, &done, ov);
     err = GetLastError();
     if (!r && err != ERROR_IO_PENDING) {
-        line("%s: ret=0 bytes 0 err=%s", label, le_of(err));
+        line("%s: ret=0 bytes 0 err=%s", label, leif_of(err, r == 0));
         return;
     }
     arm();
     r = overlapped_result(h, ov, &got, TRUE);
-    e = le();
+    e = leif(r == 0);
     line("%s: ret=%d bytes %lu err=%s, signaled %s", label, r, got, e,
          yesno(WaitForSingleObject(ov->hEvent != NULL ? ov->hEvent : h, 0) == WAIT_OBJECT_0));
 }
@@ -1263,7 +1263,7 @@ static void sec_overlap(void)
     h = CreateFileA(at("OV.BIN"), GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                     FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, NULL);
     line("CreateFileA(FILE_FLAG_OVERLAPPED): %s err=%s", h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened",
-         le());
+         leif(h == INVALID_HANDLE_VALUE));
     if (h == INVALID_HANDLE_VALUE) {
         return;
     }
@@ -1323,26 +1323,26 @@ static void sec_overlap(void)
     got = 0;
     arm();
     r = overlapped_result(h, &ov, &got, FALSE);
-    e = le();
+    e = leif(r == 0);
     line("GetOverlappedResult(no wait) once done: ret=%d bytes %lu err=%s", r, got, e);
     set_ov(&ov, 0, 0, ev);
     ov.Internal = 0x103;
     got = 0;
     arm();
     r = overlapped_result(h, &ov, &got, FALSE);
-    e = le();
+    e = leif(r == 0);
     line("GetOverlappedResult(no wait) still pending: ret=%d err=%s", r, e);
 
     line("the file pointer after the overlapped I/O: %lu", SetFilePointer(h, 0, NULL, FILE_CURRENT));
     got = 12345;
     arm();
     r = ReadFile(h, rbuf, 100, &got, NULL);
-    e = le();
+    e = leif(r == 0);
     line("ReadFile with no OVERLAPPED on the overlapped handle: ret=%d bytes %lu err=%s", r, got, e);
     got = 12345;
     arm();
     r = WriteFile(h, wbuf, 100, &got, NULL);
-    e = le();
+    e = leif(r == 0);
     line("WriteFile with no OVERLAPPED on the overlapped handle: ret=%d bytes %lu err=%s, size %lu", r, got, e,
          GetFileSize(h, NULL));
     CloseHandle(h);
@@ -1355,7 +1355,7 @@ static void sec_overlap(void)
     got = 0;
     arm();
     r = ReadFile(h, rbuf, 1000, &got, &ov);
-    e = le();
+    e = leif(r == 0);
     line("ReadFile 1000 bytes at 4096 through an OVERLAPPED, a plain handle: ret=%d bytes %lu err=%s, match %s",
          r, got, e, yesno(memcmp(rbuf, wbuf + 4096, 1000) == 0));
     line("then the event signaled %s, the file pointer %lu", yesno(WaitForSingleObject(ev, 0) == WAIT_OBJECT_0),
@@ -1363,7 +1363,7 @@ static void sec_overlap(void)
     got = 0;
     arm();
     r = overlapped_result(h, &ov, &got, FALSE);
-    e = le();
+    e = leif(r == 0);
     line("GetOverlappedResult(no wait) on it: ret=%d bytes %lu err=%s", r, got, e);
     CloseHandle(h);
     CloseHandle(ev);
@@ -1388,7 +1388,7 @@ static void neg_io(const char *label, int write, HANDLE h, DWORD low, DWORD high
     ov.OffsetHigh = high;
     arm();
     r = write ? WriteFile(h, "abcd", 4, &n, &ov) : ReadFile(h, rbuf, 4, &n, &ov);
-    e = le();
+    e = leif(r == 0);
     line("%s at %s (%08lX:%08lX): ret=%d bytes %lu err=%s, size %lu, pointer %lu", write ? "WriteFile" : "ReadFile",
          label, high, low, r, n, e, GetFileSize(h, NULL), SetFilePointer(h, 0, NULL, FILE_CURRENT));
     SetFilePointer(h, 100, NULL, FILE_BEGIN);
@@ -1483,7 +1483,7 @@ static void sec_deep(void)
 
     arm();
     h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("CreateFileW(\\\\?\\ deep file, CREATE_NEW): %s err=%s", h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened",
          e);
     if (h != INVALID_HANDLE_VALUE) {
@@ -1492,10 +1492,10 @@ static void sec_deep(void)
     }
     arm();
     a = GetFileAttributesW(path);
-    line("GetFileAttributesW(\\\\?\\ deep file): 0x%08lX err=%s", a, le());
+    line("GetFileAttributesW(\\\\?\\ deep file): 0x%08lX err=%s", a, leif(a == INVALID_FILE_ATTRIBUTES));
     arm();
     h = CreateFileW(path + 4, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("CreateFileW(the same path without \\\\?\\): %s err=%s",
          h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", e);
     if (h != INVALID_HANDLE_VALUE) {
@@ -1503,18 +1503,18 @@ static void sec_deep(void)
     }
     arm();
     h = CreateFileA(apath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("CreateFileA(\\\\?\\ deep file): %s err=%s", h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", e);
     if (h != INVALID_HANDLE_VALUE) {
         CloseHandle(h);
     }
     arm();
     a = GetFileAttributesA(apath);
-    line("GetFileAttributesA(\\\\?\\ deep file): 0x%08lX err=%s", a, le());
+    line("GetFileAttributesA(\\\\?\\ deep file): 0x%08lX err=%s", a, leif(a == INVALID_FILE_ATTRIBUTES));
 
     arm();
     h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     n = 0;
     if (h != INVALID_HANDLE_VALUE) {
         ReadFile(h, got, sizeof got, &n, NULL);
@@ -1524,7 +1524,7 @@ static void sec_deep(void)
          h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", e, n, yesno(n == 5 && memcmp(got, "deep!", 5) == 0));
     arm();
     r = DeleteFileW(path);
-    line("DeleteFileW(\\\\?\\ deep file): ret=%d err=%s", r, le());
+    line("DeleteFileW(\\\\?\\ deep file): ret=%d err=%s", r, leif(r == 0));
     line("RemoveDirectoryW, deepest first: removed %d", deep_remove());
 }
 
@@ -1544,7 +1544,7 @@ static void image_open(const char *label, DWORD access, DWORD disposition, DWORD
     arm();
     h = CreateFileA(at("IMG.EXE"), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                     disposition, FILE_ATTRIBUTE_NORMAL | flags, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("%s: %s err=%s", label, h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", e);
     if (h != INVALID_HANDLE_VALUE) {
         CloseHandle(h);
@@ -1561,7 +1561,7 @@ static HANDLE image_section(const char *label)
     f = CreateFileA(at("IMG.EXE"), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     arm();
     m = f != INVALID_HANDLE_VALUE ? CreateFileMappingA(f, NULL, PAGE_READONLY | SEC_IMAGE, 0, 0, NULL) : NULL;
-    e = le();
+    e = leif(m == NULL);
     if (m == NULL) {
         line("%s: NULL err=%s", label, e);
     } else {
@@ -1586,7 +1586,7 @@ static void sec_imagewrite(void)
     GetModuleFileNameA(NULL, self, sizeof self);
     arm();
     r = CopyFileA(self, at("IMG.EXE"), FALSE);
-    line("CopyFileA(the program, IMG.EXE): ret=%d err=%s", r, le());
+    line("CopyFileA(the program, IMG.EXE): ret=%d err=%s", r, leif(r == 0));
     m = image_section("CreateFileMappingA(IMG.EXE, SEC_IMAGE)");
     if (m == NULL) {
         return;
@@ -1604,7 +1604,7 @@ static void sec_imagewrite(void)
     image_open("mapped, DELETE with FILE_FLAG_DELETE_ON_CLOSE", DELETE, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE);
     arm();
     r = DeleteFileA(at("IMG.EXE"));
-    line("mapped, DeleteFileA: ret=%d err=%s", r, le());
+    line("mapped, DeleteFileA: ret=%d err=%s", r, leif(r == 0));
 
     /* The section alone. */
     if (v != NULL) {
@@ -1617,7 +1617,7 @@ static void sec_imagewrite(void)
     arm();
     h = CreateFileA(at("IMG.EXE"), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("unmapped, GENERIC_READ | GENERIC_WRITE: %s err=%s", h == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened",
          e);
     if (h != INVALID_HANDLE_VALUE) {
@@ -1625,7 +1625,7 @@ static void sec_imagewrite(void)
         n = 0;
         arm();
         r = WriteFile(h, &x, 1, &n, NULL);
-        line("WriteFile(1 byte into the DOS stub): ret=%d n=%lu err=%s", r, n, le());
+        line("WriteFile(1 byte into the DOS stub): ret=%d n=%lu err=%s", r, n, leif(r == 0));
         CloseHandle(h);
     }
     m = image_section("CreateFileMappingA(IMG.EXE, SEC_IMAGE) again");
@@ -1640,7 +1640,7 @@ static void sec_imagewrite(void)
     }
     arm();
     r = DeleteFileA(at("IMG.EXE"));
-    line("unmapped, DeleteFileA: ret=%d err=%s", r, le());
+    line("unmapped, DeleteFileA: ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

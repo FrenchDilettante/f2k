@@ -1,8 +1,4 @@
-# F2K capture of batflow (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:41:03.03
 >>> cmd /c batflow.cmd
 started
 looped xxx
@@ -64,7 +60,7 @@ usebackq file [one]
 usebackq file [three]
 usebackq command [back]
 usebackq string [a]
-The system cannot find the file ??.
+The system cannot find the file ??.
 The system cannot find the file batflow-nope.txt.
 ERRORLEVEL 0
 == missing labels

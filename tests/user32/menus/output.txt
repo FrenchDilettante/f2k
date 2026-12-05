@@ -1,9 +1,5 @@
-# F2K capture of menus (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:48.91
-menus F2KT-SOURCE-CRC=0xE855BFEF
+menus F2KT-SOURCE-CRC=0xEEEB3F29
 >>> menus.exe load
 == load
 LoadMenuW(200): non-NULL yes err=-
@@ -173,7 +169,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe window
 == window
-RegisterClassW(F2KMenusWindow): atom nonzero yes err=2
+RegisterClassW(F2KMenusWindow): atom nonzero yes err=-
 CreateWindowExW(F2KMenusWindow, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL yes err=-
 GetMenu(window) with none: NULL yes err=-
 LoadMenuW(200): non-NULL yes
@@ -196,7 +192,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe kinds
 == kinds
-RegisterClassW(F2KKindsWindow): atom nonzero yes err=2
+RegisterClassW(F2KKindsWindow): atom nonzero yes err=-
 CreateWindowExW(F2KKindsWindow, WS_POPUP, hidden): non-NULL yes err=-
 CreateMenu: non-NULL yes err=-
 LoadMenuW(200): non-NULL yes
@@ -265,7 +261,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe reuse
 == reuse
-RegisterClassW(F2KReuseWindow): atom nonzero yes err=2
+RegisterClassW(F2KReuseWindow): atom nonzero yes err=-
 held: a window yes, a menu yes, a table yes, the arrow cursor yes
 windows made and destroyed one after another: 40 of 40 made
 IsMenu TRUE for a new window: 0 of 40, the first call's err=1401, the same err in 40
@@ -308,7 +304,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe slots
 == slots
-RegisterClassW(F2KSlotsWindow): atom nonzero yes err=2
+RegisterClassW(F2KSlotsWindow): atom nonzero yes err=-
 8 each of windows, menus, tables and icons alive at once: made 32 of 32
 pairs of them with the same handle: 0; with the same low word: 0
 window W1, menu M, window W2 made one after another: all three made in 5 of 5
@@ -333,7 +329,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe lifo
 == lifo
-RegisterClassW(F2KLifoWindow): atom nonzero yes err=2
+RegisterClassW(F2KLifoWindow): atom nonzero yes err=-
 windows W0-W5 and menus M0-M5 made in turn: 12 of 12
   windows with an even low word: 6 of 6; menus with an odd one: 6 of 6
   pairs of the 12 with the same low word: 0
@@ -347,7 +343,7 @@ W4, M4, M5, W5 destroyed in turn; a menu, a window, a menu, a window made:
 M0 destroyed, a table made: in M0's slot yes; it destroyed, an icon made: in its slot yes
 the icon destroyed, W0 destroyed, a menu made: in the icon's slot yes, in W0's no
 a window's or menu's slot taken again at once: the same low word, the high word one more: 10 of 10
-5000 menus alive at once: made 5000; the last 100 made with high word 1: 13
+5000 menus alive at once: made 5000; the last 100 made with high word 1: 0
 menus: done
 <<< exit code=0
 >>> menus.exe bar
@@ -700,7 +696,7 @@ GetMenuItemInfoA(A, 0, MIIM_TYPE, cch 20): ret=1 err=-
   dwItemData=0xA5A5A5A5 dwTypeData=set cch=6 hbmpItem=NULL
   buffer "&Alpha" dwTypeData the buffer yes
 GetMenuItemInfoW(A, 1 &Sub, by position, MIIM_SUBMENU | MIIM_ID | MIIM_STATE | MIIM_FTYPE | MIIM_STRING): ret=1 err=-
-  fType=0x0 fState=0x0 wID=13173255 hSubMenu=menu B hbmpChecked=untouched hbmpUnchecked=untouched
+  fType=0x0 fState=0x0 wID=1835281 hSubMenu=menu B hbmpChecked=untouched hbmpUnchecked=untouched
   dwItemData=0xA5A5A5A5 dwTypeData=set cch=4 hbmpItem=untouched
   buffer "&Sub" dwTypeData the buffer yes
 GetMenuItemInfoW(A, 1 &Sub, by position, MIIM_TYPE): ret=1 err=-
@@ -906,24 +902,24 @@ GetMenuDefaultItem(A, by position, GMDI_GOINTOPOPUPS): ret=-1 err=-
 GetMenuDefaultItem(A, by command, GMDI_USEDISABLED | GMDI_GOINTOPOPUPS): ret=602 err=-
 SetMenuDefaultItem(A, 4 &D (the popup), by position): ret=1 err=-
 -- menu B's default none
-GetMenuDefaultItem(A, by command, 0): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, 0): ret=1966353 err=-
 GetMenuDefaultItem(A, by position, 0): ret=4 err=-
-GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=13304327 err=-
-GetMenuDefaultItem(A, by command, GMDI_GOINTOPOPUPS): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=1966353 err=-
+GetMenuDefaultItem(A, by command, GMDI_GOINTOPOPUPS): ret=1966353 err=-
 GetMenuDefaultItem(A, by position, GMDI_GOINTOPOPUPS): ret=4 err=-
-GetMenuDefaultItem(A, by command, GMDI_USEDISABLED | GMDI_GOINTOPOPUPS): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, GMDI_USEDISABLED | GMDI_GOINTOPOPUPS): ret=1966353 err=-
 SetMenuDefaultItem(B, 612 Y, by command): ret=1 err=-
 -- menu B's default 612 Y
-GetMenuDefaultItem(A, by command, 0): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, 0): ret=1966353 err=-
 GetMenuDefaultItem(A, by position, 0): ret=4 err=-
-GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=1966353 err=-
 GetMenuDefaultItem(A, by command, GMDI_GOINTOPOPUPS): ret=612 err=-
 GetMenuDefaultItem(A, by position, GMDI_GOINTOPOPUPS): ret=1 err=-
 GetMenuDefaultItem(A, by command, GMDI_USEDISABLED | GMDI_GOINTOPOPUPS): ret=612 err=-
 SetMenuDefaultItem(A, 2 the separator, by position): ret=0 err=-
-GetMenuDefaultItem(A, by command, 0): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, 0): ret=1966353 err=-
 GetMenuDefaultItem(A, by position, 0): ret=4 err=-
-GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=13304327 err=-
+GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=1966353 err=-
 GetMenuDefaultItem(A, by command, GMDI_GOINTOPOPUPS): ret=612 err=-
 GetMenuDefaultItem(A, by position, GMDI_GOINTOPOPUPS): ret=1 err=-
 GetMenuDefaultItem(A, by command, GMDI_USEDISABLED | GMDI_GOINTOPOPUPS): ret=612 err=-
@@ -945,7 +941,7 @@ GetMenuDefaultItem(A, by command, GMDI_USEDISABLED): ret=-1 err=-
 GetMenuDefaultItem(A, by command, GMDI_GOINTOPOPUPS): ret=-1 err=-
 GetMenuDefaultItem(A, by position, GMDI_GOINTOPOPUPS): ret=-1 err=-
 GetMenuDefaultItem(A, by command, GMDI_USEDISABLED | GMDI_GOINTOPOPUPS): ret=-1 err=-
-SetMenuDefaultItem(NULL, 0, by position): ret=0 err=1401
+SetMenuDefaultItem(NULL, 0, by position): ret=0 err=-
 GetMenuDefaultItem(NULL, by command, 0): ret=-1 err=1401
 SetMenuDefaultItem(A, -1 (none), by command): ret=1 err=-
 SetMenuItemInfoW(A, 3 C, MIIM_STATE MFS_DEFAULT): ret=1 err=-
@@ -958,7 +954,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe sysmenu
 == sysmenu
-RegisterClassW(F2KMenusOwner): atom nonzero yes err=2
+RegisterClassW(F2KMenusOwner): atom nonzero yes err=-
 CreateWindowExW(F2KMenusOwner, WS_OVERLAPPEDWINDOW, hidden): non-NULL yes err=-
 GetSystemMenu(the window, FALSE): non-NULL yes err=-
   IsMenu(it): ret=1 err=-
@@ -1036,7 +1032,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe itemrect
 == itemrect
-RegisterClassW(F2KMenusOwner): atom nonzero yes err=2
+RegisterClassW(F2KMenusOwner): atom nonzero yes err=-
 GetMenuCheckMarkDimensions: nonzero yes err=- width (low word) is SM_CXMENUCHECK yes height (high word) is SM_CYMENUCHECK yes
 CreateWindowExW(F2KMenusOwner, WS_OVERLAPPEDWINDOW, hidden, the bar): non-NULL yes err=-
 GetMenuItemRect(the hidden window, the bar, 0): ret=1 err=-
@@ -1058,7 +1054,7 @@ menus: done
 <<< exit code=0
 >>> menus.exe track
 == track
-RegisterClassW(F2KMenusOwner): atom nonzero yes err=2
+RegisterClassW(F2KMenusOwner): atom nonzero yes err=-
 CreateWindowExW(F2KMenusOwner, WS_POPUP | WS_CAPTION | WS_VISIBLE): non-NULL yes err=-
 SetForegroundWindow(it): the foreground yes
 TrackPopupMenu(the popup, TPM_RETURNCMD, the window): ret=0 err=-, ended after WM_CANCELMODE
@@ -1157,7 +1153,7 @@ menus: done
 == endmenu
 EndMenu exported: yes
 EndMenu(), no menu active: ret=1 err=-
-RegisterClassW(F2KMenusOwner): atom nonzero yes err=2
+RegisterClassW(F2KMenusOwner): atom nonzero yes err=-
 CreateWindowExW(F2KMenusOwner, WS_POPUP | WS_CAPTION | WS_VISIBLE): non-NULL yes err=-
 SetForegroundWindow(it): the foreground yes
 TrackPopupMenu(the popup, TPM_RETURNCMD, the window), EndMenu from a 100 ms timer's TimerProc: ret=0 err=-, ended before the watcher acted

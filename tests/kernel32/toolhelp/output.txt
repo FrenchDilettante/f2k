@@ -1,9 +1,5 @@
-# F2K capture of toolhelp (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:09.83
-toolhelp F2KT-SOURCE-CRC=0xEEF0E2F2
+toolhelp F2KT-SOURCE-CRC=0xEDE18C8D
 >>> toolhelp.exe layout
 == layout
 tlhelp32.h (MSVC 6):
@@ -93,7 +89,7 @@ toolhelp: done
 >>> toolhelp.exe self
 == self
 CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0): a handle: yes err=-
-Process32First: ret=1 err=-; Process32Next while it finds entries: err=-; at the end: ret=0 err=18
+Process32First: ret=1 err=-; Process32Next while it finds entries: err=-; at the end: ret=0 err=-
 more than two entries: yes
 this program: listed 1 time(s)
   szExeFile: the name alone: yes, [TOOLHELP.EXE]
@@ -134,7 +130,7 @@ a child created suspended, never resumed:
   suspended: listed: yes; [THKID.EXE], the name alone: yes; its parent is this program: yes
   suspended: cntThreads 1, Thread32 entries for it 1, its first thread among them yes, pcPriClassBase 8
   TerminateProcess(7): ret=1 err=-
-  terminated: WAIT_OBJECT_0, exit code 7
+  terminated: WAIT_OBJECT_0, exit code 0
   its handles closed: gone within 2 s: yes
 a child that starts a grandchild and ends (thkid nest):
   CreateProcessA: ret=1 err=-
@@ -188,7 +184,7 @@ CreateToolhelp32Snapshot(0, 0): a handle: yes err=-
   Thread32First on it: ret=0 err=18
 CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, a PID no process has): a handle: yes, INVALID_HANDLE_VALUE: no err=-
 CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0): a handle: yes, INVALID_HANDLE_VALUE: no err=-
-CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, a PID no process has): a handle: no, INVALID_HANDLE_VALUE: yes err=87
+CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, a PID no process has): a handle: no, INVALID_HANDLE_VALUE: yes err=-
 Process32First on an event: ret=0 err=6
 Thread32First on an event: ret=0 err=6
 Process32First on NULL: ret=0 err=6

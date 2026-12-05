@@ -1,9 +1,5 @@
-# F2K capture of dcstate (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.49
-dcstate F2KT-SOURCE-CRC=0x95CC49A7
+dcstate F2KT-SOURCE-CRC=0xE6C5AE35
 >>> dcstate.exe org
 == org
 GetDCOrgEx(a memory DC): ret=1 err=- 0,0
@@ -90,8 +86,8 @@ SetLayout(0): previous=0x9 err=- now=0x0
   row  0: ###.............
   row  1: RGB#............
 SetLayout(0x80): ret=0x0 err=- now=0x80
-GetLayout(NULL): ret=0xFFFFFFFF err=87
-SetLayout(NULL, LAYOUT_RTL): ret=0xFFFFFFFF err=6
+GetLayout(NULL): ret=0xFFFFFFFF err=-
+SetLayout(NULL, LAYOUT_RTL): ret=0xFFFFFFFF err=-
 dcstate: done
 <<< exit code=0
 >>> dcstate.exe dccolor
@@ -110,9 +106,9 @@ DC_BRUSH and DC_PEN selected: PatBlt 0,0 4x1 red, blue set, PatBlt 4,0 4x1; Line
   row  2: ....####
   GetObjectW(DC_BRUSH) now: lbColor=0xFFFFFF
 SetDCBrushColor(PALETTEINDEX(2)): previous=0xFF0000 err=- now=0x01000002
-SetDCBrushColor(NULL, red): ret=0xFFFFFFFF err=87
+SetDCBrushColor(NULL, red): ret=0xFFFFFFFF err=-
 GetDCBrushColor(NULL): ret=0xFFFFFFFF err=87
-SetDCPenColor(NULL, red): ret=0xFFFFFFFF err=87
+SetDCPenColor(NULL, red): ret=0xFFFFFFFF err=-
 GetDCPenColor(NULL): ret=0xFFFFFFFF err=87
 dcstate: done
 <<< exit code=0

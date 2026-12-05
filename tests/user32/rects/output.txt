@@ -1,9 +1,5 @@
-# F2K capture of rects (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.13
-rects F2KT-SOURCE-CRC=0xF40A4218
+rects F2KT-SOURCE-CRC=0xDB6DEA12
 >>> rects.exe empty
 == empty
 SetRectEmpty((111,222,333,444)): ret=1 err=- rect=(0,0,0,0)

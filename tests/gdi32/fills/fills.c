@@ -215,7 +215,7 @@ static void print_logbrush(const char *what, HGDIOBJ brush)
         strcpy(hatch, lb.lbHatch == 0 ? "0" : "nonzero");
     }
     line("  GetObjectW(%s, LOGBRUSH): ret=%d err=%s lbStyle=%u lbColor=0x%06lX lbHatch=%s"
-         " GetObjectType=%lu", what, n, le(), lb.lbStyle, (unsigned long)lb.lbColor, hatch,
+         " GetObjectType=%lu", what, n, leif(n == 0), lb.lbStyle, (unsigned long)lb.lbColor, hatch,
          (unsigned long)GetObjectType(brush));
 }
 
@@ -232,44 +232,44 @@ static void sec_chordpie(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Chord(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("Chord(2,2-22,22, from 22,12 to 12,2), counterclockwise: ret=%d err=%s", r, le());
+    line("Chord(2,2-22,22, from 22,12 to 12,2), counterclockwise: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Pie(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("Pie(the same), counterclockwise: ret=%d err=%s", r, le());
+    line("Pie(the same), counterclockwise: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     SetArcDirection(c.dc, AD_CLOCKWISE);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Pie(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("Pie(the same), clockwise: ret=%d err=%s", r, le());
+    line("Pie(the same), clockwise: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Chord(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("Chord(the same), clockwise: ret=%d err=%s", r, le());
+    line("Chord(the same), clockwise: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     SetArcDirection(c.dc, AD_COUNTERCLOCKWISE);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Pie(c.dc, 4, 6, 20, 18, 20, 12, 20, 12);
-    line("Pie(4,6-20,18, from 20,12 to the same radial): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("Pie(4,6-20,18, from 20,12 to the same radial): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Chord(c.dc, 4, 6, 20, 18, 20, 12, 20, 12);
-    line("Chord(4,6-20,18, from 20,12 to the same radial): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("Chord(4,6-20,18, from 20,12 to the same radial): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
 
     SelectObject(c.dc, GetStockObject(NULL_PEN));
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Pie(c.dc, 2, 2, 22, 22, 2, 12, 12, 22);
-    line("Pie(2,2-22,22, from 2,12 to 12,22), the null pen: ret=%d err=%s", r, le());
+    line("Pie(2,2-22,22, from 2,12 to 12,22), the null pen: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     canvas_close(&c);
 }
@@ -295,31 +295,31 @@ static void sec_polypoly(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyPolygon(c.dc, nested, counts, 2);
-    line("PolyPolygon(two nested squares, both clockwise), ALTERNATE: ret=%d err=%s", r, le());
+    line("PolyPolygon(two nested squares, both clockwise), ALTERNATE: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     SetPolyFillMode(c.dc, WINDING);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyPolygon(c.dc, nested, counts, 2);
-    line("PolyPolygon(the same), WINDING: ret=%d err=%s", r, le());
+    line("PolyPolygon(the same), WINDING: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyPolygon(c.dc, reversed, counts, 2);
-    line("PolyPolygon(the outer square reversed), WINDING: ret=%d err=%s", r, le());
+    line("PolyPolygon(the outer square reversed), WINDING: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     SetPolyFillMode(c.dc, ALTERNATE);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyPolygon(c.dc, nested, bad, 2);
-    line("PolyPolygon(counts 4 and 2): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyPolygon(counts 4 and 2): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyPolygon(c.dc, nested, counts, 0);
-    line("PolyPolygon(no polygon): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyPolygon(no polygon): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     canvas_close(&c);
 }
 
@@ -345,58 +345,58 @@ static void sec_flood(void)
     framed(&c);
     arm();
     r = FloodFill(c.dc, 5, 5, RGB(0, 0, 0));
-    line("FloodFill(5, 5, black) inside a black frame: ret=%d err=%s", r, le());
+    line("FloodFill(5, 5, black) inside a black frame: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     framed(&c);
     arm();
     r = FloodFill(c.dc, 0, 0, RGB(0, 0, 0));
-    line("FloodFill(0, 0, black) outside it: ret=%d err=%s", r, le());
+    line("FloodFill(0, 0, black) outside it: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     framed(&c);
     arm();
     r = FloodFill(c.dc, 2, 2, RGB(0, 0, 0));
-    line("FloodFill(2, 2, black) on the frame: ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("FloodFill(2, 2, black) on the frame: ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
 
     framed(&c);
     arm();
     r = FloodFill(c.dc, 50, 50, RGB(0, 0, 0));
-    line("FloodFill(50, 50, black) outside the canvas: ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("FloodFill(50, 50, black) outside the canvas: ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
 
     framed(&c);
     arm();
     r = ExtFloodFill(c.dc, 5, 5, RGB(0, 0, 0), FLOODFILLBORDER);
-    line("ExtFloodFill(5, 5, black, FLOODFILLBORDER): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("ExtFloodFill(5, 5, black, FLOODFILLBORDER): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
 
     framed(&c);
     arm();
     r = ExtFloodFill(c.dc, 5, 5, RGB(255, 255, 255), FLOODFILLSURFACE);
-    line("ExtFloodFill(5, 5, white, FLOODFILLSURFACE): ret=%d err=%s", r, le());
+    line("ExtFloodFill(5, 5, white, FLOODFILLSURFACE): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     framed(&c);
     arm();
     r = ExtFloodFill(c.dc, 0, 11, RGB(255, 255, 255), FLOODFILLSURFACE);
-    line("ExtFloodFill(0, 11, white, FLOODFILLSURFACE) outside the frame: ret=%d err=%s", r, le());
+    line("ExtFloodFill(0, 11, white, FLOODFILLSURFACE) outside the frame: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     framed(&c);
     arm();
     r = ExtFloodFill(c.dc, 2, 2, RGB(0, 0, 0), FLOODFILLSURFACE);
-    line("ExtFloodFill(2, 2, black, FLOODFILLSURFACE) on the frame: ret=%d err=%s", r, le());
+    line("ExtFloodFill(2, 2, black, FLOODFILLSURFACE) on the frame: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     framed(&c);
     arm();
     r = ExtFloodFill(c.dc, 5, 5, RGB(0, 0, 255), FLOODFILLSURFACE);
-    line("ExtFloodFill(5, 5, blue, FLOODFILLSURFACE) on a white pixel: ret=%d err=%s inked=%d", r, le(),
+    line("ExtFloodFill(5, 5, blue, FLOODFILLSURFACE) on a white pixel: ret=%d err=%s inked=%d", r, leif(r == 0),
          inked(&c));
 
     framed(&c);
     arm();
     r = ExtFloodFill(c.dc, 5, 5, RGB(0, 0, 0), 7);
-    line("ExtFloodFill(5, 5, black, 7): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("ExtFloodFill(5, 5, black, 7): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     canvas_close(&c);
 }
 
@@ -414,7 +414,7 @@ static void sec_hatch(void)
     for (i = 0; i < 7; i++) {
         arm();
         b[i] = CreateHatchBrush(i, RGB(0, 0, 255));
-        line("CreateHatchBrush(%s, blue): non-NULL %s err=%s", names[i], yesno(b[i] != NULL), le());
+        line("CreateHatchBrush(%s, blue): non-NULL %s err=%s", names[i], yesno(b[i] != NULL), leif(b[i] == NULL));
         if (b[i] != NULL) {
             print_logbrush("it", b[i]);
         }
@@ -494,7 +494,7 @@ static void sec_brushind(void)
         lb.lbHatch = styles[i].hatch < 0 ? (LONG)pattern : styles[i].hatch;
         arm();
         b = CreateBrushIndirect(&lb);
-        line("CreateBrushIndirect(%s): non-NULL %s err=%s", styles[i].name, yesno(b != NULL), le());
+        line("CreateBrushIndirect(%s): non-NULL %s err=%s", styles[i].name, yesno(b != NULL), leif(b == NULL));
         if (b == NULL) {
             continue;
         }
@@ -531,14 +531,14 @@ static void sec_unrealize(void)
     b = CreateSolidBrush(RGB(0, 0, 255));
     arm();
     r = UnrealizeObject(b);
-    line("UnrealizeObject(a solid brush): ret=%d err=%s", r, le());
+    line("UnrealizeObject(a solid brush): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UnrealizeObject(GetStockObject(GRAY_BRUSH));
-    line("UnrealizeObject(GRAY_BRUSH): ret=%d err=%s", r, le());
+    line("UnrealizeObject(GRAY_BRUSH): ret=%d err=%s", r, leif(r == 0));
     pen = CreatePen(PS_SOLID, 1, RGB(0, 0, 0));
     arm();
     r = UnrealizeObject(pen);
-    line("UnrealizeObject(a pen): ret=%d err=%s", r, le());
+    line("UnrealizeObject(a pen): ret=%d err=%s", r, leif(r == 0));
     DeleteObject(pen);
     ZeroMemory(&pal, sizeof pal);
     pal.lp.palVersion = 0x300;
@@ -548,15 +548,15 @@ static void sec_unrealize(void)
     hpal = CreatePalette(&pal.lp);
     arm();
     r = UnrealizeObject(hpal);
-    line("UnrealizeObject(a palette): ret=%d err=%s", r, le());
+    line("UnrealizeObject(a palette): ret=%d err=%s", r, leif(r == 0));
     DeleteObject(hpal);
     DeleteObject(b);
     arm();
     r = UnrealizeObject(b);
-    line("UnrealizeObject(the brush, deleted): ret=%d err=%s", r, le());
+    line("UnrealizeObject(the brush, deleted): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UnrealizeObject(NULL);
-    line("UnrealizeObject(NULL): ret=%d err=%s", r, le());
+    line("UnrealizeObject(NULL): ret=%d err=%s", r, leif(r == 0));
 
     if (!canvas_open(&c, 8, 1)) {
         return;
@@ -564,7 +564,7 @@ static void sec_unrealize(void)
     pt.x = pt.y = -7;
     arm();
     r = FixBrushOrgEx(c.dc, 3, 4, &pt);
-    line("FixBrushOrgEx(3, 4): ret=%d err=%s previous=%ld,%ld", r, le(), (long)pt.x, (long)pt.y);
+    line("FixBrushOrgEx(3, 4): ret=%d err=%s previous=%ld,%ld", r, leif(r == 0), (long)pt.x, (long)pt.y);
     GetBrushOrgEx(c.dc, &pt);
     line("  GetBrushOrgEx after it: %ld,%ld", (long)pt.x, (long)pt.y);
     SetBrushOrgEx(c.dc, 0, 0, NULL);
@@ -590,7 +590,7 @@ static void sec_unrealize(void)
     SelectObject(c.dc, b);
     canvas_fill(&c, 0x00FFFFFF);
     PatBlt(c.dc, 0, 0, 8, 1, PATCOPY);
-    line("deselected, UnrealizeObject: ret=%d err=%s; selected again:", r, le());
+    line("deselected, UnrealizeObject: ret=%d err=%s; selected again:", r, leif(r == 0));
     letter_rows(&c);
     SelectObject(c.dc, c.red);
     DeleteObject(b);
@@ -632,27 +632,27 @@ static void sec_polypat(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = polypat(c.dc, PATCOPY, pp, 2, 0);
-    line("PolyPatBlt(PATCOPY, red 1,1 4x3; blue 6,2 5x4), green selected: ret=%d err=%s", r, le());
+    line("PolyPatBlt(PATCOPY, red 1,1 4x3; blue 6,2 5x4), green selected: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     pp[1].hBrush = NULL;
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = polypat(c.dc, PATCOPY, pp, 2, 0);
-    line("PolyPatBlt(the second with a NULL brush): ret=%d err=%s", r, le());
+    line("PolyPatBlt(the second with a NULL brush): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     pp[1].hBrush = blue;
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = polypat(c.dc, PATINVERT, pp, 2, 0);
-    line("PolyPatBlt(PATINVERT) over white: ret=%d err=%s", r, le());
+    line("PolyPatBlt(PATINVERT) over white: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = polypat(c.dc, PATCOPY, pp, 0, 0);
-    line("PolyPatBlt(count 0): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyPatBlt(count 0): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     SelectObject(c.dc, c.red);
     DeleteObject(blue);
     DeleteObject(green);
@@ -672,22 +672,22 @@ static void sec_setpixelv(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = SetPixelV(c.dc, 1, 0, RGB(255, 0, 0));
-    line("SetPixelV(1, 0, red): ret=%d err=%s", r, le());
+    line("SetPixelV(1, 0, red): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetPixelV(c.dc, 2, 1, RGB(0x12, 0x34, 0x56));
-    line("SetPixelV(2, 1, 0x563412): ret=%d err=%s", r, le());
+    line("SetPixelV(2, 1, 0x563412): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetPixelV(c.dc, 9, 9, RGB(0, 0, 255));
-    line("SetPixelV(9, 9, blue) outside the canvas: ret=%d err=%s", r, le());
+    line("SetPixelV(9, 9, blue) outside the canvas: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetPixelV(c.dc, -1, 0, RGB(0, 0, 255));
-    line("SetPixelV(-1, 0, blue): ret=%d err=%s", r, le());
+    line("SetPixelV(-1, 0, blue): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     GdiFlush();
     line("  pixel 2,1: 0x%08lX", (unsigned long)c.bits[1 * 4 + 2]);
     arm();
     r = SetPixelV(NULL, 0, 0, RGB(0, 0, 255));
-    line("SetPixelV(NULL, ...): ret=%d err=%s", r, le());
+    line("SetPixelV(NULL, ...): ret=%d err=%s", r, leif(r == 0));
     canvas_close(&c);
 }
 

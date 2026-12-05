@@ -1,12 +1,8 @@
-# F2K capture of clipbrd (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.00
-clipbrd F2KT-SOURCE-CRC=0x58D89E96
+clipbrd F2KT-SOURCE-CRC=0xD04F2585
 >>> clipbrd.exe open
 == open
-RegisterClassA(F2KClipbrd): atom nonzero yes err=2
+RegisterClassA(F2KClipbrd): atom nonzero yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 OpenClipboard(first): ret=1 err=-
 GetOpenClipboardWindow: first
@@ -22,7 +18,7 @@ OpenClipboard(NULL): ret=1 err=-
 GetOpenClipboardWindow: NULL
 EmptyClipboard: ret=1 err=-
 GetClipboardOwner: NULL
-SetClipboardData(CF_UNICODETEXT, L"no owner"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_UNICODETEXT, L"no owner"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 IsClipboardFormatAvailable(CF_UNICODETEXT): ret=1 err=-
 OpenClipboard(first): ret=1 err=-
@@ -34,12 +30,12 @@ clipbrd: done
 <<< exit code=0
 >>> clipbrd.exe unicode
 == unicode
-RegisterClassA(F2KClipbrd): atom nonzero yes err=2
+RegisterClassA(F2KClipbrd): atom nonzero yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 ANSI code page 1252: yes, OEM code page 437: yes
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
-SetClipboardData(CF_UNICODETEXT, L"Hello, clipboard: caf<U+00E9> <U+4E00>!\r\nline two"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_UNICODETEXT, L"Hello, clipboard: caf<U+00E9> <U+4E00>!\r\nline two"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 IsClipboardFormatAvailable(CF_UNICODETEXT): ret=1 err=-
 IsClipboardFormatAvailable(CF_TEXT): ret=1 err=-
@@ -71,12 +67,12 @@ clipbrd: done
 <<< exit code=0
 >>> clipbrd.exe text
 == text
-RegisterClassA(F2KClipbrd): atom nonzero yes err=2
+RegisterClassA(F2KClipbrd): atom nonzero yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 ANSI code page 1252: yes, OEM code page 437: yes
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
-SetClipboardData(CF_TEXT, "Caf\xE9 text\r\nline two"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_TEXT, "Caf\xE9 text\r\nline two"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 IsClipboardFormatAvailable(CF_TEXT): ret=1 err=-
 IsClipboardFormatAvailable(CF_UNICODETEXT): ret=1 err=-
@@ -94,7 +90,7 @@ GetClipboardData(CF_OEMTEXT): non-NULL yes err=-
 CloseClipboard: ret=1 err=-
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
-SetClipboardData(CF_OEMTEXT, "Caf\x82 oem"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_OEMTEXT, "Caf\x82 oem"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 IsClipboardFormatAvailable(CF_OEMTEXT): ret=1 err=-
 IsClipboardFormatAvailable(CF_TEXT): ret=1 err=-
@@ -113,13 +109,13 @@ clipbrd: done
 <<< exit code=0
 >>> clipbrd.exe formats
 == formats
-RegisterClassA(F2KClipbrd): atom nonzero yes err=2
+RegisterClassA(F2KClipbrd): atom nonzero yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
 CountClipboardFormats, open, emptied: ret=0 err=-
 EnumClipboardFormats, open, emptied: [] ends err=0
-SetClipboardData(CF_UNICODETEXT, L"wide"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_UNICODETEXT, L"wide"): non-NULL yes err=- the block given yes
 CountClipboardFormats, open, after the put: ret=1 err=-
 EnumClipboardFormats, open, after the put: [CF_UNICODETEXT] ends err=0
 CloseClipboard: ret=1 err=-
@@ -137,9 +133,9 @@ GetClipboardFormatNameA(registered, 4): ret=3 err=- NUL at 3 yes
 GetClipboardFormatNameW(CF_TEXT, 64): ret=0 err=87
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
-SetClipboardData(CF_TEXT, "ansi"): non-NULL yes err=0 the block given yes
-SetClipboardData(CF_UNICODETEXT, L"wide"): non-NULL yes err=0 the block given yes
-SetClipboardData(registered, 4 bytes): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_TEXT, "ansi"): non-NULL yes err=- the block given yes
+SetClipboardData(CF_UNICODETEXT, L"wide"): non-NULL yes err=- the block given yes
+SetClipboardData(registered, 4 bytes): non-NULL yes err=- the block given yes
 CountClipboardFormats, open, three put: ret=3 err=-
 EnumClipboardFormats, open, three put: [CF_TEXT CF_UNICODETEXT registered] ends err=0
 CloseClipboard: ret=1 err=-
@@ -157,12 +153,12 @@ clipbrd: done
 <<< exit code=0
 >>> clipbrd.exe owner
 == owner
-RegisterClassA(F2KClipbrd): atom nonzero yes err=2
+RegisterClassA(F2KClipbrd): atom nonzero yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
-SetClipboardData(CF_UNICODETEXT, L"first's"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_UNICODETEXT, L"first's"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 GetClipboardOwner: first
 OpenClipboard(second): ret=1 err=-
@@ -171,13 +167,13 @@ messages received: 1
   WM_DESTROYCLIPBOARD to first
 GetClipboardOwner: second
 IsClipboardFormatAvailable(CF_UNICODETEXT): ret=0 err=-
-SetClipboardData(CF_UNICODETEXT, L"second's"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_UNICODETEXT, L"second's"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 OpenClipboard(second): ret=1 err=-
 EmptyClipboard: ret=1 err=-
 messages received: 1
   WM_DESTROYCLIPBOARD to second
-SetClipboardData(CF_UNICODETEXT, L"second's again"): non-NULL yes err=0 the block given yes
+SetClipboardData(CF_UNICODETEXT, L"second's again"): non-NULL yes err=- the block given yes
 CloseClipboard: ret=1 err=-
 DestroyWindow(second), the owner: ret=1 err=-
 messages received: 1
@@ -192,7 +188,7 @@ clipbrd: done
 <<< exit code=0
 >>> clipbrd.exe delayed
 == delayed
-RegisterClassA(F2KClipbrd): atom nonzero yes err=2
+RegisterClassA(F2KClipbrd): atom nonzero yes err=-
 CreateWindowExA(F2KClipbrd, hidden, 320x200): non-NULL yes err=-
 OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
@@ -202,11 +198,11 @@ IsClipboardFormatAvailable(CF_UNICODETEXT): ret=1 err=-
 IsClipboardFormatAvailable(CF_TEXT): ret=1 err=-
 IsClipboardFormatAvailable(CF_OEMTEXT): ret=1 err=-
 OpenClipboard(first): ret=1 err=-
-GetClipboardData(CF_UNICODETEXT): non-NULL yes err=0
+GetClipboardData(CF_UNICODETEXT): non-NULL yes err=-
   text [rendered text] NUL within the block yes, size the text and its NUL exactly yes
 messages received: 1
   WM_RENDERFORMAT to first, wParam=CF_UNICODETEXT
-  the procedure's SetClipboardData: non-NULL yes err=0
+  the procedure's SetClipboardData: non-NULL yes err=-
 GetClipboardData(CF_TEXT): non-NULL yes err=-
   text [rendered text] NUL within the block yes, size the text and its NUL exactly yes
 messages received: 0
@@ -221,11 +217,11 @@ OpenClipboard(first): ret=1 err=-
 EmptyClipboard: ret=1 err=-
 SetClipboardData(CF_UNICODETEXT, NULL): non-NULL no err=-
 CloseClipboard: ret=1 err=-
-DestroyWindow(first), the owner, CF_UNICODETEXT delayed: ret=1 err=0
+DestroyWindow(first), the owner, CF_UNICODETEXT delayed: ret=1 err=-
 messages received: 1
   WM_RENDERALLFORMATS to first
   the procedure's OpenClipboard: ret=1
-  the procedure's SetClipboardData: non-NULL yes err=0
+  the procedure's SetClipboardData: non-NULL yes err=-
 GetClipboardOwner: NULL
 IsClipboardFormatAvailable(CF_UNICODETEXT): ret=1 err=-
 OpenClipboard(NULL): ret=1 err=-

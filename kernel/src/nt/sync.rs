@@ -465,10 +465,11 @@ pub fn wait_for_single_object(
 }
 
 /// NtWaitForMultipleObjects: wait on up to 64 objects at once — WaitAny (1: the lowest signaled
-/// index, STATUS_WAIT_0 + n or STATUS_ABANDONED_WAIT_0 + n) or WaitAll (0: STATUS_WAIT_0, every
-/// object taken at once). STATUS_INVALID_PARAMETER_1 for no objects or more than 64,
-/// STATUS_INVALID_PARAMETER_3 for another wait type, STATUS_INVALID_PARAMETER_MIX for a wait-all
-/// naming an object twice.
+/// index, STATUS_WAIT_0 + n or STATUS_ABANDONED_WAIT_0 + n) or WaitAll (0: every object taken at
+/// once; the answer is plain STATUS_WAIT_0 when the wait is satisfied at once, and when parked
+/// the index of the last object to signal, as Windows 2000 answers a parked wait-all).
+/// STATUS_INVALID_PARAMETER_1 for no objects or more than 64, STATUS_INVALID_PARAMETER_3 for
+/// another wait type, STATUS_INVALID_PARAMETER_MIX for a wait-all naming an object twice.
 pub fn wait_for_multiple_objects(
     _call: &mut NtCall,
     count: u32,

@@ -4,7 +4,7 @@
 # real machine. Gated. The system block runs the command processor COMSPEC names, which the disk
 # the tests boot does not carry: the fixture's boot adds F2K's cmd.exe to \WINNT\system32
 # (system_programs). The create block starts some sixty processes, hence the longer timeout.
-description = "spawn - child processes (spawn.c, with its companion program spawnkid.c): Windows 2000's fixed addresses of the TEB, PEB and their fields in the parent, a second thread and a child; CreateProcessA/W's names, search order, quoting and errors; waits and exit codes; process and thread handles, OpenProcess, CREATE_SUSPENDED, TerminateProcess and DuplicateHandle into a child; inherited standard handles; environment blocks and the current directory; ReadProcessMemory and WriteProcessMemory; GetBinaryTypeA/W, on programs and on made-up headers; an ended process, a child never started, DUPLICATE_CLOSE_SOURCE, another process's memory (VirtualAllocEx and the rest, FlushInstructionCache), handle flags in a child; msvcrt's descriptor block for a child, its _spawn family, _cwait, _P_OVERLAY, system(); DETACHED_PROCESS, CREATE_NEW_CONSOLE and _P_DETACH; a child terminated twice, a process's exit code when its threads end it in turn, racing terminations, CreateRemoteThread into an exiting child, and NtCreateProcess with no thread."
+description = "spawn - child processes (spawn.c, with its companion program spawnkid.c): Windows 2000's fixed addresses of the TEB, PEB and their fields in the parent, a second thread and a child; CreateProcessA/W's names, search order, quoting and errors; waits and exit codes; process and thread handles, OpenProcess, CREATE_SUSPENDED, TerminateProcess and DuplicateHandle into a child; inherited standard handles; environment blocks and the current directory; ReadProcessMemory and WriteProcessMemory; GetBinaryTypeA/W, on programs and on made-up headers; an ended process, a child never started, DUPLICATE_CLOSE_SOURCE, another process's memory (VirtualAllocEx and the rest, FlushInstructionCache), handle flags in a child; msvcrt's descriptor block for a child, its _spawn family, _cwait, _P_OVERLAY, system(); DETACHED_PROCESS, CREATE_NEW_CONSOLE and _P_DETACH; a child terminated twice, a process's exit code when its threads end it in turn, racing terminations, CreateRemoteThread into a child again and again through its exit and then on the ended child, and NtCreateProcess with no thread."
 kind = "sectioned"
 gate = true
 timeout = 60
@@ -20,9 +20,16 @@ layout = [
     "second thread: stack base *, limit *",
     "child: environment 0x00010000, command line buffer *",
 ]
-# Whether a CreateRemoteThread lands in the child's last moments, and is refused, depends on timing:
-# one capture saw refusals other than ERROR_ACCESS_DENIED, the next none.
-remoteexit = ["its refusals while it exited: *"]
+# The remoteexit block's refusal lines are fixed in shape: the loop's calls while the child runs are
+# not printed (they raced the child's exit, varying run to run), and the fixed three calls on the
+# ended child are each refused the same way, so that line prints one error - a blank-separated list
+# ("5 8") only if they ever disagree, hence "**". Whether any thread lands before the 200 ms child
+# ends at all still depends on timing, however little.
+remoteexit = [
+    "threads made in it while it ran: *",
+    "its refusals after its end: **",
+    "CreateRemoteThread after its end: * err=*",
+]
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

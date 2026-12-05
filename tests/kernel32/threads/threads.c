@@ -171,7 +171,7 @@ static void sec_create(void)
     r = DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self, 0, FALSE,
                         DUPLICATE_SAME_ACCESS);
     line("DuplicateHandle(current thread): ret=%d err=%s, a real handle %s",
-         r, le(), yesno(r && self != GetCurrentThread()));
+         r, leif(r == 0), yesno(r && self != GetCurrentThread()));
     if (r) {
         line("waiting on the own thread handle times out: %s", wr(WaitForSingleObject(self, 0)));
         line("its exit code: %lu", exit_code(self));
@@ -222,12 +222,12 @@ static void sec_exit(void)
     Sleep(50);
     arm();
     r = TerminateThread(h, 88);
-    line("TerminateThread of a blocked thread: ret=%d err=%s", r, le());
+    line("TerminateThread of a blocked thread: ret=%d err=%s", r, leif(r == 0));
     line("its handle is signaled: %s", wr(WaitForSingleObject(h, WAIT_MS)));
     line("exit code %lu", exit_code(h));
     arm();
     r = TerminateThread(h, 99);
-    e = le();
+    e = leif(r == 0);
     line("TerminateThread again: ret=%d err=%s, exit code %lu", r, e, exit_code(h));
     CloseHandle(h);
     CloseHandle(gate);
@@ -236,14 +236,14 @@ static void sec_exit(void)
     h = start(late_signal, NULL, 0, NULL);
     arm();
     r = CloseHandle(h);
-    line("close a running thread's handle: ret=%d err=%s", r, le());
+    line("close a running thread's handle: ret=%d err=%s", r, leif(r == 0));
     line("the thread ran on and signaled: %s", wr(WaitForSingleObject(ran_event, WAIT_MS)));
     CloseHandle(ran_event);
 
     code = 0;
     arm();
     r = GetExitCodeThread((HANDLE)0x1234, &code);
-    line("GetExitCodeThread(bogus): ret=%d err=%s", r, le());
+    line("GetExitCodeThread(bogus): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- suspend ------------------------------------------------------- */
@@ -304,14 +304,14 @@ static void sec_suspend(void)
     line("suspended thread made no progress: %s", yesno(before == after));
     arm();
     r1 = ResumeThread(h);
-    line("ResumeThread of a running thread: %lu err=%s", r1, le());
+    line("ResumeThread of a running thread: %lu err=%s", r1, leif(r1 == -1));
 
     limit = 0;
     for (i = 0; i < 200; i++) {
         arm();
         r1 = SuspendThread(h);
         if (r1 == (DWORD)-1) {
-            line("suspend-count limit: refused after %d suspensions err=%s", limit, le());
+            line("suspend-count limit: refused after %d suspensions err=%s", limit, leif(r1 == -1));
             break;
         }
         limit++;
@@ -329,10 +329,10 @@ static void sec_suspend(void)
     join(h);
     arm();
     r1 = SuspendThread(h);
-    line("SuspendThread of an exited thread: %ld err=%s", (LONG)r1, le());
+    line("SuspendThread of an exited thread: %ld err=%s", (LONG)r1, leif(r1 == -1));
     arm();
     r1 = ResumeThread(h);
-    line("ResumeThread of an exited thread: %ld err=%s", (LONG)r1, le());
+    line("ResumeThread of an exited thread: %ld err=%s", (LONG)r1, leif(r1 == -1));
     CloseHandle(h);
 
     progress = 0;
@@ -399,7 +399,7 @@ static void sec_priority(void)
     for (i = 0; i < 5; i++) {
         arm();
         r = SetThreadPriority(me, invalid[i]);
-        len += sprintf(buf + len, " %d->%d/%s", invalid[i], r, le());
+        len += sprintf(buf + len, " %d->%d/%s", invalid[i], r, leif(r == 0));
     }
     line("invalid levels:%s", buf);
     SetThreadPriority(me, THREAD_PRIORITY_NORMAL);
@@ -408,11 +408,11 @@ static void sec_priority(void)
     arm();
     r = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
     line("SetPriorityClass(high): ret=%d err=%s, class now 0x%lX, thread priority %d",
-         r, le(), GetPriorityClass(GetCurrentProcess()), GetThreadPriority(me));
+         r, leif(r == 0), GetPriorityClass(GetCurrentProcess()), GetThreadPriority(me));
     SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
     arm();
     r = SetPriorityClass(GetCurrentProcess(), 0x12345);
-    line("SetPriorityClass(bogus): ret=%d err=%s", r, le());
+    line("SetPriorityClass(bogus): ret=%d err=%s", r, leif(r == 0));
 
     boost = 7;
     r = GetThreadPriorityBoost(me, &boost);
@@ -426,7 +426,7 @@ static void sec_priority(void)
     join(h);
     arm();
     r = SetThreadPriority(h, THREAD_PRIORITY_HIGHEST);
-    line("SetThreadPriority of an exited thread: ret=%d err=%s", r, le());
+    line("SetThreadPriority of an exited thread: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(h);
 }
 
@@ -583,10 +583,10 @@ static void sec_tls(void)
 
     arm();
     tls_index = TlsAlloc();
-    line("TlsAlloc: valid %s err=%s", yesno(tls_index != TLS_OUT_OF_INDEXES), le());
+    line("TlsAlloc: valid %s err=%s", yesno(tls_index != TLS_OUT_OF_INDEXES), leif(tls_index == (DWORD)-1));
     arm();
     v = TlsGetValue(tls_index);
-    line("fresh slot reads NULL: %s err=%s", yesno(v == NULL), le());
+    line("fresh slot reads NULL: %s err=%s", yesno(v == NULL), leif(v == 0));
     TlsSetValue(tls_index, (LPVOID)0x1111);
 
     tls_counter = 5;
@@ -595,7 +595,7 @@ static void sec_tls(void)
     join(h);
     CloseHandle(h);
     line("child: slot started NULL %s with last error %s, kept its own value %s",
-         yesno(child_initial == NULL), le_of(child_initial_err), yesno(child_after == (LPVOID)0x2222));
+         yesno(child_initial == NULL), leif_of(child_initial_err, child_initial == NULL), yesno(child_after == (LPVOID)0x2222));
     line("main: slot unchanged by the child %s", yesno(TlsGetValue(tls_index) == (LPVOID)0x1111));
     line("__declspec(thread) in the child started at the initializers: %d [%s]",
          child_tls_counter, child_tls_text);
@@ -603,7 +603,7 @@ static void sec_tls(void)
 
     arm();
     r = TlsFree(tls_index);
-    line("TlsFree: ret=%d err=%s", r, le());
+    line("TlsFree: ret=%d err=%s", r, leif(r == 0));
 
     count = 0;
     for (i = 0; i < 2000; i++) {
@@ -620,7 +620,7 @@ static void sec_tls(void)
     }
     arm();
     i = TlsAlloc();
-    line("TlsAlloc after freeing them: valid %s err=%s", yesno(i != TLS_OUT_OF_INDEXES), le());
+    line("TlsAlloc after freeing them: valid %s err=%s", yesno(i != TLS_OUT_OF_INDEXES), leif(i == (DWORD)-1));
     TlsFree(i);
 }
 
@@ -739,7 +739,7 @@ static void show_exit_code(const char *label, HANDLE h)
 
     arm();
     r = GetExitCodeThread(h, &code);
-    e = le();
+    e = leif(r == 0);
     line("  GetExitCodeThread through %s: ret=%d code %lu err=%s", label, r, r ? code : 0, e);
 }
 
@@ -760,7 +760,7 @@ static void sec_open(void)
     /* The program's own thread. */
     arm();
     h = open_thread(THREAD_ALL_ACCESS, FALSE, GetCurrentThreadId());
-    e = le();
+    e = leif(h == NULL);
     line("OpenThread(THREAD_ALL_ACCESS, FALSE, its own id): a handle %s, not the pseudo-handle %s err=%s",
          yesno(h != NULL), yesno(h != GetCurrentThread()), e);
     if (h != NULL) {
@@ -769,12 +769,12 @@ static void sec_open(void)
              yesno(GetThreadPriority(h) == GetThreadPriority(GetCurrentThread())));
         arm();
         r = CloseHandle(h);
-        e = le();
+        e = leif(r == 0);
         line("  CloseHandle: ret=%d err=%s", r, e);
     }
     arm();
     h = open_thread(0, FALSE, GetCurrentThreadId());
-    e = le();
+    e = leif(h == NULL);
     line("OpenThread(0, FALSE, its own id): a handle %s err=%s", yesno(h != NULL), e);
     if (h != NULL) {
         show_exit_code("it", h);
@@ -789,47 +789,47 @@ static void sec_open(void)
     }
     arm();
     q = open_thread(THREAD_QUERY_INFORMATION, FALSE, tid);
-    e = le();
+    e = leif(q == NULL);
     line("OpenThread(THREAD_QUERY_INFORMATION, FALSE, a child's id): a handle %s err=%s", yesno(q != NULL), e);
     if (q != NULL) {
         show_exit_code("it", q);
         arm();
         n = SuspendThread(q);
-        e = le();
+        e = leif(n == -1);
         line("  SuspendThread through it: ret=%ld err=%s", (long)n, e);
         arm();
         r = SetThreadPriority(q, THREAD_PRIORITY_LOWEST);
-        e = le();
+        e = leif(r == 0);
         line("  SetThreadPriority through it: ret=%d err=%s", r, e);
         arm();
         w = WaitForSingleObject(q, 0);
-        e = le();
+        e = leif(w == WAIT_FAILED);
         line("  WaitForSingleObject(it, 0): %s err=%s", wr(w), e);
         arm();
         r = TerminateThread(q, 1);
-        e = le();
+        e = leif(r == 0);
         line("  TerminateThread through it: ret=%d err=%s", r, e);
         CloseHandle(q);
     }
     arm();
     q = open_thread(THREAD_SUSPEND_RESUME, FALSE, tid);
-    e = le();
+    e = leif(q == NULL);
     line("OpenThread(THREAD_SUSPEND_RESUME, FALSE, the child's id): a handle %s err=%s", yesno(q != NULL), e);
     if (q != NULL) {
         arm();
         n = SuspendThread(q);
-        e = le();
+        e = leif(n == -1);
         line("  SuspendThread through it: ret=%ld err=%s", (long)n, e);
         arm();
         n = ResumeThread(q);
-        e = le();
+        e = leif(n == -1);
         line("  ResumeThread through it: ret=%ld err=%s", (long)n, e);
         show_exit_code("it", q);
         CloseHandle(q);
     }
     arm();
     q = open_thread(SYNCHRONIZE | THREAD_QUERY_INFORMATION, TRUE, tid);
-    e = le();
+    e = leif(q == NULL);
     line("OpenThread(SYNCHRONIZE|THREAD_QUERY_INFORMATION, TRUE, the child's id): a handle %s err=%s",
          yesno(q != NULL), e);
     if (q != NULL) {
@@ -839,7 +839,7 @@ static void sec_open(void)
         SetEvent(open_gate);
         arm();
         w = WaitForSingleObject(q, WAIT_MS);
-        e = le();
+        e = leif(w == WAIT_FAILED);
         line("  WaitForSingleObject(it), the child released: %s err=%s", wr(w), e);
         show_exit_code("it", q);
     }
@@ -849,7 +849,7 @@ static void sec_open(void)
     /* The child has ended; its handles are still open. */
     arm();
     h = open_thread(THREAD_QUERY_INFORMATION, FALSE, tid);
-    e = le();
+    e = leif(h == NULL);
     line("OpenThread(THREAD_QUERY_INFORMATION, FALSE, the ended child's id, its handles open): a handle %s err=%s",
          yesno(h != NULL), e);
     if (h != NULL) {
@@ -865,7 +865,7 @@ static void sec_open(void)
     Sleep(100);
     arm();
     h = open_thread(THREAD_QUERY_INFORMATION, FALSE, tid);
-    e = le();
+    e = leif(h == NULL);
     line("OpenThread(THREAD_QUERY_INFORMATION, FALSE, the ended child's id, every handle closed): ret null %s err=%s",
          yesno(h == NULL), e);
     if (h != NULL) {
@@ -878,12 +878,12 @@ static void sec_open(void)
     if (t != NULL) {
         arm();
         q = open_thread(THREAD_TERMINATE, FALSE, tid);
-        e = le();
+        e = leif(q == NULL);
         line("OpenThread(THREAD_TERMINATE, FALSE, a second child's id): a handle %s err=%s", yesno(q != NULL), e);
         if (q != NULL) {
             arm();
             r = TerminateThread(q, 44);
-            e = le();
+            e = leif(r == 0);
             line("  TerminateThread(it, 44): ret=%d err=%s", r, e);
             show_exit_code("it", q);
             CloseHandle(q);
@@ -898,14 +898,14 @@ static void sec_open(void)
     /* Ids that are no thread's. */
     arm();
     h = open_thread(THREAD_QUERY_INFORMATION, FALSE, 0);
-    e = le();
+    e = leif(h == NULL);
     line("OpenThread(THREAD_QUERY_INFORMATION, FALSE, 0): ret null %s err=%s", yesno(h == NULL), e);
     if (h != NULL) {
         CloseHandle(h);
     }
     arm();
     h = open_thread(THREAD_QUERY_INFORMATION, FALSE, GetCurrentProcessId());
-    e = le();
+    e = leif(h == NULL);
     line("OpenThread(THREAD_QUERY_INFORMATION, FALSE, the process's id): ret null %s err=%s", yesno(h == NULL), e);
     if (h != NULL) {
         CloseHandle(h);
@@ -966,7 +966,7 @@ static void sec_times(void)
     GetSystemTimeAsFileTime(&now);
     arm();
     r = get_thread_times(GetCurrentThread(), &created, &exited, &kernel, &user);
-    e = le();
+    e = leif(r == 0);
     line("GetThreadTimes(the current thread's pseudo-handle): ret=%d err=%s", r, e);
     line("  created no later than GetSystemTimeAsFileTime's now %s, less than 60 seconds before it %s",
          yesno(ft64(&created) <= ft64(&now)), yesno(ft64(&now) - ft64(&created) < (unsigned __int64)60000 * FT_MS));
@@ -989,7 +989,7 @@ static void sec_times(void)
         GetSystemTimeAsFileTime(&now);
         arm();
         r = get_thread_times(t, &cc, &cx, &ck, &cu);
-        e = le();
+        e = leif(r == 0);
         line("GetThreadTimes(an ended child that spun for 200 ms): ret=%d err=%s", r, e);
         line("  created after the main thread %s; ended after it was created %s, at least 150 ms after %s, no "
              "later than now %s",
@@ -1004,7 +1004,7 @@ static void sec_times(void)
         DuplicateHandle(GetCurrentProcess(), t, GetCurrentProcess(), &limited, THREAD_TERMINATE, FALSE, 0);
         arm();
         r = get_thread_times(limited, &cc, &cx, &ck, &cu);
-        e = le();
+        e = leif(r == 0);
         line("GetThreadTimes(a handle with THREAD_TERMINATE alone): ret=%d err=%s", r, e);
         if (limited != NULL) {
             CloseHandle(limited);
@@ -1015,17 +1015,17 @@ static void sec_times(void)
     /* Handles that are no thread's. */
     arm();
     r = get_thread_times(NULL, &cc, &cx, &ck, &cu);
-    e = le();
+    e = leif(r == 0);
     line("GetThreadTimes(NULL): ret=%d err=%s", r, e);
     ev = CreateEvent(NULL, TRUE, FALSE, NULL);
     arm();
     r = get_thread_times(ev, &cc, &cx, &ck, &cu);
-    e = le();
+    e = leif(r == 0);
     line("GetThreadTimes(an event): ret=%d err=%s", r, e);
     CloseHandle(ev);
     arm();
     r = get_thread_times(GetCurrentProcess(), &cc, &cx, &ck, &cu);
-    e = le();
+    e = leif(r == 0);
     line("GetThreadTimes(the current process's pseudo-handle): ret=%d err=%s", r, e);
 }
 
@@ -1097,11 +1097,11 @@ static void sec_lateexit(void)
     line("the waiter started: %s", wr(w));
     arm();
     r = TerminateThread(t, 7);
-    line("TerminateThread(7) ret=%d err=%s", r, le());
+    line("TerminateThread(7) ret=%d err=%s", r, leif(r == 0));
     code = 0;
     arm();
     r = GetExitCodeThread(t, &code);
-    line("at once: GetExitCodeThread ret=%d code=%lu err=%s", r, code, le());
+    line("at once: GetExitCodeThread ret=%d code=%lu err=%s", r, code, leif(r == 0));
     w = WaitForSingleObject(t, 0);
     line("at once: WaitForSingleObject(0) %s", wr(w));
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
@@ -1110,7 +1110,7 @@ static void sec_lateexit(void)
     code = 0;
     arm();
     r = GetExitCodeThread(t, &code);
-    line("after: GetExitCodeThread ret=%d code=%lu err=%s", r, code, le());
+    line("after: GetExitCodeThread ret=%d code=%lu err=%s", r, code, leif(r == 0));
     CloseHandle(t);
     CloseHandle(late_ready);
     CloseHandle(late_never);
@@ -1143,26 +1143,26 @@ static void sec_suspterm(void)
     t = CreateThread(NULL, 0, alertable_sleeper, NULL, CREATE_SUSPENDED, &id);
     arm();
     n = SuspendThread(t);
-    line("SuspendThread of a thread created suspended ret=%lu err=%s", n, le());
+    line("SuspendThread of a thread created suspended ret=%lu err=%s", n, leif(n == -1));
     arm();
     n = QueueUserAPC(suspterm_apc, t, 0);
-    line("QueueUserAPC while suspended ret=%lu err=%s", n, le());
+    line("QueueUserAPC while suspended ret=%lu err=%s", n, leif(n == 0));
     arm();
     r = TerminateThread(t, 9);
-    line("TerminateThread(9) ret=%d err=%s", r, le());
+    line("TerminateThread(9) ret=%d err=%s", r, leif(r == 0));
     w = WaitForSingleObject(t, WAIT_MS);
     line("WaitForSingleObject %s", wr(w));
     code = 0;
     arm();
     r = GetExitCodeThread(t, &code);
-    line("GetExitCodeThread ret=%d code=%lu err=%s", r, code, le());
+    line("GetExitCodeThread ret=%d code=%lu err=%s", r, code, leif(r == 0));
     line("the APC ran: %s", yesno(suspterm_apc_ran != 0));
     arm();
     n = ResumeThread(t);
-    line("ResumeThread after its end ret=%ld err=%s", (long)n, le());
+    line("ResumeThread after its end ret=%ld err=%s", (long)n, leif(n == -1));
     arm();
     n = SuspendThread(t);
-    line("SuspendThread after its end ret=%ld err=%s", (long)n, le());
+    line("SuspendThread after its end ret=%ld err=%s", (long)n, leif(n == -1));
     CloseHandle(t);
 }
 
@@ -1216,7 +1216,7 @@ static void small_stack(const char *label, DWORD flags)
 
     arm();
     h = CreateThread(NULL, 0x10000, half_meg, &result, flags, NULL);
-    e = le();
+    e = leif(h == NULL);
     if (h == NULL) {
         line("CreateThread(stack 0x10000, %s): NULL err=%s", label, e);
         return;
@@ -1248,7 +1248,7 @@ static void sec_stacksize(void)
     si.cb = sizeof si;
     arm();
     r = CreateProcessA(path, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-    e = le();
+    e = leif(r == 0);
     if (!r) {
         line("CreateProcessA(stackkid.exe): ret=0 err=%s", e);
         return;

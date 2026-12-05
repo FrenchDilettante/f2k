@@ -1,9 +1,5 @@
-# F2K capture of regions (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.00
-regions F2KT-SOURCE-CRC=0x71EA762F
+regions F2KT-SOURCE-CRC=0x1B52D6BD
 >>> regions.exe rect
 == rect
 CreateRectRgn(2, 1, 8, 5): non-NULL yes err=-

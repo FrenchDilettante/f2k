@@ -245,7 +245,7 @@ static void sec_getenv(void)
 
     arm();
     ok = SetEnvironmentVariableA("F2KT_B", "two");
-    line("SetEnvironmentVariableA(\"F2KT_B\", \"two\"): ret=%d err=%s", ok, le());
+    line("SetEnvironmentVariableA(\"F2KT_B\", \"two\"): ret=%d err=%s", ok, leif(ok == 0));
     line("getenv(\"F2KT_B\") after: %s", value(getenv("F2KT_B")));
 
     SetEnvironmentVariableA("F2KT_B", NULL);
@@ -394,11 +394,11 @@ static void finish_thread(unsigned long h)
     w = WaitForSingleObject((HANDLE)h, WAIT_MS);
     arm();
     r = GetExitCodeThread((HANDLE)h, &code);
-    e = le();
+    e = leif(r == 0);
     line("  its end: %s; GetExitCodeThread through the handle: ret=%d code %lu err=%s", wr(w), r, r ? code : 0, e);
     arm();
     r = CloseHandle((HANDLE)h);
-    e = le();
+    e = leif(r == 0);
     line("  CloseHandle: ret=%d err=%s", r, e);
 }
 

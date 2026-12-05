@@ -1,9 +1,5 @@
-# F2K capture of dll (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:52.16
-dll F2KT-SOURCE-CRC=0x5507930D
+dll F2KT-SOURCE-CRC=0xCE0A41FB
 >>> dll.exe load
 == load
 LoadLibraryA(f2kcom.dll): loaded yes err=-
@@ -65,7 +61,7 @@ LoadLibraryExA(<the program's directory>\f2kcom.dll, LOAD_WITH_ALTERED_SEARCH_PA
   FreeLibrary: ret=1 err=-; unloaded yes
 LoadLibraryExA(f2kcom.dll, LOAD_WITH_ALTERED_SEARCH_PATH): loaded yes err=-
   FreeLibrary: ret=1 err=-; unloaded yes
-LoadLibraryExA(f2kcom.dll, LOAD_LIBRARY_AS_DATAFILE): a handle yes err=0
+LoadLibraryExA(f2kcom.dll, LOAD_LIBRARY_AS_DATAFILE): a handle yes err=-
   its low bit set yes, "MZ" at it (low bits cleared) yes
   GetModuleHandleA(f2kcom.dll) finds a module: no
   GetProcAddress(f2k_sum) on it: not found
@@ -98,7 +94,7 @@ LoadLibraryExW(<the program's directory>\f2kcom.dll, LOAD_WITH_ALTERED_SEARCH_PA
   FreeLibrary: ret=1 err=-; unloaded yes
 LoadLibraryExW(f2kcom.dll, LOAD_WITH_ALTERED_SEARCH_PATH): loaded yes err=-
   FreeLibrary: ret=1 err=-; unloaded yes
-LoadLibraryExW(f2kcom.dll, LOAD_LIBRARY_AS_DATAFILE): a handle yes err=0
+LoadLibraryExW(f2kcom.dll, LOAD_LIBRARY_AS_DATAFILE): a handle yes err=-
   its low bit set yes, "MZ" at it (low bits cleared) yes
   GetModuleHandleA(f2kcom.dll) finds a module: no
   GetProcAddress(f2k_sum) on it: not found

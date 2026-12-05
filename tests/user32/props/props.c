@@ -126,7 +126,7 @@ static void set_w(const char *label, HWND h, LPCWSTR name, DWORD value)
 
     arm();
     r = SetPropW(h, name, (HANDLE)value);
-    line("SetPropW(%s, 0x%lX): ret=%d err=%s", label, value, r, le());
+    line("SetPropW(%s, 0x%lX): ret=%d err=%s", label, value, r, leif(r == 0));
 }
 
 static void set_a(const char *label, HWND h, LPCSTR name, DWORD value)
@@ -135,7 +135,7 @@ static void set_a(const char *label, HWND h, LPCSTR name, DWORD value)
 
     arm();
     r = SetPropA(h, name, (HANDLE)value);
-    line("SetPropA(%s, 0x%lX): ret=%d err=%s", label, value, r, le());
+    line("SetPropA(%s, 0x%lX): ret=%d err=%s", label, value, r, leif(r == 0));
 }
 
 static void get_w(const char *label, HWND h, LPCWSTR name)
@@ -144,7 +144,7 @@ static void get_w(const char *label, HWND h, LPCWSTR name)
 
     arm();
     r = GetPropW(h, name);
-    line("GetPropW(%s): ret=0x%lX err=%s", label, (DWORD)r, le());
+    line("GetPropW(%s): ret=0x%lX err=%s", label, (DWORD)r, leif(r == NULL));
 }
 
 static void get_a(const char *label, HWND h, LPCSTR name)
@@ -153,7 +153,7 @@ static void get_a(const char *label, HWND h, LPCSTR name)
 
     arm();
     r = GetPropA(h, name);
-    line("GetPropA(%s): ret=0x%lX err=%s", label, (DWORD)r, le());
+    line("GetPropA(%s): ret=0x%lX err=%s", label, (DWORD)r, leif(r == NULL));
 }
 
 static void remove_w(const char *label, HWND h, LPCWSTR name)
@@ -162,7 +162,7 @@ static void remove_w(const char *label, HWND h, LPCWSTR name)
 
     arm();
     r = RemovePropW(h, name);
-    line("RemovePropW(%s): ret=0x%lX err=%s", label, (DWORD)r, le());
+    line("RemovePropW(%s): ret=0x%lX err=%s", label, (DWORD)r, leif(r == NULL));
 }
 
 static void remove_a(const char *label, HWND h, LPCSTR name)
@@ -171,7 +171,7 @@ static void remove_a(const char *label, HWND h, LPCSTR name)
 
     arm();
     r = RemovePropA(h, name);
-    line("RemovePropA(%s): ret=0x%lX err=%s", label, (DWORD)r, le());
+    line("RemovePropA(%s): ret=0x%lX err=%s", label, (DWORD)r, leif(r == NULL));
 }
 
 static void end_section(HWND h)
@@ -261,7 +261,7 @@ static void found(const char *when)
 
     arm();
     a = GlobalFindAtomW(L"F2KPropsRef");
-    line("GlobalFindAtomW(L\"F2KPropsRef\") %s: found %s err=%s", when, yesno(a != 0), le());
+    line("GlobalFindAtomW(L\"F2KPropsRef\") %s: found %s err=%s", when, yesno(a != 0), leif(a == 0));
 }
 
 static void sec_refs(void)
@@ -284,7 +284,7 @@ static void sec_refs(void)
     found("after SetPropW");
     arm();
     destroyed = DestroyWindow(h);
-    line("DestroyWindow(h), the property still set: ret=%d err=%s", destroyed, le());
+    line("DestroyWindow(h), the property still set: ret=%d err=%s", destroyed, leif(destroyed == 0));
     found("after DestroyWindow");
     end_section(NULL);
 }
@@ -334,11 +334,11 @@ static void sec_thread(void)
     line("the second thread ran: %s", wr(w));
     if (w == WAIT_OBJECT_0) {
         line("second thread: GetPropW(h, L\"F2KPropsShared\"): ret=0x%lX err=%s", (DWORD)job.got,
-             le_of(job.got_err));
+             leif_of(job.got_err, job.removed == NULL));
         line("second thread: SetPropW(h, L\"F2KPropsThread\", 0x8888): ret=%d err=%s", job.set,
-             le_of(job.set_err));
+             leif_of(job.set_err, job.removed == NULL));
         line("second thread: RemovePropW(h, L\"F2KPropsShared\"): ret=0x%lX err=%s",
-             (DWORD)job.removed, le_of(job.removed_err));
+             (DWORD)job.removed, leif_of(job.removed_err, job.removed == NULL));
     }
     if (t != NULL) {
         CloseHandle(t);
@@ -375,9 +375,9 @@ static void null_name(HWND h, int which)
         faulted = 1;
     }
     if (faulted) {
-        line("%s: faulted err=%s", labels[which], le());
+        line("%s: faulted err=%s", labels[which], leif(r == 0));
     } else {
-        line("%s: ret=0x%lX err=%s", labels[which], r, le());
+        line("%s: ret=0x%lX err=%s", labels[which], r, leif(r == 0));
     }
 }
 
@@ -567,68 +567,68 @@ static void sec_enum(void)
     enum_reset(0, 0);
     arm();
     r = ew(h, enum_w);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
     line("EnumPropsA(h):");
     enum_reset(0, 0);
     arm();
     r = ea(h, enum_a);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
     line("EnumPropsExW(h, lParam 0x5A5A):");
     enum_reset(0, 0);
     arm();
     r = exw(h, enum_ex_w, 0x5A5A);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
     line("  the lParam received: 0x%lX", enum_param_seen);
     line("EnumPropsExA(h, lParam 0xA5A5):");
     enum_reset(0, 0);
     arm();
     r = exa(h, enum_ex_a, 0xA5A5);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
     line("  the lParam received: 0x%lX", enum_param_seen);
 
     line("EnumPropsW(h), the callback answering FALSE at its first call:");
     enum_reset(1, 0);
     arm();
     r = ew(h, enum_w);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
     line("EnumPropsExW(h), the callback answering FALSE at its second call:");
     enum_reset(2, 0);
     arm();
     r = exw(h, enum_ex_w, 0);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
 
     line("EnumPropsW(a window with no properties):");
     enum_reset(0, 0);
     arm();
     r = ew(empty, enum_w);
-    enum_report(empty, r, le());
+    enum_report(empty, r, leif(r == 0));
     line("EnumPropsExW(a window with no properties):");
     enum_reset(0, 0);
     arm();
     r = exw(empty, enum_ex_w, 0);
-    enum_report(empty, r, le());
+    enum_report(empty, r, leif(r == 0));
     line("EnumPropsW(NULL):");
     enum_reset(0, 0);
     arm();
     r = ew(NULL, enum_w);
-    enum_report(NULL, r, le());
+    enum_report(NULL, r, leif(r == 0));
     line("EnumPropsW(a destroyed window):");
     enum_reset(0, 0);
     arm();
     r = ew(dead, enum_w);
-    enum_report(dead, r, le());
+    enum_report(dead, r, leif(r == 0));
 
     line("EnumPropsExW(h), the callback removing each property it is given:");
     enum_reset(0, 1);
     arm();
     r = exw(h, enum_ex_w, 0);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
     line("  each RemovePropW answered the value given: %s", yesno(enum_removed_ok));
     line("EnumPropsW(h) after:");
     enum_reset(0, 0);
     arm();
     r = ew(h, enum_w);
-    enum_report(h, r, le());
+    enum_report(h, r, leif(r == 0));
 
     DestroyWindow(empty);
     end_section(h);

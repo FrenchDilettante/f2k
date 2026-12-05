@@ -314,7 +314,7 @@ static void unhook(const char *what, HHOOK h)
 
     arm();
     r = UnhookWindowsHookEx(h);
-    line("UnhookWindowsHookEx(%s): ret=%d err=%s", what, r, le());
+    line("UnhookWindowsHookEx(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static HHOOK hook_w(const char *what, int id, HOOKPROC proc)
@@ -323,7 +323,7 @@ static HHOOK hook_w(const char *what, int id, HOOKPROC proc)
 
     arm();
     h = SetWindowsHookExW(id, proc, NULL, GetCurrentThreadId());
-    line("SetWindowsHookExW(%s, this thread): non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("SetWindowsHookExW(%s, this thread): non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -450,7 +450,7 @@ static void sec_cbt(void)
 
     arm();
     cbt_hook = SetWindowsHookExA(WH_CBT, cbt_proc_a, NULL, GetCurrentThreadId());
-    line("SetWindowsHookExA(WH_CBT, this thread): non-NULL %s err=%s", yesno(cbt_hook != NULL), le());
+    line("SetWindowsHookExA(WH_CBT, this thread): non-NULL %s err=%s", yesno(cbt_hook != NULL), leif(cbt_hook == NULL));
     if (cbt_hook != NULL) {
         win_a = CreateWindowExA(WS_EX_TOOLWINDOW, "F2KHooks", "ansi", WS_POPUP, 0, 0, 64, 48, NULL, NULL,
                                 GetModuleHandleA(NULL), NULL);
@@ -482,7 +482,7 @@ static void sec_veto(void)
     cbt_veto = HCBT_CREATEWND;
     arm();
     h = make_popup();
-    line("CreateWindowExW, HCBT_CREATEWND vetoed: NULL %s err=%s", yesno(h == NULL), le());
+    line("CreateWindowExW, HCBT_CREATEWND vetoed: NULL %s err=%s", yesno(h == NULL), leif(h == NULL));
     print_log("  then");
     cbt_veto = 0;
     win_a = make_popup();
@@ -490,7 +490,7 @@ static void sec_veto(void)
     cbt_veto = HCBT_DESTROYWND;
     arm();
     r = DestroyWindow(win_a);
-    line("DestroyWindow, HCBT_DESTROYWND vetoed: ret=%d err=%s, IsWindow after: %s", r, le(),
+    line("DestroyWindow, HCBT_DESTROYWND vetoed: ret=%d err=%s, IsWindow after: %s", r, leif(r == 0),
          yesno(IsWindow(win_a)));
     print_log("  then");
     cbt_veto = 0;
@@ -515,7 +515,7 @@ static void sec_veto(void)
     cbt_veto = HCBT_SETFOCUS;
     arm();
     h = SetFocus(win_child);
-    line("SetFocus(the child), HCBT_SETFOCUS vetoed: ret %s err=%s, GetFocus after: %s", which(h), le(),
+    line("SetFocus(the child), HCBT_SETFOCUS vetoed: ret %s err=%s, GetFocus after: %s", which(h), leif(h == NULL),
          which(GetFocus()));
     print_log("  then");
     cbt_veto = 0;
@@ -719,7 +719,7 @@ static void filter_call(const char *what, callmsgfilter_fn fn, int answer)
     filter_answer = answer;
     arm();
     r = fn(&m, MSGF_OWN);
-    line("%s(MSG_TEST, the program's code): ret=%d err=%s", what, r, le());
+    line("%s(MSG_TEST, the program's code): ret=%d err=%s", what, r, leif(0));
     print_log("  the hook");
 }
 
@@ -753,7 +753,7 @@ static void sec_msgfilter(void)
     filter_dialog_codes = filter_other_codes = filter_logged = 0;
     arm();
     r = DialogBoxIndirectParamW(GetModuleHandleA(NULL), &dlg_template.t, NULL, dlg_proc, 0);
-    line("DialogBoxIndirectParamW, the dialog ending itself: ret=%ld err=%s", (long)r, le());
+    line("DialogBoxIndirectParamW, the dialog ending itself: ret=%ld err=%s", (long)r, leif(r == -1));
     print_log("  the hook");
     line("  MSGF_DIALOGBOX calls: some %s; other codes: %s", yesno(filter_dialog_codes > 0),
          filter_other_codes ? "some" : "none");
@@ -950,7 +950,7 @@ static void bad(const char *what, int id, HOOKPROC proc, HINSTANCE mod, DWORD ti
 
     arm();
     h = SetWindowsHookExW(id, proc, mod, tid);
-    line("SetWindowsHookExW(%s): non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("SetWindowsHookExW(%s): non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         UnhookWindowsHookEx(h);
     }
@@ -1009,16 +1009,16 @@ static void old_round(const char *what, sethook_fn set)
 
     arm();
     old_hook = set(WH_GETMESSAGE, old_proc);
-    line("%s(WH_GETMESSAGE): non-NULL %s err=%s", what, yesno(old_hook != NULL), le());
+    line("%s(WH_GETMESSAGE): non-NULL %s err=%s", what, yesno(old_hook != NULL), leif(old_hook == NULL));
     PostMessageW(win_a, MSG_TEST, 1, 0);
     GetMessageW(&m, NULL, 0, 0);
     print_log("  a message read");
     arm();
     r = unhook_old(WH_GETMESSAGE, old_proc);
-    line("UnhookWindowsHook(WH_GETMESSAGE, the procedure): ret=%d err=%s", r, le());
+    line("UnhookWindowsHook(WH_GETMESSAGE, the procedure): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = unhook_old(WH_GETMESSAGE, old_proc);
-    line("UnhookWindowsHook again: ret=%d err=%s", r, le());
+    line("UnhookWindowsHook again: ret=%d err=%s", r, leif(r == 0));
     PostMessageW(win_a, MSG_TEST, 2, 0);
     GetMessageW(&m, NULL, 0, 0);
     print_log("  a message read after");
@@ -1086,7 +1086,7 @@ static f2k_hwineventhook we_set(const char *what, DWORD lo, DWORD hi, HMODULE mo
 
     arm();
     h = set_win_event_hook(lo, hi, mod, winevent_proc, GetCurrentProcessId(), GetCurrentThreadId(), flags);
-    line("SetWinEventHook(%s): non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("SetWinEventHook(%s): non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -1096,7 +1096,7 @@ static void we_unhook(const char *what, f2k_hwineventhook h)
 
     arm();
     r = unhook_win_event(h);
-    line("UnhookWinEvent(%s): ret=%d err=%s", what, r, le());
+    line("UnhookWinEvent(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_winevent(void)

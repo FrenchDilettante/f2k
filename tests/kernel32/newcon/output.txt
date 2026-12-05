@@ -1,9 +1,5 @@
-# F2K capture of newcon (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:01.74
-newcon F2KT-SOURCE-CRC=0x940D16F8
+newcon F2KT-SOURCE-CRC=0xB2752670
 >>> newcon.exe inherit
 == inherit
 no flags, console handles:
@@ -153,11 +149,11 @@ ReadConsoleOutputCharacterA(the new buffer, at 0,0, 13): ret=1 err=- [inactive t
 WriteFile(the new buffer, [!]): ret=1 err=-
 ReadConsoleOutputCharacterA(the new buffer, at 0,0, 14): ret=1 err=- [inactive text!]
 the active buffer holds the text: no
-CreateConsoleScreenBuffer(flags 2): INVALID_HANDLE_VALUE err=87
+CreateConsoleScreenBuffer(flags 2): INVALID_HANDLE_VALUE err=-
 SetConsoleActiveScreenBuffer(the new buffer): ret=1 err=-
 ReadConsoleOutputCharacterA(CONOUT$ opened then, at 0,0, 14): ret=1 err=- [inactive text!]
 the section's mark in it: no
-GetConsoleScreenBufferInfo(the original buffer, inactive): ret=1 err=-; the active buffer's size: yes; the active window's size: no; the window at the origin: no; the cursor at the origin: no; the active buffer's attributes: yes
+GetConsoleScreenBufferInfo(the original buffer, inactive): ret=1 err=-; the active buffer's size: yes; the active window's size: no; the window at the origin: yes; the cursor at the origin: no; the active buffer's attributes: yes
 SetConsoleActiveScreenBuffer(the original buffer): ret=1 err=-
 CONOUT$ opened after it: the section's mark in it: yes
 SetConsoleActiveScreenBuffer(NULL): ret=0 err=6

@@ -312,7 +312,7 @@ static void load_private(void)
     }
     arm();
     r = add_ex_w(FONT_FILE_W, FR_PRIVATE, NULL);
-    line("AddFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", r, le());
+    line("AddFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* The section's end: the copy removed. */
@@ -326,7 +326,7 @@ static void unload_private(void)
     }
     arm();
     r = remove_ex_w(FONT_FILE_W, FR_PRIVATE, NULL);
-    line("RemoveFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", r, le());
+    line("RemoveFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* Remove any public copy a run that ended early left in the session,
@@ -484,36 +484,36 @@ static void load_ex(void)
 
     arm();
     r = add_ex_w(FONT_FILE_W, FR_PRIVATE, NULL);
-    line("AddFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", r, le());
+    line("AddFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = add_ex_a(FONT_FILE_A, FR_PRIVATE, NULL);
     line("AddFontResourceExA(\"f2ktahom.ttf\", FR_PRIVATE, 0) (the same file again): ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     arm();
     b = remove_ex_a(FONT_FILE_A, FR_PRIVATE, NULL);
-    line("RemoveFontResourceExA(\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, le());
+    line("RemoveFontResourceExA(\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = remove_ex_w(FONT_FILE_W, FR_PRIVATE, NULL);
-    line("RemoveFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, le());
+    line("RemoveFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = remove_ex_w(FONT_FILE_W, FR_PRIVATE, NULL);
     line("RemoveFontResourceExW(L\"f2ktahom.ttf\", FR_PRIVATE, 0) (once more): ret=%d err=%s", b,
-         le());
+         leif(b == 0));
 
     arm();
     r = add_ex_w(MISSING_W, FR_PRIVATE, NULL);
     line("AddFontResourceExW(L\"f2knone.ttf\", FR_PRIVATE, 0) (no such file): ret=%d err=%s", r,
-         le());
+         leif(r == 0));
     arm();
     r = add_ex_a(MISSING_A, FR_PRIVATE, NULL);
     line("AddFontResourceExA(\"f2knone.ttf\", FR_PRIVATE, 0) (no such file): ret=%d err=%s", r,
-         le());
+         leif(r == 0));
     arm();
     b = remove_ex_w(MISSING_W, FR_PRIVATE, NULL);
-    line("RemoveFontResourceExW(L\"f2knone.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, le());
+    line("RemoveFontResourceExW(L\"f2knone.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = remove_ex_a(MISSING_A, FR_PRIVATE, NULL);
-    line("RemoveFontResourceExA(\"f2knone.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, le());
+    line("RemoveFontResourceExA(\"f2knone.ttf\", FR_PRIVATE, 0): ret=%d err=%s", b, leif(b == 0));
 }
 
 /* The public loads and removals. */
@@ -524,28 +524,28 @@ static void public_load(void)
 
     arm();
     r = AddFontResourceW(FONT_FILE_W);
-    line("AddFontResourceW(L\"f2ktahom.ttf\"): ret=%d err=%s", r, le());
+    line("AddFontResourceW(L\"f2ktahom.ttf\"): ret=%d err=%s", r, leif(r == 0));
     arm();
     b = RemoveFontResourceW(FONT_FILE_W);
-    line("RemoveFontResourceW(L\"f2ktahom.ttf\"): ret=%d err=%s", b, le());
+    line("RemoveFontResourceW(L\"f2ktahom.ttf\"): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = RemoveFontResourceW(FONT_FILE_W);
-    line("RemoveFontResourceW(L\"f2ktahom.ttf\") (once more): ret=%d err=%s", b, le());
+    line("RemoveFontResourceW(L\"f2ktahom.ttf\") (once more): ret=%d err=%s", b, leif(b == 0));
     arm();
     r = AddFontResourceA(FONT_FILE_A);
-    line("AddFontResourceA(\"f2ktahom.ttf\"): ret=%d err=%s", r, le());
+    line("AddFontResourceA(\"f2ktahom.ttf\"): ret=%d err=%s", r, leif(r == 0));
     arm();
     b = RemoveFontResourceA(FONT_FILE_A);
-    line("RemoveFontResourceA(\"f2ktahom.ttf\"): ret=%d err=%s", b, le());
+    line("RemoveFontResourceA(\"f2ktahom.ttf\"): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = RemoveFontResourceA(FONT_FILE_A);
-    line("RemoveFontResourceA(\"f2ktahom.ttf\") (once more): ret=%d err=%s", b, le());
+    line("RemoveFontResourceA(\"f2ktahom.ttf\") (once more): ret=%d err=%s", b, leif(b == 0));
     arm();
     r = AddFontResourceW(MISSING_W);
-    line("AddFontResourceW(L\"f2knone.ttf\") (no such file): ret=%d err=%s", r, le());
+    line("AddFontResourceW(L\"f2knone.ttf\") (no such file): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = AddFontResourceA(MISSING_A);
-    line("AddFontResourceA(\"f2knone.ttf\") (no such file): ret=%d err=%s", r, le());
+    line("AddFontResourceA(\"f2knone.ttf\") (no such file): ret=%d err=%s", r, leif(r == 0));
 }
 
 static void sec_load(void)
@@ -582,7 +582,7 @@ static void against(HDC dc, const char *what, HFONT font, const LOGFONTW *lfw, c
     WCHAR face[LF_FACESIZE];
     int r;
 
-    line("%s: non-NULL %s err=%s", what, yesno(font != NULL), le());
+    line("%s: non-NULL %s err=%s", what, yesno(font != NULL), leif(font == NULL));
     if (font == NULL) {
         return;
     }
@@ -616,30 +616,30 @@ static void sec_create(void)
             fill_lfw(&in_w, heights[h], weights[w], FACE_W, DEFAULT_QUALITY);
             arm();
             font = CreateFontIndirectW(&in_w);
-            line("CreateFontIndirectW: non-NULL %s err=%s", yesno(font != NULL), le());
+            line("CreateFontIndirectW: non-NULL %s err=%s", yesno(font != NULL), leif(font == NULL));
             if (font == NULL) {
                 continue;
             }
             ZeroMemory(&lfw, sizeof lfw);
             arm();
             r = GetObjectW(font, sizeof lfw, &lfw);
-            line("GetObjectW(font, sizeof(LOGFONTW)): ret=%d err=%s", r, le());
+            line("GetObjectW(font, sizeof(LOGFONTW)): ret=%d err=%s", r, leif(r == 0));
             print_lfw(" ", &lfw);
             ZeroMemory(&lfa, sizeof lfa);
             arm();
             r = GetObjectA(font, sizeof lfa, &lfa);
-            line("GetObjectA(font, sizeof(LOGFONTA)): ret=%d err=%s", r, le());
+            line("GetObjectA(font, sizeof(LOGFONTA)): ret=%d err=%s", r, leif(r == 0));
             print_lfa(" ", &lfa);
 
             prev = SelectObject(dc, font);
             ZeroMemory(facew, sizeof facew);
             arm();
             r = GetTextFaceW(dc, LF_FACESIZE, facew);
-            line("GetTextFaceW(dc, 32, buf): ret=%d err=%s face=\"%s\"", r, le(), ws(facew));
+            line("GetTextFaceW(dc, 32, buf): ret=%d err=%s face=\"%s\"", r, leif(r == 0), ws(facew));
             ZeroMemory(facea, sizeof facea);
             arm();
             r = GetTextFaceA(dc, LF_FACESIZE, facea);
-            line("GetTextFaceA(dc, 32, buf): ret=%d err=%s face=\"%s\"", r, le(), facea);
+            line("GetTextFaceA(dc, 32, buf): ret=%d err=%s face=\"%s\"", r, leif(r == 0), facea);
             SelectObject(dc, prev);
 
             fill_lfa(&in_a, heights[h], weights[w], FACE_A);
@@ -663,28 +663,28 @@ static void sec_create(void)
     font = make_font(-11, 400);
     arm();
     r = GetObjectW(font, 0, NULL);
-    line("GetObjectW(font, 0, NULL): ret=%d err=%s", r, le());
+    line("GetObjectW(font, 0, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetObjectA(font, 0, NULL);
-    line("GetObjectA(font, 0, NULL): ret=%d err=%s", r, le());
+    line("GetObjectA(font, 0, NULL): ret=%d err=%s", r, leif(r == 0));
     prev = SelectObject(dc, font);
     arm();
     r = GetTextFaceW(dc, 0, NULL);
-    line("GetTextFaceW(dc, 0, NULL): ret=%d err=%s", r, le());
+    line("GetTextFaceW(dc, 0, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetTextFaceA(dc, 0, NULL);
-    line("GetTextFaceA(dc, 0, NULL): ret=%d err=%s", r, le());
+    line("GetTextFaceA(dc, 0, NULL): ret=%d err=%s", r, leif(r == 0));
     for (r = 0; r < LF_FACESIZE + 8; r++) {
         facew[r] = '#';
         facea[r] = '#';
     }
     arm();
     r = GetTextFaceW(dc, 4, facew);
-    line("GetTextFaceW(dc, 4, buf) (buf filled with '#'): ret=%d err=%s buf=%s", r, le(),
+    line("GetTextFaceW(dc, 4, buf) (buf filled with '#'): ret=%d err=%s buf=%s", r, leif(r == 0),
          units_w(facew, 6));
     arm();
     r = GetTextFaceA(dc, 4, facea);
-    line("GetTextFaceA(dc, 4, buf) (buf filled with '#'): ret=%d err=%s buf=%s", r, le(),
+    line("GetTextFaceA(dc, 4, buf) (buf filled with '#'): ret=%d err=%s buf=%s", r, leif(r == 0),
          units_a(facea, 6));
     SelectObject(dc, prev);
     DeleteObject(font);
@@ -693,14 +693,14 @@ static void sec_create(void)
     fill_lfw(&in_w, -11, 400, UNKNOWN_W, DEFAULT_QUALITY);
     arm();
     font = CreateFontIndirectW(&in_w);
-    line("CreateFontIndirectW(\"F2K No Such Face\"): non-NULL %s err=%s", yesno(font != NULL), le());
+    line("CreateFontIndirectW(\"F2K No Such Face\"): non-NULL %s err=%s", yesno(font != NULL), leif(font == NULL));
     if (font != NULL) {
         HFONT blank;
 
         ZeroMemory(&lfw, sizeof lfw);
         arm();
         r = GetObjectW(font, sizeof lfw, &lfw);
-        line("GetObjectW(font, sizeof(LOGFONTW)): ret=%d err=%s lfFaceName=\"%s\"", r, le(),
+        line("GetObjectW(font, sizeof(LOGFONTW)): ret=%d err=%s lfFaceName=\"%s\"", r, leif(r == 0),
              wsz(lfw.lfFaceName, LF_FACESIZE));
         face_of(dc, font, known);
         fill_lfw(&in_w, -11, 400, L"", DEFAULT_QUALITY);
@@ -751,14 +751,14 @@ static void outline_metrics(HDC dc, const TEXTMETRICW *tmw)
 
     arm();
     size = GetOutlineTextMetricsW(dc, 0, NULL);
-    line("GetOutlineTextMetricsW(dc, 0, NULL): ret=%u err=%s", size, le());
+    line("GetOutlineTextMetricsW(dc, 0, NULL): ret=%u err=%s", size, leif(size == 0));
     if (size == 0 || size > sizeof otm_buf) {
         return;
     }
     ZeroMemory(otm_buf, sizeof otm_buf);
     arm();
     r = GetOutlineTextMetricsW(dc, size, o);
-    line("GetOutlineTextMetricsW(dc, %u, buf): ret=%u err=%s", size, r, le());
+    line("GetOutlineTextMetricsW(dc, %u, buf): ret=%u err=%s", size, r, leif(r == 0));
     if (r == 0) {
         return;
     }
@@ -795,14 +795,14 @@ static void outline_metrics(HDC dc, const TEXTMETRICW *tmw)
 
     arm();
     sizea = GetOutlineTextMetricsA(dc, 0, NULL);
-    line("GetOutlineTextMetricsA(dc, 0, NULL): ret=%u err=%s", sizea, le());
+    line("GetOutlineTextMetricsA(dc, 0, NULL): ret=%u err=%s", sizea, leif(sizea == 0));
     if (sizea == 0 || sizea > sizeof otm_buf_a) {
         return;
     }
     ZeroMemory(otm_buf_a, sizeof otm_buf_a);
     arm();
     r = GetOutlineTextMetricsA(dc, sizea, oa);
-    line("GetOutlineTextMetricsA(dc, %u, buf): ret=%u err=%s", sizea, r, le());
+    line("GetOutlineTextMetricsA(dc, %u, buf): ret=%u err=%s", sizea, r, leif(r == 0));
     if (r == 0) {
         return;
     }
@@ -840,12 +840,12 @@ static void sec_metrics(void)
             ZeroMemory(&tmw, sizeof tmw);
             arm();
             r = GetTextMetricsW(dc, &tmw);
-            line("GetTextMetricsW: ret=%d err=%s", r, le());
+            line("GetTextMetricsW: ret=%d err=%s", r, leif(r == 0));
             print_tmw(" ", &tmw);
             ZeroMemory(&tma, sizeof tma);
             arm();
             r = GetTextMetricsA(dc, &tma);
-            line("GetTextMetricsA: ret=%d err=%s", r, le());
+            line("GetTextMetricsA: ret=%d err=%s", r, leif(r == 0));
             print_tma(" ", &tma);
             if (weights[w] == 400 && (heights[h] == -11 || heights[h] == -24)) {
                 outline_metrics(dc, &tmw);
@@ -900,18 +900,18 @@ static void widths_at(HDC dc, LONG height, LONG weight)
     ZeroMemory(cw, sizeof cw);
     arm();
     r = GetCharWidth32W(dc, FIRST_CHAR, LAST_CHAR, cw);
-    line("GetCharWidth32W(dc, 0x20, 0x7E): ret=%d err=%s", r, le());
+    line("GetCharWidth32W(dc, 0x20, 0x7E): ret=%d err=%s", r, leif(r == 0));
     print_ints(" ", cw, NCHARS, FIRST_CHAR);
     ZeroMemory(cwa, sizeof cwa);
     arm();
     r = GetCharWidth32A(dc, FIRST_CHAR, LAST_CHAR, cwa);
-    line("GetCharWidth32A(dc, 0x20, 0x7E): ret=%d err=%s", r, le());
+    line("GetCharWidth32A(dc, 0x20, 0x7E): ret=%d err=%s", r, leif(r == 0));
     print_ints(" ", cwa, NCHARS, FIRST_CHAR);
 
     ZeroMemory(abc, sizeof abc);
     arm();
     r = GetCharABCWidthsW(dc, FIRST_CHAR, LAST_CHAR, abc);
-    line("GetCharABCWidthsW(dc, 0x20, 0x7E): ret=%d err=%s (A, B, C for each)", r, le());
+    line("GetCharABCWidthsW(dc, 0x20, 0x7E): ret=%d err=%s (A, B, C for each)", r, leif(r == 0));
     for (i = 0; i < NCHARS; i += 8) {
         n = 0;
         for (k = i; k < NCHARS && k < i + 8; k++) {
@@ -931,7 +931,7 @@ static void widths_at(HDC dc, LONG height, LONG weight)
             same = 0;
         }
     }
-    line("GetCharABCWidthsA(dc, 0x20, 0x7E): ret=%d err=%s the same as W's: %s", r, le(),
+    line("GetCharABCWidthsA(dc, 0x20, 0x7E): ret=%d err=%s the same as W's: %s", r, leif(r == 0),
          yesno(same));
 
     for (i = 0; extent_w[i] != NULL; i++) {
@@ -941,27 +941,27 @@ static void widths_at(HDC dc, LONG height, LONG weight)
         arm();
         r = GetTextExtentPoint32W(dc, extent_w[i], n, &sz);
         line("GetTextExtentPoint32W(L\"%s\", %d): ret=%d err=%s cx=%ld cy=%ld", ws(extent_w[i]), n,
-             r, le(), (long)sz.cx, (long)sz.cy);
+             r, leif(r == 0), (long)sz.cx, (long)sz.cy);
         n = lstrlenA(extent_a[i]);
         sz.cx = -1;
         sz.cy = -1;
         arm();
         r = GetTextExtentPoint32A(dc, extent_a[i], n, &sz);
         line("GetTextExtentPoint32A(\"%s\", %d): ret=%d err=%s cx=%ld cy=%ld", extent_a[i], n, r,
-             le(), (long)sz.cx, (long)sz.cy);
+             leif(r == 0), (long)sz.cx, (long)sz.cy);
     }
     sz.cx = -1;
     sz.cy = -1;
     arm();
     r = GetTextExtentPoint32W(dc, outside_w, 3, &sz);
-    line("GetTextExtentPoint32W(L\"%s\", 3): ret=%d err=%s cx=%ld cy=%ld", ws(outside_w), r, le(),
+    line("GetTextExtentPoint32W(L\"%s\", 3): ret=%d err=%s cx=%ld cy=%ld", ws(outside_w), r, leif(r == 0),
          (long)sz.cx, (long)sz.cy);
     sz.cx = -1;
     sz.cy = -1;
     arm();
     r = GetTextExtentPoint32W(dc, outside_w + 1, 1, &sz);
     line("GetTextExtentPoint32W(L\"%s\", 1): ret=%d err=%s cx=%ld cy=%ld", wsn(outside_w + 1, 1), r,
-         le(), (long)sz.cx, (long)sz.cy);
+         leif(r == 0), (long)sz.cx, (long)sz.cy);
 
     SelectObject(dc, prev);
     DeleteObject(font);
@@ -1076,7 +1076,7 @@ static void enum_ex_w_for(HDC dc, const WCHAR *face, BYTE charset, const char *w
     line("EnumFontFamiliesExW(\"%s\", %s):", ws(face), what);
     arm();
     r = EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)enum_ex_w, 0, 0);
-    line(" ret=%d err=%s callbacks=%d", r, le(), enum_calls);
+    line(" ret=%d err=%s callbacks=%d", r, leif(r == 0), enum_calls);
 }
 
 static void enum_ex_a_for(HDC dc, const char *face, BYTE charset, const char *what)
@@ -1091,7 +1091,7 @@ static void enum_ex_a_for(HDC dc, const char *face, BYTE charset, const char *wh
     line("EnumFontFamiliesExA(\"%s\", %s):", face, what);
     arm();
     r = EnumFontFamiliesExA(dc, &lf, (FONTENUMPROCA)enum_ex_a, 0, 0);
-    line(" ret=%d err=%s callbacks=%d", r, le(), enum_calls);
+    line(" ret=%d err=%s callbacks=%d", r, leif(r == 0), enum_calls);
 }
 
 static void sec_enum(void)
@@ -1113,22 +1113,22 @@ static void sec_enum(void)
     line("EnumFontFamiliesW(\"F2K Tahoma\"):");
     arm();
     r = EnumFontFamiliesW(dc, FACE_W, (FONTENUMPROCW)enum_w, 0);
-    line(" ret=%d err=%s callbacks=%d", r, le(), enum_calls);
+    line(" ret=%d err=%s callbacks=%d", r, leif(r == 0), enum_calls);
     enum_calls = 0;
     line("EnumFontFamiliesA(\"F2K Tahoma\"):");
     arm();
     r = EnumFontFamiliesA(dc, FACE_A, (FONTENUMPROCA)enum_a, 0);
-    line(" ret=%d err=%s callbacks=%d", r, le(), enum_calls);
+    line(" ret=%d err=%s callbacks=%d", r, leif(r == 0), enum_calls);
     enum_calls = 0;
     line("EnumFontFamiliesW(\"F2K No Such Face\"):");
     arm();
     r = EnumFontFamiliesW(dc, UNKNOWN_W, (FONTENUMPROCW)enum_w, 0);
-    line(" ret=%d err=%s callbacks=%d", r, le(), enum_calls);
+    line(" ret=%d err=%s callbacks=%d", r, leif(r == 0), enum_calls);
     enum_calls = 0;
     line("EnumFontFamiliesA(\"F2K No Such Face\"):");
     arm();
     r = EnumFontFamiliesA(dc, UNKNOWN_A, (FONTENUMPROCA)enum_a, 0);
-    line(" ret=%d err=%s callbacks=%d", r, le(), enum_calls);
+    line(" ret=%d err=%s callbacks=%d", r, leif(r == 0), enum_calls);
 
     ReleaseDC(NULL, dc);
     unload_private();
@@ -1144,7 +1144,7 @@ static void whole_table(HDC dc, DWORD tag, const char *name)
 
     arm();
     size = GetFontData(dc, tag, 0, NULL, 0);
-    line("GetFontData(%s, 0, NULL, 0): ret=%s err=%s", name, gdw(size), le());
+    line("GetFontData(%s, 0, NULL, 0): ret=%s err=%s", name, gdw(size), leif(size == 0));
     if (size == GDI_ERROR || size == 0) {
         return;
     }
@@ -1155,7 +1155,7 @@ static void whole_table(HDC dc, DWORD tag, const char *name)
     }
     arm();
     r = GetFontData(dc, tag, 0, buf, size);
-    line("GetFontData(%s, 0, buf, %lu): ret=%s err=%s crc32=0x%08lX", name, size, gdw(r), le(),
+    line("GetFontData(%s, 0, buf, %lu): ret=%s err=%s crc32=0x%08lX", name, size, gdw(r), leif(r == 0),
          crc32_of(buf, size));
     HeapFree(GetProcessHeap(), 0, buf);
 }
@@ -1170,7 +1170,7 @@ static void part(HDC dc, DWORD tag, const char *name, DWORD offset, DWORD count)
     FillMemory(buf, sizeof buf, 0xEE);
     arm();
     r = GetFontData(dc, tag, offset, buf, count);
-    line("GetFontData(%s, %lu, buf, %lu): ret=%s err=%s buf=%s", name, offset, count, gdw(r), le(),
+    line("GetFontData(%s, %lu, buf, %lu): ret=%s err=%s buf=%s", name, offset, count, gdw(r), leif(r == 0),
          hex(buf, count));
 }
 
@@ -1219,7 +1219,7 @@ static void sec_data(void)
     arm();
     r = GetFontData(dc, TAG('h', 'e', 'a', 'd'), 0, NULL, 0);
     line("GetFontData('head', 0, NULL, 0) with the stock SYSTEM_FONT selected: ret=%s err=%s",
-         gdw(r), le());
+         gdw(r), leif(r == 0));
 
     SelectObject(dc, prev);
     DeleteObject(font);
@@ -1285,13 +1285,13 @@ static void glyphs_at(HDC dc, LONG height)
         arm();
         r = GetGlyphOutlineW(dc, glyph_chars[i], GGO_METRICS, &gm, 0, NULL, &identity);
         line("U+%04X GetGlyphOutlineW(GGO_METRICS): ret=%s err=%s", (unsigned)glyph_chars[i],
-             gdw(r), le());
+             gdw(r), leif(r == 0));
         print_gm(" ", &gm);
         ZeroMemory(&gmb, sizeof gmb);
         arm();
         size = GetGlyphOutlineW(dc, glyph_chars[i], GGO_BITMAP, &gmb, 0, NULL, &identity);
         line("U+%04X GetGlyphOutlineW(GGO_BITMAP, 0, NULL): ret=%s err=%s", (unsigned)glyph_chars[i],
-             gdw(size), le());
+             gdw(size), leif(size == 0));
         if (size == GDI_ERROR || size == 0 || size > sizeof glyph_buf) {
             continue;
         }
@@ -1300,7 +1300,7 @@ static void glyphs_at(HDC dc, LONG height)
         arm();
         r = GetGlyphOutlineW(dc, glyph_chars[i], GGO_BITMAP, &gmb, size, glyph_buf, &identity);
         line("U+%04X GetGlyphOutlineW(GGO_BITMAP, %lu, buf): ret=%s err=%s; its metrics the same as"
-             " GGO_METRICS's: %s", (unsigned)glyph_chars[i], size, gdw(r), le(),
+             " GGO_METRICS's: %s", (unsigned)glyph_chars[i], size, gdw(r), leif(r == 0),
              yesno(same_gm(&gm, &gmb)));
         if (r != GDI_ERROR) {
             print_rows(&gmb, glyph_buf, size);
@@ -1321,7 +1321,7 @@ static void glyph_a(HDC dc, char ch)
     ZeroMemory(&gma, sizeof gma);
     arm();
     ra = GetGlyphOutlineA(dc, (UINT)(BYTE)ch, GGO_METRICS, &gma, 0, NULL, &identity);
-    line("'%c' GetGlyphOutlineA(GGO_METRICS): ret=%s err=%s", ch, gdw(ra), le());
+    line("'%c' GetGlyphOutlineA(GGO_METRICS): ret=%s err=%s", ch, gdw(ra), leif(ra == 0));
     r = GetGlyphOutlineW(dc, (UINT)(BYTE)ch, GGO_METRICS, &gm, 0, NULL, &identity);
     line("  ret and GLYPHMETRICS the same as GetGlyphOutlineW's: %s",
          yesno(r == ra && same_gm(&gm, &gma)));
@@ -1330,7 +1330,7 @@ static void glyph_a(HDC dc, char ch)
     ZeroMemory(glyph_buf_a, sizeof glyph_buf_a);
     arm();
     sizea = GetGlyphOutlineA(dc, (UINT)(BYTE)ch, GGO_BITMAP, &gma, 0, NULL, &identity);
-    line("'%c' GetGlyphOutlineA(GGO_BITMAP, 0, NULL): ret=%s err=%s", ch, gdw(sizea), le());
+    line("'%c' GetGlyphOutlineA(GGO_BITMAP, 0, NULL): ret=%s err=%s", ch, gdw(sizea), leif(sizea == 0));
     size = GetGlyphOutlineW(dc, (UINT)(BYTE)ch, GGO_BITMAP, &gm, 0, NULL, &identity);
     if (sizea == GDI_ERROR || sizea == 0 || sizea > sizeof glyph_buf_a || size != sizea) {
         line("  the same size as GetGlyphOutlineW's: %s", yesno(size == sizea));
@@ -1338,7 +1338,7 @@ static void glyph_a(HDC dc, char ch)
     }
     arm();
     ra = GetGlyphOutlineA(dc, (UINT)(BYTE)ch, GGO_BITMAP, &gma, sizea, glyph_buf_a, &identity);
-    line("'%c' GetGlyphOutlineA(GGO_BITMAP, %lu, buf): ret=%s err=%s", ch, sizea, gdw(ra), le());
+    line("'%c' GetGlyphOutlineA(GGO_BITMAP, %lu, buf): ret=%s err=%s", ch, sizea, gdw(ra), leif(ra == 0));
     r = GetGlyphOutlineW(dc, (UINT)(BYTE)ch, GGO_BITMAP, &gm, size, glyph_buf, &identity);
     same = r == ra && same_gm(&gm, &gma);
     if (same && r != GDI_ERROR) {
@@ -1398,13 +1398,13 @@ static void mapped(HDC dc, const char *face_a, const WCHAR *face_w)
     font = CreateFontW(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH,
                        face_w);
-    line("CreateFontW(-11, \"%s\"): non-NULL %s err=%s", ws(face_w), yesno(font != NULL), le());
+    line("CreateFontW(-11, \"%s\"): non-NULL %s err=%s", ws(face_w), yesno(font != NULL), leif(font == NULL));
     if (font != NULL) {
         prev = SelectObject(dc, font);
         ZeroMemory(facew, sizeof facew);
         arm();
         r = GetTextFaceW(dc, LF_FACESIZE, facew);
-        line("  GetTextFaceW: ret=%d err=%s face=\"%s\"", r, le(), ws(facew));
+        line("  GetTextFaceW: ret=%d err=%s face=\"%s\"", r, leif(r == 0), ws(facew));
         SelectObject(dc, prev);
         DeleteObject(font);
     }
@@ -1412,13 +1412,13 @@ static void mapped(HDC dc, const char *face_a, const WCHAR *face_w)
     font = CreateFontA(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH,
                        face_a);
-    line("CreateFontA(-11, \"%s\"): non-NULL %s err=%s", face_a, yesno(font != NULL), le());
+    line("CreateFontA(-11, \"%s\"): non-NULL %s err=%s", face_a, yesno(font != NULL), leif(font == NULL));
     if (font != NULL) {
         prev = SelectObject(dc, font);
         ZeroMemory(facea, sizeof facea);
         arm();
         r = GetTextFaceA(dc, LF_FACESIZE, facea);
-        line("  GetTextFaceA: ret=%d err=%s face=\"%s\"", r, le(), facea);
+        line("  GetTextFaceA: ret=%d err=%s face=\"%s\"", r, leif(r == 0), facea);
         SelectObject(dc, prev);
         DeleteObject(font);
     }
@@ -1458,7 +1458,7 @@ static void pixels_at(HDC screen, LONG height, int width, int rows)
          width, rows);
     arm();
     mem = CreateCompatibleDC(screen);
-    line("CreateCompatibleDC(screen): non-NULL %s err=%s", yesno(mem != NULL), le());
+    line("CreateCompatibleDC(screen): non-NULL %s err=%s", yesno(mem != NULL), leif(mem == NULL));
     if (mem == NULL) {
         return;
     }
@@ -1473,7 +1473,7 @@ static void pixels_at(HDC screen, LONG height, int width, int rows)
     arm();
     bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
     line("CreateDIBSection(%dx%d, 32 bits, top-down): non-NULL %s bits non-NULL %s err=%s", width,
-         rows, yesno(bmp != NULL), yesno(bits != NULL), le());
+         rows, yesno(bmp != NULL), yesno(bits != NULL), leif(bmp == NULL));
     if (bmp == NULL) {
         DeleteDC(mem);
         return;
@@ -1481,26 +1481,26 @@ static void pixels_at(HDC screen, LONG height, int width, int rows)
     arm();
     old_bmp = SelectObject(mem, bmp);
     line("SelectObject(mem, the DIB section): previous non-NULL %s err=%s", yesno(old_bmp != NULL),
-         le());
+         leif(old_bmp == NULL));
     arm();
     r = PatBlt(mem, 0, 0, width, rows, WHITENESS);
-    line("PatBlt(mem, 0, 0, %d, %d, WHITENESS): ret=%d err=%s", width, rows, r, le());
+    line("PatBlt(mem, 0, 0, %d, %d, WHITENESS): ret=%d err=%s", width, rows, r, leif(r == 0));
 
     fill_lfw(&lf, height, 400, FACE_W, NONANTIALIASED_QUALITY);
     arm();
     font = CreateFontIndirectW(&lf);
-    line("CreateFontIndirectW: non-NULL %s err=%s", yesno(font != NULL), le());
+    line("CreateFontIndirectW: non-NULL %s err=%s", yesno(font != NULL), leif(font == NULL));
     old_font = SelectObject(mem, font);
     arm();
     c = SetTextColor(mem, RGB(0, 0, 0));
-    line("SetTextColor(mem, black): previous=0x%06lX err=%s", (unsigned long)c, le());
+    line("SetTextColor(mem, black): previous=0x%06lX err=%s", (unsigned long)c, leif(c == 0));
     arm();
     x = SetBkMode(mem, TRANSPARENT);
-    line("SetBkMode(mem, TRANSPARENT): previous=%d err=%s", x, le());
+    line("SetBkMode(mem, TRANSPARENT): previous=%d err=%s", x, leif(x == 0));
     n = lstrlenW(pixel_text);
     arm();
     r = TextOutW(mem, 2, 2, pixel_text, n);
-    line("TextOutW(mem, 2, 2, L\"%s\", %d): ret=%d err=%s", ws(pixel_text), n, r, le());
+    line("TextOutW(mem, 2, 2, L\"%s\", %d): ret=%d err=%s", ws(pixel_text), n, r, leif(r == 0));
 
     other = 0;
     for (y = 0; y < rows; y++) {
@@ -1525,10 +1525,10 @@ static void pixels_at(HDC screen, LONG height, int width, int rows)
     SelectObject(mem, old_bmp);
     arm();
     r = DeleteObject(bmp);
-    line("DeleteObject(the DIB section): ret=%d err=%s", r, le());
+    line("DeleteObject(the DIB section): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DeleteDC(mem);
-    line("DeleteDC(mem): ret=%d err=%s", r, le());
+    line("DeleteDC(mem): ret=%d err=%s", r, leif(r == 0));
 }
 
 static void sec_pixels(void)

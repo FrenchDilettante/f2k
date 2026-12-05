@@ -193,36 +193,36 @@ static void sec_show(void)
     h = make_window("F2KGuigeoShow");
     arm();
     r = ShowWindow(h, SW_SHOW);
-    line("ShowWindow(SW_SHOW): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_SHOW): ret=%d err=%s", r, leif(r != 0));
     arm();
     v = IsWindowVisible(h);
-    line("IsWindowVisible: %s err=%s", yesno(v), le());
+    line("IsWindowVisible: %s err=%s", yesno(v), leif(v == 0));
     arm();
     r = ShowWindow(h, SW_HIDE);
-    line("ShowWindow(SW_HIDE): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_HIDE): ret=%d err=%s", r, leif(r == 0));
     arm();
     v = IsWindowVisible(h);
-    line("IsWindowVisible: %s err=%s", yesno(v), le());
+    line("IsWindowVisible: %s err=%s", yesno(v), leif(v == 0));
     arm();
     r = ShowWindow(h, SW_SHOW);
-    line("ShowWindow(SW_SHOW) again: ret=%d err=%s", r, le());
+    line("ShowWindow(SW_SHOW) again: ret=%d err=%s", r, leif(r == 0));
     arm();
     v = IsWindowVisible(h);
-    line("IsWindowVisible: %s err=%s", yesno(v), le());
+    line("IsWindowVisible: %s err=%s", yesno(v), leif(v == 0));
     arm();
     r = ShowWindowAsync(h, SW_HIDE);
-    line("ShowWindowAsync(SW_HIDE): ret=%d err=%s", r, le());
+    line("ShowWindowAsync(SW_HIDE): ret=%d err=%s", r, leif(r == 0));
     drain();
     arm();
     v = IsWindowVisible(h);
-    line("IsWindowVisible after the queue drained: %s err=%s", yesno(v), le());
+    line("IsWindowVisible after the queue drained: %s err=%s", yesno(v), leif(v == 0));
     arm();
     r = ShowWindowAsync(h, SW_SHOW);
-    line("ShowWindowAsync(SW_SHOW): ret=%d err=%s", r, le());
+    line("ShowWindowAsync(SW_SHOW): ret=%d err=%s", r, leif(r == 0));
     drain();
     arm();
     v = IsWindowVisible(h);
-    line("IsWindowVisible after the queue drained: %s err=%s", yesno(v), le());
+    line("IsWindowVisible after the queue drained: %s err=%s", yesno(v), leif(v == 0));
 }
 
 /* --- move ---------------------------------------------------------- */
@@ -236,10 +236,10 @@ static void sec_move(void)
     h = make_window("F2KGuigeoMove");
     arm();
     r = MoveWindow(h, 100, 100, 300, 250, TRUE);
-    line("MoveWindow(100, 100, 300, 250, TRUE): ret=%d err=%s", r, le());
+    line("MoveWindow(100, 100, 300, 250, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetWindowRect(h, &rc);
-    line("GetWindowRect: ret=%d err=%s rect=%ld %ld %ld %ld", r, le(),
+    line("GetWindowRect: ret=%d err=%s rect=%ld %ld %ld %ld", r, leif(r == 0),
          rc.left, rc.top, rc.right, rc.bottom);
 }
 
@@ -254,14 +254,14 @@ static void sec_setpos(void)
     h = make_window("F2KGuigeoSetPos");
     arm();
     r = SetWindowPos(h, HWND_TOP, 50, 60, 200, 150, SWP_NOACTIVATE);
-    line("SetWindowPos(HWND_TOP, 50, 60, 200, 150, SWP_NOACTIVATE): ret=%d err=%s", r, le());
+    line("SetWindowPos(HWND_TOP, 50, 60, 200, 150, SWP_NOACTIVATE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetWindowRect(h, &rc);
-    line("GetWindowRect: ret=%d err=%s rect=%ld %ld %ld %ld", r, le(),
+    line("GetWindowRect: ret=%d err=%s rect=%ld %ld %ld %ld", r, leif(r == 0),
          rc.left, rc.top, rc.right, rc.bottom);
     arm();
     r = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
-    line("SetWindowPos(HWND_TOP, SWP_NOSIZE|SWP_NOMOVE): ret=%d err=%s", r, le());
+    line("SetWindowPos(HWND_TOP, SWP_NOSIZE|SWP_NOMOVE): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- update -------------------------------------------------------- */
@@ -274,17 +274,17 @@ static void sec_update(void)
     h = make_window("F2KGuigeoUpdate");
     arm();
     r = ShowWindow(h, SW_SHOW);
-    line("ShowWindow(SW_SHOW): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_SHOW): ret=%d err=%s", r, leif(r == 0));
     paint_count = 0;
     arm();
     r = InvalidateRect(h, NULL, TRUE);
-    line("InvalidateRect(NULL, TRUE): ret=%d err=%s", r, le());
+    line("InvalidateRect(NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UpdateWindow(h);
-    line("UpdateWindow: ret=%d err=%s paints=%d", r, le(), paint_count);
+    line("UpdateWindow: ret=%d err=%s paints=%d", r, leif(r == 0), paint_count);
     arm();
     r = UpdateWindow(h);
-    line("UpdateWindow again: ret=%d err=%s paints=%d", r, le(), paint_count);
+    line("UpdateWindow again: ret=%d err=%s paints=%d", r, leif(r == 0), paint_count);
 }
 
 /* --- errors -------------------------------------------------------- */
@@ -300,16 +300,16 @@ static void sec_errors(void)
     (void)h;
     arm();
     r = MoveWindow(BOGUS_HWND, 1, 2, 3, 4, TRUE);
-    line("MoveWindow(a bogus handle): ret=%d err=%s", r, le());
+    line("MoveWindow(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetWindowRect(BOGUS_HWND, &rc);
-    line("GetWindowRect(a bogus handle): ret=%d err=%s", r, le());
+    line("GetWindowRect(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetWindowPos(BOGUS_HWND, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
-    line("SetWindowPos(a bogus handle): ret=%d err=%s", r, le());
+    line("SetWindowPos(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     v = IsWindowVisible(BOGUS_HWND);
-    line("IsWindowVisible(a bogus handle): %s err=%s", yesno(v), le());
+    line("IsWindowVisible(a bogus handle): %s err=%s", yesno(v), leif(v == 0));
 }
 
 /* --- minmax -------------------------------------------------------- */
@@ -340,7 +340,7 @@ static void minmax_state(HWND h, const RECT *normal)
     GetWindowRect(h, &rc);
     line("  IsIconic=%d err=%s IsZoomed=%d err=%s visible %s; WM_SIZE count=%d last wParam=%lu; "
          "the rect: the normal one %s, larger both ways %s",
-         iconic, le_of(ei), zoomed, le_of(ez), yesno(IsWindowVisible(h)), size_count,
+         iconic, leif_of(ei, iconic == 0), zoomed, leif_of(ez, zoomed == 0), yesno(IsWindowVisible(h)), size_count,
          (unsigned long)last_size, yesno(same_rect(&rc, normal)),
          yesno(rc.right - rc.left > normal->right - normal->left &&
                rc.bottom - rc.top > normal->bottom - normal->top));
@@ -356,7 +356,7 @@ static void show_cmd(HWND h, const char *name, int cmd, const RECT *normal)
     last_size = 0;
     arm();
     r = ShowWindow(h, cmd);
-    line("ShowWindow(%s): ret=%d err=%s", name, r, le());
+    line("ShowWindow(%s): ret=%d err=%s", name, r, leif(r == 0));
     drain();
     minmax_state(h, normal);
 }
@@ -387,10 +387,10 @@ static void sec_minmax(void)
     show_cmd(h, "SW_SHOWNORMAL", SW_SHOWNORMAL, &normal);
     arm();
     r = IsIconic(BOGUS_HWND);
-    line("IsIconic(a bogus handle): ret=%d err=%s", r, le());
+    line("IsIconic(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsZoomed(BOGUS_HWND);
-    line("IsZoomed(a bogus handle): ret=%d err=%s", r, le());
+    line("IsZoomed(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     DestroyWindow(h);
     drain();
 }
@@ -425,7 +425,7 @@ static void get_placement(HWND h, const RECT *set)
     GetWindowRect(h, &rc);
     line("GetWindowPlacement: ret=%d err=%s length=%u flags=0x%X showCmd=%u ptMinPosition %s "
          "ptMaxPosition %s",
-         r, le_of(e), wp.length, wp.flags, wp.showCmd, pt_class(wp.ptMinPosition),
+         r, leif_of(e, r == 0), wp.length, wp.flags, wp.showCmd, pt_class(wp.ptMinPosition),
          pt_class(wp.ptMaxPosition));
     line("  rcNormalPosition: the window rect %s, its size %s, the rect set %s; IsIconic=%d "
          "IsZoomed=%d visible %s",
@@ -454,7 +454,7 @@ static void set_placement(HWND h, const char *name, UINT length, UINT show, cons
     arm();
     r = SetWindowPlacement(h, &wp);
     line("SetWindowPlacement(length %u, %s, rcNormalPosition %ld %ld %ld %ld): ret=%d err=%s",
-         length, name, normal->left, normal->top, normal->right, normal->bottom, r, le());
+         length, name, normal->left, normal->top, normal->right, normal->bottom, r, leif(r == 0));
     drain();
     memset(&rc, 0, sizeof rc);
     GetWindowRect(h, &rc);
@@ -478,7 +478,7 @@ static void sec_placement(void)
     wp.length = 0;
     arm();
     r = GetWindowPlacement(h, &wp);
-    line("GetWindowPlacement, length 0: ret=%d err=%s length=%u showCmd=%u", r, le(), wp.length,
+    line("GetWindowPlacement, length 0: ret=%d err=%s length=%u showCmd=%u", r, leif(r == 0), wp.length,
          wp.showCmd);
 
     SetRect(&first, 150, 120, 450, 330);
@@ -490,22 +490,22 @@ static void sec_placement(void)
 
     arm();
     r = ShowWindow(h, SW_MAXIMIZE);
-    line("ShowWindow(SW_MAXIMIZE): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_MAXIMIZE): ret=%d err=%s", r, leif(r == 0));
     drain();
     get_placement(h, &second);
     arm();
     r = ShowWindow(h, SW_MINIMIZE);
-    line("ShowWindow(SW_MINIMIZE): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_MINIMIZE): ret=%d err=%s", r, leif(r == 0));
     drain();
     get_placement(h, &second);
     arm();
     r = ShowWindow(h, SW_RESTORE);
-    line("ShowWindow(SW_RESTORE): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_RESTORE): ret=%d err=%s", r, leif(r == 0));
     drain();
     get_placement(h, &second);
     arm();
     r = ShowWindow(h, SW_RESTORE);
-    line("ShowWindow(SW_RESTORE): ret=%d err=%s", r, le());
+    line("ShowWindow(SW_RESTORE): ret=%d err=%s", r, leif(r == 0));
     drain();
     get_placement(h, &second);
 
@@ -518,7 +518,7 @@ static void sec_placement(void)
     wp.length = sizeof wp;
     arm();
     r = GetWindowPlacement(BOGUS_HWND, &wp);
-    line("GetWindowPlacement(a bogus handle): ret=%d err=%s", r, le());
+    line("GetWindowPlacement(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     set_placement(BOGUS_HWND, "SW_SHOWNORMAL, a bogus handle", sizeof wp, SW_SHOWNORMAL, &first);
     DestroyWindow(h);
     drain();
@@ -553,7 +553,7 @@ static HDWP defer(HDWP d, HDWP first, const char *name, HWND h, int x, int y, in
     arm();
     r = DeferWindowPos(d, h, NULL, x, y, cx, cy, flags);
     line("DeferWindowPos(%s, %d, %d, %d, %d): non-NULL %s, the first handle %s err=%s", name, x, y,
-         cx, cy, yesno(r != NULL), yesno(r == first), le());
+         cx, cy, yesno(r != NULL), yesno(r == first), leif(r == NULL));
     return r;
 }
 
@@ -563,7 +563,7 @@ static void end_defer(HDWP d)
 
     arm();
     r = EndDeferWindowPos(d);
-    line("EndDeferWindowPos: ret=%d err=%s", r, le());
+    line("EndDeferWindowPos: ret=%d err=%s", r, leif(r == 0));
     drain();
 }
 
@@ -573,7 +573,7 @@ static HDWP begin_defer(int n)
 
     arm();
     r = BeginDeferWindowPos(n);
-    line("BeginDeferWindowPos(%d): non-NULL %s err=%s", n, yesno(r != NULL), le());
+    line("BeginDeferWindowPos(%d): non-NULL %s err=%s", n, yesno(r != NULL), leif(r == NULL));
     return r;
 }
 
@@ -978,7 +978,7 @@ static void created_state(const char *what, DWORD style, const RECT *asked)
                   asked->right - asked->left, asked->bottom - asked->top);
     e = GetLastError();
     line("CreateWindowEx(WS_OVERLAPPEDWINDOW | %s): non-NULL %s err=%s", what, yesno(h != NULL),
-         le_of(e));
+         leif_of(e, h == NULL));
     if (h == NULL) {
         return;
     }
@@ -1031,7 +1031,7 @@ static void swp_show(HWND h, const char *what, int x, int y, int cx, int cy, UIN
     GetWindowRect(h, &before);
     arm();
     r = SetWindowPos(h, HWND_TOP, x, y, cx, cy, flags | SWP_NOACTIVATE);
-    line("SetWindowPos(%s, %d,%d %dx%d): ret=%d err=%s", what, x, y, cx, cy, r, le());
+    line("SetWindowPos(%s, %d,%d %dx%d): ret=%d err=%s", what, x, y, cx, cy, r, leif(r == 0));
     drain();
     GetWindowRect(h, &rc);
     line("  visible %s; moved %s, to the position asked %s; the size asked %s, the size before %s",

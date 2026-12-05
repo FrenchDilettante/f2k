@@ -1,9 +1,5 @@
-# F2K capture of msgwait (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:17.72
-msgwait F2KT-SOURCE-CRC=0x7A18AED9
+msgwait F2KT-SOURCE-CRC=0xAB89E0C8
 >>> msgwait.exe masks
 == masks
 setup: the window created: yes
@@ -140,11 +136,11 @@ GetMessageW: WM_KEYDOWN, GetMessageExtraInfo after: the input's
 GetInputState the keys read: 0 err=-
 SendInput(a mouse move onto the window): ret=1 err=-
 GetInputState after it: 0 err=-
-GetQueueStatus(QS_ALLINPUT), after it (): current 0x0000 new 0x0000 err=-
+GetQueueStatus(QS_ALLINPUT), after it (): current 0x0002 new 0x0002 err=-
 MsgWaitForMultipleObjects(the move queued, QS_MOUSEMOVE): WAIT_TIMEOUT err=-, at once: yes
 MsgWaitForMultipleObjects(the move queued, QS_MOUSEBUTTON): WAIT_TIMEOUT err=-, at once: yes
 MsgWaitForMultipleObjects(the move queued, QS_KEY): WAIT_TIMEOUT err=-, at once: yes
-PeekMessageW: no WM_MOUSEMOVE
+PeekMessageW: WM_MOUSEMOVE, GetMessageExtraInfo after: the input's
 msgwait: done
 <<< exit code=0
 >>> msgwait.exe insend
@@ -240,9 +236,9 @@ BroadcastSystemMessageW(BSF_POSTMESSAGE, no recipients pointer): ret=positive er
 BroadcastSystemMessageW(BSF_POSTMESSAGE, recipients 0): ret=positive err=-, recipients unchanged
   the window then: 1 event(s)
   main: the procedure: the broadcast message wParam=7
-BroadcastSystemMessageW(flags 0x80000000, BSM_APPLICATIONS): ret=0 err=87, recipients unchanged
+BroadcastSystemMessageW(flags 0x80000000, BSM_APPLICATIONS): ret=0 err=-, recipients unchanged
   the window then: 0 event(s)
-BroadcastSystemMessageW(BSF_POSTMESSAGE, recipients 0x80000000): ret=0 err=87, recipients unchanged
+BroadcastSystemMessageW(BSF_POSTMESSAGE, recipients 0x80000000): ret=0 err=-, recipients unchanged
   the window then: 0 event(s)
 msgwait: done
 <<< exit code=0

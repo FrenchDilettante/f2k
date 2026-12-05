@@ -129,7 +129,7 @@ static HWND make_window(void)
     if (hinst == NULL) {
         arm();
         hinst = GetModuleHandleA(NULL);
-        line("GetModuleHandleA(NULL): non-NULL %s err=%s", yesno(hinst != NULL), le());
+        line("GetModuleHandleA(NULL): non-NULL %s err=%s", yesno(hinst != NULL), leif(hinst == NULL));
         ZeroMemory(&wc, sizeof wc);
         wc.style = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = wndproc;
@@ -137,13 +137,13 @@ static HWND make_window(void)
         wc.lpszClassName = "F2KGuiWin";
         arm();
         a = RegisterClassA(&wc);
-        line("RegisterClassA(F2KGuiWin): nonzero %s err=%s", yesno(a != 0), le());
+        line("RegisterClassA(F2KGuiWin): nonzero %s err=%s", yesno(a != 0), leif(a == 0));
     }
     arm();
     hwnd = CreateWindowExA(0, "F2KGuiWin", "t", WS_OVERLAPPEDWINDOW,
                            CW_USEDEFAULT, CW_USEDEFAULT, 320, 200,
                            NULL, NULL, hinst, NULL);
-    line("CreateWindowExA(F2KGuiWin): non-NULL %s err=%s", yesno(hwnd != NULL), le());
+    line("CreateWindowExA(F2KGuiWin): non-NULL %s err=%s", yesno(hwnd != NULL), leif(hwnd == NULL));
     return hwnd;
 }
 
@@ -158,26 +158,26 @@ static void sec_create(void)
 
     arm();
     r = IsWindow(hwnd);
-    line("IsWindow(the new window): %s err=%s", yesno(r), le());
+    line("IsWindow(the new window): %s err=%s", yesno(r), leif(r == 0));
 
     line("wndproc: WM_NCCREATE=%d WM_CREATE=%d last=0x%lX",
          n_nccreate, n_create, (unsigned long)last_msg);
 
     arm();
     r = UpdateWindow(hwnd);
-    line("UpdateWindow: ret=%d err=%s", r, le());
+    line("UpdateWindow: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     hwnd_w = CreateWindowExW(0, L"F2KGuiWin", L"t", WS_OVERLAPPEDWINDOW,
                              CW_USEDEFAULT, CW_USEDEFAULT, 320, 200,
                              NULL, NULL, hinst, NULL);
-    line("CreateWindowExW(F2KGuiWin): non-NULL %s err=%s", yesno(hwnd_w != NULL), le());
+    line("CreateWindowExW(F2KGuiWin): non-NULL %s err=%s", yesno(hwnd_w != NULL), leif(hwnd_w == NULL));
 
     arm();
     hwnd_bad = CreateWindowExA(0, "NoSuchClass", "t", WS_OVERLAPPEDWINDOW,
                                CW_USEDEFAULT, CW_USEDEFAULT, 320, 200,
                                NULL, NULL, hinst, NULL);
-    line("CreateWindowExA(NoSuchClass): NULL %s err=%s", yesno(hwnd_bad == NULL), le());
+    line("CreateWindowExA(NoSuchClass): NULL %s err=%s", yesno(hwnd_bad == NULL), leif(hwnd_bad == NULL));
 
     PostQuitMessage(0);
     drain();
@@ -194,10 +194,10 @@ static void sec_desktop(void)
 
     arm();
     hwnd = GetDesktopWindow();
-    line("GetDesktopWindow: non-NULL %s err=%s", yesno(hwnd != NULL), le());
+    line("GetDesktopWindow: non-NULL %s err=%s", yesno(hwnd != NULL), leif(hwnd == NULL));
     arm();
     r = IsWindow(hwnd);
-    line("IsWindow(the desktop window): %s err=%s", yesno(r), le());
+    line("IsWindow(the desktop window): %s err=%s", yesno(r), leif(r == 0));
 }
 
 /* --- destroy ------------------------------------------------------- */
@@ -211,16 +211,16 @@ static void sec_destroy(void)
 
     arm();
     r = DestroyWindow(hwnd);
-    line("DestroyWindow: ret=%d err=%s", r, le());
+    line("DestroyWindow: ret=%d err=%s", r, leif(r == 0));
     line("wndproc: WM_DESTROY=%d last=0x%lX", n_destroy, (unsigned long)last_msg);
 
     arm();
     r = IsWindow(hwnd);
-    line("IsWindow(the destroyed window): %s err=%s", yesno(r), le());
+    line("IsWindow(the destroyed window): %s err=%s", yesno(r), leif(r == 0));
 
     arm();
     r = DestroyWindow(hwnd);
-    line("DestroyWindow(the destroyed window): ret=%d err=%s", r, le());
+    line("DestroyWindow(the destroyed window): ret=%d err=%s", r, leif(r == 0));
 
     drain();
     line("wndproc: WM_DESTROY=%d last=0x%lX", n_destroy, (unsigned long)last_msg);
@@ -234,14 +234,14 @@ static void sec_cursor(void)
 
     arm();
     c_arrow_a = LoadCursorA(NULL, IDC_ARROW);
-    line("LoadCursorA(IDC_ARROW): non-NULL %s err=%s", yesno(c_arrow_a != NULL), le());
+    line("LoadCursorA(IDC_ARROW): non-NULL %s err=%s", yesno(c_arrow_a != NULL), leif(c_arrow_a == NULL));
     arm();
     c_arrow_w = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
-    line("LoadCursorW(IDC_ARROW): non-NULL %s err=%s", yesno(c_arrow_w != NULL), le());
+    line("LoadCursorW(IDC_ARROW): non-NULL %s err=%s", yesno(c_arrow_w != NULL), leif(c_arrow_w == NULL));
     line("the A and W cursors are the same: %s", yesno(c_arrow_a == c_arrow_w));
     arm();
     c_other = LoadCursorA(NULL, MAKEINTRESOURCE(32767));
-    line("LoadCursorA(32767): NULL %s err=%s", yesno(c_other == NULL), le());
+    line("LoadCursorA(32767): NULL %s err=%s", yesno(c_other == NULL), leif(c_other == NULL));
 }
 
 /* --- refuse ------------------------------------------------------- */
@@ -314,7 +314,7 @@ static void refuse_create(const char *what, int mode, int wide)
                             hinst, NULL);
     }
     e = GetLastError();
-    line("CreateWindowEx%s, %s: NULL %s err=%s", wide ? "W" : "A", what, yesno(h == NULL), le_of(e));
+    line("CreateWindowEx%s, %s: NULL %s err=%s", wide ? "W" : "A", what, yesno(h == NULL), leif_of(e, h == NULL));
     line("  the procedure received: %s", refuse_log);
     refuse_mode = 0;
     if (h != NULL) {
@@ -368,7 +368,7 @@ static void sec_uniq(void)
          yesno(HIWORD((DWORD)h1) != 0));
     arm();
     r = DestroyWindow(h1);
-    line("DestroyWindow(the first): ret=%d err=%s", r, le());
+    line("DestroyWindow(the first): ret=%d err=%s", r, leif(r == 0));
     h2 = uniq_create();
     line("a second window made at once: non-NULL %s, its high word nonzero %s", yesno(h2 != NULL),
          yesno(HIWORD((DWORD)h2) != 0));
@@ -377,13 +377,13 @@ static void sec_uniq(void)
          yesno(HIWORD((DWORD)h2) == (WORD)(HIWORD((DWORD)h1) + 1)));
     arm();
     r = IsWindow(h1);
-    line("IsWindow(the first, destroyed): %s err=%s", yesno(r), le());
+    line("IsWindow(the first, destroyed): %s err=%s", yesno(r), leif(r == 0));
     arm();
     r = DestroyWindow(h1);
-    line("DestroyWindow(the first, destroyed): ret=%d err=%s", r, le());
+    line("DestroyWindow(the first, destroyed): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = IsWindow(h2);
-    line("IsWindow(the second) after: %s err=%s", yesno(r), le());
+    line("IsWindow(the second) after: %s err=%s", yesno(r), leif(r == 0));
     if (IsWindow(h2)) {
         DestroyWindow(h2);
     }
@@ -627,10 +627,10 @@ static void die_create(const char *what, int mode, int wide)
     h = die_window(wide);
     e = GetLastError();
     line("CreateWindowEx%s, DestroyWindow inside %s: NULL %s err=%s", wide ? "W" : "A", what,
-         yesno(h == NULL), le_of(e));
+         yesno(h == NULL), leif_of(e, h == NULL));
     line("  the procedure received: %s", die_log);
     if (die_done) {
-        line("  its DestroyWindow: ret=%d err=%s", die_ret, le_of(die_err));
+        line("  its DestroyWindow: ret=%d err=%s", die_ret, leif_of(die_err, die_ret == 0));
     } else {
         line("  its DestroyWindow: never called");
     }
@@ -670,18 +670,18 @@ static void sec_dienest(void)
     arm();
     r = DestroyWindow(h);
     e = GetLastError();
-    line("DestroyWindow, its WM_DESTROY destroying it again: ret=%d err=%s", r, le_of(e));
+    line("DestroyWindow, its WM_DESTROY destroying it again: ret=%d err=%s", r, leif_of(e, r == 0));
     line("  the procedure received: %s", die_log);
     line("  WM_DESTROY %d time(s), WM_NCDESTROY %d time(s)", die_n_destroy, die_n_ncdestroy);
     if (die_done) {
         line("  the nested DestroyWindow: ret=%d err=%s, of the same window %s", die_ret,
-             le_of(die_err), yesno(die_hwnd == h));
+             leif_of(die_err, die_ret == 0), yesno(die_hwnd == h));
     } else {
         line("  the nested DestroyWindow: never called");
     }
     arm();
     r = IsWindow(h);
-    line("IsWindow after: %s err=%s", yesno(r), le());
+    line("IsWindow after: %s err=%s", yesno(r), leif(r == 0));
     die_mode = 0;
 }
 
@@ -796,13 +796,13 @@ static void probe_report(const char *what, int ok, DWORD e)
     char item[48];
     int i;
 
-    line("%s: %s err=%s, modules loaded: %s", what, yesno(ok), le_of(e), probe_new);
+    line("%s: %s err=%s, modules loaded: %s", what, yesno(ok), leif_of(e, ok == 0), probe_new);
     if (probe_n == 0) {
         return;
     }
     log[0] = '\0';
     for (i = 0; i < probe_n; i++) {
-        sprintf(item, "%s%s:%s", i ? " " : "", msg_name(probe_msg[i]), le_of(probe_msg_err[i]));
+        sprintf(item, "%s%s:%s", i ? " " : "", msg_name(probe_msg[i]), leif_of(probe_msg_err[i], probe_msg_err[i] != F2KT_UNTOUCHED));
         if (strlen(log) + strlen(item) < sizeof log) {
             strcat(log, item);
         }
@@ -904,7 +904,7 @@ static void probe_run(int overlapped_first)
     }
     probe_modules();
     line("DestroyWindow of each: ret=%d %d %d err=%s %s %s, modules loaded: %s", r[0], r[1], r[2],
-         le_of(e[0]), le_of(e[1]), le_of(e[2]), probe_new);
+         leif_of(e[0], r[i] == 0), leif_of(e[1], r[i] == 0), leif_of(e[2], r[i] == 0), probe_new);
 
     probe_thread_overlapped = overlapped_first;
     probe_thread_ok = 0;

@@ -8,7 +8,17 @@
 # times), flushes (C4: flush's FlushViewOfFile), noncached and write-through I/O (C5: nobuffer).
 description = "fscache - what the file-system cache shows from user mode: a view mapped before a WriteFile sees it (viewsee), ReadFile sees a write view's write before the unmap (viewwrite), two views of one mapping and two mappings of one file see each other's writes (twoviews), a child's own mapping of the file sees the parent's and leaves its own once it ends with its view mapped (twoproc), a FILE_MAP_COPY view's write stays its own (copyview), a view's write leaves the size and last-write time alone (viewsize), FAT's directory entry against the open file's size (sizes) and last-write time (times), SetEndOfFile shrinking and growing a mapped file (truncmapped, growmapped), FILE_FLAG_NO_BUFFERING's alignment and its read after a cached write (nobuffer), FILE_FLAG_WRITE_THROUGH (writethrough), FlushFileBuffers and FlushViewOfFile (flush), a temporary delete-on-close file (temp), the zeros of a file grown past what was written (vdl), FILE_FLAG_SEQUENTIAL_SCAN and FILE_FLAG_RANDOM_ACCESS reads (seqscan), and a copied program run at once (imageafter)."
 kind = "sectioned"
+gate = true
 timeout = 30
+
+[pending]
+# F2K's remaining gaps, each with the slice that closes it (the file-system cache plan's slice F):
+# ReadFile through the cache (C1), the directory entry's size and last-write time at cleanup (C2),
+# the flush write-back's timing (C4 — the verdict lines pass: F2K's views share the file's pages).
+viewwrite = "C1: ReadFile through the cache does not see a write view's write before the unmap yet"
+viewsize = "C2: a view's write does not update FAT's directory entry's size yet"
+times = "C2: a view's write does not update the directory entry's last-write time yet"
+flush = "C4: FlushViewOfFile's verdicts pass; the dirty pages' early write-back to the file is the gap"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

@@ -216,51 +216,51 @@ static void sec_create(void)
     disp = F2KT_UNTOUCHED;
     arm();
     r = RegCreateKeyExA(HKEY_CURRENT_USER, sub_a, 0, NULL, 0, KEY_READ, NULL, &key, &disp);
-    line("RegCreateKeyExA(%s, KEY_READ): ret=%ld err=%s; disposition %s, a handle: %s", sub_a, r, le(),
+    line("RegCreateKeyExA(%s, KEY_READ): ret=%ld err=%s; disposition %s, a handle: %s", sub_a, r, leif(r != 0),
          disp == F2KT_UNTOUCHED ? "untouched" : (disp == REG_CREATED_NEW_KEY ? "new" : "existing"),
          yesno(key != NULL));
     if (key != NULL) {
         arm();
         r = RegCloseKey(key);
-        line("RegCloseKey: ret=%ld err=%s", r, le());
+        line("RegCloseKey: ret=%ld err=%s", r, leif(r != 0));
         key = NULL;
     }
     disp = F2KT_UNTOUCHED;
     arm();
     r = RegCreateKeyExW(HKEY_CURRENT_USER, sub_w, 0, NULL, 0, KEY_READ, NULL, &key, &disp);
-    line("RegCreateKeyExW(%s, KEY_READ) (W): ret=%ld err=%s; disposition %s", sub_a, r, le(),
+    line("RegCreateKeyExW(%s, KEY_READ) (W): ret=%ld err=%s; disposition %s", sub_a, r, leif(r != 0),
          disp == F2KT_UNTOUCHED ? "untouched" : (disp == REG_CREATED_NEW_KEY ? "new" : "existing"));
     if (key != NULL) {
         arm();
         r = RegCloseKey(key);
-        line("RegCloseKey: ret=%ld err=%s", r, le());
+        line("RegCloseKey: ret=%ld err=%s", r, leif(r != 0));
         key = NULL;
     }
     disp = F2KT_UNTOUCHED;
     arm();
     r = RegCreateKeyExA(HKEY_CURRENT_USER, sub_a, 0, NULL, 0, KEY_READ, NULL, &key, &disp);
-    line("RegCreateKeyExA again: ret=%ld err=%s; disposition existing: %s", r, le(),
+    line("RegCreateKeyExA again: ret=%ld err=%s; disposition existing: %s", r, leif(r != 0),
          yesno(disp == REG_OPENED_EXISTING_KEY));
     if (key != NULL) {
         arm();
         r = RegCloseKey(key);
-        line("RegCloseKey: ret=%ld err=%s", r, le());
+        line("RegCloseKey: ret=%ld err=%s", r, leif(r != 0));
     }
     arm();
     r = RegCreateKeyExA(HKEY_CURRENT_USER, "", 0, NULL, 0, KEY_READ, NULL, &key, &disp);
-    line("RegCreateKeyExA(an empty subkey name): ret=%ld err=%s", r, le());
+    line("RegCreateKeyExA(an empty subkey name): ret=%ld err=%s", r, leif(r != 0));
     arm();
     r = RegCreateKeyExA((HKEY)0x1234, sub_a, 0, NULL, 0, KEY_READ, NULL, &key, &disp);
-    line("RegCreateKeyExA(a bogus root): ret=%ld err=%s", r, le());
+    line("RegCreateKeyExA(a bogus root): ret=%ld err=%s", r, leif(r != 0));
     arm();
     ret = RegDeleteKeyA(HKEY_CURRENT_USER, sub_a);
-    line("RegDeleteKeyA(%s): ret=%lu err=%s", sub_a, ret, le());
+    line("RegDeleteKeyA(%s): ret=%lu err=%s", sub_a, ret, leif(ret != 0));
     arm();
     ret = RegDeleteKeyW(HKEY_CURRENT_USER, sub_w);
-    line("RegDeleteKeyW(%s) (W): ret=%lu err=%s", sub_a, ret, le());
+    line("RegDeleteKeyW(%s) (W): ret=%lu err=%s", sub_a, ret, leif(ret != 0));
     arm();
     ret = RegDeleteKeyA(HKEY_CURRENT_USER, sub_a);
-    line("RegDeleteKeyA again (missing): ret=%lu err=%s", ret, le());
+    line("RegDeleteKeyA again (missing): ret=%lu err=%s", ret, leif(ret != 0));
 }
 
 /* --- roundtrip ----------------------------------------------------------- */
@@ -283,7 +283,7 @@ static void sec_roundtrip(void)
     disp = 0;
     arm();
     r = RegCreateKeyExA(HKEY_CURRENT_USER, sub_a, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, &disp);
-    line("RegCreateKeyExA(%s, KEY_ALL_ACCESS): ret=%ld err=%s, a handle: %s", sub_a, r, le(),
+    line("RegCreateKeyExA(%s, KEY_ALL_ACCESS): ret=%ld err=%s, a handle: %s", sub_a, r, leif(r != 0),
          yesno(key != NULL));
     if (key == NULL) {
         clean();
@@ -292,7 +292,7 @@ static void sec_roundtrip(void)
     need = F2KT_UNTOUCHED;
     arm();
     r = p_get_key_sec(key, WANT_INFO, NULL, &need);
-    line("RegGetKeySecurity(no buffer): ret=%ld err=%s; the size needed %s", r, le(),
+    line("RegGetKeySecurity(no buffer): ret=%ld err=%s; the size needed %s", r, leif(r != 0),
          need == F2KT_UNTOUCHED ? "untouched" : "set");
     if (need != F2KT_UNTOUCHED && need <= sizeof out_buf) {
         memset(out_buf, 0xCC, sizeof out_buf);
@@ -300,12 +300,12 @@ static void sec_roundtrip(void)
         arm();
         r = p_get_key_sec(key, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, &need2);
         line("RegGetKeySecurity(a byte short): ret=%ld err=%s; the size needed the same: %s; the buffer untouched: %s",
-             r, le(), yesno(need2 == need), yesno(out_buf[0] == 0xCCCCCCCCu));
+             r, leif(r != 0), yesno(need2 == need), yesno(out_buf[0] == 0xCCCCCCCCu));
         memset(out_buf, 0, sizeof out_buf);
         need2 = need;
         arm();
         r = p_get_key_sec(key, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, &need2);
-        line("RegGetKeySecurity(the size asked for): ret=%ld err=%s", r, le());
+        line("RegGetKeySecurity(the size asked for): ret=%ld err=%s", r, leif(r != 0));
         if (r == 0) {
             show_sd("the key's SD", out_buf, need2);
         }
@@ -314,12 +314,12 @@ static void sec_roundtrip(void)
     build_sd(0x000F01FF);
     arm();
     r = p_set_key_sec(key, WANT_INFO, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("RegSetKeySecurity(owner|group|DACL, admins/Everyone/allow 0x000F01FF): ret=%ld err=%s", r, le());
+    line("RegSetKeySecurity(owner|group|DACL, admins/Everyone/allow 0x000F01FF): ret=%ld err=%s", r, leif(r != 0));
     memset(out_buf, 0, sizeof out_buf);
     need2 = sizeof out_buf;
     arm();
     r = p_get_key_sec(key, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, &need2);
-    line("RegGetKeySecurity(read back): ret=%ld err=%s", r, le());
+    line("RegGetKeySecurity(read back): ret=%ld err=%s", r, leif(r != 0));
     if (r == 0) {
         show_sd("the key's SD read back", out_buf, need2);
     }
@@ -327,23 +327,23 @@ static void sec_roundtrip(void)
     build_sd(0x00000001);
     arm();
     r = p_set_key_sec(key, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("RegSetKeySecurity(DACL alone, allow Everyone 1): ret=%ld err=%s", r, le());
+    line("RegSetKeySecurity(DACL alone, allow Everyone 1): ret=%ld err=%s", r, leif(r != 0));
     memset(out_buf, 0, sizeof out_buf);
     need2 = sizeof out_buf;
     arm();
     r = p_get_key_sec(key, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, &need2);
-    line("RegGetKeySecurity(DACL, read back): ret=%ld err=%s", r, le());
+    line("RegGetKeySecurity(DACL, read back): ret=%ld err=%s", r, leif(r != 0));
     if (r == 0) {
         show_sd("the DACL read back", out_buf, need2);
     }
 
     arm();
     r = RegCloseKey(key);
-    line("RegCloseKey: ret=%ld err=%s", r, le());
+    line("RegCloseKey: ret=%ld err=%s", r, leif(r != 0));
     arm();
     {
         DWORD ret = RegDeleteKeyA(HKEY_CURRENT_USER, sub_a);
-        line("RegDeleteKeyA(%s): ret=%lu err=%s", sub_a, ret, le());
+        line("RegDeleteKeyA(%s): ret=%lu err=%s", sub_a, ret, leif(ret != 0));
     }
 }
 
@@ -364,51 +364,51 @@ static void sec_errors(void)
     build_sd(0x000F01FF);
     arm();
     r = p_get_key_sec((HKEY)0x1234, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, &need);
-    line("RegGetKeySecurity(a bogus handle): ret=%ld err=%s", r, le());
+    line("RegGetKeySecurity(a bogus handle): ret=%ld err=%s", r, leif(r != 0));
     arm();
     r = p_set_key_sec((HKEY)0x1234, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("RegSetKeySecurity(a bogus handle): ret=%ld err=%s", r, le());
+    line("RegSetKeySecurity(a bogus handle): ret=%ld err=%s", r, leif(r != 0));
 
     clean();
     disp = 0;
     arm();
     r = RegCreateKeyExA(HKEY_CURRENT_USER, sub_a, 0, NULL, 0, KEY_READ, NULL, &ro, &disp);
-    line("RegCreateKeyExA(%s, KEY_READ): ret=%ld err=%s, a handle: %s", sub_a, r, le(), yesno(ro != NULL));
+    line("RegCreateKeyExA(%s, KEY_READ): ret=%ld err=%s, a handle: %s", sub_a, r, leif(r != 0), yesno(ro != NULL));
     if (ro != NULL) {
         arm();
         r = p_set_key_sec(ro, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-        line("RegSetKeySecurity(a key opened KEY_READ, DACL): ret=%ld err=%s", r, le());
+        line("RegSetKeySecurity(a key opened KEY_READ, DACL): ret=%ld err=%s", r, leif(r != 0));
         need = sizeof out_buf;
         arm();
         r = p_get_key_sec(ro, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, &need);
-        line("RegGetKeySecurity(a key opened KEY_READ): ret=%ld err=%s", r, le());
+        line("RegGetKeySecurity(a key opened KEY_READ): ret=%ld err=%s", r, leif(r != 0));
         arm();
         r = RegCloseKey(ro);
-        line("RegCloseKey: ret=%ld err=%s", r, le());
+        line("RegCloseKey: ret=%ld err=%s", r, leif(r != 0));
     }
 
     /* A deleted key's open handle. */
     disp = 0;
     arm();
     r = RegCreateKeyExW(HKEY_CURRENT_USER, sub_w, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, &disp);
-    line("RegCreateKeyExW(%s, KEY_ALL_ACCESS) (W): ret=%ld err=%s, a handle: %s", sub_a, r, le(),
+    line("RegCreateKeyExW(%s, KEY_ALL_ACCESS) (W): ret=%ld err=%s, a handle: %s", sub_a, r, leif(r != 0),
          yesno(key != NULL));
     if (key != NULL) {
         DWORD ret;
 
         arm();
         ret = RegDeleteKeyW(HKEY_CURRENT_USER, sub_w);
-        line("RegDeleteKeyW(the open key's name): ret=%lu err=%s", ret, le());
+        line("RegDeleteKeyW(the open key's name): ret=%lu err=%s", ret, leif(ret != 0));
         need = sizeof out_buf;
         arm();
         r = p_get_key_sec(key, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, &need);
-        line("RegGetKeySecurity(the deleted key's open handle): ret=%ld err=%s", r, le());
+        line("RegGetKeySecurity(the deleted key's open handle): ret=%ld err=%s", r, leif(r != 0));
         arm();
         r = p_set_key_sec(key, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-        line("RegSetKeySecurity(the deleted key's open handle): ret=%ld err=%s", r, le());
+        line("RegSetKeySecurity(the deleted key's open handle): ret=%ld err=%s", r, leif(r != 0));
         arm();
         r = RegCloseKey(key);
-        line("RegCloseKey(the deleted key's handle): ret=%ld err=%s", r, le());
+        line("RegCloseKey(the deleted key's handle): ret=%ld err=%s", r, leif(r != 0));
     }
     clean();
 }

@@ -42,10 +42,11 @@ impl Dispatcher {
 
     /// Wait on several objects at once, through the thread's multiple-wait blocks — one per object.
     /// A wait-any is satisfied by the lowest-indexed object signaled for the thread and completes
-    /// with that index; a wait-all only once every object is, taking them all at once, and
-    /// completes with success. An abandoned mutex's take adds the abandonment to the status.
-    /// Otherwise the thread parks with a block on every object (wait-any keys are the indexes,
-    /// wait-all keys success), chained circularly with the timer block when a timeout arms one. The
+    /// with that index; a wait-all only once every object is, taking them all at once. Every
+    /// block's key is its index, as on Windows 2000: a wait satisfied at once answers plain
+    /// success, a parked one the index of the last object to signal. An abandoned
+    /// mutex's take adds the abandonment to the status. Otherwise the thread parks with a block
+    /// on every object, chained circularly with the timer block when a timeout arms one. The
     /// caller validates the count and, for a wait-all, that no object repeats.
     #[allow(clippy::too_many_arguments)]
     pub fn wait_for_multiple(
@@ -100,11 +101,7 @@ impl Dispatcher {
                 thread,
                 object,
                 next_block: BlockId::multi(thread, (index + 1) % count),
-                key: if wait_all {
-                    STATUS_SUCCESS
-                } else {
-                    NtStatus(index as u32)
-                },
+                key: NtStatus(index as u32),
                 wait_all,
             };
         }

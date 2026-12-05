@@ -228,7 +228,7 @@ static void rdw(const char *what, const RECT *rc, HRGN rgn, UINT flags)
     log_count = 0;
     arm();
     r = RedrawWindow(top, rc, rgn, flags);
-    line("RedrawWindow(%s): ret=%d err=%s", what, r, le());
+    line("RedrawWindow(%s): ret=%d err=%s", what, r, leif(r == 0));
     print_log("  before it returned");
     update_of("  then", top);
     update_of("  then", child);
@@ -276,7 +276,7 @@ static void vrgn(const char *what, HRGN r)
 
     arm();
     rv = ValidateRgn(top, r);
-    line("ValidateRgn(%s): ret=%d err=%s", what, rv, le());
+    line("ValidateRgn(%s): ret=%d err=%s", what, rv, leif(rv == 0));
     update_of("  then", top);
 }
 
@@ -289,7 +289,7 @@ static void exclude(const char *what)
     arm();
     t = ExcludeUpdateRgn(dc, top);
     GetClipBox(dc, &box);
-    line("ExcludeUpdateRgn(the window's DC, %s): %s err=%s, the DC's clip box %s", what, rtype(t), le(),
+    line("ExcludeUpdateRgn(the window's DC, %s): %s err=%s, the DC's clip box %s", what, rtype(t), leif(t == 0),
          paint_rect(top, &box));
     ReleaseDC(top, dc);
 }
@@ -297,6 +297,7 @@ static void exclude(const char *what)
 static void sec_validate(void)
 {
     HRGN part, outside;
+    BOOL r;
 
     setup();
     part = CreateRectRgn(0, 0, 60, 90);
@@ -310,7 +311,8 @@ static void sec_validate(void)
     vrgn("NULL, nothing invalid", NULL);
     exclude("nothing invalid");
     arm();
-    line("ValidateRgn(NULL window, NULL): ret=%d err=%s", ValidateRgn(NULL, NULL), le());
+    r = ValidateRgn(NULL, NULL);
+    line("ValidateRgn(NULL window, NULL): ret=%d err=%s", r, leif(r == 0));
     pump();
     print_log("a pump then");
     DeleteObject(part);
@@ -337,7 +339,7 @@ static void lock(const char *what, HWND h)
 
     arm();
     r = LockWindowUpdate(h);
-    line("LockWindowUpdate(%s): ret=%d err=%s", what, r, le());
+    line("LockWindowUpdate(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_lock(void)
@@ -379,7 +381,7 @@ static void wrgn_of(const char *what, HWND h, HRGN like)
     arm();
     t = GetWindowRgn(h, r);
     GetRgnBox(r, &box);
-    line("GetWindowRgn(%s): %s err=%s", what, rtype(t), le());
+    line("GetWindowRgn(%s): %s err=%s", what, rtype(t), leif(t == 0));
     if (t == SIMPLEREGION || t == COMPLEXREGION) {
         line("  box (%ld,%ld)-(%ld,%ld), equal to the region set %s", box.left, box.top, box.right, box.bottom,
              like != NULL ? yesno(EqualRgn(r, like)) : "-");
@@ -423,7 +425,7 @@ static void sec_wrgn(void)
     log_count = 0;
     arm();
     r = SetWindowRgn(top, ell, TRUE);
-    line("SetWindowRgn(an ellipse over the window, TRUE): ret=%d err=%s", r, le());
+    line("SetWindowRgn(an ellipse over the window, TRUE): ret=%d err=%s", r, leif(r == 0));
     print_log("  before it returned");
     line("  the region given is still a region: %s", yesno(GetObjectType(ell) == OBJ_REGION));
     pump();
@@ -438,7 +440,7 @@ static void sec_wrgn(void)
     log_count = 0;
     arm();
     r = SetWindowRgn(top, rect, FALSE);
-    line("SetWindowRgn(the top-left quarter, FALSE): ret=%d err=%s", r, le());
+    line("SetWindowRgn(the top-left quarter, FALSE): ret=%d err=%s", r, leif(r == 0));
     print_log("  before it returned");
     pump();
     print_log("  a pump then");
@@ -451,7 +453,7 @@ static void sec_wrgn(void)
     log_count = 0;
     arm();
     r = SetWindowRgn(top, NULL, TRUE);
-    line("SetWindowRgn(NULL, TRUE): ret=%d err=%s", r, le());
+    line("SetWindowRgn(NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     pump();
     print_log("  then");
     wrgn_of("the window", top, NULL);
@@ -461,7 +463,7 @@ static void sec_wrgn(void)
     DestroyWindow(dead);
     arm();
     r = SetWindowRgn(dead, NULL, FALSE);
-    line("SetWindowRgn(a destroyed window, NULL): ret=%d err=%s", r, le());
+    line("SetWindowRgn(a destroyed window, NULL): ret=%d err=%s", r, leif(r == 0));
     wrgn_of("a destroyed window", dead, NULL);
     DeleteObject(copy);
     DeleteObject(rcopy);
@@ -554,7 +556,7 @@ static void scroll(const char *what, int dx, int dy, const RECT *scr, const RECT
     arm();
     r = ScrollDC(cv.dc, dx, dy, scr, clip, upd, &ur);
     t = GetRgnBox(upd, &box);
-    line("ScrollDC(%s): ret=%d err=%s", what, r, le());
+    line("ScrollDC(%s): ret=%d err=%s", what, r, leif(r == 0));
     line("  the update rectangle (%ld,%ld)-(%ld,%ld); the region %s (%ld,%ld)-(%ld,%ld)", ur.left, ur.top, ur.right,
          ur.bottom, rtype(t), box.left, box.top, box.right, box.bottom);
     show();
@@ -580,7 +582,7 @@ static void sec_scrolldc(void)
     scroll("dx 0, dy 0", 0, 0, NULL, NULL);
     arm();
     r = ScrollDC(cv.dc, 1, 0, NULL, NULL, NULL, NULL);
-    line("ScrollDC(dx 1, no update region or rectangle): ret=%d err=%s", r, le());
+    line("ScrollDC(dx 1, no update region or rectangle): ret=%d err=%s", r, leif(r == 0));
     SelectObject(cv.dc, cv.old);
     DeleteObject(cv.bmp);
     DeleteDC(cv.dc);

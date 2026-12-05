@@ -72,13 +72,14 @@ static void sec_dup(void)
 
     ev = CreateEventA(NULL, TRUE, FALSE, NULL);
     if (ev == NULL) {
-        line("the event: not made err=%s", le());
+        line("the event: not made err=%s", leif(ev == NULL));
         return;
     }
     for (i = 0; i < COPIES; i++) {
         arm();
-        if (!dup(ev, &copies[i])) {
-            line("DuplicateHandle, copy %d: failed err=%s", i + 1, le());
+        ok = dup(ev, &copies[i]);
+        if (!ok) {
+            line("DuplicateHandle, copy %d: failed err=%s", i + 1, leif(ok == 0));
             break;
         }
         made++;
@@ -98,7 +99,7 @@ static void sec_dup(void)
         CloseHandle(closed);
         arm();
         ok = dup(ev, &copies[made / 2]);
-        line("one closed, one more made: ret=%d err=%s, the closed one's value %s", ok, le(),
+        line("one closed, one more made: ret=%d err=%s, the closed one's value %s", ok, leif(ok == 0),
             yesno(ok && copies[made / 2] == closed));
 
         a = copies[0];

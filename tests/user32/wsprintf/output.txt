@@ -1,9 +1,5 @@
-# F2K capture of wsprintf (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.07
-wsprintf F2KT-SOURCE-CRC=0x59205374
+wsprintf F2KT-SOURCE-CRC=0x95324DE5
 >>> wsprintf.exe ints
 == ints
 wsprintfA("%d", 0): ret=1 err=- "0\0"

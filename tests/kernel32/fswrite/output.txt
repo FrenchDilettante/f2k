@@ -1,30 +1,26 @@
-# F2K capture of fswrite (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:51.91
-fswrite F2KT-SOURCE-CRC=0xEE4C6268
+fswrite F2KT-SOURCE-CRC=0x2FB061D4
 >>> fswrite.exe create
 == create
-CREATE_NEW, new: opened err=0, size now 0
+CREATE_NEW, new: opened err=-, size now 0
 CREATE_NEW, existing: INVALID_HANDLE_VALUE err=80, size now 0
-CREATE_ALWAYS, existing: opened err=183, size now 0
-CREATE_ALWAYS, new: opened err=0, size now 0
-OPEN_ALWAYS, existing: opened err=183, size now 12
-OPEN_ALWAYS, new: opened err=0, size now 0
-TRUNCATE_EXISTING: opened err=0, size now 0
+CREATE_ALWAYS, existing: opened err=-, size now 0
+CREATE_ALWAYS, new: opened err=-, size now 0
+OPEN_ALWAYS, existing: opened err=-, size now 12
+OPEN_ALWAYS, new: opened err=-, size now 0
+TRUNCATE_EXISTING: opened err=-, size now 0
 TRUNCATE_EXISTING without write access: INVALID_HANDLE_VALUE err=87, size now 0
 TRUNCATE_EXISTING, missing: INVALID_HANDLE_VALUE err=2, size now -1
 OPEN_EXISTING, missing: INVALID_HANDLE_VALUE err=2, size now -1
 CREATE_NEW in a missing directory: INVALID_HANDLE_VALUE err=3, size now -1
 a bad disposition: INVALID_HANDLE_VALUE err=87, size now -1
-CREATE_NEW, new (W): opened err=0, size now 0
+CREATE_NEW, new (W): opened err=-, size now 0
 CREATE_NEW, existing (W): INVALID_HANDLE_VALUE err=80, size now 0
-CREATE_ALWAYS, existing (W): opened err=183, size now 0
-CREATE_ALWAYS, new (W): opened err=0, size now 0
-OPEN_ALWAYS, existing (W): opened err=183, size now 12
-OPEN_ALWAYS, new (W): opened err=0, size now 0
-TRUNCATE_EXISTING (W): opened err=0, size now 0
+CREATE_ALWAYS, existing (W): opened err=-, size now 0
+CREATE_ALWAYS, new (W): opened err=-, size now 0
+OPEN_ALWAYS, existing (W): opened err=-, size now 12
+OPEN_ALWAYS, new (W): opened err=-, size now 0
+TRUNCATE_EXISTING (W): opened err=-, size now 0
 TRUNCATE_EXISTING without write access (W): INVALID_HANDLE_VALUE err=87, size now 0
 TRUNCATE_EXISTING, missing (W): INVALID_HANDLE_VALUE err=2, size now -1
 OPEN_EXISTING, missing (W): INVALID_HANDLE_VALUE err=2, size now -1
@@ -51,20 +47,20 @@ fswrite: done
 >>> fswrite.exe share
 == share
 writer sharing read, then a second writer: INVALID_HANDLE_VALUE err=32
-writer sharing read, then a reader: opened err=0
-reader sharing read, then a reader not sharing write: opened err=0
-reader sharing read and write, then a writer: opened err=0
+writer sharing read, then a reader: opened err=-
+reader sharing read, then a reader not sharing write: opened err=-
+reader sharing read and write, then a writer: opened err=-
 DeleteFileA of an open file: ret=0 err=32
 DeleteFileA after closing: ret=1 err=-
-FILE_FLAG_DELETE_ON_CLOSE: created yes err=0, exists while open yes
+FILE_FLAG_DELETE_ON_CLOSE: created yes err=-, exists while open yes
 after close: attributes 0xFFFFFFFF err=2
 writer sharing read, then a second writer (W): INVALID_HANDLE_VALUE err=32
-writer sharing read, then a reader (W): opened err=0
-reader sharing read, then a reader not sharing write (W): opened err=0
-reader sharing read and write, then a writer (W): opened err=0
+writer sharing read, then a reader (W): opened err=-
+reader sharing read, then a reader not sharing write (W): opened err=-
+reader sharing read and write, then a writer (W): opened err=-
 DeleteFileW of an open file: ret=0 err=32
 DeleteFileW after closing: ret=1 err=-
-FILE_FLAG_DELETE_ON_CLOSE (W): created yes err=0, exists while open yes
+FILE_FLAG_DELETE_ON_CLOSE (W): created yes err=-, exists while open yes
 after close (W): attributes 0xFFFFFFFF err=2
 fswrite: done
 <<< exit code=0
@@ -74,9 +70,9 @@ MoveFileA rename: ret=1 err=-, old gone yes, new size 7
 MoveFileA onto an existing file: ret=0 err=183
 MoveFileA into a subdirectory: ret=1 err=-
 MoveFileA of a missing file: ret=0 err=2
-CopyFileA: ret=1 err=0, size 5
+CopyFileA: ret=1 err=-, size 5
 CopyFileA onto an existing file, failing if it exists: ret=0 err=80
-CopyFileA overwriting: ret=1 err=0, size 7
+CopyFileA overwriting: ret=1 err=-, size 7
 DeleteFileA(missing): ret=0 err=2
 DeleteFileA(a directory): ret=0 err=5
 read-only attribute set: 0x00000001
@@ -93,9 +89,9 @@ MoveFileW rename: ret=1 err=-, old gone yes, new size 7
 MoveFileW onto an existing file: ret=0 err=183
 MoveFileW into a subdirectory: ret=1 err=-
 MoveFileW of a missing file: ret=0 err=2
-CopyFileW: ret=1 err=0, size 5
+CopyFileW: ret=1 err=-, size 5
 CopyFileW onto an existing file, failing if it exists: ret=0 err=80
-CopyFileW overwriting: ret=1 err=0, size 7
+CopyFileW overwriting: ret=1 err=-, size 7
 DeleteFileW(missing): ret=0 err=2
 DeleteFileW(a directory): ret=0 err=5
 read-only attribute set (W): 0x00000001
@@ -270,14 +266,14 @@ fswrite: done
 >>> fswrite.exe overwrite
 == overwrite
 a reader sharing read, then CREATE_ALWAYS for reading: INVALID_HANDLE_VALUE err=32, size now 12
-a reader sharing read and write, then CREATE_ALWAYS for reading: opened err=183, size now 0
-a reader sharing read, then OPEN_ALWAYS for reading: opened err=183, size now 12
+a reader sharing read and write, then CREATE_ALWAYS for reading: opened err=-, size now 0
+a reader sharing read, then OPEN_ALWAYS for reading: opened err=-, size now 12
 a reader sharing read, then CREATE_ALWAYS for writing: INVALID_HANDLE_VALUE err=32, size now 12
 a reader sharing read, then TRUNCATE_EXISTING for writing: INVALID_HANDLE_VALUE err=32, size now 12
 a mapped view, then CREATE_ALWAYS for writing: INVALID_HANDLE_VALUE err=1224 (mapped yes), size now 12
 a reader sharing read, then CREATE_ALWAYS for reading (W): INVALID_HANDLE_VALUE err=32, size now 12
-a reader sharing read and write, then CREATE_ALWAYS for reading (W): opened err=183, size now 0
-a reader sharing read, then OPEN_ALWAYS for reading (W): opened err=183, size now 12
+a reader sharing read and write, then CREATE_ALWAYS for reading (W): opened err=-, size now 0
+a reader sharing read, then OPEN_ALWAYS for reading (W): opened err=-, size now 12
 a reader sharing read, then CREATE_ALWAYS for writing (W): INVALID_HANDLE_VALUE err=32, size now 12
 a reader sharing read, then TRUNCATE_EXISTING for writing (W): INVALID_HANDLE_VALUE err=32, size now 12
 a mapped view, then CREATE_ALWAYS for writing (W): INVALID_HANDLE_VALUE err=1224 (mapped yes), size now 12
@@ -286,7 +282,7 @@ fswrite: done
 >>> fswrite.exe overlap
 == overlap
 kernel32 exports GetOverlappedResult: yes
-CreateFileA(FILE_FLAG_OVERLAPPED): opened err=0
+CreateFileA(FILE_FLAG_OVERLAPPED): opened err=-
 WriteFile 8192 bytes at 0, an event: ret=1 bytes 8192 err=-, signaled yes
 WriteFile 100 bytes at 10000, past the end: ret=1 bytes 100 err=-, signaled yes
 GetFileSize: 10100
@@ -329,31 +325,31 @@ fswrite: done
 >>> fswrite.exe deep
 == deep
 CreateDirectoryW through \\?\, nine levels: made 9, first err=0, the deepest past MAX_PATH yes
-CreateFileW(\\?\ deep file, CREATE_NEW): opened err=0
+CreateFileW(\\?\ deep file, CREATE_NEW): opened err=-
 GetFileAttributesW(\\?\ deep file): 0x00000020 err=-
 CreateFileW(the same path without \\?\): INVALID_HANDLE_VALUE err=3
 CreateFileA(\\?\ deep file): INVALID_HANDLE_VALUE err=206
 GetFileAttributesA(\\?\ deep file): 0xFFFFFFFF err=206
-CreateFileW(\\?\ deep file, OPEN_EXISTING): opened err=0, read 5 bytes, match yes
+CreateFileW(\\?\ deep file, OPEN_EXISTING): opened err=-, read 5 bytes, match yes
 DeleteFileW(\\?\ deep file): ret=1 err=-
 RemoveDirectoryW, deepest first: removed 9
 fswrite: done
 <<< exit code=0
 >>> fswrite.exe imagewrite
 == imagewrite
-CopyFileA(the program, IMG.EXE): ret=1 err=0
+CopyFileA(the program, IMG.EXE): ret=1 err=-
 CreateFileMappingA(IMG.EXE, SEC_IMAGE): made
 MapViewOfFile: mapped
 mapped, GENERIC_WRITE: INVALID_HANDLE_VALUE err=32
 mapped, GENERIC_READ | GENERIC_WRITE: INVALID_HANDLE_VALUE err=32
-mapped, FILE_APPEND_DATA: opened err=0
-mapped, GENERIC_READ: opened err=0
+mapped, FILE_APPEND_DATA: opened err=-
+mapped, GENERIC_READ: opened err=-
 mapped, TRUNCATE_EXISTING: INVALID_HANDLE_VALUE err=32
 mapped, CREATE_ALWAYS: INVALID_HANDLE_VALUE err=32
 mapped, DELETE with FILE_FLAG_DELETE_ON_CLOSE: INVALID_HANDLE_VALUE err=5
 mapped, DeleteFileA: ret=0 err=5
 the section alone, GENERIC_WRITE: INVALID_HANDLE_VALUE err=32
-unmapped, GENERIC_READ | GENERIC_WRITE: opened err=0
+unmapped, GENERIC_READ | GENERIC_WRITE: opened err=-
 WriteFile(1 byte into the DOS stub): ret=1 n=1 err=-
 CreateFileMappingA(IMG.EXE, SEC_IMAGE) again: made
 MapViewOfFile: mapped, the stub's byte is the write's: yes

@@ -189,7 +189,7 @@ static void query(const char *what, const void *addr)
     arm();
     n = VirtualQuery(addr, &mbi, sizeof mbi);
     if (n == 0) {
-        line("%s: VirtualQuery ret=0 err=%s", what, le());
+        line("%s: VirtualQuery ret=0 err=%s", what, leif(n == 0));
         return;
     }
     line("%s: state 0x%lX protect 0x%lX type 0x%lX region 0x%lX allocprotect 0x%lX",
@@ -432,7 +432,7 @@ static void sec_heap(void)
     p = (BYTE *)HeapAlloc(ph, 0, 100);
     arm();
     sz = HeapSize(ph, 0, p);
-    line("HeapAlloc(100): 8-byte aligned %s, HeapSize %lu err=%s", yesno(((DWORD)p & 7) == 0), sz, le());
+    line("HeapAlloc(100): 8-byte aligned %s, HeapSize %lu err=%s", yesno(((DWORD)p & 7) == 0), sz, leif(sz == (DWORD)-1));
     fill(p, 100, 1);
 
     q = (BYTE *)HeapAlloc(ph, HEAP_ZERO_MEMORY, 4096);
@@ -451,13 +451,13 @@ static void sec_heap(void)
     line("HeapReAlloc in-place shrink: same block %s, HeapSize %lu", yesno(q == p), HeapSize(ph, 0, p));
     arm();
     r = HeapFree(ph, 0, p);
-    line("HeapFree: ret=%d err=%s", r, le());
+    line("HeapFree: ret=%d err=%s", r, leif(r == 0));
 
     a = (BYTE *)HeapAlloc(ph, 0, 64);
     b = (BYTE *)HeapAlloc(ph, 0, 64);
     arm();
     q = (BYTE *)HeapReAlloc(ph, HEAP_REALLOC_IN_PLACE_ONLY, a, 64 * KB);
-    line("HeapReAlloc in-place growth into a neighbour: null %s err=%s", yesno(q == NULL), le());
+    line("HeapReAlloc in-place growth into a neighbour: null %s err=%s", yesno(q == NULL), leif(q == NULL));
     HeapFree(ph, 0, a);
     HeapFree(ph, 0, b);
 
@@ -486,16 +486,16 @@ static void sec_heap(void)
     line("capped heap (128 KiB): 16 KiB blocks before refusal %d", count);
     arm();
     r = HeapValidate(h2, 0, NULL);
-    line("HeapValidate(capped): ret=%d err=%s", r, le());
+    line("HeapValidate(capped): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = HeapDestroy(h1);
-    line("HeapDestroy(growable): ret=%d err=%s", r, le());
+    line("HeapDestroy(growable): ret=%d err=%s", r, leif(r == 0));
     ok = check(a2, 1000, 22) && check(m, 1000, 33) && check(pp, 1000, 44);
     line("after destroying one heap the others are intact: %s", yesno(ok));
     arm();
     r = HeapDestroy(h2);
-    line("HeapDestroy(capped): ret=%d err=%s", r, le());
+    line("HeapDestroy(capped): ret=%d err=%s", r, leif(r == 0));
     ok = check(m, 1000, 33) && check(pp, 1000, 44);
     line("CRT and process heap blocks still intact: %s", yesno(ok));
     free(m);
@@ -580,7 +580,7 @@ static void show_global_flags(const char *label, HGLOBAL g)
 
     arm();
     f = global_flags(g);
-    e = le();
+    e = leif(f == 0);
     line("GlobalFlags(%s): 0x%04X (lock count %u, the rest 0x%04X) err=%s", label, f, f & GMEM_LOCKCOUNT,
          f & ~(UINT)GMEM_LOCKCOUNT, e);
 }
@@ -613,17 +613,17 @@ static void sec_globalflags(void)
     show_global_flags("GMEM_MOVEABLE, locked twice", g);
     arm();
     r = GlobalUnlock(g);
-    e = le();
+    e = leif(r == NULL);
     line("GlobalUnlock, of two locks: ret=%d err=%s", r, e);
     show_global_flags("GMEM_MOVEABLE, unlocked once", g);
     arm();
     r = GlobalUnlock(g);
-    e = le();
+    e = leif(r == NULL);
     line("GlobalUnlock, the last lock: ret=%d err=%s", r, e);
     show_global_flags("GMEM_MOVEABLE, unlocked", g);
     arm();
     r = GlobalUnlock(g);
-    e = le();
+    e = leif(r == NULL);
     line("GlobalUnlock, not locked: ret=%d err=%s", r, e);
     show_global_flags("GMEM_MOVEABLE, unlocked once too often", g);
 
@@ -638,7 +638,7 @@ static void sec_globalflags(void)
     show_global_flags("GMEM_MOVEABLE, then unlocked 299 times", g);
     arm();
     r = GlobalUnlock(g);
-    e = le();
+    e = leif(r == NULL);
     line("GlobalUnlock, the 300th: ret=%d err=%s", r, e);
     show_global_flags("GMEM_MOVEABLE, then unlocked 300 times", g);
     GlobalFree(g);
@@ -647,12 +647,12 @@ static void sec_globalflags(void)
     show_global_flags("GMEM_MOVEABLE|GMEM_DISCARDABLE", g);
     arm();
     d = GlobalDiscard(g);
-    e = le();
+    e = leif(d == NULL);
     line("GlobalDiscard: the same handle %s err=%s", yesno(d == g), e);
     show_global_flags("GMEM_MOVEABLE|GMEM_DISCARDABLE, discarded", g);
     arm();
     p = GlobalLock(g);
-    e = le();
+    e = leif(p == NULL);
     line("GlobalLock of the discarded block: ret null %s err=%s", yesno(p == NULL), e);
     if (p != NULL) {
         GlobalUnlock(g);
@@ -685,7 +685,7 @@ static void sec_globalflags(void)
     GlobalUnlock(g);
     arm();
     d = GlobalFree(g);
-    e = le();
+    e = leif(d == NULL);
     line("GlobalFree(moveable): returned null %s err=%s", yesno(d == NULL), e);
     show_global_flags("a freed moveable block", g);
     show_global_flags("NULL", NULL);
@@ -703,11 +703,11 @@ static void sec_virtual(void)
     arm();
     p = (BYTE *)VirtualAlloc(NULL, 1, MEM_RESERVE, PAGE_NOACCESS);
     line("reserve 1 byte: non-null %s, 64 KiB aligned %s err=%s",
-         yesno(p != NULL), yesno(((DWORD)p & 0xFFFF) == 0), le());
+         yesno(p != NULL), yesno(((DWORD)p & 0xFFFF) == 0), leif(p == NULL));
     query("reserved byte", p);
     arm();
     r = VirtualFree(p, 0, MEM_RELEASE);
-    line("release: ret=%d err=%s", r, le());
+    line("release: ret=%d err=%s", r, leif(r == 0));
     query("released", p);
 
     big = (BYTE *)VirtualAlloc(NULL, MB, MEM_RESERVE, PAGE_READWRITE);
@@ -717,7 +717,7 @@ static void sec_virtual(void)
     }
     arm();
     c = (BYTE *)VirtualAlloc(big + 0x10000, 0x2000, MEM_COMMIT, PAGE_READWRITE);
-    line("commit two pages inside: at the requested address %s err=%s", yesno(c == big + 0x10000), le());
+    line("commit two pages inside: at the requested address %s err=%s", yesno(c == big + 0x10000), leif(c == NULL));
     query("region before the commit", big);
     query("committed pages", big + 0x10000);
     query("region after the commit", big + 0x12000);
@@ -727,7 +727,7 @@ static void sec_virtual(void)
     }
     arm();
     r = VirtualFree(big + 0x10000, 0x2000, MEM_DECOMMIT);
-    line("decommit: ret=%d err=%s", r, le());
+    line("decommit: ret=%d err=%s", r, leif(r == 0));
     query("decommitted", big + 0x10000);
     c = (BYTE *)VirtualAlloc(big + 0x10000, 0x2000, MEM_COMMIT, PAGE_READWRITE);
     line("recommit: zero again %s", yesno(c != NULL && all_zero(c, 0x2000)));
@@ -739,31 +739,31 @@ static void sec_virtual(void)
          yesno(q == big + 0x11000), yesno(c != NULL && check(c, 0x2000, 8)));
     arm();
     r = VirtualFree(big, 0x1000, MEM_RELEASE);
-    line("release with a nonzero size: ret=%d err=%s", r, le());
+    line("release with a nonzero size: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = VirtualFree(big + 0x10000, 0, MEM_RELEASE);
-    line("release not at the allocation base: ret=%d err=%s", r, le());
+    line("release not at the allocation base: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = VirtualFree(big, 0, MEM_RELEASE);
-    line("release the 1 MiB reservation: ret=%d err=%s", r, le());
+    line("release the 1 MiB reservation: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     p = (BYTE *)VirtualAlloc((void *)0x20000000, 0x10000, MEM_RESERVE, PAGE_READWRITE);
-    line("reserve at 0x20000000: returned 0x%08lX err=%s", (DWORD)p, le());
+    line("reserve at 0x20000000: returned 0x%08lX err=%s", (DWORD)p, leif(p == NULL));
     arm();
     q = (BYTE *)VirtualAlloc((void *)0x20000000, 0x10000, MEM_RESERVE, PAGE_READWRITE);
-    line("reserve the same range again: returned 0x%08lX err=%s", (DWORD)q, le());
+    line("reserve the same range again: returned 0x%08lX err=%s", (DWORD)q, leif(q == NULL));
     VirtualFree(p, 0, MEM_RELEASE);
     arm();
     p = (BYTE *)VirtualAlloc((void *)0x30001234, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    line("reserve+commit at 0x30001234: returned 0x%08lX err=%s", (DWORD)p, le());
+    line("reserve+commit at 0x30001234: returned 0x%08lX err=%s", (DWORD)p, leif(p == NULL));
     query("its region", p != NULL ? p : (BYTE *)0x30001234);
     if (p != NULL) {
         VirtualFree((void *)((DWORD)p & 0xFFFF0000u), 0, MEM_RELEASE);
     }
     arm();
     p = (BYTE *)VirtualAlloc((void *)0x40000000, 0x1000, MEM_COMMIT, PAGE_READWRITE);
-    line("commit without a reservation: returned 0x%08lX err=%s", (DWORD)p, le());
+    line("commit without a reservation: returned 0x%08lX err=%s", (DWORD)p, leif(p == NULL));
 
     p = (BYTE *)VirtualAlloc(NULL, 3 * 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     line("reserve+commit 3 pages: zero %s", yesno(p != NULL && all_zero(p, 3 * 4096)));
@@ -802,13 +802,13 @@ static void sec_virtual(void)
 
     arm();
     p = (BYTE *)VirtualAlloc(NULL, 0, MEM_RESERVE, PAGE_READWRITE);
-    line("reserve 0 bytes: returned 0x%08lX err=%s", (DWORD)p, le());
+    line("reserve 0 bytes: returned 0x%08lX err=%s", (DWORD)p, leif(p == NULL));
     arm();
     p = (BYTE *)VirtualAlloc(NULL, 4096, MEM_RESERVE, 0x7);
-    line("reserve with a bad protection: returned 0x%08lX err=%s", (DWORD)p, le());
+    line("reserve with a bad protection: returned 0x%08lX err=%s", (DWORD)p, leif(p == NULL));
     arm();
     p = (BYTE *)VirtualAlloc((void *)0x80000000, 4096, MEM_RESERVE, PAGE_READWRITE);
-    line("reserve at 0x80000000: returned 0x%08lX err=%s", (DWORD)p, le());
+    line("reserve at 0x80000000: returned 0x%08lX err=%s", (DWORD)p, leif(p == NULL));
     query("0x80000000", (void *)0x80000000);
 }
 
@@ -867,7 +867,7 @@ static void sec_protect(void)
 
     arm();
     r = VirtualProtect(p, 0x1000, PAGE_READONLY, &old);
-    line("VirtualProtect read-only: ret=%d old 0x%lX err=%s", r, old, le());
+    line("VirtualProtect read-only: ret=%d old 0x%lX err=%s", r, old, leif(r == 0));
     query("read-only page", p);
     line("read-only page still reads: %s", yesno(!probe(p, 0) && check(p, 0x1000, 1)));
     faulted = probe(p, 1);
@@ -877,14 +877,14 @@ static void sec_protect(void)
 
     arm();
     r = VirtualProtect(p + 0x1000, 0x1000, PAGE_NOACCESS, &old);
-    line("VirtualProtect no-access: ret=%d old 0x%lX err=%s", r, old, le());
+    line("VirtualProtect no-access: ret=%d old 0x%lX err=%s", r, old, leif(r == 0));
     faulted = probe(p + 0x1000, 0);
     line("read from it: faulted %s code 0x%08lX write %lu", yesno(faulted), fault_code, fault_info[0]);
     line("IsBadReadPtr %d", IsBadReadPtr(p + 0x1000, 4));
 
     arm();
     r = VirtualProtect(p + 0x2000, 0x1000, PAGE_READWRITE | PAGE_GUARD, &old);
-    line("VirtualProtect guard: ret=%d old 0x%lX err=%s", r, old, le());
+    line("VirtualProtect guard: ret=%d old 0x%lX err=%s", r, old, leif(r == 0));
     faulted = probe(p + 0x2000, 0);
     line("first touch: faulted %s code 0x%08lX", yesno(faulted), fault_code);
     faulted = probe(p + 0x2000, 0);
@@ -893,11 +893,11 @@ static void sec_protect(void)
 
     arm();
     r = VirtualProtect(p, 0x3000, PAGE_READWRITE, &old);
-    line("VirtualProtect all back to read-write: ret=%d old 0x%lX err=%s", r, old, le());
+    line("VirtualProtect all back to read-write: ret=%d old 0x%lX err=%s", r, old, leif(r == 0));
     line("contents survived the protection changes: %s", yesno(check(p, 0x3000, 1)));
     arm();
     r = VirtualProtect(p, 0x10000, PAGE_READWRITE, &old);
-    line("VirtualProtect past the committed range: ret=%d err=%s", r, le());
+    line("VirtualProtect past the committed range: ret=%d err=%s", r, leif(r == 0));
     VirtualFree(p, 0, MEM_RELEASE);
 
     line("IsBadReadPtr(NULL) %d", IsBadReadPtr(NULL, 1));
@@ -946,11 +946,11 @@ static void named_mappings(int wide)
     arm();
     m2 = wide ? CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, L"F2K.memory.map")
               : CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, "F2K.memory.map");
-    line("named mapping%s: non-null %s err=%s", tag, yesno(m2 != NULL), le());
+    line("named mapping%s: non-null %s err=%s", tag, yesno(m2 != NULL), leif(m2 == NULL));
     arm();
     m3 = wide ? CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, L"F2K.memory.map")
               : CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, "F2K.memory.map");
-    line("named mapping again%s: non-null %s err=%s", tag, yesno(m3 != NULL), le());
+    line("named mapping again%s: non-null %s err=%s", tag, yesno(m3 != NULL), leif(m3 == NULL));
     if (m3 != NULL) {
         CloseHandle(m3);
     }
@@ -967,7 +967,7 @@ static void named_mappings(int wide)
     arm();
     m3 = wide ? OpenFileMappingW(FILE_MAP_READ, FALSE, L"F2K.memory.nosuch")
               : OpenFileMappingA(FILE_MAP_READ, FALSE, "F2K.memory.nosuch");
-    line("OpenFileMapping%s(missing): null %s err=%s", aw, yesno(m3 == NULL), le());
+    line("OpenFileMapping%s(missing): null %s err=%s", aw, yesno(m3 == NULL), leif(m3 == NULL));
     if (m3 != NULL) {
         CloseHandle(m3);
     }
@@ -987,7 +987,7 @@ static void sec_mapping(void)
 
     arm();
     m = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, MB, NULL);
-    line("CreateFileMappingA(paging file, 1 MiB): non-null %s err=%s", yesno(m != NULL), le());
+    line("CreateFileMappingA(paging file, 1 MiB): non-null %s err=%s", yesno(m != NULL), leif(m == NULL));
     if (m == NULL) {
         return;
     }
@@ -1007,22 +1007,22 @@ static void sec_mapping(void)
     line("view at offset 64 KiB: sees the data %s", yesno(v3 != NULL && v3[0] == v1[0x10000]));
     arm();
     v4 = (BYTE *)MapViewOfFile(m, FILE_MAP_READ, 0, 0x1000, 0x1000);
-    line("view at offset 4 KiB: null %s err=%s", yesno(v4 == NULL), le());
+    line("view at offset 4 KiB: null %s err=%s", yesno(v4 == NULL), leif(v4 == NULL));
 
     named_mappings(0);
     named_mappings(1);
 
     arm();
     r = CloseHandle(m);
-    line("close the mapping handle with views mapped: ret=%d err=%s", r, le());
+    line("close the mapping handle with views mapped: ret=%d err=%s", r, leif(r == 0));
     line("views still valid: %s", yesno(check(v2, MB, 77)));
     arm();
     r = UnmapViewOfFile(v1);
-    line("UnmapViewOfFile: ret=%d err=%s", r, le());
+    line("UnmapViewOfFile: ret=%d err=%s", r, leif(r == 0));
     line("the other view keeps the data: %s", yesno(check(v2, MB, 77)));
     arm();
     r = UnmapViewOfFile(v1);
-    line("UnmapViewOfFile again: ret=%d err=%s", r, le());
+    line("UnmapViewOfFile again: ret=%d err=%s", r, leif(r == 0));
     if (v3 != NULL) {
         UnmapViewOfFile(v3);
     }
@@ -1376,7 +1376,7 @@ static void guardcall(int wide)
          wide ? "GetConsoleTitleW" : "GetConsoleTitleA", wr(w), yesno(g.guarded));
     if (g.guarded) {
         line("  ret>0 %s err=%s; the page committed %s, a guard page below it %s",
-             yesno(g.ret > 0), le_of(g.err), yesno(g.committed), yesno(g.guard_below));
+             yesno(g.ret > 0), leif_of(g.err, g.ret == 0), yesno(g.committed), yesno(g.guard_below));
     }
 }
 
@@ -1402,7 +1402,7 @@ static void try_lock(int local, const char *label, HANDLE h)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         faulted = 1;
     }
-    e = le();
+    e = leif(p == NULL);
     line("%s(%s): %s err=%s", local ? "LocalLock" : "GlobalLock", label,
          faulted ? "faulted" : p == NULL ? "NULL" : "a pointer", e);
 }
@@ -1420,7 +1420,7 @@ static void try_unlock(int local, const char *label, HANDLE h)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         faulted = 1;
     }
-    e = le();
+    e = leif(r == NULL);
     if (faulted) {
         line("%s(%s): faulted err=%s", local ? "LocalUnlock" : "GlobalUnlock", label, e);
     } else {
@@ -1442,7 +1442,7 @@ static HGLOBAL try_realloc(const char *label, HGLOBAL g, DWORD size, UINT flags)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         faulted = 1;
     }
-    e = le();
+    e = leif(r == NULL);
     line("GlobalReAlloc(%s): %s err=%s", label,
          faulted ? "faulted" : r == NULL ? "NULL" : r == g ? "the same handle" : "another handle", e);
     return faulted ? NULL : r;
@@ -1466,7 +1466,7 @@ static void bad_flags(int local, UINT flags)
 
     arm();
     h = local ? (HANDLE)LocalAlloc(flags, 64) : (HANDLE)GlobalAlloc(flags, 64);
-    e = le();
+    e = leif(h == NULL);
     line("%s(0x%04X, 64): %s err=%s", local ? "LocalAlloc" : "GlobalAlloc", flags, h == NULL ? "NULL" : "a block", e);
     if (h != NULL) {
         if (local) {
@@ -1495,13 +1495,13 @@ static void sec_handles(void)
     try_unlock(0, "a freed moveable block", g);
     arm();
     sz = GlobalSize(g);
-    e = le();
+    e = leif(sz == 0);
     line("GlobalSize(a freed moveable block): %lu err=%s", sz, e);
     try_realloc("a freed moveable block, 128, GMEM_MOVEABLE", g, 128, GMEM_MOVEABLE);
     try_realloc("a freed moveable block, GMEM_MODIFY|GMEM_DISCARDABLE", g, 0, GMEM_MODIFY | GMEM_DISCARDABLE);
     arm();
     h = GlobalFree(g);
-    e = le();
+    e = leif(h == NULL);
     line("GlobalFree(a freed moveable block): %s err=%s", h == NULL ? "NULL" : h == g ? "the handle" : "another", e);
     l = LocalAlloc(LMEM_MOVEABLE, 64);
     LocalFree(l);
@@ -1586,7 +1586,7 @@ static void heap_try(const char *label, HANDLE heap, DWORD size)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         code = GetExceptionCode();
     }
-    e = le();
+    e = leif(p == NULL);
     if (code != 0) {
         line("HeapAlloc(%s, 0x%lX): raised 0x%08lX err=%s", label, size, code, e);
         return;
@@ -1610,7 +1610,7 @@ static void realloc_null(const char *label, HANDLE heap)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         code = GetExceptionCode();
     }
-    e = le();
+    e = leif(p == NULL);
     if (code != 0) {
         line("HeapReAlloc(%s, NULL, 10): raised 0x%08lX err=%s", label, code, e);
     } else {
@@ -1643,7 +1643,7 @@ static void sec_heapcap(void)
     do {
         arm();
         p = HeapAlloc(small, 0, 16 * KB);
-        e = le();
+        e = leif(p == NULL);
     } while (p != NULL && ++count < 64);
     line("HeapAlloc(128 KiB capped, 16 KiB) until refused: refused %s, then err=%s", yesno(p == NULL), e);
 
@@ -1758,7 +1758,7 @@ static void sec_largemem(void)
     mx.dwLength = sizeof mx;
     arm();
     r = status_ex(&mx);
-    line("GlobalMemoryStatusEx: ret=%d err=%s length %lu", r, le(), mx.dwLength);
+    line("GlobalMemoryStatusEx: ret=%d err=%s length %lu", r, leif(r == 0), mx.dwLength);
     ZeroMemory(&ms, sizeof ms);
     GlobalMemoryStatus(&ms);
     line("GlobalMemoryStatus: length %lu", ms.dwLength);
@@ -1818,30 +1818,30 @@ static void sec_heaperr(void)
     p = HeapAlloc(capped, 0, 64);
     arm();
     q = HeapReAlloc(capped, 0, p, 0x80000);
-    e = le();
+    e = leif(q == NULL);
     line("HeapReAlloc(16 MiB capped, a block, 0x80000): %s err=%s", q == NULL ? "NULL" : "a block", e);
     HeapFree(capped, 0, q != NULL ? q : p);
     p = q != NULL ? q : p;
     arm();
     q = HeapReAlloc(capped, 0, p, 128);
-    e = le();
+    e = leif(q == NULL);
     line("HeapReAlloc(16 MiB capped, a freed block, 128): %s err=%s", q == NULL ? "NULL" : "a block", e);
     arm();
     r = HeapFree(capped, 0, p);
-    e = le();
+    e = leif(r == 0);
     line("HeapFree(16 MiB capped, a freed block): ret=%d err=%s", r, e);
 
     /* A fixed block has no lock to release. */
     g = GlobalAlloc(GMEM_FIXED, 16);
     arm();
     r = GlobalUnlock(g);
-    e = le();
+    e = leif(r == NULL);
     line("GlobalUnlock(a fixed block): ret=%d err=%s", r, e);
     GlobalFree(g);
     l = LocalAlloc(LMEM_FIXED, 16);
     arm();
     r = LocalUnlock(l);
-    e = le();
+    e = leif(r == NULL);
     line("LocalUnlock(a fixed block): ret=%d err=%s", r, e);
     LocalFree(l);
 

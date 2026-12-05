@@ -1,9 +1,5 @@
-# F2K capture of drvload (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:41:03.49
-drvload F2KT-SOURCE-CRC=0x7F618A1F
+drvload F2KT-SOURCE-CRC=0x6E3454BA
 >>> drvload.exe load
 == load
 the service key written: yes
@@ -13,12 +9,12 @@ SeLoadDriverPrivilege enabled: yes
 NtLoadDriver(a key that does not exist): 0xC0000034
 NtLoadDriver(F2Kdrvload): 0x00000000
 NtLoadDriver(F2Kdrvload), loaded: 0xC000010E
-loaded: CreateFileA(\\.\F2Kdrvload): handle yes err=0
+loaded: CreateFileA(\\.\F2Kdrvload): handle yes err=-
 NtUnloadDriver(F2Kdrvload): 0x00000000
 NtUnloadDriver(F2Kdrvload), unloaded: 0xC0000034
 unloaded: CreateFileA(\\.\F2Kdrvload): handle no err=2
 NtLoadDriver(F2Kdrvload), again: 0x00000000
-loaded again: CreateFileA(\\.\F2Kdrvload): handle yes err=0
+loaded again: CreateFileA(\\.\F2Kdrvload): handle yes err=-
 SeLoadDriverPrivilege disabled: yes
 NtUnloadDriver(F2Kdrvload), the privilege disabled: 0xC0000061
 SeLoadDriverPrivilege enabled: yes

@@ -1,9 +1,5 @@
-# F2K capture of wide (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:59.30
-wide F2KT-SOURCE-CRC=0xFB54213A
+wide F2KT-SOURCE-CRC=0xD5D810F8
 >>> wide.exe wcs
 == wcs
 wcslen: "" 0, "abc" 3, U+00E9 1, mixed 16

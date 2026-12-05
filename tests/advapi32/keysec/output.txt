@@ -1,9 +1,5 @@
-# F2K capture of keysec (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Sun 22/11/2026  1:14:17.42
-keysec F2KT-SOURCE-CRC=0xB57BC48F
+keysec F2KT-SOURCE-CRC=0x174C3E54
 >>> keysec.exe create
 == create
 RegCreateKeyExA(Software\F2KRegSec, KEY_READ): ret=0 err=-; disposition new, a handle: yes

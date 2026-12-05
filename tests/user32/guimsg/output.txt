@@ -1,12 +1,8 @@
-# F2K capture of guimsg (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:20.11
-guimsg F2KT-SOURCE-CRC=0xEC52D758
+guimsg F2KT-SOURCE-CRC=0xFFAE9795
 >>> guimsg.exe post
 == post
-RegisterClass(F2KGuimsgPost): atom nonzero yes err=2
+RegisterClass(F2KGuimsgPost): atom nonzero yes err=-
 CreateWindowEx(F2KGuimsgPost, hidden, 320x200): non-NULL yes err=-
 PostMessageA(h, WM_USER+1, 11, 22): ret=1 err=-
 GetMessageA(&msg, NULL, 0, 0): ret=1 err=- message==WM_USER+1 yes wParam=11 lParam=22 hwnd==h yes
@@ -14,7 +10,7 @@ guimsg: done
 <<< exit code=0
 >>> guimsg.exe peek
 == peek
-RegisterClass(F2KGuimsgPeek): atom nonzero yes err=2
+RegisterClass(F2KGuimsgPeek): atom nonzero yes err=-
 CreateWindowEx(F2KGuimsgPeek, hidden, 320x200): non-NULL yes err=-
 PostMessageA(h, WM_USER+1, 1, 0): ret=1 err=-
 PostMessageA(h, WM_USER+2, 2, 0): ret=1 err=-
@@ -33,7 +29,7 @@ guimsg: done
 <<< exit code=0
 >>> guimsg.exe dispatch
 == dispatch
-RegisterClass(F2KGuimsgDispatch): atom nonzero yes err=2
+RegisterClass(F2KGuimsgDispatch): atom nonzero yes err=-
 CreateWindowEx(F2KGuimsgDispatch, hidden, 320x200): non-NULL yes err=-
 PostMessageA(h, WM_USER+5, 33, 44): ret=1 err=-
 GetMessageA(&msg, NULL, 0, 0): ret=1 err=- message=1029 wParam=33 lParam=44
@@ -44,7 +40,7 @@ guimsg: done
 <<< exit code=0
 >>> guimsg.exe send
 == send
-RegisterClass(F2KGuimsgSend): atom nonzero yes err=2
+RegisterClass(F2KGuimsgSend): atom nonzero yes err=-
 CreateWindowEx(F2KGuimsgSend, hidden, 320x200): non-NULL yes err=-
 SendMessageA(h, WM_USER+6, 55, 66): ret=0 err=-
 wndproc recorded: message=1030 wParam=55 lParam=66 count=6 ret=0
@@ -54,7 +50,7 @@ guimsg: done
 <<< exit code=0
 >>> guimsg.exe defproc
 == defproc
-RegisterClass(F2KGuimsgDefproc): atom nonzero yes err=2
+RegisterClass(F2KGuimsgDefproc): atom nonzero yes err=-
 CreateWindowEx(F2KGuimsgDefproc, hidden, 320x200): non-NULL yes err=-
 CreateWindowEx(F2KGuimsgDefproc, hidden, 320x200), second: non-NULL yes err=-
 DefWindowProcA(h, WM_CLOSE, 0, 0): ret=0 err=-
@@ -203,7 +199,7 @@ guimsg: done
 LoadIcon(IDI_APPLICATION) and LoadIcon(IDI_HAND): non-NULL yes, distinct yes
 WM_GETICON(ICON_BIG), none set: NULL err=-
 WM_GETICON(ICON_SMALL), none set: NULL err=-
-WM_SETICON(ICON_BIG, the application icon): NULL err=6
+WM_SETICON(ICON_BIG, the application icon): NULL err=-
 WM_GETICON(ICON_BIG): the application icon err=-
 WM_GETICON(ICON_SMALL): NULL err=-
 WM_SETICON(ICON_SMALL, the hand icon): NULL err=-

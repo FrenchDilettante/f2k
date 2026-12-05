@@ -1,9 +1,5 @@
-# F2K capture of wmain (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:59.86
-wmain F2KT-SOURCE-CRC=0xDEB6F4C0
+wmain F2KT-SOURCE-CRC=0x24BBE3DA
 >>> wmain.exe args
 == args
 argc 2, argv[1] [args], argv[0]'s final component WMAIN.EXE

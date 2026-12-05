@@ -246,7 +246,7 @@ static void create(int wide, const char *label, const char *app, const char *cmd
 
     line("%s(%s):", wide ? "CreateProcessW" : "CreateProcessA", label);
     r = launch(wide, app, cmd, &pi);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     if (!r) {
         line("  ret=0 err=%s", err);
         return;

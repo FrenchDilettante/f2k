@@ -215,8 +215,8 @@ static void parent_of(HWND h)
     arm();
     o = GetWindow(h, GW_OWNER);
     eo = GetLastError();
-    line("%s: GetParent=%s err=%s, GetWindow(GW_OWNER)=%s err=%s", label(h), label(p), le_of(ep),
-         label(o), le_of(eo));
+    line("%s: GetParent=%s err=%s, GetWindow(GW_OWNER)=%s err=%s", label(h), label(p), leif_of(ep, p == NULL),
+         label(o), leif_of(eo, o == NULL));
 }
 
 static void sec_parent(void)
@@ -287,7 +287,7 @@ static void ids_of(HWND h, DWORD thread_expected)
 
     arm();
     tid = GetWindowThreadProcessId(h, &pid);
-    e = le();
+    e = leif(tid == 0);
     line("GetWindowThreadProcessId(%s, &pid): err=%s, thread id nonzero %s, the expected thread "
          "%s, this thread %s; pid set %s, this process %s",
          label(h), e, yesno(tid != 0), yesno(tid == thread_expected),
@@ -310,7 +310,7 @@ static void sec_ids(void)
     ids_of(own, GetCurrentThreadId());
     arm();
     tid = GetWindowThreadProcessId(own, NULL);
-    line("GetWindowThreadProcessId(own, NULL): err=%s, this thread %s", le(),
+    line("GetWindowThreadProcessId(own, NULL): err=%s, this thread %s", leif(tid == 0),
          yesno(tid == GetCurrentThreadId()));
 
     tw.ready = CreateEventA(NULL, TRUE, FALSE, NULL);
@@ -399,7 +399,7 @@ static void enum_windows(const char *what, int stop_after)
     init_state(&st, stop_after);
     arm();
     r = EnumWindows(enum_cb, (LPARAM)&st);
-    line("EnumWindows%s: ret=%d err=%s, lParam passed %s; ours in order: %s", what, r, le(),
+    line("EnumWindows%s: ret=%d err=%s, lParam passed %s; ours in order: %s", what, r, leif(r == 0),
          yesno(st.lparam_ok), order(&st));
 }
 
@@ -412,7 +412,7 @@ static void enum_children(HWND parent, const char *what, int stop_after)
     arm();
     r = EnumChildWindows(parent, enum_cb, (LPARAM)&st);
     line("EnumChildWindows(%s)%s: ret=%d err=%s, lParam passed %s; ours in order: %s",
-         label(parent), what, r, le(), yesno(st.lparam_ok), order(&st));
+         label(parent), what, r, leif(r == 0), yesno(st.lparam_ok), order(&st));
 }
 
 static void sec_enum(void)
@@ -453,7 +453,7 @@ static void top_of(HWND h)
 
     arm();
     r = GetTopWindow(h);
-    line("GetTopWindow(%s): %s err=%s", label(h), label(r), le());
+    line("GetTopWindow(%s): %s err=%s", label(h), label(r), leif(r == NULL));
 }
 
 static void bring(HWND h)
@@ -462,7 +462,7 @@ static void bring(HWND h)
 
     arm();
     r = BringWindowToTop(h);
-    line("BringWindowToTop(%s): ret=%d err=%s", label(h), r, le());
+    line("BringWindowToTop(%s): ret=%d err=%s", label(h), r, leif(r == 0));
 }
 
 static void sec_zorder(void)
@@ -515,7 +515,7 @@ static void last_popup(HWND h)
 
     arm();
     r = GetLastActivePopup(h);
-    e = le();
+    e = leif(r == NULL);
     line("GetLastActivePopup(%s): %s err=%s; the active window: %s", label(h), label(r), e,
          label(GetActiveWindow()));
 }
@@ -628,7 +628,7 @@ static void find(const char *what, const char *cls, const char *title)
 
     arm();
     r = FindWindowA(cls, title);
-    line("FindWindowA(%s): %s err=%s", what, label(r), le());
+    line("FindWindowA(%s): %s err=%s", what, label(r), leif(r == NULL));
     if (cls == NULL || HIWORD((DWORD)cls) == 0) {
         cw = (const WCHAR *)cls;
     } else {
@@ -640,7 +640,7 @@ static void find(const char *what, const char *cls, const char *title)
     }
     arm();
     r = FindWindowW(cw, title != NULL ? titlew : NULL);
-    line("FindWindowW(%s): %s err=%s", what, label(r), le());
+    line("FindWindowW(%s): %s err=%s", what, label(r), leif(r == NULL));
 }
 
 static void sec_find(void)
@@ -680,11 +680,11 @@ static void sec_find(void)
     arm();
     r = FindWindowA(NULL, NULL);
     line("FindWindowA(NULL, NULL): a window %s, GetTopWindow(NULL)'s %s err=%s", yesno(r != NULL),
-         yesno(r == top), le());
+         yesno(r == top), leif(r == NULL));
     arm();
     r = FindWindowW(NULL, NULL);
     line("FindWindowW(NULL, NULL): a window %s, GetTopWindow(NULL)'s %s err=%s", yesno(r != NULL),
-         yesno(r == top), le());
+         yesno(r == top), leif(r == NULL));
 
     DestroyWindow(two);
     line("two destroyed");

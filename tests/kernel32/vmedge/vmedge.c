@@ -187,7 +187,7 @@ static void sec_guardwalk(void)
     /* A stack size of 0: the image header's, 1 MiB reserved. */
     arm();
     t = CreateThread(NULL, 0, walk_thread, NULL, 0, NULL);
-    line("CreateThread: ret=%s err=%s", t != NULL ? "ok" : "null", le());
+    line("CreateThread: ret=%s err=%s", t != NULL ? "ok" : "null", leif(t == NULL));
     if (t == NULL) {
         return;
     }
@@ -220,15 +220,15 @@ static void sec_commitview(void)
     /* A paging-file-backed section, mapped, then committed over. */
     arm();
     h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x10000, NULL);
-    line("CreateFileMapping(paging): ret=%s err=%s", h ? "ok" : "null", le());
+    line("CreateFileMapping(paging): ret=%s err=%s", h ? "ok" : "null", leif(h == NULL));
     if (h != NULL) {
         arm();
         view = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, 0x10000);
-        line("MapViewOfFile: ret=%s err=%s", view ? "ok" : "null", le());
+        line("MapViewOfFile: ret=%s err=%s", view ? "ok" : "null", leif(view == NULL));
         if (view != NULL) {
             arm();
             p = VirtualAlloc(view, 0x1000, MEM_COMMIT, PAGE_READWRITE);
-            line("commit over paging view: ret=%s err=%s", p ? "ok" : "null", le());
+            line("commit over paging view: ret=%s err=%s", p ? "ok" : "null", leif(p == NULL));
             UnmapViewOfFile(view);
         }
         CloseHandle(h);
@@ -243,19 +243,19 @@ static void sec_commitview(void)
         GetModuleFileNameA(NULL, path, MAX_PATH);
         arm();
         fh = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-        line("CreateFile(own image): ret=%s err=%s", fh == INVALID_HANDLE_VALUE ? "bad" : "ok", le());
+        line("CreateFile(own image): ret=%s err=%s", fh == INVALID_HANDLE_VALUE ? "bad" : "ok", leif(fh == INVALID_HANDLE_VALUE));
         if (fh != INVALID_HANDLE_VALUE) {
             arm();
             h = CreateFileMappingA(fh, NULL, PAGE_READONLY, 0, 0, NULL);
-            line("CreateFileMapping(file): ret=%s err=%s", h ? "ok" : "null", le());
+            line("CreateFileMapping(file): ret=%s err=%s", h ? "ok" : "null", leif(h == NULL));
             if (h != NULL) {
                 arm();
                 view = MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0);
-                line("MapViewOfFile(file): ret=%s err=%s", view ? "ok" : "null", le());
+                line("MapViewOfFile(file): ret=%s err=%s", view ? "ok" : "null", leif(view == NULL));
                 if (view != NULL) {
                     arm();
                     p = VirtualAlloc(view, 0x1000, MEM_COMMIT, PAGE_READWRITE);
-                    line("commit over file view: ret=%s err=%s", p ? "ok" : "null", le());
+                    line("commit over file view: ret=%s err=%s", p ? "ok" : "null", leif(p == NULL));
                     UnmapViewOfFile(view);
                 }
                 CloseHandle(h);
@@ -269,7 +269,7 @@ static void sec_commitview(void)
     p = VirtualAlloc(NULL, 0x10000, MEM_RESERVE, PAGE_READWRITE);
     arm();
     p = VirtualAlloc(p, 0x1000, MEM_COMMIT, PAGE_READWRITE);
-    line("private reserve+commit: ret=%s err=%s", p ? "ok" : "null", le());
+    line("private reserve+commit: ret=%s err=%s", p ? "ok" : "null", leif(p == NULL));
 }
 
 /* --- unmapimage ------------------------------------------------------------ */
@@ -300,7 +300,7 @@ static void sec_unmapimage(void)
     if (priv != NULL) {
         arm();
         st = unmap(GetCurrentProcess(), priv);
-        line("NtUnmapViewOfSection(own private region): status=0x%08lX err=%s", (unsigned long)st, le());
+        line("NtUnmapViewOfSection(own private region): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
         VirtualFree(priv, 0, MEM_RELEASE);
     }
 
@@ -312,34 +312,34 @@ static void sec_unmapimage(void)
     si.cb = sizeof si;
     arm();
     ok = CreateProcessA(path, cmd, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi);
-    line("CreateProcess(suspended copy): ret=%d err=%s", ok, le());
+    line("CreateProcess(suspended copy): ret=%d err=%s", ok, leif(ok == 0));
     if (!ok) {
         return;
     }
 
     arm();
     n = VirtualQueryEx(pi.hProcess, base, &mbi, sizeof mbi);
-    line("VirtualQueryEx(child, our base): ret=%s err=%s image=%s its base=%s", n != 0 ? "ok" : "0", le(),
+    line("VirtualQueryEx(child, our base): ret=%s err=%s image=%s its base=%s", n != 0 ? "ok" : "0", leif(n == 0),
         yesno(n != 0 && mbi.Type == MEM_IMAGE), yesno(n != 0 && mbi.AllocationBase == base));
 
     arm();
     st = unmap(pi.hProcess, base + F2KT_PAGE);
-    line("NtUnmapViewOfSection(child, inside its image): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("NtUnmapViewOfSection(child, inside its image): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
 
     arm();
     n = VirtualQueryEx(pi.hProcess, base, &mbi, sizeof mbi);
-    line("VirtualQueryEx(child, our base): ret=%s err=%s free=%s", n != 0 ? "ok" : "0", le(),
+    line("VirtualQueryEx(child, our base): ret=%s err=%s free=%s", n != 0 ? "ok" : "0", leif(n == 0),
         yesno(n != 0 && mbi.State == MEM_FREE));
 
     arm();
     st = unmap(pi.hProcess, base);
-    line("NtUnmapViewOfSection(child, its image again): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("NtUnmapViewOfSection(child, its image again): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
 
     /* Its exit code depends on how far its thread got before the
      * termination (tests/kernel32/toolhelp), so only the end prints. */
     arm();
     ok = TerminateProcess(pi.hProcess, 7);
-    line("TerminateProcess(child): ret=%d err=%s", ok, le());
+    line("TerminateProcess(child): ret=%d err=%s", ok, leif(ok == 0));
     line("child ended: %s", wr(WaitForSingleObject(pi.hProcess, WAIT_MS)));
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
@@ -356,7 +356,7 @@ static void try_alloc(const char *label, void *addr, DWORD size, DWORD type, DWO
 
     arm();
     p = VirtualAlloc(addr, size, type, protect);
-    e = le();
+    e = leif(p == NULL);
     line("VirtualAlloc(%s): %s err=%s", label, p == NULL ? "NULL" : p == addr ? "the address" : "another address", e);
 }
 
@@ -421,7 +421,7 @@ static void try_protect(const char *label, void *v, DWORD protect)
 
     arm();
     r = VirtualProtect(v, F2KT_PAGE, protect, &old);
-    e = le();
+    e = leif(r == 0);
     if (r) {
         line("VirtualProtect(%s, 0x%lX): ret=1 old 0x%lX err=%s", label, protect, old, e);
     } else {

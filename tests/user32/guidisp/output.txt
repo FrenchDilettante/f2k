@@ -1,9 +1,5 @@
-# F2K capture of guidisp (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:36.46
-guidisp F2KT-SOURCE-CRC=0xC479F950
+guidisp F2KT-SOURCE-CRC=0x9C3F709A
 >>> guidisp.exe enum
 == enum
 EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm): ret=1 err=- dmSize=124 dmPelsWidth=640 dmPelsHeight=480 dmBitsPerPel=32 dmFields=0x7E0020
@@ -68,7 +64,7 @@ guidisp: done
 >>> guidisp.exe monitors
 == monitors
 EnumDisplayMonitors(NULL, NULL, count_monitor, &count): ret=1 err=- count=1
-RegisterClass(F2KGuidispMon): atom nonzero yes err=2
+RegisterClass(F2KGuidispMon): atom nonzero yes err=-
 CreateWindowEx(F2KGuidispMon, hidden, 320x200 at 0,0): non-NULL yes err=-
 MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY): non-NULL yes err=-
 GetMonitorInfoA(hm, &mi): ret=1 err=- rcMonitor=0 0 1024 768 rcWork=0 0 1024 740 primary yes

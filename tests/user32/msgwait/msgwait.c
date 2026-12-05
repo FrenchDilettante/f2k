@@ -243,11 +243,11 @@ static LRESULT CALLBACK wait_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
     if (msg == MSG_REPLY) {
         arm();
         reply_ret[0] = ReplyMessage(42);
-        note("the procedure: ReplyMessage(42): ret=%d err=%s", reply_ret[0], le());
+        note("the procedure: ReplyMessage(42): ret=%d err=%s", reply_ret[0], leif(reply_ret[0] == 0));
         if (reply_mode == 2) {
             arm();
             reply_ret[1] = ReplyMessage(43);
-            note("the procedure: ReplyMessage(43) again: ret=%d err=%s", reply_ret[1], le());
+            note("the procedure: ReplyMessage(43) again: ret=%d err=%s", reply_ret[1], leif(reply_ret[1] == 0));
         }
         Sleep(300);
         reply_done_tick = GetTickCount();
@@ -430,7 +430,7 @@ static void mw(const char *what, DWORD n, const HANDLE *h, BOOL all, DWORD ms, D
 
     arm();
     r = MsgWaitForMultipleObjects(n, (HANDLE *)h, all, ms, mask);
-    line("MsgWaitForMultipleObjects(%s): %s err=%s, at once: %s", what, mw_result(r, n), le(),
+    line("MsgWaitForMultipleObjects(%s): %s err=%s, at once: %s", what, mw_result(r, n), leif(r == WAIT_FAILED),
          band(GetTickCount() - start, 0, 100));
 }
 
@@ -440,7 +440,7 @@ static void mwx(const char *what, DWORD n, const HANDLE *h, DWORD ms, DWORD mask
 
     arm();
     r = mw_ex(n, h, ms, mask, flags);
-    line("MsgWaitForMultipleObjectsEx(%s): %s err=%s, at once: %s", what, mw_result(r, n), le(),
+    line("MsgWaitForMultipleObjectsEx(%s): %s err=%s, at once: %s", what, mw_result(r, n), leif(r == WAIT_FAILED),
          band(GetTickCount() - start, 0, 100));
 }
 
@@ -561,7 +561,7 @@ static void qs(const char *what, UINT mask)
 
     arm();
     r = GetQueueStatus(mask);
-    line("GetQueueStatus(%s): current 0x%04X new 0x%04X err=%s", what, HIWORD(r), LOWORD(r), le());
+    line("GetQueueStatus(%s): current 0x%04X new 0x%04X err=%s", what, HIWORD(r), LOWORD(r), leif(0));
 }
 
 static void sec_status(void)
@@ -634,7 +634,7 @@ static void input_state(const char *when)
 
     arm();
     r = GetInputState();
-    line("GetInputState %s: %s err=%s", when, r ? "non-zero" : "0", le());
+    line("GetInputState %s: %s err=%s", when, r ? "non-zero" : "0", leif(r == 0));
 }
 
 static void sec_input(void)
@@ -677,7 +677,7 @@ static void sec_input(void)
     in[1].u.ki.dwFlags = 0x0002;    /* KEYEVENTF_KEYUP */
     arm();
     sent = send_input(2, in, sizeof(f2k_input));
-    line("SendInput(Shift down and up): ret=%u err=%s", sent, le());
+    line("SendInput(Shift down and up): ret=%u err=%s", sent, leif(sent == 0));
     Sleep(100);
     input_state("after it");
     qs("QS_ALLINPUT), after it (", QS_ALLINPUT);
@@ -701,7 +701,7 @@ static void sec_input(void)
     in[0].u.mi.dwExtraInfo = 0x5A5A0002;
     arm();
     sent = send_input(1, in, sizeof(f2k_input));
-    line("SendInput(a mouse move onto the window): ret=%u err=%s", sent, le());
+    line("SendInput(a mouse move onto the window): ret=%u err=%s", sent, leif(sent == 0));
     Sleep(100);
     input_state("after it");
     qs("QS_ALLINPUT), after it (", QS_ALLINPUT);
@@ -735,11 +735,11 @@ static void sec_insend(void)
     h = make_window(0, 0);
     arm();
     r = InSendMessage();
-    line("InSendMessage outside any send: %d err=%s", r, le());
+    line("InSendMessage outside any send: %d err=%s", r, leif(r == 0));
     if (in_send_ex != NULL) {
         arm();
         f = in_send_ex(NULL);
-        line("InSendMessageEx outside any send: %s err=%s", ismex(f), le());
+        line("InSendMessageEx outside any send: %s err=%s", ismex(f), leif(0));
     }
     SendMessageW(h, MSG_INSEND, 0, 0);
     print_log("SendMessageW from the same thread");
@@ -783,7 +783,7 @@ static void sec_reply(void)
     h = make_window(0, 0);
     arm();
     r = ReplyMessage(1);
-    line("ReplyMessage(1) outside any send: ret=%d err=%s", r, le());
+    line("ReplyMessage(1) outside any send: ret=%d err=%s", r, leif(r == 0));
     reply_mode = 1;
     line("SendMessageW(MSG_REPLY) from the same thread: %ld", (long)SendMessageW(h, MSG_REPLY, 0, 0));
     print_log("the procedure");
@@ -829,13 +829,13 @@ static void sec_callback(void)
     cb_window_expected = h;
     arm();
     r = SendMessageCallbackW(h, MSG_TEST, 1, 0, record_cb, 0x1111);
-    note("SendMessageCallbackW returned %d err=%s", r, le());
+    note("SendMessageCallbackW returned %d err=%s", r, leif(r == 0));
     print_log("SendMessageCallbackW to the thread's own window, before any read");
     PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE);
     print_log("after PeekMessageW");
     arm();
     r = SendMessageCallbackA(h, MSG_TEST, 2, 0, record_cb, 0x2222);
-    note("SendMessageCallbackA returned %d err=%s", r, le());
+    note("SendMessageCallbackA returned %d err=%s", r, leif(r == 0));
     drain();
     print_log("SendMessageCallbackA to the thread's own window, then the queue read");
 
@@ -844,7 +844,7 @@ static void sec_callback(void)
     cb_window_expected = j.window;
     arm();
     r = SendMessageCallbackW(j.window, MSG_TEST, 3, 0, record_cb, 0x3333);
-    note("SendMessageCallbackW returned %d err=%s", r, le());
+    note("SendMessageCallbackW returned %d err=%s", r, leif(r == 0));
     Sleep(300);
     print_log("SendMessageCallbackW to a second thread's window, 300 ms later, the queue unread");
     qs("QS_ALLINPUT), then (", QS_ALLINPUT);
@@ -852,14 +852,14 @@ static void sec_callback(void)
     print_log("the queue read");
     arm();
     r = SendMessageCallbackA(j.window, MSG_TEST, 4, 0, NULL, 0);
-    line("SendMessageCallbackA(the second thread's window, no callback): ret=%d err=%s", r, le());
+    line("SendMessageCallbackA(the second thread's window, no callback): ret=%d err=%s", r, leif(r == 0));
     Sleep(200);
     drain();
     print_log("then");
     end_job(&j, t);
     arm();
     r = SendMessageCallbackW((HWND)0x1234, MSG_TEST, 5, 0, record_cb, 0);
-    line("SendMessageCallbackW(a bogus window): ret=%d err=%s", r, le());
+    line("SendMessageCallbackW(a bogus window): ret=%d err=%s", r, leif(r == 0));
     drain();
     print_log("then");
     end_window();
@@ -874,7 +874,7 @@ static void bc(const char *what, bsm_fn fn, DWORD flags, DWORD recipients, int w
 
     arm();
     r = fn(flags, with_recipients ? &rec : NULL, broadcast_msg, wparam, 0);
-    line("%s: ret=%s err=%s%s", what, r > 0 ? "positive" : r == 0 ? "0" : "-1", le(),
+    line("%s: ret=%s err=%s%s", what, r > 0 ? "positive" : r == 0 ? "0" : "-1", leif(r == -1),
          with_recipients ? (rec == recipients ? ", recipients unchanged" : ", recipients changed") : "");
     Sleep(100);
     drain();
@@ -924,16 +924,16 @@ static void sec_extra(void)
     h = make_window(0, 0);
     arm();
     r = GetMessageExtraInfo();
-    line("GetMessageExtraInfo at the start: 0x%lX err=%s", (unsigned long)r, le());
+    line("GetMessageExtraInfo at the start: 0x%lX err=%s", (unsigned long)r, leif(0));
     arm();
     r = set_extra(0x1234);
-    line("SetMessageExtraInfo(0x1234): previous 0x%lX err=%s", (unsigned long)r, le());
+    line("SetMessageExtraInfo(0x1234): previous 0x%lX err=%s", (unsigned long)r, leif(0));
     arm();
     r = set_extra(0x5678);
-    line("SetMessageExtraInfo(0x5678): previous 0x%lX err=%s", (unsigned long)r, le());
+    line("SetMessageExtraInfo(0x5678): previous 0x%lX err=%s", (unsigned long)r, leif(0));
     arm();
     r = GetMessageExtraInfo();
-    line("GetMessageExtraInfo: 0x%lX err=%s", (unsigned long)r, le());
+    line("GetMessageExtraInfo: 0x%lX err=%s", (unsigned long)r, leif(0));
     PostMessageW(h, MSG_TEST, 1, 0);
     GetMessageW(&m, NULL, 0, 0);
     r = GetMessageExtraInfo();
@@ -960,13 +960,13 @@ static void sec_queue(void)
     }
     arm();
     r = set_queue(100);
-    line("SetMessageQueue(100): ret=%d err=%s", r, le());
+    line("SetMessageQueue(100): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = set_queue(1);
-    line("SetMessageQueue(1): ret=%d err=%s", r, le());
+    line("SetMessageQueue(1): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = set_queue(0);
-    line("SetMessageQueue(0): ret=%d err=%s", r, le());
+    line("SetMessageQueue(0): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- idle ------------------------------------------------------------ */
@@ -1024,7 +1024,7 @@ static void idle(const char *what, HANDLE p, DWORD ms, DWORD lo, DWORD hi)
     arm();
     r = WaitForInputIdle(p, ms);
     line("WaitForInputIdle(%s): %s err=%s, in %lu to %lu ms: %s", what,
-         r == (DWORD)-1 ? "WAIT_FAILED" : wr(r), le(), lo, hi, band(GetTickCount() - start, lo, hi));
+         r == (DWORD)-1 ? "WAIT_FAILED" : wr(r), leif(r == WAIT_FAILED), lo, hi, band(GetTickCount() - start, lo, hi));
 }
 
 static void sec_idle(void)

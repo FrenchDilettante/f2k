@@ -1,9 +1,5 @@
-# F2K capture of focus2 (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:36.82
-focus2 F2KT-SOURCE-CRC=0xA40D82DA
+focus2 F2KT-SOURCE-CRC=0x68B18776
 >>> focus2.exe attach
 == attach
 the main thread's window is the foreground window: yes

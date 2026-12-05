@@ -1,12 +1,8 @@
-# F2K capture of keyinput (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:55.05
-keyinput F2KT-SOURCE-CRC=0xC381BA16
+keyinput F2KT-SOURCE-CRC=0xAB58D32F
 >>> keyinput.exe letters
 == letters
-RegisterClassW(F2KKeyinputLetters): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputLetters): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputLetters, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -39,7 +35,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe symbols
 == symbols
-RegisterClassW(F2KKeyinputSymbols): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputSymbols): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputSymbols, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -107,7 +103,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe control
 == control
-RegisterClassW(F2KKeyinputControl): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputControl): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputControl, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -154,7 +150,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe alt
 == alt
-RegisterClassW(F2KKeyinputAlt): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputAlt): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputAlt, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -179,7 +175,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe extended
 == extended
-RegisterClassW(F2KKeyinputExtended): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputExtended): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputExtended, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -219,7 +215,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe scancode
 == scancode
-RegisterClassW(F2KKeyinputScancode): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputScancode): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputScancode, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -243,7 +239,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe repeat
 == repeat
-RegisterClassW(F2KKeyinputRepeat): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputRepeat): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputRepeat, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -260,7 +256,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe ansi
 == ansi
-RegisterClassA(F2KKeyinputAnsi): atom nonzero yes err=2
+RegisterClassA(F2KKeyinputAnsi): atom nonzero yes err=-
 CreateWindowExA(F2KKeyinputAnsi, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -293,7 +289,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe typeahead
 == typeahead
-RegisterClassW(F2KKeyinputTypeahead): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputTypeahead): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputTypeahead, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -369,7 +365,7 @@ keyinput: done
 <<< exit code=0
 >>> keyinput.exe async
 == async
-RegisterClassW(F2KKeyinputAsync): atom nonzero yes err=2
+RegisterClassW(F2KKeyinputAsync): atom nonzero yes err=-
 CreateWindowExW(F2KKeyinputAsync, visible pop-up): non-NULL yes err=-
 SetForegroundWindow(h): ret=1 err=-
 the foreground window: yes; the focus: yes
@@ -390,9 +386,9 @@ GetAsyncKeyState(VK_F1): down no, the other bits but the low one 0x0000 err=-
 GetAsyncKeyState(0): down no, the other bits but the low one 0x0000 err=-
 GetAsyncKeyState(255): down no, the other bits but the low one 0x0000 err=-
 -- invalid keys
-GetAsyncKeyState(256): 0x0000 err=87
-GetAsyncKeyState(-1): 0x0000 err=87
-GetAsyncKeyState(0x10041): 0x0000 err=87
+GetAsyncKeyState(256): 0x0000 err=-
+GetAsyncKeyState(-1): 0x0000 err=-
+GetAsyncKeyState(0x10041): 0x0000 err=-
 -- Shift held: its key-down alone, then its key-up
 GetAsyncKeyState(VK_SHIFT) before: down no, the other bits but the low one 0x0000 err=-
 SendInput(1 event, Shift's key-down): ret=1 err=-

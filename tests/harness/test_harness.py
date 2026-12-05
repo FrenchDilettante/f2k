@@ -990,7 +990,8 @@ def test_a_mask_or_pending_block_naming_no_section_is_refused():
         f2kboot.blocks("memory", gate=True, pending={"nosuch": "GAP-X: y"})
 
 
-SECTIONED_CAPTURE = """# F2K capture of fakesec (tests\\capture.bat)
+SECTIONED_CAPTURE = """Microsoft Windows 2000 [Version 5.00.2195]
+fakesec F2KT-SOURCE-CRC=0x0123ABCD
 >>> fakesec.exe a
 A
 <<< exit code=0
@@ -1093,7 +1094,7 @@ def test_pins_name_sections_and_exports():
 
 # --- Script fixtures: one block, its script run by cmd /c ----------------------------------------
 
-SCRIPT_CAPTURE = """# F2K capture of batfake (tests\\capture.bat)
+SCRIPT_CAPTURE = """Microsoft Windows 2000 [Version 5.00.2195]
 >>> cmd /c batfake.cmd
 one
 C:\\some\\where>echo two

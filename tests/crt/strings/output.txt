@@ -1,9 +1,5 @@
-# F2K capture of strings (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:59.64
-strings F2KT-SOURCE-CRC=0xAC5C5D66
+strings F2KT-SOURCE-CRC=0x1CD9E74E
 >>> strings.exe itow
 == itow
 _itow(0): 2 [0] 8 [0] 10 [0] 16 [0] 36 [0]; returned the buffer yes

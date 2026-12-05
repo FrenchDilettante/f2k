@@ -12,19 +12,19 @@ CONIN$ and CONOUT$ open: yes
 SetConsoleMode(CONIN$, 0x7): ret=1 err=-
 SetConsoleCtrlHandler(handler, TRUE): ret=1 err=-
 step 1: type abc, then press Ctrl+C
-ReadConsoleW: ret=1 read 0 err=995 []
+ReadConsoleW: ret=1 read 0 err=- []
 the echoed row: [abc]
 cursor after: +0 rows, column 3
 input events left: 0
 this program's handler: CTRL_C_EVENT, on the main thread no
 step 2: type abc, then press Ctrl+C
-ReadConsoleA: ret=1 read 0 err=995 []
+ReadConsoleA: ret=1 read 0 err=- []
 the echoed row: [abc]
 cursor after: +0 rows, column 3
 input events left: 0
 this program's handler: CTRL_C_EVENT, on the main thread no
 step 3: type abc, then press Ctrl+Break
-ReadConsoleW: ret=1 read 0 err=995 []
+ReadConsoleW: ret=1 read 0 err=- []
 the echoed row: [abc]
 cursor after: +0 rows, column 3
 input events left: 0

@@ -117,6 +117,16 @@ static const char *le(void)
     return b;
 }
 
+/* The gated last-error print: `failed` is the observed call's failure
+ * test (e.g. h == NULL, r == 0). On success "-" always. */
+static const char *leif(int failed)
+{
+    if (!failed) {
+        return "-";
+    }
+    return le();
+}
+
 /* `s` with every occurrence of the parent's directory as <home>. */
 static const char *scrub(const char *s)
 {
@@ -184,7 +194,7 @@ static void read_line(void)
     r = ReadFile(GetStdHandle(STD_INPUT_HANDLE), buf, sizeof buf - 1, &n, NULL);
     buf[r ? n : 0] = 0;
     buf[strcspn(buf, "\r\n")] = 0;
-    say(out(), "read: ret=%d err=%s [%s]", r, le(), buf);
+    say(out(), "read: ret=%d err=%s [%s]", r, leif(r == 0), buf);
 }
 
 static void show_env(int argc, char **argv)
@@ -254,7 +264,7 @@ static void report_handle(HANDLE to, const char *name, HANDLE h)
     }
     SetLastError(UNTOUCHED);
     type = GetFileType(h);
-    say(to, "%s: type %lu err=%s", name, type, le());
+    say(to, "%s: type %lu err=%s", name, type, leif(type == FILE_TYPE_UNKNOWN));
 }
 
 static int report_handles(const char *file)
@@ -288,7 +298,7 @@ static void probe(int argc, char **argv)
         h = (HANDLE)strtoul(argv[i], NULL, 0);
         SetLastError(UNTOUCHED);
         type = GetFileType(h);
-        err = le();
+        err = leif(type == FILE_TYPE_UNKNOWN);
         if (type == FILE_TYPE_DISK) {
             size = GetFileSize(h, NULL);
             say(out(), "handle %d: type %lu err=%s size %lu", i - 1, type, err, size);
@@ -339,7 +349,7 @@ static void use_duplicate(const char *file)
     h = (HANDLE)strtoul(text, NULL, 0);
     SetLastError(UNTOUCHED);
     r = SetEvent(h);
-    say(out(), "SetEvent on the duplicated handle: ret=%d err=%s", r, le());
+    say(out(), "SetEvent on the duplicated handle: ret=%d err=%s", r, leif(r == 0));
 }
 
 static void crt_info(void)
@@ -368,7 +378,8 @@ static void crt_info(void)
             } else {
                 SetLastError(UNTOUCHED);
                 type = GetFileType(h);
-                say(out(), "descriptor %d: flags 0x%02X, a handle of type %lu err=%s", i, p[4 + i], type, le());
+                say(out(), "descriptor %d: flags 0x%02X, a handle of type %lu err=%s", i, p[4 + i], type,
+                    leif(type == FILE_TYPE_UNKNOWN));
             }
         }
     }
@@ -415,16 +426,18 @@ static void show_flags(int argc, char **argv)
     DWORD flags, type;
     const char *err;
     int i;
+    BOOL ok;
 
     for (i = 2; i < argc; i++) {
         h = (HANDLE)strtoul(argv[i], NULL, 0);
         flags = UNTOUCHED;
         SetLastError(UNTOUCHED);
-        if (GetHandleInformation(h, &flags)) {
+        ok = GetHandleInformation(h, &flags);
+        if (ok) {
             type = GetFileType(h);
             say(out(), "handle %d: flags 0x%lX, type %lu", i - 1, flags, type);
         } else {
-            err = le();
+            err = leif(ok == 0);
             say(out(), "handle %d: ret=0 err=%s", i - 1, err);
         }
     }

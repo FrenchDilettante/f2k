@@ -217,7 +217,7 @@ static void letter_rows(canvas_t *c)
     }
 }
 
-/* n 32-bit values as hex. Rotates through a few buffers, as le() does. */
+/* n 32-bit values as hex. Rotates through a few buffers, as leif() does. */
 static const char *hexdwords(const DWORD *p, int n)
 {
     static char bufs[4][256];
@@ -275,7 +275,7 @@ static void print_bitmap(const char *what, HGDIOBJ bmp)
     arm();
     n = GetObjectW(bmp, sizeof bm, &bm);
     line("  GetObjectW(%s, BITMAP): ret=%d err=%s %ldx%ld bmWidthBytes=%ld bmPlanes=%u bmBitsPixel=%u"
-         " bmBits %s", what, n, le(), (long)bm.bmWidth, (long)bm.bmHeight, (long)bm.bmWidthBytes,
+         " bmBits %s", what, n, leif(n == 0), (long)bm.bmWidth, (long)bm.bmHeight, (long)bm.bmWidthBytes,
          bm.bmPlanes, bm.bmBitsPixel, bm.bmBits == NULL ? "NULL" : "non-NULL");
 }
 
@@ -301,29 +301,29 @@ static void sec_indirect(void)
     bm.bmBits = mono;
     arm();
     bmp = CreateBitmapIndirect(&bm);
-    line("CreateBitmapIndirect(8x2, 1 bpp, rows A5 and 3C): non-NULL %s err=%s", yesno(bmp != NULL), le());
+    line("CreateBitmapIndirect(8x2, 1 bpp, rows A5 and 3C): non-NULL %s err=%s", yesno(bmp != NULL), leif(bmp == NULL));
     if (bmp != NULL) {
         print_bitmap("it", bmp);
         FillMemory(buf, sizeof buf, 0xEE);
         arm();
         n = GetBitmapBits(bmp, 4, buf);
-        line("  GetBitmapBits(4): ret=%ld err=%s %s", (long)n, le(), hexbytes(buf, 4));
+        line("  GetBitmapBits(4): ret=%ld err=%s %s", (long)n, leif(n == 0), hexbytes(buf, 4));
         FillMemory(buf, sizeof buf, 0xEE);
         arm();
         n = GetBitmapBits(bmp, 1, buf);
-        line("  GetBitmapBits(1): ret=%ld err=%s %s", (long)n, le(), hexbytes(buf, 4));
+        line("  GetBitmapBits(1): ret=%ld err=%s %s", (long)n, leif(n == 0), hexbytes(buf, 4));
         FillMemory(buf, sizeof buf, 0xEE);
         arm();
         n = GetBitmapBits(bmp, 32, buf);
-        line("  GetBitmapBits(32): ret=%ld err=%s %s", (long)n, le(), hexbytes(buf, 6));
+        line("  GetBitmapBits(32): ret=%ld err=%s %s", (long)n, leif(n == 0), hexbytes(buf, 6));
         arm();
         n = GetBitmapBits(bmp, 0, NULL);
-        line("  GetBitmapBits(0, NULL): ret=%ld err=%s", (long)n, le());
+        line("  GetBitmapBits(0, NULL): ret=%ld err=%s", (long)n, leif(n == 0));
         arm();
         n = SetBitmapBits(bmp, 2, set);
         FillMemory(buf, sizeof buf, 0xEE);
         GetBitmapBits(bmp, 4, buf);
-        line("  SetBitmapBits(2: F0 0F): ret=%ld err=%s; read back: %s", (long)n, le(), hexbytes(buf, 4));
+        line("  SetBitmapBits(2: F0 0F): ret=%ld err=%s; read back: %s", (long)n, leif(n == 0), hexbytes(buf, 4));
         DeleteObject(bmp);
     }
 
@@ -334,20 +334,20 @@ static void sec_indirect(void)
     bm.bmBits = deep;
     arm();
     bmp = CreateBitmapIndirect(&bm);
-    line("CreateBitmapIndirect(2x2, 32 bpp): non-NULL %s err=%s", yesno(bmp != NULL), le());
+    line("CreateBitmapIndirect(2x2, 32 bpp): non-NULL %s err=%s", yesno(bmp != NULL), leif(bmp == NULL));
     if (bmp != NULL) {
         print_bitmap("it", bmp);
         FillMemory(buf, sizeof buf, 0xEE);
         arm();
         n = GetBitmapBits(bmp, 16, buf);
-        line("  GetBitmapBits(16): ret=%ld err=%s %s", (long)n, le(), hexbytes(buf, 16));
+        line("  GetBitmapBits(16): ret=%ld err=%s %s", (long)n, leif(n == 0), hexbytes(buf, 16));
         DeleteObject(bmp);
     }
 
     bm.bmWidth = 0;
     arm();
     bmp = CreateBitmapIndirect(&bm);
-    line("CreateBitmapIndirect(width 0): non-NULL %s err=%s", yesno(bmp != NULL), le());
+    line("CreateBitmapIndirect(width 0): non-NULL %s err=%s", yesno(bmp != NULL), leif(bmp == NULL));
     if (bmp != NULL) {
         print_bitmap("it", bmp);
         {
@@ -365,7 +365,7 @@ static void sec_indirect(void)
         FillMemory(buf, sizeof buf, 0xEE);
         arm();
         n = GetBitmapBits(c.bmp, 8, buf);
-        line("GetBitmapBits(a 2x1 32-bit DIB section, 8): ret=%ld err=%s %s", (long)n, le(), hexbytes(buf, 8));
+        line("GetBitmapBits(a 2x1 32-bit DIB section, 8): ret=%ld err=%s %s", (long)n, leif(n == 0), hexbytes(buf, 8));
         canvas_close(&c);
     }
 }
@@ -381,7 +381,7 @@ static void sec_discard(void)
     mdc = CreateCompatibleDC(NULL);
     arm();
     bmp = CreateDiscardableBitmap(mdc, 8, 4);
-    line("CreateDiscardableBitmap(a memory DC, 8, 4): non-NULL %s err=%s", yesno(bmp != NULL), le());
+    line("CreateDiscardableBitmap(a memory DC, 8, 4): non-NULL %s err=%s", yesno(bmp != NULL), leif(bmp == NULL));
     if (bmp != NULL) {
         print_bitmap("it", bmp);
         DeleteObject(bmp);
@@ -390,7 +390,7 @@ static void sec_discard(void)
     sdc = GetDC(NULL);
     arm();
     bmp = CreateDiscardableBitmap(sdc, 8, 4);
-    line("CreateDiscardableBitmap(the screen DC, 8, 4): non-NULL %s err=%s", yesno(bmp != NULL), le());
+    line("CreateDiscardableBitmap(the screen DC, 8, 4): non-NULL %s err=%s", yesno(bmp != NULL), leif(bmp == NULL));
     if (bmp != NULL) {
         ZeroMemory(&bm, sizeof bm);
         GetObjectW(bmp, sizeof bm, &bm);
@@ -414,26 +414,26 @@ static void sec_dimension(void)
     sz.cx = sz.cy = -7;
     arm();
     r = GetBitmapDimensionEx(bmp, &sz);
-    line("GetBitmapDimensionEx(a new bitmap): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("GetBitmapDimensionEx(a new bitmap): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     sz.cx = sz.cy = -7;
     arm();
     r = SetBitmapDimensionEx(bmp, 100, 50, &sz);
-    line("SetBitmapDimensionEx(100, 50): ret=%d err=%s previous=%ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("SetBitmapDimensionEx(100, 50): ret=%d err=%s previous=%ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     arm();
     r = SetBitmapDimensionEx(bmp, -3, 7, NULL);
-    line("SetBitmapDimensionEx(-3, 7, NULL): ret=%d err=%s", r, le());
+    line("SetBitmapDimensionEx(-3, 7, NULL): ret=%d err=%s", r, leif(r == 0));
     GetBitmapDimensionEx(bmp, &sz);
     line("  GetBitmapDimensionEx: %ld,%ld", (long)sz.cx, (long)sz.cy);
     DeleteObject(bmp);
     arm();
     r = GetBitmapDimensionEx(bmp, &sz);
-    line("GetBitmapDimensionEx(the bitmap, deleted): ret=%d err=%s", r, le());
+    line("GetBitmapDimensionEx(the bitmap, deleted): ret=%d err=%s", r, leif(r == 0));
     if (canvas_open(&c, 2, 2)) {
         arm();
         r = SetBitmapDimensionEx(c.bmp, 20, 30, NULL);
         sz.cx = sz.cy = -7;
         GetBitmapDimensionEx(c.bmp, &sz);
-        line("SetBitmapDimensionEx(a DIB section, 20, 30): ret=%d err=%s; read back %ld,%ld", r, le(),
+        line("SetBitmapDimensionEx(a DIB section, 20, 30): ret=%d err=%s; read back %ld,%ld", r, leif(r == 0),
              (long)sz.cx, (long)sz.cy);
         canvas_close(&c);
     }
@@ -457,7 +457,7 @@ static void print_table(HDC dc, UINT start, UINT count)
     for (i = 0; i < n && i < 16; i++) {
         k += sprintf(text + k, " %02X%02X%02X/%u", q[i].rgbRed, q[i].rgbGreen, q[i].rgbBlue, q[i].rgbReserved);
     }
-    line("  GetDIBColorTable(%u, %u): ret=%u err=%s%s", start, count, n, le(), text);
+    line("  GetDIBColorTable(%u, %u): ret=%u err=%s%s", start, count, n, leif(n == 0), text);
 }
 
 static HBITMAP dib8(HDC dc, int bpp, int used, BYTE **bits)
@@ -512,17 +512,17 @@ static void sec_colortable(void)
         q[1].rgbBlue = 0x56;
         arm();
         n = SetDIBColorTable(dc, 1, 2, q);
-        line("  SetDIBColorTable(1, 2: 000000 123456): ret=%u err=%s", n, le());
+        line("  SetDIBColorTable(1, 2: 000000 123456): ret=%u err=%s", n, leif(n == 0));
         print_table(dc, 0, 4);
         line("  GetPixel 0..3: 0x%06lX 0x%06lX 0x%06lX 0x%06lX", (unsigned long)GetPixel(dc, 0, 0),
              (unsigned long)GetPixel(dc, 1, 0), (unsigned long)GetPixel(dc, 2, 0),
              (unsigned long)GetPixel(dc, 3, 0));
         arm();
         n = SetDIBColorTable(dc, 3, 4, q);
-        line("  SetDIBColorTable(3, 4): ret=%u err=%s", n, le());
+        line("  SetDIBColorTable(3, 4): ret=%u err=%s", n, leif(n == 0));
         arm();
         n = SetDIBColorTable(dc, 4, 1, q);
-        line("  SetDIBColorTable(4, 1): ret=%u err=%s", n, le());
+        line("  SetDIBColorTable(4, 1): ret=%u err=%s", n, leif(n == 0));
         SelectObject(dc, old);
         DeleteObject(bmp);
     }
@@ -548,7 +548,7 @@ static void sec_colortable(void)
     print_table(dc, 0, 2);
     arm();
     n = SetDIBColorTable(dc, 0, 1, q);
-    line("  SetDIBColorTable(0, 1): ret=%u err=%s", n, le());
+    line("  SetDIBColorTable(0, 1): ret=%u err=%s", n, leif(n == 0));
     SelectObject(dc, old);
     DeleteObject(ddb);
     DeleteDC(dc);
@@ -577,32 +577,32 @@ static void sec_maskblt(void)
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = MaskBlt(dst.dc, 0, 0, 4, 2, src.dc, 0, 0, mask, 0, 0, MAKEROP4(SRCCOPY, 0x00AA0029));
-    line("MaskBlt(red over blue, mask rows 1010 and 1100, MAKEROP4(SRCCOPY, D)): ret=%d err=%s", r, le());
+    line("MaskBlt(red over blue, mask rows 1010 and 1100, MAKEROP4(SRCCOPY, D)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
 
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = MaskBlt(dst.dc, 0, 0, 4, 2, src.dc, 0, 0, mask, 0, 0, MAKEROP4(0x00AA0029, SRCCOPY));
-    line("MaskBlt(the same, MAKEROP4(D, SRCCOPY)): ret=%d err=%s", r, le());
+    line("MaskBlt(the same, MAKEROP4(D, SRCCOPY)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
 
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = MaskBlt(dst.dc, 1, 0, 3, 2, src.dc, 0, 0, mask, 1, 0, MAKEROP4(SRCCOPY, BLACKNESS));
-    line("MaskBlt(to 1,0 3x2, mask from 1,0, MAKEROP4(SRCCOPY, BLACKNESS)): ret=%d err=%s", r, le());
+    line("MaskBlt(to 1,0 3x2, mask from 1,0, MAKEROP4(SRCCOPY, BLACKNESS)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
 
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = MaskBlt(dst.dc, 0, 0, 4, 2, src.dc, 0, 0, NULL, 0, 0, MAKEROP4(SRCCOPY, 0x00AA0029));
-    line("MaskBlt(no mask): ret=%d err=%s", r, le());
+    line("MaskBlt(no mask): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
 
     if (canvas_open(&wide, 4, 2)) {
         canvas_fill(&dst, 0x000000FF);
         arm();
         r = MaskBlt(dst.dc, 0, 0, 4, 2, src.dc, 0, 0, wide.bmp, 0, 0, MAKEROP4(SRCCOPY, 0x00AA0029));
-        line("MaskBlt(a 32-bit mask): ret=%d err=%s", r, le());
+        line("MaskBlt(a 32-bit mask): ret=%d err=%s", r, leif(r == 0));
         letter_rows(&dst);
         canvas_close(&wide);
     }
@@ -628,7 +628,7 @@ static void plg(canvas_t *dst, canvas_t *src, HBITMAP mask, const char *what, in
     canvas_fill(dst, 0x00FFFFFF);
     arm();
     r = PlgBlt(dst->dc, p, src->dc, 0, 0, 4, 4, mask, 0, 0);
-    line("PlgBlt(%s: %d,%d %d,%d %d,%d): ret=%d err=%s", what, x0, y0, x1, y1, x2, y2, r, le());
+    line("PlgBlt(%s: %d,%d %d,%d %d,%d): ret=%d err=%s", what, x0, y0, x1, y1, x2, y2, r, leif(r == 0));
     letter_rows(dst);
 }
 
@@ -695,13 +695,13 @@ static void sec_alpha(void)
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 4, 1, bf);
-    line("GdiAlphaBlend(red over white, constant alpha 128): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(red over white, constant alpha 128): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&dst);
 
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 4, 1, bf);
-    line("GdiAlphaBlend(red over blue, constant alpha 128): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(red over blue, constant alpha 128): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&dst);
 
     GdiFlush();
@@ -714,14 +714,14 @@ static void sec_alpha(void)
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 4, 1, bf);
-    line("GdiAlphaBlend(AC_SRC_ALPHA: FFFF0000 80800000 00000000 40004000 over white): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(AC_SRC_ALPHA: FFFF0000 80800000 00000000 40004000 over white): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&dst);
 
     bf.SourceConstantAlpha = 128;
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 4, 1, bf);
-    line("GdiAlphaBlend(the same, constant alpha 128 too): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(the same, constant alpha 128 too): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&dst);
 
     bf.SourceConstantAlpha = 255;
@@ -732,19 +732,19 @@ static void sec_alpha(void)
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 2, 1, bf);
-    line("GdiAlphaBlend(red, blue stretched to 4, constant alpha 255): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(red, blue stretched to 4, constant alpha 255): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&dst);
 
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 2, 0, 4, 1, bf);
-    line("GdiAlphaBlend(a source rectangle past the source's edge): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(a source rectangle past the source's edge): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&dst);
 
     bf.BlendOp = 1;
     arm();
     r = alpha(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 4, 1, bf);
-    line("GdiAlphaBlend(BlendOp 1): ret=%d err=%s", r, le());
+    line("GdiAlphaBlend(BlendOp 1): ret=%d err=%s", r, leif(r == 0));
     canvas_close(&src);
     canvas_close(&dst);
 }
@@ -777,19 +777,19 @@ static void sec_transparent(void)
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = tb(dst.dc, 0, 0, 4, 2, src.dc, 0, 0, 4, 2, RGB(255, 255, 255));
-    line("GdiTransparentBlt(onto blue, white transparent): ret=%d err=%s", r, le());
+    line("GdiTransparentBlt(onto blue, white transparent): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
 
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = tb(dst.dc, 0, 0, 8, 2, src.dc, 0, 0, 4, 2, RGB(255, 0, 0));
-    line("GdiTransparentBlt(stretched to 8x2, red transparent): ret=%d err=%s", r, le());
+    line("GdiTransparentBlt(stretched to 8x2, red transparent): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
 
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = tb(dst.dc, 0, 0, -4, 2, src.dc, 0, 0, 4, 2, RGB(255, 255, 255));
-    line("GdiTransparentBlt(width -4): ret=%d err=%s", r, le());
+    line("GdiTransparentBlt(width -4): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
     canvas_close(&src);
     canvas_close(&dst);
@@ -832,12 +832,12 @@ static void sec_gradient(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = gf(c.dc, v, 2, &gr, 1, F2K_GRADIENT_FILL_RECT_H);
-    line("GdiGradientFill(0,0 black to 8,1 FF00,8000,0000, GRADIENT_FILL_RECT_H): ret=%d err=%s", r, le());
+    line("GdiGradientFill(0,0 black to 8,1 FF00,8000,0000, GRADIENT_FILL_RECT_H): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&c);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = gf(c.dc, v, 2, &gr, 1, 3);
-    line("GdiGradientFill(mode 3): ret=%d err=%s", r, le());
+    line("GdiGradientFill(mode 3): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&c);
     canvas_close(&c);
 
@@ -849,7 +849,7 @@ static void sec_gradient(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = gf(c.dc, v, 2, &gr, 1, F2K_GRADIENT_FILL_RECT_V);
-    line("GdiGradientFill(0,0 blue to 1,4 red, GRADIENT_FILL_RECT_V): ret=%d err=%s", r, le());
+    line("GdiGradientFill(0,0 blue to 1,4 red, GRADIENT_FILL_RECT_V): ret=%d err=%s", r, leif(r == 0));
     hex_rows(&c);
     canvas_close(&c);
 
@@ -870,7 +870,7 @@ static void sec_gradient(void)
     for (i = 0; i < 64; i++) {
         sum += c.bits[i] * (DWORD)(i + 1);
     }
-    line("GdiGradientFill(0,0 red, 8,0 green, 0,8 blue, GRADIENT_FILL_TRIANGLE): ret=%d err=%s", r, le());
+    line("GdiGradientFill(0,0 red, 8,0 green, 0,8 blue, GRADIENT_FILL_TRIANGLE): ret=%d err=%s", r, leif(r == 0));
     line("  corners 0,0 7,0 0,7 7,7: %08lX %08lX %08lX %08lX; checksum 0x%08lX", (unsigned long)c.bits[0],
          (unsigned long)c.bits[7], (unsigned long)c.bits[56], (unsigned long)c.bits[63], (unsigned long)sum);
     letter_rows(&c);
@@ -894,7 +894,7 @@ static void sec_msimg32(void)
 
     arm();
     msimg = LoadLibraryA("msimg32.dll");
-    line("LoadLibraryA(\"msimg32.dll\"): non-NULL %s err=%s", yesno(msimg != NULL), le());
+    line("LoadLibraryA(\"msimg32.dll\"): non-NULL %s err=%s", yesno(msimg != NULL), leif(msimg == NULL));
     if (msimg == NULL) {
         return;
     }
@@ -923,7 +923,7 @@ static void sec_msimg32(void)
             r = ((alpha_fn)p)(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 4, 1, bf);
             GdiFlush();
             line("  AlphaBlend(red over blue, constant alpha 96): ret=%d err=%s, GdiAlphaBlend's pixels: %s", r,
-                 le(), yesno(memcmp(mine, dst.bits, sizeof mine) == 0));
+                 leif(r == 0), yesno(memcmp(mine, dst.bits, sizeof mine) == 0));
             canvas_close(&src);
         }
         canvas_close(&dst);
@@ -941,7 +941,7 @@ static void print_brush(HBRUSH b)
     ZeroMemory(&lb, sizeof lb);
     arm();
     n = GetObjectW(b, sizeof lb, &lb);
-    line("  GetObjectW(LOGBRUSH): ret=%d err=%s lbStyle=%u lbColor=0x%lX lbHatch %s GetObjectType=%lu", n, le(),
+    line("  GetObjectW(LOGBRUSH): ret=%d err=%s lbStyle=%u lbColor=0x%lX lbHatch %s GetObjectType=%lu", n, leif(n == 0),
          lb.lbStyle, (unsigned long)lb.lbColor, lb.lbHatch == 0 ? "0" : "nonzero",
          (unsigned long)GetObjectType(b));
 }
@@ -959,7 +959,7 @@ static void blit_brush(HBRUSH b, int w, int h)
     old = SelectObject(c.dc, b);
     arm();
     r = PatBlt(c.dc, 0, 0, w, h, PATCOPY);
-    line("  PatBlt %dx%d: ret=%d err=%s", w, h, r, le());
+    line("  PatBlt %dx%d: ret=%d err=%s", w, h, r, leif(r == 0));
     letter_rows(&c);
     SelectObject(c.dc, old);
     canvas_close(&c);
@@ -995,7 +995,7 @@ static void sec_dibpattern(void)
     arm();
     b = CreateDIBPatternBrushPt(&mono, DIB_RGB_COLORS);
     line("CreateDIBPatternBrushPt(a bottom-up 8x8 1-bit checker, 0 red 1 blue, the bottom row AA):"
-         " non-NULL %s err=%s", yesno(b != NULL), le());
+         " non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         print_brush(b);
         blit_brush(b, 8, 2);
@@ -1007,7 +1007,7 @@ static void sec_dibpattern(void)
     GlobalUnlock(g);
     arm();
     b = CreateDIBPatternBrush(g, DIB_RGB_COLORS);
-    line("CreateDIBPatternBrush(the same in global memory): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateDIBPatternBrush(the same in global memory): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         print_brush(b);
         blit_brush(b, 8, 2);
@@ -1029,7 +1029,7 @@ static void sec_dibpattern(void)
     arm();
     b = CreateDIBPatternBrushPt(&deep, DIB_RGB_COLORS);
     line("CreateDIBPatternBrushPt(a top-down 2x2 32-bit DIB: RG over B#): non-NULL %s err=%s", yesno(b != NULL),
-         le());
+         leif(b == NULL));
     if (b != NULL) {
         print_brush(b);
         blit_brush(b, 4, 4);
@@ -1037,7 +1037,7 @@ static void sec_dibpattern(void)
     }
     arm();
     b = CreateDIBPatternBrushPt(&mono, 7);
-    line("CreateDIBPatternBrushPt(usage 7): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateDIBPatternBrushPt(usage 7): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         DeleteObject(b);
     }

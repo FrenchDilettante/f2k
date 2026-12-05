@@ -92,7 +92,7 @@ static HMODULE k32;
  * and, when `ref` is given, whether it is the same resource. */
 static void found(const char *what, HRSRC h, HRSRC ref)
 {
-    const char *e = le();
+    const char *e = leif(h == NULL);
 
     if (ref == NULL) {
         line("%s: found=%s err=%s", what, yesno(h != NULL), e);
@@ -431,26 +431,26 @@ static void data(const char *what, HRSRC h)
     const char *en, *eg, *ep, *en0, *eg0;
 
     if (h == NULL) {
-        line("%s: not found err=%s", what, le());
+        line("%s: not found err=%s", what, leif(h == NULL));
         return;
     }
     arm();
     n = SizeofResource(self, h);
-    en = le();
+    en = leif(n == 0);
     arm();
     g = LoadResource(self, h);
-    eg = le();
+    eg = leif(g == NULL);
     arm();
     p = LockResource(g);
-    ep = le();
+    ep = leif(p == NULL);
     line("%s: SizeofResource=%lu err=%s LoadResource: non-NULL=%s err=%s LockResource: its argument=%s err=%s",
          what, n, en, yesno(g != NULL), eg, yesno(p == (LPVOID)g), ep);
     arm();
     n0 = SizeofResource(NULL, h);
-    en0 = le();
+    en0 = leif(n0 == 0);
     arm();
     g0 = LoadResource(NULL, h);
-    eg0 = le();
+    eg0 = leif(g0 == NULL);
     line("  through NULL: SizeofResource the same=%s err=%s LoadResource the same=%s err=%s",
          yesno(n0 == n), en0, yesno(g0 == g), eg0);
     if (p != NULL) {
@@ -477,13 +477,13 @@ static void sec_load(void)
 
     arm();
     n = SizeofResource(self, NULL);
-    line("SizeofResource(NULL) = %lu err=%s", n, le());
+    line("SizeofResource(NULL) = %lu err=%s", n, leif(n == 0));
     arm();
     g = LoadResource(self, NULL);
-    line("LoadResource(NULL): non-NULL=%s err=%s", yesno(g != NULL), le());
+    line("LoadResource(NULL): non-NULL=%s err=%s", yesno(g != NULL), leif(g == NULL));
     arm();
     p = LockResource(NULL);
-    line("LockResource(NULL): non-NULL=%s err=%s", yesno(p != NULL), le());
+    line("LockResource(NULL): non-NULL=%s err=%s", yesno(p != NULL), leif(p == NULL));
 }
 
 static void sec_free(void)
@@ -496,20 +496,20 @@ static void sec_free(void)
     h = FindResourceA(self, MAKEINTRESOURCEA(101), RCDATA_A);
     g = LoadResource(self, h);
     if (g == NULL) {
-        line("101 RT_RCDATA: not loaded err=%s", le());
+        line("101 RT_RCDATA: not loaded err=%s", leif(g == NULL));
         return;
     }
     memcpy(copy, LockResource(g), sizeof copy);
     arm();
     r = FreeResource(g);
-    line("FreeResource(loaded) = %d err=%s", r, le());
+    line("FreeResource(loaded) = %d err=%s", r, leif(r == 0));
     line("the data still there: %s", yesno(memcmp(copy, LockResource(g), sizeof copy) == 0));
     arm();
     r = FreeResource(g);
-    line("FreeResource(loaded) again = %d err=%s", r, le());
+    line("FreeResource(loaded) again = %d err=%s", r, leif(r == 0));
     arm();
     r = FreeResource(NULL);
-    line("FreeResource(NULL) = %d err=%s", r, le());
+    line("FreeResource(NULL) = %d err=%s", r, leif(r == 0));
 }
 
 /* A LoadStringA call into `size` bytes of a buffer filled with '#': its
@@ -524,7 +524,7 @@ static void string_a(HINSTANCE inst, const char *what, UINT id, int size)
     memset(buf, '#', sizeof buf);
     arm();
     r = LoadStringA(inst, id, buf, size);
-    e = le();
+    e = leif(r == 0);
     for (i = 0; i < (int)sizeof buf && buf[i] != '\0'; i++) {
     }
     line("LoadStringA(%s%u, %d) = %d err=%s text=\"%.*s\" NUL at: %d", what, id, size, r, e,
@@ -543,7 +543,7 @@ static void string_w(HINSTANCE inst, const char *what, UINT id, int size)
     }
     arm();
     r = LoadStringW(inst, id, buf, size);
-    e = le();
+    e = leif(r == 0);
     for (i = 0; i < 64 && buf[i] != 0; i++) {
     }
     line("LoadStringW(%s%u, %d) = %d err=%s text=\"%s\" NUL at: %d", what, id, size, r, e,
@@ -582,7 +582,7 @@ static void sec_stringw(void)
 
     arm();
     r = LoadStringW(self, 100, (LPWSTR)&at, 0);
-    e = le();
+    e = leif(r == 0);
     line("LoadStringW(100, size 0) = %d err=%s pointer given: %s", r, e, yesno(at != NULL));
     if (at != NULL && r > 0) {
         line("  the string there: \"%s\"", wsn(at, r));

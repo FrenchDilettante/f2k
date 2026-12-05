@@ -312,12 +312,12 @@ static void sec_enumsta(void)
     names_init(&n, "WinSta0", NULL, NULL);
     arm();
     r = enum_a(name_cb_a, (LPARAM)&n);
-    line("EnumWindowStationsA: ret=%d err=%s", r, le());
+    line("EnumWindowStationsA: ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
     names_init(&n, "WinSta0", NULL, NULL);
     arm();
     r = enum_w(name_cb_w, (LPARAM)&n);
-    line("EnumWindowStationsW: ret=%d err=%s", r, le());
+    line("EnumWindowStationsW: ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
 }
 
@@ -336,26 +336,26 @@ static void sec_enumdesk(void)
     names_init(&n, "Default", "Winlogon", "Disconnect");
     arm();
     r = enum_a(GetProcessWindowStation(), name_cb_a, (LPARAM)&n);
-    line("EnumDesktopsA(the process's window station): ret=%d err=%s", r, le());
+    line("EnumDesktopsA(the process's window station): ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
     names_init(&n, "Default", "Winlogon", "Disconnect");
     arm();
     r = enum_w(GetProcessWindowStation(), name_cb_w, (LPARAM)&n);
-    line("EnumDesktopsW(the process's window station): ret=%d err=%s", r, le());
+    line("EnumDesktopsW(the process's window station): ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
     names_init(&n, "Default", "Winlogon", "Disconnect");
     arm();
     r = enum_a(NULL, name_cb_a, (LPARAM)&n);
-    line("EnumDesktopsA(NULL): ret=%d err=%s", r, le());
+    line("EnumDesktopsA(NULL): ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
     names_init(&n, "Default", NULL, NULL);
     arm();
     r = enum_a((HWINSTA)BOGUS_HANDLE, name_cb_a, (LPARAM)&n);
-    line("EnumDesktopsA(a bogus handle): ret=%d err=%s, names listed %s", r, le(), yesno(n.count > 0));
+    line("EnumDesktopsA(a bogus handle): ret=%d err=%s, names listed %s", r, leif(r == 0), yesno(n.count > 0));
     names_init(&n, "Default", NULL, NULL);
     arm();
     r = enum_w((HWINSTA)BOGUS_HANDLE, name_cb_w, (LPARAM)&n);
-    line("EnumDesktopsW(a bogus handle): ret=%d err=%s, names listed %s", r, le(), yesno(n.count > 0));
+    line("EnumDesktopsW(a bogus handle): ret=%d err=%s, names listed %s", r, leif(r == 0), yesno(n.count > 0));
 }
 
 /* --- opensta ------------------------------------------------------- */
@@ -373,39 +373,39 @@ static void sec_opensta(void)
     }
     arm();
     a = open_a("WinSta0", FALSE, STA_ENUMDESKTOPS_ | STA_READATTRIBUTES_);
-    line("OpenWindowStationA(WinSta0): non-NULL %s err=%s", yesno(a != NULL), le());
+    line("OpenWindowStationA(WinSta0): non-NULL %s err=%s", yesno(a != NULL), leif(a == NULL));
     if (a != NULL) {
         line("  its name %s, the process's handle %s", name_of(a),
              yesno(a == GetProcessWindowStation()));
     }
     arm();
     w = open_w(W_WINSTA0, FALSE, STA_ENUMDESKTOPS_ | STA_READATTRIBUTES_);
-    line("OpenWindowStationW(WinSta0): non-NULL %s err=%s", yesno(w != NULL), le());
+    line("OpenWindowStationW(WinSta0): non-NULL %s err=%s", yesno(w != NULL), leif(w == NULL));
     if (w != NULL) {
         line("  its name %s, the A call's handle %s", name_of_w(w), yesno(w == a));
     }
     arm();
     none = open_a("F2KNoSuchStation", FALSE, STA_READATTRIBUTES_);
-    line("OpenWindowStationA(F2KNoSuchStation): non-NULL %s err=%s", yesno(none != NULL), le());
+    line("OpenWindowStationA(F2KNoSuchStation): non-NULL %s err=%s", yesno(none != NULL), leif(none == NULL));
     if (none != NULL) {
         close(none);
     }
     if (a != NULL) {
         arm();
         r = close(a);
-        line("CloseWindowStation(the A handle): ret=%d err=%s", r, le());
+        line("CloseWindowStation(the A handle): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = close(a);
-        line("CloseWindowStation(it, again): ret=%d err=%s", r, le());
+        line("CloseWindowStation(it, again): ret=%d err=%s", r, leif(r == 0));
     }
     if (w != NULL) {
         arm();
         r = close(w);
-        line("CloseWindowStation(the W handle): ret=%d err=%s", r, le());
+        line("CloseWindowStation(the W handle): ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     r = close(GetProcessWindowStation());
-    line("CloseWindowStation(the process's window station): ret=%d err=%s", r, le());
+    line("CloseWindowStation(the process's window station): ret=%d err=%s", r, leif(r == 0));
     line("  GetProcessWindowStation after: non-NULL %s, its name %s",
          yesno(GetProcessWindowStation() != NULL), name_of(GetProcessWindowStation()));
 }
@@ -418,7 +418,7 @@ static void open_named(open_desk_a_t open_a, close_desk_t close, const char *nam
 
     arm();
     h = open_a(name, 0, FALSE, DESK_READOBJECTS_);
-    line("OpenDesktopA(%s): non-NULL %s err=%s", name, yesno(h != NULL), le());
+    line("OpenDesktopA(%s): non-NULL %s err=%s", name, yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         line("  its name %s", name_of(h));
         close(h);
@@ -438,13 +438,13 @@ static void sec_opendesk(void)
     }
     arm();
     a = open_a("Default", 0, FALSE, DESK_READOBJECTS_ | DESK_ENUMERATE_);
-    line("OpenDesktopA(Default): non-NULL %s err=%s", yesno(a != NULL), le());
+    line("OpenDesktopA(Default): non-NULL %s err=%s", yesno(a != NULL), leif(a == NULL));
     if (a != NULL) {
         line("  its name %s, the thread's handle %s", name_of(a), yesno(a == thread_desktop()));
     }
     arm();
     w = open_w(W_DEFAULT, 0, FALSE, DESK_READOBJECTS_ | DESK_ENUMERATE_);
-    line("OpenDesktopW(Default): non-NULL %s err=%s", yesno(w != NULL), le());
+    line("OpenDesktopW(Default): non-NULL %s err=%s", yesno(w != NULL), leif(w == NULL));
     if (w != NULL) {
         line("  its name %s, the A call's handle %s", name_of_w(w), yesno(w == a));
     }
@@ -454,19 +454,19 @@ static void sec_opendesk(void)
     if (a != NULL) {
         arm();
         r = close(a);
-        line("CloseDesktop(the A handle): ret=%d err=%s", r, le());
+        line("CloseDesktop(the A handle): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = close(a);
-        line("CloseDesktop(it, again): ret=%d err=%s", r, le());
+        line("CloseDesktop(it, again): ret=%d err=%s", r, leif(r == 0));
     }
     if (w != NULL) {
         arm();
         r = close(w);
-        line("CloseDesktop(the W handle): ret=%d err=%s", r, le());
+        line("CloseDesktop(the W handle): ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     r = close(thread_desktop());
-    line("CloseDesktop(the thread's desktop): ret=%d err=%s", r, le());
+    line("CloseDesktop(the thread's desktop): ret=%d err=%s", r, leif(r == 0));
     line("  GetThreadDesktop after: non-NULL %s, its name %s", yesno(thread_desktop() != NULL),
          name_of(thread_desktop()));
 }
@@ -486,7 +486,7 @@ static void sec_input(void)
     }
     arm();
     h = open_input(0, FALSE, DESK_READOBJECTS_ | 0x0100 /* DESKTOP_SWITCHDESKTOP */);
-    line("OpenInputDesktop: non-NULL %s err=%s", yesno(h != NULL), le());
+    line("OpenInputDesktop: non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return;
     }
@@ -494,13 +494,13 @@ static void sec_input(void)
          name_of(thread_desktop()), yesno(h == thread_desktop()));
     arm();
     r = switch_to(h);
-    line("SwitchDesktop(the input desktop): ret=%d err=%s", r, le());
+    line("SwitchDesktop(the input desktop): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = switch_to(NULL);
-    line("SwitchDesktop(NULL): ret=%d err=%s", r, le());
+    line("SwitchDesktop(NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = close(h);
-    line("CloseDesktop(the input desktop's handle): ret=%d err=%s", r, le());
+    line("CloseDesktop(the input desktop's handle): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- create -------------------------------------------------------- */
@@ -514,7 +514,7 @@ static void print_flags(HANDLE h, const char *what)
     ZeroMemory(&f, sizeof f);
     arm();
     r = GetUserObjectInformationA(h, UOI_FLAGS, &f, sizeof f, &needed);
-    line("  %s UOI_FLAGS: ret=%d err=%s fInherit=%d fReserved=%d dwFlags=0x%lX", what, r, le(),
+    line("  %s UOI_FLAGS: ret=%d err=%s fInherit=%d fReserved=%d dwFlags=0x%lX", what, r, leif(r == 0),
          f.fInherit, f.fReserved, f.dwFlags);
 }
 
@@ -540,7 +540,7 @@ static void sec_create(void)
     }
     arm();
     d = create_a("F2KDesk1", NULL, NULL, 0, GENERIC_ALL, NULL);
-    line("CreateDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(d != NULL), le());
+    line("CreateDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(d != NULL), leif(d == NULL));
     if (d == NULL) {
         return;
     }
@@ -549,61 +549,61 @@ static void sec_create(void)
     names_init(&n, "F2KDesk1", "Default", NULL);
     arm();
     r = enum_a(GetProcessWindowStation(), name_cb_a, (LPARAM)&n);
-    line("EnumDesktopsA(the process's window station): ret=%d err=%s", r, le());
+    line("EnumDesktopsA(the process's window station): ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
 
     arm();
     d2 = create_w(W_DESK1, NULL, NULL, 0, GENERIC_ALL, NULL);
-    line("CreateDesktopW(F2KDesk1 again): non-NULL %s err=%s", yesno(d2 != NULL), le());
+    line("CreateDesktopW(F2KDesk1 again): non-NULL %s err=%s", yesno(d2 != NULL), leif(d2 == NULL));
     if (d2 != NULL) {
         line("  its name %s, the first handle %s", name_of_w(d2), yesno(d2 == d));
     }
     arm();
     o = open_a("F2KDesk1", 0, FALSE, DESK_READOBJECTS_);
-    line("OpenDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(o != NULL), le());
+    line("OpenDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(o != NULL), leif(o == NULL));
 
     f.fInherit = TRUE;
     f.fReserved = FALSE;
     f.dwFlags = 0;
     arm();
     r = set_a(d, UOI_FLAGS, &f, sizeof f);
-    line("SetUserObjectInformationA(it, UOI_FLAGS, fInherit 1): ret=%d err=%s", r, le());
+    line("SetUserObjectInformationA(it, UOI_FLAGS, fInherit 1): ret=%d err=%s", r, leif(r == 0));
     print_flags(d, "read back");
     f.fInherit = FALSE;
     arm();
     r = set_w(d, UOI_FLAGS, &f, sizeof f);
-    line("SetUserObjectInformationW(it, UOI_FLAGS, fInherit 0): ret=%d err=%s", r, le());
+    line("SetUserObjectInformationW(it, UOI_FLAGS, fInherit 0): ret=%d err=%s", r, leif(r == 0));
     print_flags(d, "read back");
     arm();
     r = set_a(d, UOI_FLAGS, &f, sizeof f - 1);
-    line("SetUserObjectInformationA(it, UOI_FLAGS, one byte short): ret=%d err=%s", r, le());
+    line("SetUserObjectInformationA(it, UOI_FLAGS, one byte short): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = set_a(d, UOI_NAME, "F2KDeskX", 9);
-    line("SetUserObjectInformationA(it, UOI_NAME): ret=%d err=%s", r, le());
+    line("SetUserObjectInformationA(it, UOI_NAME): ret=%d err=%s", r, leif(r == 0));
     line("  its name after %s", name_of(d));
 
     ZeroMemory(&win, sizeof win);
     arm();
     r = enum_windows(d, window_cb, (LPARAM)&win);
-    line("EnumDesktopWindows(F2KDesk1): ret=%d err=%s windows=%d", r, le(), win.count);
+    line("EnumDesktopWindows(F2KDesk1): ret=%d err=%s windows=%d", r, leif(r == 0), win.count);
 
     if (o != NULL) {
         arm();
         r = close(o);
-        line("CloseDesktop(the opened handle): ret=%d err=%s", r, le());
+        line("CloseDesktop(the opened handle): ret=%d err=%s", r, leif(r == 0));
     }
     if (d2 != NULL) {
         arm();
         r = close(d2);
-        line("CloseDesktop(the W call's handle): ret=%d err=%s", r, le());
+        line("CloseDesktop(the W call's handle): ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     r = close(d);
-    line("CloseDesktop(the A call's handle): ret=%d err=%s", r, le());
+    line("CloseDesktop(the A call's handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     o = open_a("F2KDesk1", 0, FALSE, DESK_READOBJECTS_);
     line("OpenDesktopA(F2KDesk1) once every handle is closed: non-NULL %s err=%s", yesno(o != NULL),
-         le());
+         leif(o == NULL));
     if (o != NULL) {
         close(o);
     }
@@ -689,7 +689,7 @@ static void enum_line(enum_desk_wnd_t enum_windows, HDESK d, const char *what, H
     arm();
     r = enum_windows(d, window_cb, (LPARAM)&win);
     line("EnumDesktopWindows(%s): ret=%d err=%s, the new thread's window %s, the main thread's %s",
-         what, r, le(), yesno(win.saw_a), yesno(win.saw_b));
+         what, r, leif(r == 0), yesno(win.saw_a), yesno(win.saw_b));
 }
 
 static void sec_thread(void)
@@ -710,25 +710,25 @@ static void sec_thread(void)
     line("the main thread's hidden window: non-NULL %s", yesno(main_window != NULL));
     arm();
     d = create_a("F2KDesk1", NULL, NULL, 0, GENERIC_ALL, NULL);
-    line("CreateDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(d != NULL), le());
+    line("CreateDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(d != NULL), leif(d == NULL));
     if (d == NULL) {
         DestroyWindow(main_window);
         return;
     }
     arm();
     r = set(d);
-    line("SetThreadDesktop(F2KDesk1) from the main thread, which has a window: ret=%d err=%s", r, le());
+    line("SetThreadDesktop(F2KDesk1) from the main thread, which has a window: ret=%d err=%s", r, leif(r == 0));
     line("  the thread's desktop after %s", name_of(thread_desktop()));
     arm();
     r = set(thread_desktop());
-    line("SetThreadDesktop(its own desktop) from the main thread: ret=%d err=%s", r, le());
+    line("SetThreadDesktop(its own desktop) from the main thread: ret=%d err=%s", r, leif(r == 0));
 
     t = kid_start(set, d);
-    line("a new thread's SetThreadDesktop(F2KDesk1): ret=%d err=%s", kid.set_ret, le_of(kid.set_err));
+    line("a new thread's SetThreadDesktop(F2KDesk1): ret=%d err=%s", kid.set_ret, leif_of(kid.set_err, kid.set_ret == 0));
     line("  its GetThreadDesktop after: the handle given %s, its name %s", yesno(kid.same_handle),
          kid.name);
     line("  a hidden window made there: non-NULL %s err=%s", yesno(kid.window != NULL),
-         le_of(kid.window_err));
+         leif_of(kid.window_err, kid.window == NULL));
     enum_line(enum_windows, d, "F2KDesk1", main_window);
     enum_line(enum_windows, thread_desktop(), "the main thread's desktop", main_window);
     enum_line(enum_windows, NULL, "NULL", main_window);
@@ -736,11 +736,11 @@ static void sec_thread(void)
 
     arm();
     r = set(NULL);
-    line("SetThreadDesktop(NULL): ret=%d err=%s", r, le());
+    line("SetThreadDesktop(NULL): ret=%d err=%s", r, leif(r == 0));
     DestroyWindow(main_window);
     arm();
     r = close(d);
-    line("CloseDesktop(F2KDesk1) once the thread has ended: ret=%d err=%s", r, le());
+    line("CloseDesktop(F2KDesk1) once the thread has ended: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- station ------------------------------------------------------- */
@@ -768,7 +768,7 @@ static void sec_station(void)
     original = GetProcessWindowStation();
     arm();
     s = create_a("F2KSta1", 0, STA_ALL_ACCESS_ | STANDARD_RIGHTS_REQUIRED, NULL);
-    line("CreateWindowStationA(F2KSta1): non-NULL %s err=%s", yesno(s != NULL), le());
+    line("CreateWindowStationA(F2KSta1): non-NULL %s err=%s", yesno(s != NULL), leif(s == NULL));
     if (s == NULL) {
         return;
     }
@@ -777,11 +777,11 @@ static void sec_station(void)
     names_init(&n, "F2KSta1", "WinSta0", NULL);
     arm();
     r = enum_a(name_cb_a, (LPARAM)&n);
-    line("EnumWindowStationsA: ret=%d err=%s", r, le());
+    line("EnumWindowStationsA: ret=%d err=%s", r, leif(r == 0));
     names_print(&n);
     arm();
     s2 = create_w(W_STA1, 0, STA_ALL_ACCESS_ | STANDARD_RIGHTS_REQUIRED, NULL);
-    line("CreateWindowStationW(F2KSta1 again): non-NULL %s err=%s", yesno(s2 != NULL), le());
+    line("CreateWindowStationW(F2KSta1 again): non-NULL %s err=%s", yesno(s2 != NULL), leif(s2 == NULL));
     if (s2 != NULL) {
         line("  its name %s, the first handle %s", name_of_w(s2), yesno(s2 == s));
         close_sta(s2);
@@ -789,40 +789,40 @@ static void sec_station(void)
 
     arm();
     r = set_proc(s);
-    line("SetProcessWindowStation(F2KSta1): ret=%d err=%s", r, le());
+    line("SetProcessWindowStation(F2KSta1): ret=%d err=%s", r, leif(r == 0));
     line("  GetProcessWindowStation after: F2KSta1's handle %s, its name %s",
          yesno(GetProcessWindowStation() == s), name_of(GetProcessWindowStation()));
     line("  the thread's desktop after: %s", name_of(thread_desktop()));
     arm();
     d = create_desk("F2KDesk2", NULL, NULL, 0, GENERIC_ALL, NULL);
-    line("CreateDesktopA(F2KDesk2) there: non-NULL %s err=%s", yesno(d != NULL), le());
+    line("CreateDesktopA(F2KDesk2) there: non-NULL %s err=%s", yesno(d != NULL), leif(d == NULL));
     if (d != NULL) {
         line("  its name %s", name_of(d));
     }
     arm();
     r = set_proc(original);
-    line("SetProcessWindowStation(the original): ret=%d err=%s", r, le());
+    line("SetProcessWindowStation(the original): ret=%d err=%s", r, leif(r == 0));
     line("  GetProcessWindowStation after: the original handle %s, its name %s",
          yesno(GetProcessWindowStation() == original), name_of(GetProcessWindowStation()));
 
     if (d != NULL) {
         t = kid_start(set_thread, d);
         line("a new thread's SetThreadDesktop(F2KDesk2, on F2KSta1): ret=%d err=%s", kid.set_ret,
-             le_of(kid.set_err));
+             leif_of(kid.set_err, kid.set_ret == 0));
         line("  its desktop after: %s", kid.name);
         kid_end(t);
     }
     arm();
     r = set_proc(NULL);
-    line("SetProcessWindowStation(NULL): ret=%d err=%s", r, le());
+    line("SetProcessWindowStation(NULL): ret=%d err=%s", r, leif(r == 0));
     if (d != NULL) {
         arm();
         r = close_desk(d);
-        line("CloseDesktop(F2KDesk2): ret=%d err=%s", r, le());
+        line("CloseDesktop(F2KDesk2): ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     r = close_sta(s);
-    line("CloseWindowStation(F2KSta1): ret=%d err=%s", r, le());
+    line("CloseWindowStation(F2KSta1): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- security ------------------------------------------------------ */
@@ -852,7 +852,7 @@ static void security_of(get_sec_t get, HANDLE h, const char *what, SECURITY_INFO
     arm();
     r = get(h, &si, NULL, 0, &needed);
     line("GetUserObjectSecurity(%s, %s, size query): ret=%d err=%s, a size %s", what, si_name, r,
-         le(), yesno(needed > 0));
+         leif(r == 0), yesno(needed > 0));
     if (needed == 0 || needed > sizeof sd_buf) {
         return;
     }
@@ -860,7 +860,7 @@ static void security_of(get_sec_t get, HANDLE h, const char *what, SECURITY_INFO
     r = get(h, &si, sd_buf, sizeof sd_buf, &needed);
     sd_describe(sd_buf, &dacl, &owner);
     line("GetUserObjectSecurity(%s, %s): ret=%d err=%s, a DACL %s, an owner %s", what, si_name, r,
-         le(), yesno(r && dacl), yesno(r && owner));
+         leif(r == 0), yesno(r && dacl), yesno(r && owner));
 }
 
 static void sec_security(void)
@@ -886,7 +886,7 @@ static void sec_security(void)
 
     arm();
     d = create_a("F2KDesk1", NULL, NULL, 0, GENERIC_ALL, NULL);
-    line("CreateDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(d != NULL), le());
+    line("CreateDesktopA(F2KDesk1): non-NULL %s err=%s", yesno(d != NULL), leif(d == NULL));
     if (d != NULL) {
         security_of(get, d, "F2KDesk1", DACL_SECURITY_INFORMATION, "DACL");
         si = DACL_SECURITY_INFORMATION;
@@ -894,17 +894,17 @@ static void sec_security(void)
         if (get(d, &si, sd_buf, sizeof sd_buf, &needed)) {
             arm();
             r = set(d, &si, sd_buf);
-            line("SetUserObjectSecurity(F2KDesk1, DACL, its own DACL): ret=%d err=%s", r, le());
+            line("SetUserObjectSecurity(F2KDesk1, DACL, its own DACL): ret=%d err=%s", r, leif(r == 0));
         }
         close(d);
     }
     si = DACL_SECURITY_INFORMATION;
     arm();
     r = get(BOGUS_HANDLE, &si, sd_buf, sizeof sd_buf, &needed);
-    line("GetUserObjectSecurity(a bogus handle): ret=%d err=%s", r, le());
+    line("GetUserObjectSecurity(a bogus handle): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = set(BOGUS_HANDLE, &si, sd_buf);
-    line("SetUserObjectSecurity(a bogus handle): ret=%d err=%s", r, le());
+    line("SetUserObjectSecurity(a bogus handle): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- gui ----------------------------------------------------------- */
@@ -923,7 +923,7 @@ static void sec_gui(void)
     line("a first hidden window: non-NULL %s", yesno(first != NULL));
     arm();
     before = get(GetCurrentProcess(), GR_USEROBJECTS_);
-    line("GetGuiResources(GR_USEROBJECTS): nonzero %s err=%s", yesno(before != 0), le());
+    line("GetGuiResources(GR_USEROBJECTS): nonzero %s err=%s", yesno(before != 0), leif(before == 0));
     second = make_window();
     after = get(GetCurrentProcess(), GR_USEROBJECTS_);
     DestroyWindow(second);
@@ -934,7 +934,7 @@ static void sec_gui(void)
 
     arm();
     before = get(GetCurrentProcess(), GR_GDIOBJECTS_);
-    line("GetGuiResources(GR_GDIOBJECTS): ret nonzero %s err=%s", yesno(before != 0), le());
+    line("GetGuiResources(GR_GDIOBJECTS): ret nonzero %s err=%s", yesno(before != 0), leif(before == 0));
     pen = CreatePen(PS_SOLID, 1, RGB(1, 2, 3));
     after = get(GetCurrentProcess(), GR_GDIOBJECTS_);
     DeleteObject(pen);
@@ -944,10 +944,10 @@ static void sec_gui(void)
 
     arm();
     before = get(GetCurrentProcess(), 2);
-    line("GetGuiResources(flag 2): ret=%lu err=%s", before, le());
+    line("GetGuiResources(flag 2): ret=%lu err=%s", before, leif(before == 0));
     arm();
     before = get(NULL, GR_USEROBJECTS_);
-    line("GetGuiResources(NULL, GR_USEROBJECTS): ret=%lu err=%s", before, le());
+    line("GetGuiResources(NULL, GR_USEROBJECTS): ret=%lu err=%s", before, leif(before == 0));
 }
 
 static const section_t sections[] = {

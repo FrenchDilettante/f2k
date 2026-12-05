@@ -1,9 +1,5 @@
-# F2K capture of rtlsec (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Sun 22/11/2026  1:23:49.87
-rtlsec F2KT-SOURCE-CRC=0x70D66555
+rtlsec F2KT-SOURCE-CRC=0x87296981
 >>> rtlsec.exe rtlsd
 == rtlsd
 RtlCreateSecurityDescriptor(sd, REVISION): status=0x00000000 err=-; control 0x0000
@@ -16,8 +12,8 @@ RtlSetControlSecurityDescriptor(SE_DACL_PROTECTED, clear): ret=0 err=-; control 
 RtlSetAttributesSecurityDescriptor(SE_DACL_PRESENT, &revision): ret=0 err=-; control now 0x0000, revision 1
 RtlSetControlSecurityDescriptor(all bits, clear): ret=-1073741811 err=-; control now 0x0000
 RtlGetSecurityDescriptorRMControl: ret=1244672 err=-; byte 0x00
-RtlSetSecurityDescriptorRMControl(0): ret=4237888 err=-
-RtlGetSecurityDescriptorRMControl again: ret=4237825 err=-; byte 0x00
+RtlSetSecurityDescriptorRMControl(0): ret=4241984 err=-
+RtlGetSecurityDescriptorRMControl again: ret=4241921 err=-; byte 0x00
 RtlSetOwnerSecurityDescriptor(S-1-5-32-544, not defaulted): ret=0 err=-
 RtlGetOwnerSecurityDescriptor: ret=0 err=-; owner S-1-5-32-544, defaulted 254750464
 RtlSetGroupSecurityDescriptor(S-1-1-0, defaulted): ret=0 err=-
@@ -55,7 +51,7 @@ RtlValidSid: ret=513 err=-
 RtlEqualSid(it, the hand-built S-1-5-32-544): ret=1 err=-
 RtlEqualSid(it, Everyone): ret=1254912 err=-
 RtlEqualPrefixSid(it, S-1-5-32): ret=1254912 err=-
-RtlEqualPrefixSid(S-1-5-32, it): ret=4219136 err=-
+RtlEqualPrefixSid(S-1-5-32, it): ret=4223232 err=-
 RtlEqualPrefixSid(it, itself): ret=1 err=-
 RtlSubAuthorityCountSid: the count 2
 RtlSubAuthoritySid(0): 32
@@ -104,7 +100,7 @@ RtlAddAce(index 99, past the end): ret=-1073741811 err=-; AceCount 0
 RtlGetAce(0): ret=-1073741811 err=-
 RtlGetAce(1): ret=-1073741811 err=-
 RtlGetAce(2): ret=-1073741811 err=-
-RtlFirstFreeAce: ret=4246017 err=-; the ACE set, 8 bytes into the ACL
+RtlFirstFreeAce: ret=4250369 err=-; the ACE set, 8 bytes into the ACL
 RtlDeleteAce(0): ret=-1073741811 err=-; AceCount 0, AclSize 1024
 RtlDeleteAce(99, past the end): ret=-1073741811 err=-; AceCount 0
 RtlValidAcl after the deletes: ret=1244928 err=-
@@ -167,13 +163,13 @@ RtlNewSecurityObjectEx(no parent, one GUID, flags 0): status=0x00000000 err=-; t
 RtlNewInstanceSecurityObject(creator changed, no parent): faulted 0xC0000005
 RtlCreateUserSecurityObject(no ACEs, owner admins, group Everyone): status=0x00000000 err=-; the new SD set
   it: revision 1, control 0x8004; owner yes, group yes, SACL no, DACL no
-RtlDeleteSecurityObject(the SD RtlNewSecurityObject allocated): status=0x00000000 err=87
-RtlConvertToAutoInheritSecurityObject(no parent, the hand-built SD): status=0x00000000 err=87; the new SD set
+RtlDeleteSecurityObject(the SD RtlNewSecurityObject allocated): status=0x00000000 err=-
+RtlConvertToAutoInheritSecurityObject(no parent, the hand-built SD): status=0x00000000 err=-; the new SD set
   it: revision 1, control 0x8C04; owner yes, group no, SACL no, DACL yes
-RtlCreateAndSetSD(no ACEs, owner admins, group Everyone): status=0x00000000 err=87; the new SD set
+RtlCreateAndSetSD(no ACEs, owner admins, group Everyone): status=0x00000000 err=-; the new SD set
   it: revision 1, control 0x0004; owner yes, group yes, SACL no, DACL no
-RtlDefaultNpAcl(a 1 KiB buffer): ret=0 err=-; revision 248, size 19, AceCount 0
-CreateFileA(rtlsec.tmp, CREATE_ALWAYS): a handle err=0
+RtlDefaultNpAcl(a 1 KiB buffer): ret=0 err=-; revision 96, size 19, AceCount 0
+CreateFileA(rtlsec.tmp, CREATE_ALWAYS): a handle err=-
 RtlQuerySecurityObject(the file handle, no buffer): faulted 0xC0000005
 <<< exit code=-1073741819
 >>> rtlsec.exe rtlself

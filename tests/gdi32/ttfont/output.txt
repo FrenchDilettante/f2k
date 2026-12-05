@@ -1,27 +1,23 @@
-# F2K capture of ttfont (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:57.60
-ttfont F2KT-SOURCE-CRC=0xF23BE2D0
+ttfont F2KT-SOURCE-CRC=0x8C5E174E
 >>> ttfont.exe load
 == load
 gdi32 exports AddFontResourceExA: yes, AddFontResourceExW: yes
 gdi32 exports RemoveFontResourceExA: yes, RemoveFontResourceExW: yes
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
-AddFontResourceExA("f2ktahom.ttf", FR_PRIVATE, 0) (the same file again): ret=1 err=2
-RemoveFontResourceExA("f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
+AddFontResourceExA("f2ktahom.ttf", FR_PRIVATE, 0) (the same file again): ret=1 err=-
+RemoveFontResourceExA("f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0) (once more): ret=0 err=2
 AddFontResourceExW(L"f2knone.ttf", FR_PRIVATE, 0) (no such file): ret=0 err=2
 AddFontResourceExA("f2knone.ttf", FR_PRIVATE, 0) (no such file): ret=0 err=2
 RemoveFontResourceExW(L"f2knone.ttf", FR_PRIVATE, 0): ret=0 err=2
 RemoveFontResourceExA("f2knone.ttf", FR_PRIVATE, 0): ret=0 err=2
-AddFontResourceW(L"f2ktahom.ttf"): ret=1 err=2
-RemoveFontResourceW(L"f2ktahom.ttf"): ret=1 err=2
+AddFontResourceW(L"f2ktahom.ttf"): ret=1 err=-
+RemoveFontResourceW(L"f2ktahom.ttf"): ret=1 err=-
 RemoveFontResourceW(L"f2ktahom.ttf") (once more): ret=0 err=2
-AddFontResourceA("f2ktahom.ttf"): ret=1 err=2
-RemoveFontResourceA("f2ktahom.ttf"): ret=1 err=2
+AddFontResourceA("f2ktahom.ttf"): ret=1 err=-
+RemoveFontResourceA("f2ktahom.ttf"): ret=1 err=-
 RemoveFontResourceA("f2ktahom.ttf") (once more): ret=0 err=2
 AddFontResourceW(L"f2knone.ttf") (no such file): ret=0 err=2
 AddFontResourceA("f2knone.ttf") (no such file): ret=0 err=2
@@ -29,7 +25,7 @@ ttfont: done
 <<< exit code=0
 >>> ttfont.exe create
 == create
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 -- lfHeight -11, lfWeight 400
 CreateFontIndirectW: non-NULL yes err=-
 GetObjectW(font, sizeof(LOGFONTW)): ret=92 err=-
@@ -201,12 +197,12 @@ GetTextFaceA(dc, 4, buf) (buf filled with '#'): ret=3 err=- buf=F2K<00>##
 CreateFontIndirectW("F2K No Such Face"): non-NULL yes err=-
 GetObjectW(font, sizeof(LOGFONTW)): ret=92 err=- lfFaceName="F2K No Such Face"
 selected, the same face as an empty face name's: yes; "F2K Tahoma": no
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe metrics
 == metrics
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 -- lfHeight -11, lfWeight 400
 GetTextMetricsW: ret=1 err=-
   tmHeight=13 tmAscent=11 tmDescent=2 tmInternalLeading=2 tmExternalLeading=0 tmAveCharWidth=5 tmMaxCharWidth=16
@@ -329,12 +325,12 @@ GetTextMetricsA: ret=1 err=-
   tmHeight=16 tmAscent=13 tmDescent=3 tmInternalLeading=3 tmExternalLeading=0 tmAveCharWidth=7 tmMaxCharWidth=20
   tmWeight=700 tmOverhang=0 tmDigitizedAspectX=96 tmDigitizedAspectY=96
   tmFirstChar=0x1E tmLastChar=0xFF tmDefaultChar=0x1F tmBreakChar=0x20 tmItalic=0 tmUnderlined=0 tmStruckOut=0 tmPitchAndFamily=0x27 tmCharSet=0
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe widths
 == widths
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 -- lfHeight -11, lfWeight 400
 GetCharWidth32W(dc, 0x20, 0x7E): ret=1 err=-
   0x20: 3 4 4 8 6 11 7 2 4 4 6 8 4 4 4 4
@@ -720,12 +716,12 @@ GetTextExtentPoint32W(L"WWWWWWWWWW", 10): ret=1 err=- cx=230 cy=29
 GetTextExtentPoint32A("WWWWWWWWWW", 10): ret=1 err=- cx=230 cy=29
 GetTextExtentPoint32W(L"A<U+4E00>Z", 3): ret=1 err=- cx=54 cy=29
 GetTextExtentPoint32W(L"<U+4E00>", 1): ret=1 err=- cx=25 cy=29
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe enum
 == enum
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 EnumFontFamiliesExW("F2K Tahoma", DEFAULT_CHARSET):
  callback 1: FontType=0x4
   elfLogFont lfHeight=39 lfWidth=14 lfEscapement=0 lfOrientation=0 lfWeight=400 lfItalic=0 lfUnderline=0 lfStrikeOut=0 lfCharSet=0
@@ -870,12 +866,12 @@ EnumFontFamiliesW("F2K No Such Face"):
  ret=1 err=- callbacks=0
 EnumFontFamiliesA("F2K No Such Face"):
  ret=1 err=- callbacks=0
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe data
 == data
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 GetFontData('head', 0, NULL, 0): ret=54 err=-
 GetFontData('head', 0, buf, 54): ret=54 err=- crc32=0x879B561D
 GetFontData('hhea', 0, NULL, 0): ret=36 err=-
@@ -920,12 +916,12 @@ GetFontData('head', 100, buf, 4): ret=GDI_ERROR err=- buf=EEEEEEEE
 GetFontData('name', 0, buf, 6): ret=6 err=- buf=00000017011A
 GetFontData('hhea', 4, buf, 6): ret=6 err=- buf=0801FE590000
 GetFontData('head', 0, NULL, 0) with the stock SYSTEM_FONT selected: ret=GDI_ERROR err=-
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe glyphs
 == glyphs
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 -- lfHeight -11, lfWeight 400
 U+0041 GetGlyphOutlineW(GGO_METRICS): ret=24 err=-
   gmBlackBoxX=6 gmBlackBoxY=8 gmptGlyphOrigin=0,8 gmCellIncX=7 gmCellIncY=0
@@ -1366,12 +1362,12 @@ U+4E00 GetGlyphOutlineW(GGO_BITMAP, 72, buf): ret=72 err=-; its metrics the same
 '@' GetGlyphOutlineA(GGO_BITMAP, 0, NULL): ret=84 err=-
 '@' GetGlyphOutlineA(GGO_BITMAP, 84, buf): ret=84 err=-
   ret, GLYPHMETRICS and rows the same as GetGlyphOutlineW's: yes
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe mapper
 == mapper
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 CreateFontW(-11, "MS Shell Dlg 2"): non-NULL yes err=-
   GetTextFaceW: ret=15 err=- face="MS Shell Dlg 2"
 CreateFontA(-11, "MS Shell Dlg 2"): non-NULL yes err=-
@@ -1380,15 +1376,15 @@ CreateFontW(-11, "MS Shell Dlg"): non-NULL yes err=-
   GetTextFaceW: ret=13 err=- face="MS Shell Dlg"
 CreateFontA(-11, "MS Shell Dlg"): non-NULL yes err=-
   GetTextFaceA: ret=12 err=- face="MS Shell Dlg"
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0
 >>> ttfont.exe pixels
 == pixels
-AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+AddFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 -- lfHeight -11, lfWeight 400, NONANTIALIASED_QUALITY: 64x18, the text at 2,2
 CreateCompatibleDC(screen): non-NULL yes err=-
-CreateDIBSection(64x18, 32 bits, top-down): non-NULL yes bits non-NULL yes err=8
+CreateDIBSection(64x18, 32 bits, top-down): non-NULL yes bits non-NULL yes err=-
 SelectObject(mem, the DIB section): previous non-NULL yes err=-
 PatBlt(mem, 0, 0, 64, 18, WHITENESS): ret=1 err=-
 CreateFontIndirectW: non-NULL yes err=-
@@ -1418,7 +1414,7 @@ DeleteObject(the DIB section): ret=1 err=-
 DeleteDC(mem): ret=1 err=-
 -- lfHeight -24, lfWeight 400, NONANTIALIASED_QUALITY: 128x34, the text at 2,2
 CreateCompatibleDC(screen): non-NULL yes err=-
-CreateDIBSection(128x34, 32 bits, top-down): non-NULL yes bits non-NULL yes err=8
+CreateDIBSection(128x34, 32 bits, top-down): non-NULL yes bits non-NULL yes err=-
 SelectObject(mem, the DIB section): previous non-NULL yes err=-
 PatBlt(mem, 0, 0, 128, 34, WHITENESS): ret=1 err=-
 CreateFontIndirectW: non-NULL yes err=-
@@ -1462,6 +1458,6 @@ row 33: ........................................................................
 GetPixel: pixels neither black nor white: 0
 DeleteObject(the DIB section): ret=1 err=-
 DeleteDC(mem): ret=1 err=-
-RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=2
+RemoveFontResourceExW(L"f2ktahom.ttf", FR_PRIVATE, 0): ret=1 err=-
 ttfont: done
 <<< exit code=0

@@ -85,11 +85,11 @@ static HWND make_window(const char *class_name)
     wc.lpszClassName = class_name;
     arm();
     a = RegisterClass(&wc);
-    line("RegisterClass(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le());
+    line("RegisterClass(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif(a == 0));
     arm();
     h = CreateWindowEx(0, class_name, "guidc", WS_POPUP, 0, 0, 320, 200, NULL, NULL, inst, NULL);
     line("CreateWindowEx(%s, hidden, 0,0 320x200): non-NULL %s err=%s", class_name,
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -113,33 +113,33 @@ static void sec_dc(void)
 
     arm();
     hdc = GetDC(h);
-    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), le());
+    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), leif(hdc == NULL));
     arm();
     back = WindowFromDC(hdc);
-    line("WindowFromDC(hdc)==h: %s err=%s", yesno(back == h), le());
+    line("WindowFromDC(hdc)==h: %s err=%s", yesno(back == h), leif(back == NULL));
     arm();
     r = ReleaseDC(h, hdc);
-    line("ReleaseDC(h, hdc): ret=%d err=%s", r, le());
+    line("ReleaseDC(h, hdc): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     sdc = GetDC(NULL);
-    line("GetDC(NULL) (the screen): non-NULL %s err=%s", yesno(sdc != NULL), le());
+    line("GetDC(NULL) (the screen): non-NULL %s err=%s", yesno(sdc != NULL), leif(sdc == NULL));
     arm();
     wdc = GetWindowDC(h);
-    line("GetWindowDC(h): non-NULL %s err=%s", yesno(wdc != NULL), le());
+    line("GetWindowDC(h): non-NULL %s err=%s", yesno(wdc != NULL), leif(wdc == NULL));
     arm();
     edc = GetDCEx(h, NULL, DCX_WINDOW);
-    line("GetDCEx(h, NULL, DCX_WINDOW): non-NULL %s err=%s", yesno(edc != NULL), le());
+    line("GetDCEx(h, NULL, DCX_WINDOW): non-NULL %s err=%s", yesno(edc != NULL), leif(edc == NULL));
 
     arm();
     r = ReleaseDC(h, edc);
-    line("ReleaseDC(h, the GetDCEx DC): ret=%d err=%s", r, le());
+    line("ReleaseDC(h, the GetDCEx DC): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = ReleaseDC(h, wdc);
-    line("ReleaseDC(h, the GetWindowDC DC): ret=%d err=%s", r, le());
+    line("ReleaseDC(h, the GetWindowDC DC): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = ReleaseDC(NULL, sdc);
-    line("ReleaseDC(NULL, the screen DC): ret=%d err=%s", r, le());
+    line("ReleaseDC(NULL, the screen DC): ret=%d err=%s", r, leif(r == 0));
 
     destroy_window(h);
 }
@@ -158,14 +158,14 @@ static void sec_text(void)
     h = make_window("F2KGuidcText");
     arm();
     hdc = GetDC(h);
-    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), le());
+    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), leif(hdc == NULL));
 
     arm();
     r = TextOutA(hdc, 5, 5, "Hi", 2);
-    line("TextOutA(hdc, 5, 5, \"Hi\", 2): ret=%d err=%s", r, le());
+    line("TextOutA(hdc, 5, 5, \"Hi\", 2): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = TextOutW(hdc, 5, 25, L"Hi", 2);
-    line("TextOutW(hdc, 5, 25, L\"Hi\", 2): ret=%d err=%s", r, le());
+    line("TextOutW(hdc, 5, 25, L\"Hi\", 2): ret=%d err=%s", r, leif(r == 0));
 
     rc.left = 0;
     rc.top = 40;
@@ -174,28 +174,28 @@ static void sec_text(void)
     arm();
     r = ExtTextOutA(hdc, 0, 40, ETO_OPAQUE, &rc, "abc", 3, NULL);
     line("ExtTextOutA(hdc, 0, 40, ETO_OPAQUE, rect 0 40 100 60, \"abc\", 3, NULL): ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     arm();
     r = ExtTextOutW(hdc, 0, 40, ETO_OPAQUE, &rc, L"abc", 3, NULL);
     line("ExtTextOutW(hdc, 0, 40, ETO_OPAQUE, rect 0 40 100 60, L\"abc\", 3, NULL): ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
 
     arm();
     prev = SetTextColor(hdc, RGB(255, 0, 0));
-    line("SetTextColor(hdc, RGB(255,0,0)): previous=0x%06lX err=%s", (unsigned long)prev, le());
+    line("SetTextColor(hdc, RGB(255,0,0)): previous=0x%06lX err=%s", (unsigned long)prev, leif(prev == 0));
     arm();
     prev = SetBkColor(hdc, RGB(0, 0, 255));
-    line("SetBkColor(hdc, RGB(0,0,255)): previous=0x%06lX err=%s", (unsigned long)prev, le());
+    line("SetBkColor(hdc, RGB(0,0,255)): previous=0x%06lX err=%s", (unsigned long)prev, leif(prev == 0));
     arm();
     mode = SetBkMode(hdc, TRANSPARENT);
-    line("SetBkMode(hdc, TRANSPARENT): previous=%d err=%s", mode, le());
+    line("SetBkMode(hdc, TRANSPARENT): previous=%d err=%s", mode, leif(mode == 0));
     arm();
     mode = SetBkMode(hdc, OPAQUE);
-    line("SetBkMode(hdc, OPAQUE): previous=%d err=%s", mode, le());
+    line("SetBkMode(hdc, OPAQUE): previous=%d err=%s", mode, leif(mode == 0));
 
     arm();
     r = ReleaseDC(h, hdc);
-    line("ReleaseDC(h, hdc): ret=%d err=%s", r, le());
+    line("ReleaseDC(h, hdc): ret=%d err=%s", r, leif(r == 0));
     destroy_window(h);
 }
 
@@ -214,29 +214,29 @@ static void sec_extent(void)
     h = make_window("F2KGuidcExtent");
     arm();
     hdc = GetDC(h);
-    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), le());
+    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), leif(hdc == NULL));
 
     arm();
     r = GetTextExtentPoint32A(hdc, "Hello", 5, &sz);
-    line("GetTextExtentPoint32A(hdc, \"Hello\", 5, &sz): ret=%d err=%s cx=%ld cy=%ld", r, le(),
+    line("GetTextExtentPoint32A(hdc, \"Hello\", 5, &sz): ret=%d err=%s cx=%ld cy=%ld", r, leif(r == 0),
          (long)sz.cx, (long)sz.cy);
     arm();
     r = GetTextExtentPoint32W(hdc, L"Hello", 5, &sz);
-    line("GetTextExtentPoint32W(hdc, L\"Hello\", 5, &sz): ret=%d err=%s cx=%ld cy=%ld", r, le(),
+    line("GetTextExtentPoint32W(hdc, L\"Hello\", 5, &sz): ret=%d err=%s cx=%ld cy=%ld", r, leif(r == 0),
          (long)sz.cx, (long)sz.cy);
 
     arm();
     r = GetTextMetricsA(hdc, &tma);
-    line("GetTextMetricsA(hdc, &tm): ret=%d err=%s tmHeight=%ld tmAveCharWidth=%ld", r, le(),
+    line("GetTextMetricsA(hdc, &tm): ret=%d err=%s tmHeight=%ld tmAveCharWidth=%ld", r, leif(r == 0),
          (long)tma.tmHeight, (long)tma.tmAveCharWidth);
     arm();
     r = GetTextMetricsW(hdc, &tmw);
-    line("GetTextMetricsW(hdc, &tm): ret=%d err=%s tmHeight=%ld tmAveCharWidth=%ld", r, le(),
+    line("GetTextMetricsW(hdc, &tm): ret=%d err=%s tmHeight=%ld tmAveCharWidth=%ld", r, leif(r == 0),
          (long)tmw.tmHeight, (long)tmw.tmAveCharWidth);
 
     arm();
     r = ReleaseDC(h, hdc);
-    line("ReleaseDC(h, hdc): ret=%d err=%s", r, le());
+    line("ReleaseDC(h, hdc): ret=%d err=%s", r, leif(r == 0));
     destroy_window(h);
 }
 
@@ -253,25 +253,25 @@ static void sec_objects(void)
     h = make_window("F2KGuidcObjects");
     arm();
     hdc = GetDC(h);
-    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), le());
+    line("GetDC(h): non-NULL %s err=%s", yesno(hdc != NULL), leif(hdc == NULL));
 
     arm();
     brush = GetStockObject(WHITE_BRUSH);
-    line("GetStockObject(WHITE_BRUSH): non-NULL %s err=%s", yesno(brush != NULL), le());
+    line("GetStockObject(WHITE_BRUSH): non-NULL %s err=%s", yesno(brush != NULL), leif(brush == NULL));
     arm();
     font = GetStockObject(SYSTEM_FONT);
-    line("GetStockObject(SYSTEM_FONT): non-NULL %s err=%s", yesno(font != NULL), le());
+    line("GetStockObject(SYSTEM_FONT): non-NULL %s err=%s", yesno(font != NULL), leif(font == NULL));
     arm();
     prev = SelectObject(hdc, brush);
     line("SelectObject(hdc, the WHITE_BRUSH): previous non-NULL %s err=%s", yesno(prev != NULL),
-         le());
+         leif(prev == NULL));
     arm();
     r = DeleteObject(brush);
-    line("DeleteObject(the WHITE_BRUSH): ret=%d err=%s", r, le());
+    line("DeleteObject(the WHITE_BRUSH): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = ReleaseDC(h, hdc);
-    line("ReleaseDC(h, hdc): ret=%d err=%s", r, le());
+    line("ReleaseDC(h, hdc): ret=%d err=%s", r, leif(r == 0));
     destroy_window(h);
 }
 
@@ -286,16 +286,16 @@ static void sec_pixel(void)
     drain();
     arm();
     sdc = GetDC(NULL);
-    line("GetDC(NULL) (the screen): non-NULL %s err=%s", yesno(sdc != NULL), le());
+    line("GetDC(NULL) (the screen): non-NULL %s err=%s", yesno(sdc != NULL), leif(sdc == NULL));
     arm();
     prev = SetPixel(sdc, 100, 100, RGB(1, 2, 3));
-    line("SetPixel(sdc, 100, 100, RGB(1,2,3)): previous=0x%06lX err=%s", (unsigned long)prev, le());
+    line("SetPixel(sdc, 100, 100, RGB(1,2,3)): previous=0x%06lX err=%s", (unsigned long)prev, leif(prev == 0));
     arm();
     c = GetPixel(sdc, 100, 100);
-    line("GetPixel(sdc, 100, 100): 0x%06lX err=%s", (unsigned long)c, le());
+    line("GetPixel(sdc, 100, 100): 0x%06lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
     arm();
     r = ReleaseDC(NULL, sdc);
-    line("ReleaseDC(NULL, sdc): ret=%d err=%s", r, le());
+    line("ReleaseDC(NULL, sdc): ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

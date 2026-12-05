@@ -1,9 +1,5 @@
-# F2K capture of shutparm (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:10.22
-shutparm F2KT-SOURCE-CRC=0xA7B94249
+shutparm F2KT-SOURCE-CRC=0x6979F482
 >>> shutparm.exe default
 == default
 at the start: ret=1 err=- level=0x280 flags=0x0

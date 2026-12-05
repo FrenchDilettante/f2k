@@ -1,9 +1,5 @@
-# F2K capture of sched (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:36.64
-sched F2KT-SOURCE-CRC=0x1FC190D6
+sched F2KT-SOURCE-CRC=0x4D30E015
 >>> sched.exe sleep
 == sleep
 Sleep(200) in [190, 300] ms: yes
@@ -39,10 +35,10 @@ periodic 50 ms, auto-reset: set 1, five periods yes, in [200, 400] ms yes
 auto-reset consumed by the wait: WAIT_TIMEOUT
 CancelWaitableTimer: ret=1, then a 200 ms wait WAIT_TIMEOUT
 completion routine: SleepEx returned WAIT_IO_COMPLETION, ran 1 time(s) with argument 7
-named timer again: created yes err=183
+named timer again: created yes err=-
 set through one handle, waited through the other: WAIT_OBJECT_0
 OpenWaitableTimerA: opened yes, signaled WAIT_OBJECT_0
-named timer again (W): created yes err=183
+named timer again (W): created yes err=-
 set through one handle, waited through the other (W): WAIT_OBJECT_0
 OpenWaitableTimerW: opened yes, signaled WAIT_OBJECT_0
 sched: done

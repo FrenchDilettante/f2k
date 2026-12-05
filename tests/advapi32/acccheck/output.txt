@@ -1,9 +1,5 @@
-# F2K capture of acccheck (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Sun 22/11/2026  1:23:50.04
-acccheck F2KT-SOURCE-CRC=0x1552B475
+acccheck F2KT-SOURCE-CRC=0x12CC2171
 >>> acccheck.exe allowed
 == allowed
 AllocateAndInitializeSid(S-1-1-0): ret=1 err=-; S-1-5-0
@@ -18,7 +14,7 @@ acccheck: done
 >>> acccheck.exe denied
 == denied
 CreateWellKnownSid(LocalSystem): ret=1 err=-; S-1-5-18
-EqualSid(it, the hand-built SYSTEM): ret=1 err=0
+EqualSid(it, the hand-built SYSTEM): ret=1 err=-
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=1 err=-, a handle
 deny Everyone 0x000F01FF before allow all, requested 1: ret=0 err=1309 status=0x00000000 granted=0x00000000
 allow all before deny Everyone 0x000F01FF, requested 1: ret=0 err=1309 status=0x00000000 granted=0x00000000
@@ -30,7 +26,7 @@ acccheck: done
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=1 err=-, a handle
 TokenUser: S-1-5-21-…-…-…-1000
 AllocateAndInitializeSid(S-1-5-32-544): ret=1 err=-
-EqualSid(it, the hand-built): ret=1 err=0
+EqualSid(it, the hand-built): ret=1 err=-
 owner is the token's user, empty DACL, requested READ_CONTROL|WRITE_DAC: ret=0 err=1309 status=0x00000000 granted=0x00000000
 same, requested a plain bit 1: ret=0 err=1309 status=0x00000000 granted=0x00000000
 owner BUILTIN\Administrators, empty DACL, requested READ_CONTROL|WRITE_DAC: ret=0 err=1309 status=0x00000000 granted=0x00000000
@@ -72,20 +68,20 @@ OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES): re
 SeSecurityPrivilege (LUID 8): listed, disabled; SeTakeOwnershipPrivilege (LUID 9): listed, disabled
 AllocateAndInitializeSid(S-1-5-32-544): ret=1 err=-
 CreateWellKnownSid(LocalSystem): ret=1 err=-; S-1-5-18
-EqualSid(it, the hand-built SYSTEM): ret=1 err=0
+EqualSid(it, the hand-built SYSTEM): ret=1 err=-
 ACCESS_SYSTEM_SECURITY, privilege disabled, empty DACL: ret=0 err=1309 status=0x00000000 granted=0x00000000
-AdjustTokenPrivileges(SeSecurityPrivilege enable): ret=1 err=0
+AdjustTokenPrivileges(SeSecurityPrivilege enable): ret=1 err=-
 SeSecurityPrivilege now: listed, enabled
 ACCESS_SYSTEM_SECURITY, privilege enabled, empty DACL: ret=0 err=1309 status=0x00000000 granted=0x00000000
-AdjustTokenPrivileges(SeSecurityPrivilege disable): ret=1 err=0
+AdjustTokenPrivileges(SeSecurityPrivilege disable): ret=1 err=-
 SeSecurityPrivilege now: listed, disabled
 ACCESS_SYSTEM_SECURITY, disabled again, empty DACL: ret=0 err=1309 status=0x00000000 granted=0x00000000
 WRITE_OWNER, the owner is the token's user, empty DACL: ret=0 err=1309 status=0x00000000 granted=0x00000000
 WRITE_OWNER, the owner is SYSTEM, privilege disabled, empty DACL: ret=0 err=1309 status=0x00000000 granted=0x00000000
-AdjustTokenPrivileges(SeTakeOwnershipPrivilege enable): ret=1 err=0
+AdjustTokenPrivileges(SeTakeOwnershipPrivilege enable): ret=1 err=-
 SeTakeOwnershipPrivilege now: listed, enabled
 WRITE_OWNER, the owner is SYSTEM, privilege enabled, empty DACL: ret=0 err=1309 status=0x00000000 granted=0x00000000
-AdjustTokenPrivileges(SeTakeOwnershipPrivilege disable): ret=1 err=0
+AdjustTokenPrivileges(SeTakeOwnershipPrivilege disable): ret=1 err=-
 SeTakeOwnershipPrivilege now: listed, disabled
 acccheck: done
 <<< exit code=0

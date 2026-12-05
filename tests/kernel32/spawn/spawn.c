@@ -148,10 +148,11 @@
  *               (22) of its only thread from another: how many ended
  *               with 11 or 22, whether each call ever succeeded, and the
  *               distinct errors each call's refusals gave
- *   remoteexit  CreateRemoteThread into a child again and again while the
- *               child exits on its own (ExitProcess(3) after 50 ms): the
- *               distinct errors of the refusals; then once more after its
- *               end
+ *   remoteexit  CreateRemoteThread into a child again and again while it
+ *               runs and exits on its own (ExitProcess(3) after 200 ms),
+ *               so at least one thread is made in it; then a fixed three
+ *               calls on the ended child, whose refusals are all the same,
+ *               and one more after its end
  *   nothread    CreateFileMappingA refusing PAGE_EXECUTE_READ | SEC_IMAGE;
  *               then, on an image section NtCreateSection makes with
  *               execute access, NtCreateProcess with no thread: its
@@ -450,7 +451,7 @@ static void create_ex(int wide, const char *label, const char *app, const char *
     line("%s(%s):", wide ? "CreateProcessW" : "CreateProcessA", label);
     __try {
         r = launch(wide, app, cmd, inherit, flags, env, dir, custom, &pi);
-        strcpy(err, le());
+        strcpy(err, leif(r == 0));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         line("  faulted: 0x%08lX", GetExceptionCode());
         return;
@@ -472,10 +473,13 @@ static void create(int wide, const char *label, const char *app, const char *cmd
  * it then waits for GO. */
 static BOOL start_waiting(PROCESS_INFORMATION *pi)
 {
+    BOOL r;
+
     ResetEvent(ev_ready);
     ResetEvent(ev_go);
-    if (!launch(0, kid, WAITING, TRUE, 0, NULL, NULL, NULL, pi)) {
-        line("the waiting child: not started, err=%s", le());
+    r = launch(0, kid, WAITING, TRUE, 0, NULL, NULL, NULL, pi);
+    if (!r) {
+        line("the waiting child: not started, err=%s", leif(r == 0));
         return FALSE;
     }
     if (WaitForSingleObject(ev_ready, WAIT_MS) != WAIT_OBJECT_0) {
@@ -580,7 +584,7 @@ static void sec_layout(void)
     arm();
     t = CreateThread(NULL, 0, layout_thread, NULL, 0, &id);
     if (t == NULL) {
-        line("CreateThread: err=%s", le());
+        line("CreateThread: err=%s", leif(t == NULL));
     } else {
         WaitForSingleObject(t, WAIT_MS);
         CloseHandle(t);
@@ -736,10 +740,12 @@ static void exit_code_of(const char *arg)
     PROCESS_INFORMATION pi;
     char cmd[64];
     DWORD code, w;
+    BOOL r;
 
     sprintf(cmd, "spawnkid exit %s", arg);
-    if (!launch(0, kid, cmd, TRUE, 0, NULL, NULL, NULL, &pi)) {
-        line("spawnkid exit %s: not started, err=%s", arg, le());
+    r = launch(0, kid, cmd, TRUE, 0, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("spawnkid exit %s: not started, err=%s", arg, leif(r == 0));
         return;
     }
     code = finish(&pi, &w);
@@ -757,29 +763,29 @@ static void sec_wait(void)
     if (start_waiting(&pi)) {
         arm();
         w = WaitForSingleObject(pi.hProcess, 0);
-        line("  WaitForSingleObject(process, 0): %s err=%s", wr(w), le());
+        line("  WaitForSingleObject(process, 0): %s err=%s", wr(w), leif(w == WAIT_FAILED));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(pi.hProcess, &code);
-        line("  GetExitCodeProcess, running: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeProcess, running: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeThread(pi.hThread, &code);
-        line("  GetExitCodeThread, running: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeThread, running: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         SetEvent(ev_go);
         arm();
         w = WaitForSingleObject(pi.hProcess, WAIT_MS);
-        line("  WaitForSingleObject(process), the event set: %s err=%s", wr(w), le());
+        line("  WaitForSingleObject(process), the event set: %s err=%s", wr(w), leif(w == WAIT_FAILED));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(pi.hProcess, &code);
-        line("  GetExitCodeProcess, ended: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeProcess, ended: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         arm();
         w = WaitForSingleObject(pi.hProcess, 0);
-        line("  WaitForSingleObject(process, 0) again: %s err=%s", wr(w), le());
+        line("  WaitForSingleObject(process, 0) again: %s err=%s", wr(w), leif(w == WAIT_FAILED));
         arm();
         w = WaitForSingleObject(pi.hThread, WAIT_MS);
-        line("  WaitForSingleObject(thread): %s err=%s", wr(w), le());
+        line("  WaitForSingleObject(thread): %s err=%s", wr(w), leif(w == WAIT_FAILED));
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
@@ -804,14 +810,14 @@ static void sec_wait(void)
             both[1] = other.hProcess;
             arm();
             w = WaitForMultipleObjects(2, both, FALSE, WAIT_MS);
-            line("  any: %s err=%s", wr(w), le());
+            line("  any: %s err=%s", wr(w), leif(w == WAIT_FAILED));
             arm();
             w = WaitForMultipleObjects(2, both, TRUE, 0);
-            line("  all, at once: %s err=%s", wr(w), le());
+            line("  all, at once: %s err=%s", wr(w), leif(w == WAIT_FAILED));
             SetEvent(ev_go);
             arm();
             w = WaitForMultipleObjects(2, both, TRUE, WAIT_MS);
-            line("  all, the event set: %s err=%s", wr(w), le());
+            line("  all, the event set: %s err=%s", wr(w), leif(w == WAIT_FAILED));
             code = finish(&other, NULL);
             line("  exit codes: %s and %s", code_text(finish(&pi, NULL)), code_text(code));
         } else {
@@ -845,11 +851,11 @@ static void sec_handles(void)
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(pi.hProcess, &code);
-        line("GetExitCodeProcess: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("GetExitCodeProcess: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeThread(pi.hThread, &code);
-        line("GetExitCodeThread, its thread: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("GetExitCodeThread, its thread: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         finish(&pi, NULL);
     }
 
@@ -858,35 +864,35 @@ static void sec_handles(void)
         arm();
         opened = OpenProcess(PROCESS_QUERY_INFORMATION | SYNCHRONIZE, FALSE, pi.dwProcessId);
         line("  OpenProcess(PROCESS_QUERY_INFORMATION | SYNCHRONIZE): opened %s, a new handle %s err=%s",
-             yesno(opened != NULL), yesno(opened != NULL && opened != pi.hProcess), le());
+             yesno(opened != NULL), yesno(opened != NULL && opened != pi.hProcess), leif(opened == NULL));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(opened, &code);
-        line("  GetExitCodeProcess through it: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeProcess through it: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         limited = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pi.dwProcessId);
         arm();
         r = TerminateProcess(limited, 41);
-        line("  TerminateProcess(41), a handle without PROCESS_TERMINATE: ret=%d err=%s", r, le());
+        line("  TerminateProcess(41), a handle without PROCESS_TERMINATE: ret=%d err=%s", r, leif(r == 0));
         arm();
         terminator = OpenProcess(PROCESS_TERMINATE, FALSE, pi.dwProcessId);
-        line("  OpenProcess(PROCESS_TERMINATE): opened %s err=%s", yesno(terminator != NULL), le());
+        line("  OpenProcess(PROCESS_TERMINATE): opened %s err=%s", yesno(terminator != NULL), leif(terminator == NULL));
         arm();
         r = TerminateProcess(terminator, 42);
-        line("  TerminateProcess(42) through it: ret=%d err=%s", r, le());
+        line("  TerminateProcess(42) through it: ret=%d err=%s", r, leif(r == 0));
         arm();
         w = WaitForSingleObject(opened, WAIT_MS);
-        line("  WaitForSingleObject, the first opened handle: %s err=%s", wr(w), le());
+        line("  WaitForSingleObject, the first opened handle: %s err=%s", wr(w), leif(w == WAIT_FAILED));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(pi.hProcess, &code);
-        line("  GetExitCodeProcess: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeProcess: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeThread(pi.hThread, &code);
-        line("  GetExitCodeThread, its thread: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeThread, its thread: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         arm();
         r = TerminateProcess(pi.hProcess, 43);
-        line("  TerminateProcess(43), the process ended: ret=%d err=%s", r, le());
+        line("  TerminateProcess(43), the process ended: ret=%d err=%s", r, leif(r == 0));
         code = 0xF2F2F2F2u;
         GetExitCodeProcess(pi.hProcess, &code);
         line("  GetExitCodeProcess after it: %s", code_text(code));
@@ -897,7 +903,7 @@ static void sec_handles(void)
     }
     arm();
     opened = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, 0);
-    line("OpenProcess, id 0: ret null %s err=%s", yesno(opened == NULL), le());
+    line("OpenProcess, id 0: ret null %s err=%s", yesno(opened == NULL), leif(opened == NULL));
     if (opened != NULL) {
         CloseHandle(opened);
     }
@@ -906,20 +912,20 @@ static void sec_handles(void)
     if (launch(0, kid, "spawnkid args resumed", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
         arm();
         w = WaitForSingleObject(pi.hProcess, 0);
-        line("  WaitForSingleObject(process, 0): %s err=%s", wr(w), le());
+        line("  WaitForSingleObject(process, 0): %s err=%s", wr(w), leif(w == WAIT_FAILED));
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(pi.hProcess, &code);
-        line("  GetExitCodeProcess: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeProcess: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         arm();
         ret = SuspendThread(pi.hThread);
-        line("  SuspendThread: ret=%lu err=%s", ret, le());
+        line("  SuspendThread: ret=%lu err=%s", ret, leif(ret == -1));
         arm();
         ret = ResumeThread(pi.hThread);
-        line("  ResumeThread: ret=%lu err=%s", ret, le());
+        line("  ResumeThread: ret=%lu err=%s", ret, leif(ret == -1));
         arm();
         ret = ResumeThread(pi.hThread);
-        strcpy(err, le());
+        strcpy(err, leif(ret == -1));
         code = finish(&pi, &w);
         line("  ResumeThread, the last: ret=%lu err=%s; the child's end: %s, exit code %s", ret, err,
              wr(w), code_text(code));
@@ -929,7 +935,7 @@ static void sec_handles(void)
     if (launch(0, kid, "spawnkid args never", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
         arm();
         r = TerminateProcess(pi.hProcess, 44);
-        line("  TerminateProcess: ret=%d err=%s", r, le());
+        line("  TerminateProcess: ret=%d err=%s", r, leif(r == 0));
         w = WaitForSingleObject(pi.hProcess, WAIT_MS);
         code = 0xF2F2F2F2u;
         GetExitCodeThread(pi.hThread, &code);
@@ -944,12 +950,12 @@ static void sec_handles(void)
         arm();
         r = DuplicateHandle(GetCurrentProcess(), ev, pi.hProcess, &in_child, 0, FALSE,
                             DUPLICATE_SAME_ACCESS);
-        line("  into the child: ret=%d err=%s, a value: %s", r, le(), yesno(in_child != NULL));
+        line("  into the child: ret=%d err=%s, a value: %s", r, leif(r == 0), yesno(in_child != NULL));
         back = NULL;
         arm();
         r = DuplicateHandle(pi.hProcess, in_child, GetCurrentProcess(), &back, 0, FALSE,
                             DUPLICATE_SAME_ACCESS);
-        line("  back from the child: ret=%d err=%s", r, le());
+        line("  back from the child: ret=%d err=%s", r, leif(r == 0));
         if (back != NULL) {
             SetEvent(back);
             line("  the same event: %s", yesno(WaitForSingleObject(ev, 0) == WAIT_OBJECT_0));
@@ -1045,7 +1051,7 @@ static void inherit_cases(int wide)
               TRUE, 0, NULL, NULL, NULL);
     arm();
     r = SetHandleInformation(b, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-    line("SetHandleInformation(HANDLE_FLAG_INHERIT), the second: ret=%d err=%s", r, le());
+    line("SetHandleInformation(HANDLE_FLAG_INHERIT), the second: ret=%d err=%s", r, leif(r == 0));
     sprintf(cmd, "spawnkid probe %lu", (DWORD)b);
     create_ex(wide, "spawnkid probe, the second, now inheritable", kid, cmd, TRUE, 0, NULL, NULL, NULL);
     CloseHandle(a);
@@ -1086,14 +1092,14 @@ static void sec_environment(void)
 
     arm();
     r = SetEnvironmentVariableA("F2KINHERIT", "from the parent");
-    line("SetEnvironmentVariableA(F2KINHERIT): ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableA(F2KINHERIT): ret=%d err=%s", r, leif(r == 0));
     SetEnvironmentVariableA("F2KGONE", "soon gone");
     arm();
     r = SetEnvironmentVariableA("F2KGONE", NULL);
-    line("SetEnvironmentVariableA(F2KGONE, NULL), the variable set: ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableA(F2KGONE, NULL), the variable set: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetEnvironmentVariableW(L"F2KWIDE", L"set wide");
-    line("SetEnvironmentVariableW(F2KWIDE): ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableW(F2KWIDE): ret=%d err=%s", r, leif(r == 0));
     environment_cases(0);
     environment_cases(1);
 }
@@ -1154,8 +1160,9 @@ static void sec_memory(void)
         return;
     }
     line("a suspended child, spawnkid mark:");
-    if (!launch(0, kid, "spawnkid mark", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
-        line("  not started, err=%s", le());
+    r = launch(0, kid, "spawnkid mark", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("  not started, err=%s", leif(r == 0));
         return;
     }
     memset(&pb, 0, sizeof pb);
@@ -1164,12 +1171,12 @@ static void sec_memory(void)
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(pi.hProcess, (LPCVOID)(pb.PebBaseAddress + 0x08), &base, 4, &n);
-    line("ReadProcessMemory, the PEB's image base: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, the PEB's image base: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     n = 0xF2F2;
     memset(page, 0, sizeof page);
     arm();
     r = ReadProcessMemory(pi.hProcess, (LPCVOID)base, page, sizeof page, &n);
-    line("ReadProcessMemory, the image's first page: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, the image's first page: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     line("  MZ: %s", yesno(page[0] == 'M' && page[1] == 'Z'));
     lfanew = *(DWORD *)(page + 0x3C);
     if (lfanew < sizeof page - sizeof(IMAGE_NT_HEADERS)) {
@@ -1190,60 +1197,60 @@ static void sec_memory(void)
         n = 0xF2F2;
         arm();
         r = ReadProcessMemory(pi.hProcess, (LPCVOID)(base + size - 8), page, 16, &n);
-        line("ReadProcessMemory, 16 bytes across the image's end: ret=%d n=%lu err=%s", r, n, le());
+        line("ReadProcessMemory, 16 bytes across the image's end: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     }
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(pi.hProcess, NULL, page, 4, &n);
-    line("ReadProcessMemory, address 0: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, address 0: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(pi.hProcess, (LPCVOID)0x80000000u, page, 4, &n);
-    line("ReadProcessMemory, address 0x80000000: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, address 0x80000000: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(pi.hProcess, (LPCVOID)base, page, 0, &n);
-    line("ReadProcessMemory, 0 bytes: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, 0 bytes: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     arm();
     r = ReadProcessMemory(pi.hProcess, (LPCVOID)base, page, 4, NULL);
-    line("ReadProcessMemory, no count: ret=%d err=%s", r, le());
+    line("ReadProcessMemory, no count: ret=%d err=%s", r, leif(r == 0));
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(NULL, (LPCVOID)base, page, 4, &n);
-    line("ReadProcessMemory, a NULL handle: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, a NULL handle: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     limited = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pi.dwProcessId);
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(limited, (LPCVOID)base, page, 4, &n);
-    line("ReadProcessMemory, a handle without PROCESS_VM_READ: ret=%d n=%lu err=%s", r, n, le());
+    line("ReadProcessMemory, a handle without PROCESS_VM_READ: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     n = 0xF2F2;
     arm();
     r = ReadProcessMemory(GetCurrentProcess(), &local, &copy, 4, &n);
-    line("ReadProcessMemory, the parent's own memory: ret=%d n=%lu err=%s, the value: %s", r, n, le(),
+    line("ReadProcessMemory, the parent's own memory: ret=%d n=%lu err=%s, the value: %s", r, n, leif(r == 0),
          yesno(copy == local));
 
     n = 0xF2F2;
     arm();
     r = WriteProcessMemory(pi.hProcess, (LPVOID)(base + header), &mark, 4, &n);
-    line("WriteProcessMemory, a dword at the header's e_res2: ret=%d n=%lu err=%s", r, n, le());
+    line("WriteProcessMemory, a dword at the header's e_res2: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     got = 0;
     arm();
     r = ReadProcessMemory(pi.hProcess, (LPCVOID)(base + header), &got, 4, &n);
-    line("  read back: ret=%d err=%s, the dword written: %s", r, le(), yesno(got == mark));
+    line("  read back: ret=%d err=%s, the dword written: %s", r, leif(r == 0), yesno(got == mark));
     n = 0xF2F2;
     arm();
     r = WriteProcessMemory(pi.hProcess, NULL, &mark, 4, &n);
-    line("WriteProcessMemory, address 0: ret=%d n=%lu err=%s", r, n, le());
+    line("WriteProcessMemory, address 0: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     if (size != 0) {
         n = 0xF2F2;
         arm();
         r = WriteProcessMemory(pi.hProcess, (LPVOID)(base + size - 2), &mark, 4, &n);
-        line("WriteProcessMemory, 4 bytes across the image's end: ret=%d n=%lu err=%s", r, n, le());
+        line("WriteProcessMemory, 4 bytes across the image's end: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     }
     n = 0xF2F2;
     arm();
     r = WriteProcessMemory(limited, (LPVOID)(base + header), &mark, 4, &n);
-    line("WriteProcessMemory, a handle without PROCESS_VM_WRITE: ret=%d n=%lu err=%s", r, n, le());
+    line("WriteProcessMemory, a handle without PROCESS_VM_WRITE: ret=%d n=%lu err=%s", r, n, leif(r == 0));
     CloseHandle(limited);
 
     line("the child resumed:");
@@ -1275,7 +1282,7 @@ static void binary(int wide, const char *label, const char *path)
     } else {
         sprintf(shown, "%lu", type);
     }
-    line("GetBinaryType%s(%s): ret=%d type=%s err=%s", wide ? "W" : "A", label, r, shown, le());
+    line("GetBinaryType%s(%s): ret=%d type=%s err=%s", wide ? "W" : "A", label, r, shown, leif(r == 0));
 }
 
 static void binary_both(const char *label, const char *path)
@@ -1516,8 +1523,9 @@ static void sec_ended(void)
         line("ntdll's NtQueryInformationProcess: not found");
         return;
     }
-    if (!launch(0, kid, "spawnkid exit 5", TRUE, 0, NULL, NULL, NULL, &pi)) {
-        line("spawnkid exit 5: not started, err=%s", le());
+    r = launch(0, kid, "spawnkid exit 5", TRUE, 0, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("spawnkid exit 5: not started, err=%s", leif(r == 0));
         return;
     }
     id = pi.dwProcessId;
@@ -1533,28 +1541,28 @@ static void sec_ended(void)
          yesno(pb.InheritedFromUniqueProcessId == GetCurrentProcessId()));
     arm();
     again = OpenProcess(PROCESS_QUERY_INFORMATION | SYNCHRONIZE, FALSE, id);
-    line("OpenProcess by its id, a handle still holding it: opened %s err=%s", yesno(again != NULL), le());
+    line("OpenProcess by its id, a handle still holding it: opened %s err=%s", yesno(again != NULL), leif(again == NULL));
     if (again != NULL) {
         code = 0xF2F2F2F2u;
         arm();
         r = GetExitCodeProcess(again, &code);
-        line("  GetExitCodeProcess through it: ret=%d code=%s err=%s", r, code_text(code), le());
+        line("  GetExitCodeProcess through it: ret=%d code=%s err=%s", r, code_text(code), leif(r == 0));
         line("  WaitForSingleObject(0) on it: %s", wr(WaitForSingleObject(again, 0)));
         CloseHandle(again);
     }
     arm();
     again = OpenProcess(PROCESS_TERMINATE, FALSE, id);
-    line("OpenProcess(PROCESS_TERMINATE) by its id: opened %s err=%s", yesno(again != NULL), le());
+    line("OpenProcess(PROCESS_TERMINATE) by its id: opened %s err=%s", yesno(again != NULL), leif(again == NULL));
     if (again != NULL) {
         arm();
         r = TerminateProcess(again, 9);
-        line("  TerminateProcess(9) through it: ret=%d err=%s", r, le());
+        line("  TerminateProcess(9) through it: ret=%d err=%s", r, leif(r == 0));
         CloseHandle(again);
     }
     CloseHandle(pi.hProcess);
     arm();
     again = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, id);
-    line("OpenProcess by its id, every handle closed: opened %s err=%s", yesno(again != NULL), le());
+    line("OpenProcess by its id, every handle closed: opened %s err=%s", yesno(again != NULL), leif(again == NULL));
     if (again != NULL) {
         CloseHandle(again);
     }
@@ -1597,39 +1605,39 @@ static void sec_unstarted(void)
     if (launch(0, kid, "spawnkid args never", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
         arm();
         r = TerminateProcess(pi.hProcess, 7);
-        strcpy(err, le());
+        strcpy(err, leif(r == 0));
         show_end(&pi, "TerminateProcess(7)", r, err);
     }
     if (launch(0, kid, "spawnkid args never", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
         arm();
         r = TerminateProcess(pi.hProcess, 0xC0000005u);
-        strcpy(err, le());
+        strcpy(err, leif(r == 0));
         show_end(&pi, "TerminateProcess(0xC0000005)", r, err);
     }
     if (launch(0, kid, "spawnkid args never", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
         arm();
         r = TerminateThread(pi.hThread, 45);
-        strcpy(err, le());
+        strcpy(err, leif(r == 0));
         show_end(&pi, "TerminateThread(45), its only thread", r, err);
     }
     line("a running child (it set its ready event and waits for another):");
     if (start_waiting(&pi)) {
         arm();
         r = TerminateProcess(pi.hProcess, 46);
-        strcpy(err, le());
+        strcpy(err, leif(r == 0));
         show_end(&pi, "TerminateProcess(46)", r, err);
     }
     if (start_waiting(&pi)) {
         arm();
         r = TerminateThread(pi.hThread, 47);
-        strcpy(err, le());
+        strcpy(err, leif(r == 0));
         show_end(&pi, "TerminateThread(47), its only thread", r, err);
     }
     line("CreateProcessA(CREATE_SUSPENDED), spawnkid exit 3, resumed:");
     if (launch(0, kid, "spawnkid exit 3", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
         arm();
         r = ResumeThread(pi.hThread) != (DWORD)-1;
-        strcpy(err, le());
+        strcpy(err, leif(r == -1));
         show_end(&pi, "ResumeThread", r, err);
     }
 }
@@ -1645,7 +1653,7 @@ static void still_there(const char *label, HANDLE child, HANDLE value)
 
     arm();
     r = DuplicateHandle(child, value, GetCurrentProcess(), &again, 0, FALSE, DUPLICATE_SAME_ACCESS);
-    line("  %s: ret=%d err=%s", label, r, le());
+    line("  %s: ret=%d err=%s", label, r, leif(r == 0));
     if (again != NULL) {
         CloseHandle(again);
     }
@@ -1660,8 +1668,9 @@ static void sec_dupclose(void)
     reset();
     ev = CreateEventA(NULL, TRUE, FALSE, NULL);
     line("a suspended child, spawnkid args never, an event duplicated into it:");
-    if (!launch(0, kid, "spawnkid args never", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
-        line("  not started, err=%s", le());
+    r = launch(0, kid, "spawnkid args never", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("  not started, err=%s", leif(r == 0));
         CloseHandle(ev);
         return;
     }
@@ -1671,7 +1680,7 @@ static void sec_dupclose(void)
     arm();
     r = DuplicateHandle(pi.hProcess, in_child, GetCurrentProcess(), &back, 0, FALSE,
                         DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE);
-    line("  back out of it, DUPLICATE_CLOSE_SOURCE: ret=%d err=%s", r, le());
+    line("  back out of it, DUPLICATE_CLOSE_SOURCE: ret=%d err=%s", r, leif(r == 0));
     if (back != NULL) {
         SetEvent(back);
         line("  the same event: %s", yesno(WaitForSingleObject(ev, 0) == WAIT_OBJECT_0));
@@ -1684,14 +1693,14 @@ static void sec_dupclose(void)
     DuplicateHandle(GetCurrentProcess(), ev, pi.hProcess, &in_child, 0, FALSE, DUPLICATE_SAME_ACCESS);
     arm();
     r = DuplicateHandle(pi.hProcess, in_child, NULL, NULL, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
-    line("  a second one, DUPLICATE_CLOSE_SOURCE with no target process: ret=%d err=%s", r, le());
+    line("  a second one, DUPLICATE_CLOSE_SOURCE with no target process: ret=%d err=%s", r, leif(r == 0));
     still_there("the second, duplicated out again", pi.hProcess, in_child);
 
     in_child = NULL;
     DuplicateHandle(GetCurrentProcess(), ev, pi.hProcess, &in_child, 0, FALSE, DUPLICATE_SAME_ACCESS);
     arm();
     r = DuplicateHandle(pi.hProcess, in_child, ev, &back, 0, FALSE, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE);
-    line("  a third one, DUPLICATE_CLOSE_SOURCE into an event's handle (no process): ret=%d err=%s", r, le());
+    line("  a third one, DUPLICATE_CLOSE_SOURCE into an event's handle (no process): ret=%d err=%s", r, leif(r == 0));
     still_there("the third, duplicated out again", pi.hProcess, in_child);
 
     TerminateProcess(pi.hProcess, 0);
@@ -1702,13 +1711,13 @@ static void sec_dupclose(void)
     arm();
     r = DuplicateHandle(GetCurrentProcess(), own, GetCurrentProcess(), &dup, 0, FALSE,
                         DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE);
-    line("DuplicateHandle within this program, DUPLICATE_CLOSE_SOURCE: ret=%d err=%s", r, le());
+    line("DuplicateHandle within this program, DUPLICATE_CLOSE_SOURCE: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(own);
-    line("  CloseHandle on the source then: ret=%d err=%s", r, le());
+    line("  CloseHandle on the source then: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(dup);
-    line("  CloseHandle on the duplicate: ret=%d err=%s", r, le());
+    line("  CloseHandle on the duplicate: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(ev);
 }
 
@@ -1727,7 +1736,7 @@ static void query_at(const char *label, HANDLE process, LPCVOID at, int sized)
     arm();
     n = VirtualQueryEx(process, at, &mbi, sizeof mbi);
     if (n == 0) {
-        line("%s: ret=0 err=%s", label, le());
+        line("%s: ret=0 err=%s", label, leif(n == 0));
         return;
     }
     if (sized) {
@@ -1747,7 +1756,7 @@ static void remote_write(const char *label, HANDLE process, BYTE *at, const BYTE
 
     arm();
     r = WriteProcessMemory(process, at, (LPVOID)data, 16, &n);
-    line("%s: ret=%d n=%lu err=%s", label, r, n, le());
+    line("%s: ret=%d n=%lu err=%s", label, r, n, leif(r == 0));
 }
 
 static void remote_protect(const char *label, HANDLE process, BYTE *at, DWORD protect)
@@ -1757,7 +1766,7 @@ static void remote_protect(const char *label, HANDLE process, BYTE *at, DWORD pr
 
     arm();
     r = VirtualProtectEx(process, at, 0x1000, protect, &old);
-    line("%s: ret=%d old 0x%lX err=%s", label, r, old, le());
+    line("%s: ret=%d old 0x%lX err=%s", label, r, old, leif(r == 0));
 }
 
 static void remote_flush(const char *label, DWORD access, DWORD id, LPCVOID at)
@@ -1767,7 +1776,7 @@ static void remote_flush(const char *label, DWORD access, DWORD id, LPCVOID at)
 
     arm();
     r = FlushInstructionCache(h, at, 16);
-    line("FlushInstructionCache, a handle with %s only: ret=%d err=%s", label, r, le());
+    line("FlushInstructionCache, a handle with %s only: ret=%d err=%s", label, r, leif(r == 0));
     if (h != NULL) {
         CloseHandle(h);
     }
@@ -1791,14 +1800,15 @@ static void sec_remote(void)
         return;
     }
     line("a suspended child, spawnkid exit 0:");
-    if (!launch(0, kid, "spawnkid exit 0", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
-        line("  not started, err=%s", le());
+    r = launch(0, kid, "spawnkid exit 0", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("  not started, err=%s", leif(r == 0));
         return;
     }
     arm();
     a = (BYTE *)VirtualAllocEx(pi.hProcess, NULL, 0x20000, MEM_RESERVE, PAGE_NOACCESS);
     line("VirtualAllocEx(MEM_RESERVE, 128 KiB): non-null %s, on the 64 KiB granularity %s err=%s",
-         yesno(a != NULL), yesno(((DWORD)a & 0xFFFF) == 0), le());
+         yesno(a != NULL), yesno(((DWORD)a & 0xFFFF) == 0), leif(a == NULL));
     if (a == NULL) {
         TerminateProcess(pi.hProcess, 0);
         finish(&pi, NULL);
@@ -1807,7 +1817,7 @@ static void sec_remote(void)
     query_at("VirtualQueryEx, the reservation", pi.hProcess, a, 1);
     arm();
     c = (BYTE *)VirtualAllocEx(pi.hProcess, a, 0x1000, MEM_COMMIT, PAGE_READWRITE);
-    line("VirtualAllocEx(MEM_COMMIT, its first page): the address %s err=%s", yesno(c == a), le());
+    line("VirtualAllocEx(MEM_COMMIT, its first page): the address %s err=%s", yesno(c == a), leif(c == NULL));
     query_at("VirtualQueryEx, the committed page", pi.hProcess, a, 1);
     query_at("VirtualQueryEx, the page after it", pi.hProcess, a + 0x1000, 1);
 
@@ -1847,30 +1857,30 @@ static void sec_remote(void)
     query_at("VirtualQueryEx, a handle with PROCESS_VM_READ only", limited, a, 1);
     arm();
     c = (BYTE *)VirtualAllocEx(limited, NULL, 0x1000, MEM_COMMIT, PAGE_READWRITE);
-    line("VirtualAllocEx, the same handle: non-null %s err=%s", yesno(c != NULL), le());
+    line("VirtualAllocEx, the same handle: non-null %s err=%s", yesno(c != NULL), leif(c == NULL));
     remote_protect("VirtualProtectEx, the same handle", limited, a, PAGE_READONLY);
     CloseHandle(limited);
 
     arm();
     r = FlushInstructionCache(pi.hProcess, a, 16);
-    line("FlushInstructionCache, CreateProcess's handle: ret=%d err=%s", r, le());
+    line("FlushInstructionCache, CreateProcess's handle: ret=%d err=%s", r, leif(r == 0));
     remote_flush("PROCESS_VM_WRITE", PROCESS_VM_WRITE, pi.dwProcessId, a);
     remote_flush("PROCESS_VM_OPERATION", PROCESS_VM_OPERATION, pi.dwProcessId, a);
     remote_flush("PROCESS_QUERY_INFORMATION", PROCESS_QUERY_INFORMATION, pi.dwProcessId, a);
     arm();
     r = FlushInstructionCache(GetCurrentProcess(), NULL, 0);
-    line("FlushInstructionCache, this program, NULL, 0 bytes: ret=%d err=%s", r, le());
+    line("FlushInstructionCache, this program, NULL, 0 bytes: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = FlushInstructionCache(NULL, NULL, 0);
-    line("FlushInstructionCache, a NULL handle: ret=%d err=%s", r, le());
+    line("FlushInstructionCache, a NULL handle: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = VirtualFreeEx(pi.hProcess, a, 0, MEM_RELEASE);
-    line("VirtualFreeEx(MEM_RELEASE): ret=%d err=%s", r, le());
+    line("VirtualFreeEx(MEM_RELEASE): ret=%d err=%s", r, leif(r == 0));
     query_at("VirtualQueryEx, the released address", pi.hProcess, a, 0);
     arm();
     r = VirtualFreeEx(pi.hProcess, a, 0, MEM_RELEASE);
-    line("VirtualFreeEx(MEM_RELEASE) again: ret=%d err=%s", r, le());
+    line("VirtualFreeEx(MEM_RELEASE) again: ret=%d err=%s", r, leif(r == 0));
 
     line("the child resumed:");
     ResumeThread(pi.hThread);
@@ -1891,7 +1901,7 @@ static void self_copy(int write, const char *label, HANDLE process, BYTE *at, BY
     } else {
         r = ReadProcessMemory(process, at, buffer, size, &n);
     }
-    line("%s: ret=%d n=0x%lX err=%s", label, r, n, le());
+    line("%s: ret=%d n=0x%lX err=%s", label, r, n, leif(r == 0));
 }
 
 /* How many of the reservation's leading bytes hold `value`. */
@@ -1927,7 +1937,7 @@ static void sec_selfmem(void)
     arm();
     r = DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self, 0, FALSE,
                         DUPLICATE_SAME_ACCESS);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("DuplicateHandle of the current process's pseudo-handle: ret=%d err=%s, a real handle %s", r, err,
          yesno(self != NULL && self != GetCurrentProcess()));
     opened = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION, FALSE,
@@ -2015,12 +2025,14 @@ static const char *flags_of(HANDLE h)
     static int next;
     char *b = bufs[next++ & 3];
     DWORD flags = F2KT_UNTOUCHED;
+    BOOL ok;
 
     arm();
-    if (GetHandleInformation(h, &flags)) {
+    ok = GetHandleInformation(h, &flags);
+    if (ok) {
         sprintf(b, "flags 0x%lX", flags);
     } else {
-        sprintf(b, "ret=0 err=%s", le());
+        sprintf(b, "ret=0 err=%s", leif(ok == 0));
     }
     return b;
 }
@@ -2054,7 +2066,7 @@ static void sec_inheritflags(void)
     line("CONOUT$ opened inheritable: %s; not inheritable: %s", flags_of(con_yes), flags_of(con_no));
     arm();
     r = SetHandleInformation(con_no, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("SetHandleInformation(PROTECT_FROM_CLOSE), CONOUT$: ret=%d err=%s, %s", r, err, flags_of(con_no));
     SetHandleInformation(con_no, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0);
     sprintf(cmd, "spawnkid flags %lu %lu %lu %lu", (DWORD)plain, (DWORD)guarded, (DWORD)con_yes,
@@ -2159,27 +2171,28 @@ static void sec_twice(void)
 
     reset();
     pin();
-    if (!launch(0, kid, "spawnkid sleep 60000", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi)) {
-        line("spawnkid sleep: not started, err=%s", le());
+    r = launch(0, kid, "spawnkid sleep 60000", TRUE, CREATE_SUSPENDED, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("spawnkid sleep: not started, err=%s", leif(r == 0));
         unpin();
         return;
     }
     SetProcessAffinityMask(pi.hProcess, 1);
     arm();
     r = TerminateProcess(pi.hProcess, 11);
-    line("TerminateProcess(11) ret=%d err=%s", r, le());
+    line("TerminateProcess(11) ret=%d err=%s", r, leif(r == 0));
     arm();
     r = TerminateProcess(pi.hProcess, 22);
-    line("TerminateProcess(22) at once ret=%d err=%s", r, le());
+    line("TerminateProcess(22) at once ret=%d err=%s", r, leif(r == 0));
     unpin();
     w = WaitForSingleObject(pi.hProcess, WAIT_MS);
     code = 0;
     arm();
     r = GetExitCodeProcess(pi.hProcess, &code);
-    line("its end: %s; GetExitCodeProcess ret=%d code=%s err=%s", wr(w), r, code_text(code), le());
+    line("its end: %s; GetExitCodeProcess ret=%d code=%s err=%s", wr(w), r, code_text(code), leif(r == 0));
     arm();
     r = TerminateProcess(pi.hProcess, 33);
-    line("TerminateProcess(33) after its end ret=%d err=%s", r, le());
+    line("TerminateProcess(33) after its end ret=%d err=%s", r, leif(r == 0));
     code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
     line("exit code then: %s", code_text(code));
@@ -2197,10 +2210,12 @@ static void last_code(const char *mode)
     PROCESS_INFORMATION pi;
     char cmd[64];
     DWORD code, w;
+    BOOL r;
 
     sprintf(cmd, "spawnkid %s", mode);
-    if (!launch(0, kid, cmd, TRUE, 0, NULL, NULL, NULL, &pi)) {
-        line("%s: not started, err=%s", mode, le());
+    r = launch(0, kid, cmd, TRUE, 0, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("%s: not started, err=%s", mode, leif(r == 0));
         return;
     }
     w = WaitForSingleObject(pi.hProcess, WAIT_MS);
@@ -2257,7 +2272,7 @@ static const char *errors_text(errors_t *e)
     }
     buf[0] = 0;
     for (i = 0; i < e->count; i++) {
-        n += sprintf(buf + n, "%s%s", i > 0 ? " " : "", le_of(e->codes[i]));
+        n += sprintf(buf + n, "%s%s", i > 0 ? " " : "", leif_of(e->codes[i], e->codes[i] != F2KT_UNTOUCHED));
     }
     return e->count > 0 ? buf : "none";
 }
@@ -2291,8 +2306,9 @@ static void sec_termrace(void)
 
     reset();
     for (i = 0; i < 20; i++) {
-        if (!launch(0, kid, "spawnkid sleep 60000", TRUE, 0, NULL, NULL, NULL, &pi)) {
-            line("spawnkid sleep: not started, err=%s", le());
+        r = launch(0, kid, "spawnkid sleep 60000", TRUE, 0, NULL, NULL, NULL, &pi);
+        if (!r) {
+            line("spawnkid sleep: not started, err=%s", leif(r == 0));
             return;
         }
         Sleep(20);
@@ -2332,6 +2348,12 @@ static void sec_termrace(void)
 
 /* --- remoteexit --------------------------------------------------- */
 
+/* The child lives 200 ms, so the loop below lands at least one remote thread
+ * in it on every run and "threads made in it while it ran" is always yes; what
+ * the loop's last calls meet while the child exits is not printed, as that
+ * varies run to run. Once the child has ended, every CreateRemoteThread on it
+ * is refused the same way, so the fixed three calls below print a single
+ * error, and so does the one call after them. */
 static void sec_remoteexit(void)
 {
     PROCESS_INFORMATION pi;
@@ -2339,38 +2361,48 @@ static void sec_remoteexit(void)
     HANDLE t;
     DWORD id, err, w;
     errors_t refusals;
-    int made = 0, tries = 0;
-
-    memset(&refusals, 0, sizeof refusals);
+    int made = 0, tries = 0, i;
+    BOOL r;
 
     reset();
     /* kernel32 sits at the same address in every process. */
     exit_thread = (LPTHREAD_START_ROUTINE)GetProcAddress(GetModuleHandleA("kernel32.dll"),
                                                           "ExitThread");
-    if (!launch(0, kid, "spawnkid later 50 3", TRUE, 0, NULL, NULL, NULL, &pi)) {
-        line("spawnkid later: not started, err=%s", le());
+    r = launch(0, kid, "spawnkid later 200 3", TRUE, 0, NULL, NULL, NULL, &pi);
+    if (!r) {
+        line("spawnkid later: not started, err=%s", leif(r == 0));
         return;
     }
     while (WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT && tries < 100000) {
         tries++;
+        t = CreateRemoteThread(pi.hProcess, NULL, 0, exit_thread, NULL, 0, &id);
+        if (t != NULL) {
+            made++;
+            WaitForSingleObject(t, WAIT_MS);
+            CloseHandle(t);
+        }
+    }
+    w = WaitForSingleObject(pi.hProcess, WAIT_MS);
+    line("the child's end: %s", wr(w));
+    line("threads made in it while it ran: %s", yesno(made > 0));
+    /* The child has ended: three CreateRemoteThread calls on it, each
+     * refused as the one before; their distinct errors. */
+    memset(&refusals, 0, sizeof refusals);
+    for (i = 0; i < 3; i++) {
         SetLastError(F2KT_UNTOUCHED);
         t = CreateRemoteThread(pi.hProcess, NULL, 0, exit_thread, NULL, 0, &id);
         err = GetLastError();
         if (t != NULL) {
-            made++;
             WaitForSingleObject(t, WAIT_MS);
             CloseHandle(t);
         } else {
             note_error(&refusals, err);
         }
     }
-    w = WaitForSingleObject(pi.hProcess, WAIT_MS);
-    line("the child's end: %s", wr(w));
-    line("threads made in it while it ran: %s", yesno(made > 0));
-    line("its refusals while it exited: %s", errors_text(&refusals));
+    line("its refusals after its end: %s", errors_text(&refusals));
     arm();
     t = CreateRemoteThread(pi.hProcess, NULL, 0, exit_thread, NULL, 0, &id);
-    line("CreateRemoteThread after its end: %s err=%s", t != NULL ? "made" : "NULL", le());
+    line("CreateRemoteThread after its end: %s err=%s", t != NULL ? "made" : "NULL", leif(t == NULL));
     if (t != NULL) {
         WaitForSingleObject(t, WAIT_MS);
         CloseHandle(t);
@@ -2410,7 +2442,7 @@ static void sec_nothread(void)
     arm();
     section = CreateFileMappingA(file, NULL, PAGE_EXECUTE_READ | SEC_IMAGE, 0, 0, NULL);
     line("CreateFileMappingA(PAGE_EXECUTE_READ | SEC_IMAGE): %s err=%s",
-         section != NULL ? "made" : "NULL", le());
+         section != NULL ? "made" : "NULL", leif(section == NULL));
     if (section != NULL) {
         CloseHandle(section);
     }
@@ -2434,10 +2466,10 @@ static void sec_nothread(void)
         arm();
         r = GetExitCodeProcess(process, &code);
         line("  WaitForSingleObject(0) %s; GetExitCodeProcess ret=%d code=%s err=%s", wr(w), r,
-             code_text(code), le());
+             code_text(code), leif(r == 0));
         arm();
         r = CloseHandle(process);
-        line("  CloseHandle ret=%d err=%s", r, le());
+        line("  CloseHandle ret=%d err=%s", r, leif(r == 0));
     }
 
     process = NULL;
@@ -2447,16 +2479,16 @@ static void sec_nothread(void)
     if (status >= 0) {
         arm();
         r = TerminateProcess(process, 7);
-        line("  TerminateProcess(7) ret=%d err=%s", r, le());
+        line("  TerminateProcess(7) ret=%d err=%s", r, leif(r == 0));
         w = WaitForSingleObject(process, NOTHREAD_WAIT_MS);
         code = 0;
         arm();
         r = GetExitCodeProcess(process, &code);
         line("  its end: %s; GetExitCodeProcess ret=%d code=%s err=%s", wr(w), r, code_text(code),
-             le());
+             leif(r == 0));
         arm();
         r = CloseHandle(process);
-        line("  CloseHandle ret=%d err=%s", r, le());
+        line("  CloseHandle ret=%d err=%s", r, leif(r == 0));
     }
     CloseHandle(section);
     line("the program runs on: yes");

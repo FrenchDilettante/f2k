@@ -1,9 +1,5 @@
-# F2K capture of coords (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:54.93
-coords F2KT-SOURCE-CRC=0x0F6A4002
+coords F2KT-SOURCE-CRC=0x9400D2F3
 >>> coords.exe client
 == client
 setup: the class, the parent, its children and the grandchild created: yes

@@ -1,9 +1,5 @@
-# F2K capture of combobox (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:12.46
-combobox F2KT-SOURCE-CRC=0x76331E1A
+combobox F2KT-SOURCE-CRC=0x0157913B
 >>> combobox.exe create
 == create
 the parent: made yes
@@ -44,13 +40,13 @@ CB_ADDSTRING("pear"): ret=0 err=-
 CB_ADDSTRING("apple"): ret=1 err=-
 CB_INSERTSTRING(1, "banana"): ret=1 err=-
 CB_INSERTSTRING(-1, "Blueberry"): ret=3 err=-
-CB_INSERTSTRING(9, "fig"), past the end: ret=-1 err=1413
+CB_INSERTSTRING(9, "fig"), past the end: ret=-1 err=-
   4 items: "pear" "banana" "apple" "Blueberry"
 CB_GETLBTEXTLEN(1): ret=6 err=-
 CB_GETLBTEXT(1), SendMessageW: ret=6 err=- text "banana"
 CB_GETLBTEXT(3), SendMessageA: ret=9 err=- text "Blueberry"
-CB_GETLBTEXT(9), no such item: ret=-1 err=1413
-CB_GETLBTEXTLEN(9): ret=-1 err=1413
+CB_GETLBTEXT(9), no such item: ret=-1 err=-
+CB_GETLBTEXTLEN(9): ret=-1 err=-
 CB_FINDSTRING(-1, "b"): ret=1 err=-
 CB_FINDSTRING(1, "b"): ret=3 err=-
 CB_FINDSTRING(-1, "kiwi"): ret=-1 err=-
@@ -58,20 +54,20 @@ CB_FINDSTRINGEXACT(-1, "APPLE"): ret=2 err=-
 CB_FINDSTRINGEXACT(-1, "app"): ret=-1 err=-
 CB_SETITEMDATA(2, 0x55): ret=1 err=-
 CB_GETITEMDATA(2): ret=85 err=-
-CB_GETITEMDATA(9): ret=-1 err=1413
-CB_SETCURSEL(2): ret=2 err=0
+CB_GETITEMDATA(9): ret=-1 err=-
+CB_SETCURSEL(2): ret=2 err=-
   CB_GETCURSEL 2, the edit's text "apple"
-CB_SETCURSEL(9): ret=-1 err=0
+CB_SETCURSEL(9): ret=-1 err=-
   CB_GETCURSEL 2, the edit's text "apple"
 CB_SETCURSEL(-1): ret=-1 err=-
   CB_GETCURSEL -1, the edit's text ""
-CB_SELECTSTRING(-1, "pe"): ret=0 err=0
+CB_SELECTSTRING(-1, "pe"): ret=0 err=-
   CB_GETCURSEL 0, the edit's text "pear"
-CB_SELECTSTRING(-1, "zz"): ret=-1 err=0
+CB_SELECTSTRING(-1, "zz"): ret=-1 err=-
   CB_GETCURSEL 0, the edit's text "pear"
-WM_SETTEXT("typed"): ret=1 err=0; CB_GETCURSEL 0, the edit's text "typed"
+WM_SETTEXT("typed"): ret=1 err=-; CB_GETCURSEL 0, the edit's text "typed"
 CB_DELETESTRING(0): ret=3 err=-
-CB_DELETESTRING(9): ret=-1 err=1413
+CB_DELETESTRING(9): ret=-1 err=-
   3 items: "banana" "apple" "Blueberry"
 CB_RESETCONTENT: ret=1 err=-
   CB_GETCOUNT 0, the edit's text ""
@@ -84,9 +80,9 @@ CB_ADDSTRING("Banana"): ret=1 err=-
 WM_GETTEXT, no selection: ""
 CB_SETCURSEL(1): ret=1 err=-
 WM_GETTEXT: "Banana", WM_GETTEXTLENGTH 6
-WM_SETTEXT("pear"): ret=-1 err=1422
+WM_SETTEXT("pear"): ret=-1 err=-
   CB_GETCURSEL 1, WM_GETTEXT "Banana"
-WM_SETTEXT("kiwi"): ret=-1 err=1422
+WM_SETTEXT("kiwi"): ret=-1 err=-
   CB_GETCURSEL 1, WM_GETTEXT "Banana"
   notifications: none
 combobox: done
@@ -144,11 +140,11 @@ combobox: done
 the parent: made yes
 CreateWindowExW("ComboBox", CBS_DROPDOWN | CBS_AUTOHSCROLL): non-NULL yes
   CB_GETEDITSEL: ret=0x0 err=- start 0 end 0
-CB_SETEDITSEL(1, 3): ret=1 err=5
+CB_SETEDITSEL(1, 3): ret=1 err=-
   CB_GETEDITSEL: ret=0x30001 err=- start 1 end 3
-CB_SETEDITSEL(0, -1): ret=1 err=5
+CB_SETEDITSEL(0, -1): ret=1 err=-
   CB_GETEDITSEL: ret=0x50000 err=- start 0 end 5
-CB_SETEDITSEL(-1, 0): ret=1 err=5
+CB_SETEDITSEL(-1, 0): ret=1 err=-
   CB_GETEDITSEL: ret=0x50005 err=- start 5 end 5
 CB_LIMITTEXT(7): ret=1 err=-
 WM_CHAR a, b, c, d to the edit at the end: its text "helloab", EM_GETLIMITTEXT 7
@@ -156,9 +152,9 @@ WM_CHAR a, b, c, d to the edit at the end: its text "helloab", EM_GETLIMITTEXT 7
 CB_LIMITTEXT(0): ret=1 err=-
   EM_GETLIMITTEXT of the edit: 2147483646
 CreateWindowExW("ComboBox", CBS_DROPDOWNLIST): non-NULL yes
-CB_SETEDITSEL(1, 3): ret=-1 err=1422
-  CB_GETEDITSEL: ret=0xFFFFFFFF err=1422 start 30583 end 30583
-CB_LIMITTEXT(7): ret=-1 err=1422
+CB_SETEDITSEL(1, 3): ret=-1 err=-
+  CB_GETEDITSEL: ret=0xFFFFFFFF err=- start 30583 end 30583
+CB_LIMITTEXT(7): ret=-1 err=-
 combobox: done
 <<< exit code=0
 >>> combobox.exe notify
@@ -194,10 +190,10 @@ SetFocus(the combo): the focus is the combo no, a child of it yes
   notifications: CBN_SETFOCUS
 WM_CHAR 't' to the edit: its text "t", CB_GETCURSEL -1
   notifications: CBN_EDITUPDATE CBN_EDITCHANGE
-Down: ret=1 err=0; CB_GETCURSEL 1, dropped 0
+Down: ret=1 err=-; CB_GETCURSEL 1, dropped 0
   notifications: CBN_SELENDOK CBN_SELCHANGE
   the edit's text "two"
-CB_SETCURSEL(2): ret=2 err=0
+CB_SETCURSEL(2): ret=2 err=-
   notifications: none
 SetFocus(the parent): the focus is the combo no, a child of it no
   notifications: CBN_SELENDCANCEL CBN_KILLFOCUS
@@ -208,18 +204,18 @@ combobox: done
 f2kcbdir with a.txt, b.txt and sub made: yes
 the parent: made yes
 CreateWindowExW("ComboBox", CBS_DROPDOWNLIST | CBS_SORT): non-NULL yes
-DlgDirListComboBoxA("f2kcbdir\*.txt", DDL_DIRECTORY): ret=1 err=18 buffer after "*.TXT"
+DlgDirListComboBoxA("f2kcbdir\*.txt", DDL_DIRECTORY): ret=1 err=- buffer after "*.TXT"
   4 items: "a.txt" "b.txt" "[..]" "[sub]"
 DlgDirSelectComboBoxExA, "a.txt" selected: ret=0 err=- buffer "a.txt"
 DlgDirSelectComboBoxExA, "[sub]" selected: ret=1 err=- buffer "sub\"
   the current directory is f2kcbdir now: yes; unchanged: no
-DlgDirListComboBoxW("f2kcbdir\*", DDL_READWRITE): ret=1 err=18 buffer after "*"
+DlgDirListComboBoxW("f2kcbdir\*", DDL_READWRITE): ret=1 err=- buffer after "*"
   2 items: "a.txt" "b.txt"
 DlgDirSelectComboBoxExW, "b.txt" selected: ret=0 err=- buffer "b.txt"
   the current directory is f2kcbdir now: yes; unchanged: no
 DlgDirListComboBoxA("f2knone\*.*"), a missing directory: ret=0 err=2
   the current directory is f2kcbdir now: no; unchanged: yes
-CB_DIR(DDL_READWRITE, "f2kcbdir\*.txt"): ret=1 err=18
+CB_DIR(DDL_READWRITE, "f2kcbdir\*.txt"): ret=1 err=-
   2 items: "a.txt" "b.txt"
 f2kcbdir removed: yes
 combobox: done

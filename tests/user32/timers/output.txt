@@ -1,9 +1,5 @@
-# F2K capture of timers (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:31.82
-timers F2KT-SOURCE-CRC=0x683D86C1
+timers F2KT-SOURCE-CRC=0xA0561EB8
 >>> timers.exe ids
 == ids
 setup: the window created: yes
@@ -19,9 +15,9 @@ the three thread timers' ids are distinct: yes
 SetTimer(NULL, the first one's id, 50 ms (replacing it)): the id given err=-
   the same id answered: yes
   a WM_TIMER came: hwnd NULL yes, wParam is that id: yes
-SetTimer(a destroyed window, id 3): 0 err=1400
+SetTimer(a destroyed window, id 3): 0 err=-
 SetTimer(another thread's window, id 4): the id given err=-
-SetTimer(the desktop window, id 5): 0 err=5
+SetTimer(the desktop window, id 5): 0 err=-
 timers: done
 <<< exit code=0
 >>> timers.exe coalesce
@@ -52,11 +48,11 @@ timers: done
 == proc
 setup: the window created: yes
 a window timer with a TIMERPROC: WM_TIMER read yes, lParam is the TIMERPROC: yes
-DispatchMessageW: ret=418859 err=-, the window procedure's WM_TIMER count 0
+DispatchMessageW: ret=4431828 err=-, the window procedure's WM_TIMER count 0
   then: the callback ran 1 time(s)
   window the window, message WM_TIMER, id is the timer's, time within 50 ms of GetTickCount: yes
 a thread timer with a TIMERPROC: WM_TIMER read yes, hwnd NULL yes, lParam is the TIMERPROC: yes
-DispatchMessageW: ret=418890 err=-
+DispatchMessageW: ret=4431859 err=-
   then: the callback ran 1 time(s)
   window NULL, message WM_TIMER, id is the timer's, time within 50 ms of GetTickCount: yes
 a WM_TIMER posted by hand, lParam the TIMERPROC: DispatchMessageW ret=0 err=-, window procedure 0

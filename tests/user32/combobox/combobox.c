@@ -240,7 +240,7 @@ static LRESULT sm(HWND h, UINT msg, WPARAM w, LPARAM l, const char *what)
 
     arm();
     r = SendMessageW(h, msg, w, l);
-    line("%s: ret=%ld err=%s", what, (long)r, le());
+    line("%s: ret=%ld err=%s", what, (long)r, leif(0));
     return r;
 }
 
@@ -353,7 +353,7 @@ static void describe(HWND parent, DWORD style)
         ci.cbSize = sizeof ci;
         arm();
         r = get_info(cb, &ci);
-        line("  GetComboBoxInfo: ret=%d err=%s hwndCombo %s, hwndItem %s (%s)", r, le(),
+        line("  GetComboBoxInfo: ret=%d err=%s hwndCombo %s, hwndItem %s (%s)", r, leif(r == 0),
              what_window(ci.hwndCombo, cb, parent), what_window(ci.hwndItem, cb, parent), class_of(ci.hwndItem));
         line("    hwndList: class %s, parent %s, owner %s, shown %s", class_of(ci.hwndList),
              what_window(GetParent(ci.hwndList), cb, parent),
@@ -388,14 +388,14 @@ static void sec_create(void)
         ZeroMemory(&ci, sizeof ci);
         arm();
         r = get_info(cb, &ci);
-        line("GetComboBoxInfo, cbSize 0: ret=%d err=%s", r, le());
+        line("GetComboBoxInfo, cbSize 0: ret=%d err=%s", r, leif(r == 0));
         ci.cbSize = sizeof ci;
         arm();
         r = get_info(parent, &ci);
-        line("GetComboBoxInfo(the parent, no combo box): ret=%d err=%s", r, le());
+        line("GetComboBoxInfo(the parent, no combo box): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = get_info(NULL, &ci);
-        line("GetComboBoxInfo(NULL): ret=%d err=%s", r, le());
+        line("GetComboBoxInfo(NULL): ret=%d err=%s", r, leif(r == 0));
         DestroyWindow(cb);
     }
     close_parent(parent);
@@ -430,11 +430,11 @@ static void sec_items(void)
     t[0] = 0;
     arm();
     r = SendMessageW(cb, CB_GETLBTEXT, 1, (LPARAM)t);
-    line("CB_GETLBTEXT(1), SendMessageW: ret=%ld err=%s text \"%s\"", (long)r, le(), ws(t));
+    line("CB_GETLBTEXT(1), SendMessageW: ret=%ld err=%s text \"%s\"", (long)r, leif(0), ws(t));
     a[0] = 0;
     arm();
     r = SendMessageA(cb, CB_GETLBTEXT, 3, (LPARAM)a);
-    line("CB_GETLBTEXT(3), SendMessageA: ret=%ld err=%s text \"%s\"", (long)r, le(), a);
+    line("CB_GETLBTEXT(3), SendMessageA: ret=%ld err=%s text \"%s\"", (long)r, leif(0), a);
     sm(cb, CB_GETLBTEXT, 9, (LPARAM)t, "CB_GETLBTEXT(9), no such item");
     sm(cb, CB_GETLBTEXTLEN, 9, 0, "CB_GETLBTEXTLEN(9)");
     sm(cb, CB_FINDSTRING, (WPARAM)-1, (LPARAM)L"b", "CB_FINDSTRING(-1, \"b\")");
@@ -458,7 +458,7 @@ static void sec_items(void)
     arm();
     r = SendMessageW(cb, WM_SETTEXT, 0, (LPARAM)L"typed");
     e = GetLastError();
-    line("WM_SETTEXT(\"typed\"): ret=%ld err=%s; CB_GETCURSEL %ld, the edit's text \"%s\"", (long)r, le_of(e),
+    line("WM_SETTEXT(\"typed\"): ret=%ld err=%s; CB_GETCURSEL %ld, the edit's text \"%s\"", (long)r, leif_of(e, 0),
          (long)SendMessageW(cb, CB_GETCURSEL, 0, 0), text_of(cb));
     sm(cb, CB_DELETESTRING, 0, 0, "CB_DELETESTRING(0)");
     sm(cb, CB_DELETESTRING, 9, 0, "CB_DELETESTRING(9)");
@@ -517,7 +517,7 @@ static void drop_one(HWND parent, DWORD style)
     arm();
     r = SendMessageW(cb, CB_GETDROPPEDCONTROLRECT, 0, (LPARAM)&dropped);
     line("CB_GETDROPPEDCONTROLRECT: ret=%ld err=%s; its left, top and right the combo's %s %s %s, its height %ld",
-         (long)r, le(), yesno(dropped.left == own.left), yesno(dropped.top == own.top),
+         (long)r, leif(0), yesno(dropped.left == own.left), yesno(dropped.top == own.top),
          yesno(dropped.right == own.right), dropped.bottom - dropped.top);
     line("  the combo's own height less than 120: %s", yesno(own.bottom - own.top < 120));
     sm(cb, CB_GETDROPPEDSTATE, 0, 0, "CB_GETDROPPEDSTATE");
@@ -565,7 +565,7 @@ static void get_sel(HWND cb)
     arm();
     r = SendMessageW(cb, CB_GETEDITSEL, (WPARAM)&s, (LPARAM)&e);
     err = GetLastError();
-    line("  CB_GETEDITSEL: ret=0x%lX err=%s start %lu end %lu", (unsigned long)r, le_of(err), s, e);
+    line("  CB_GETEDITSEL: ret=0x%lX err=%s start %lu end %lu", (unsigned long)r, leif_of(err, 0), s, e);
 }
 
 static void type(HWND edit, const char *s)
@@ -636,7 +636,7 @@ static void key(HWND cb, UINT vk, const char *name)
     r = SendMessageW(cb, WM_KEYDOWN, vk, 0);
     e = GetLastError();
     drain();
-    line("%s: ret=%ld err=%s; CB_GETCURSEL %ld, dropped %ld", name, (long)r, le_of(e),
+    line("%s: ret=%ld err=%s; CB_GETCURSEL %ld, dropped %ld", name, (long)r, leif_of(e, 0),
          (long)SendMessageW(cb, CB_GETCURSEL, 0, 0), (long)SendMessageW(cb, CB_GETDROPPEDSTATE, 0, 0));
     print_events();
 }
@@ -764,10 +764,10 @@ static void select_ex(HWND parent, HWND cb, const WCHAR *item, int wide)
     arm();
     if (wide) {
         r = DlgDirSelectComboBoxExW(parent, w, 64, CB_ID);
-        line("DlgDirSelectComboBoxExW, \"%s\" selected: ret=%d err=%s buffer \"%s\"", ws(item), r, le(), ws(w));
+        line("DlgDirSelectComboBoxExW, \"%s\" selected: ret=%d err=%s buffer \"%s\"", ws(item), r, leif(r == 0), ws(w));
     } else {
         r = DlgDirSelectComboBoxExA(parent, a, 64, CB_ID);
-        line("DlgDirSelectComboBoxExA, \"%s\" selected: ret=%d err=%s buffer \"%s\"", ws(item), r, le(), a);
+        line("DlgDirSelectComboBoxExA, \"%s\" selected: ret=%d err=%s buffer \"%s\"", ws(item), r, leif(r == 0), a);
     }
 }
 
@@ -789,7 +789,7 @@ static void sec_dir(void)
         strcpy(spec, "f2kcbdir\\*.txt");
         arm();
         r = DlgDirListComboBoxA(parent, spec, CB_ID, 0, DDL_DIRECTORY);
-        line("DlgDirListComboBoxA(\"f2kcbdir\\*.txt\", DDL_DIRECTORY): ret=%d err=%s buffer after \"%s\"", r, le(),
+        line("DlgDirListComboBoxA(\"f2kcbdir\\*.txt\", DDL_DIRECTORY): ret=%d err=%s buffer after \"%s\"", r, leif(r == 0),
              spec);
         print_items(cb);
         select_ex(parent, cb, L"a.txt", 0);
@@ -800,7 +800,7 @@ static void sec_dir(void)
         lstrcpyW(wspec, L"f2kcbdir\\*");
         arm();
         r = DlgDirListComboBoxW(parent, wspec, CB_ID, 0, DDL_READWRITE);
-        line("DlgDirListComboBoxW(\"f2kcbdir\\*\", DDL_READWRITE): ret=%d err=%s buffer after \"%s\"", r, le(),
+        line("DlgDirListComboBoxW(\"f2kcbdir\\*\", DDL_READWRITE): ret=%d err=%s buffer after \"%s\"", r, leif(r == 0),
              ws(wspec));
         print_items(cb);
         select_ex(parent, cb, L"b.txt", 1);
@@ -809,7 +809,7 @@ static void sec_dir(void)
         strcpy(spec, "f2knone\\*.*");
         arm();
         r = DlgDirListComboBoxA(parent, spec, CB_ID, 0, DDL_READWRITE);
-        line("DlgDirListComboBoxA(\"f2knone\\*.*\"), a missing directory: ret=%d err=%s", r, le());
+        line("DlgDirListComboBoxA(\"f2knone\\*.*\"), a missing directory: ret=%d err=%s", r, leif(r == 0));
         check_cwd(home);
         SendMessageW(cb, CB_RESETCONTENT, 0, 0);
         sm(cb, CB_DIR, DDL_READWRITE, (LPARAM)L"f2kcbdir\\*.txt", "CB_DIR(DDL_READWRITE, \"f2kcbdir\\*.txt\")");
@@ -930,7 +930,7 @@ static void sec_dialog(void)
     }
     arm();
     id = DestroyWindow(dlg);
-    line("DestroyWindow(the dialog): ret=%d err=%s", id, le());
+    line("DestroyWindow(the dialog): ret=%d err=%s", id, leif(id == 0));
     drain();
 }
 

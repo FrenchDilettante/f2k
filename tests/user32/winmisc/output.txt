@@ -1,9 +1,5 @@
-# F2K capture of winmisc (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:11.78
-winmisc F2KT-SOURCE-CRC=0x7333CE95
+winmisc F2KT-SOURCE-CRC=0x335987EB
 >>> winmisc.exe setparent
 == setparent
 SetParent(C shown, P2): returned P1 err=-
@@ -19,14 +15,14 @@ SetParent(C shown, P2): returned P1 err=-
   C at 10,20 size 60x40
 SetParent(C, P1): returned P2 err=-
   GetParent(C)=P1
-SetParent(C hidden, NULL): returned P1 err=87
+SetParent(C hidden, NULL): returned P1 err=-
   C received 4 message(s)
     WM_WINDOWPOSCHANGING
     WM_CHILDACTIVATE
     WM_WINDOWPOSCHANGED
     WM_MOVE x=10 y=20
   GetParent(C)=the desktop GetAncestor(C, GA_PARENT)=the desktop WS_CHILD yes
-SetParent(C, P1) again: returned the desktop err=87
+SetParent(C, P1) again: returned the desktop err=-
 SetParent(popup Q, P1): returned the desktop err=-
   GetParent(Q)=NULL GetAncestor(Q, GA_PARENT)=P1 IsChild(P1, Q) no
 SetParent(Q, NULL): returned P1 err=-
@@ -119,13 +115,13 @@ GetWindowInfo(overlapped): ret=1 err=-
   dwStyle as GWL_STYLE yes, dwExStyle as GWL_EXSTYLE yes
   dwWindowStatus=0x0 cxWindowBorders=4 cyWindowBorders=4
   atomWindowType as the class atom yes, wCreatorVersion=0x0400
-GetWindowInfo(overlapped, cbSize 0): ret=1 err=87, cbSize after=0
+GetWindowInfo(overlapped, cbSize 0): ret=1 err=-, cbSize after=0
 GetWindowInfo(popup): ret=1 err=-
   rcWindow as GetWindowRect yes, rcClient as the client area on screen yes
   dwStyle as GWL_STYLE yes, dwExStyle as GWL_EXSTYLE yes
   dwWindowStatus=0x0 cxWindowBorders=1 cyWindowBorders=1
   atomWindowType as the class atom yes, wCreatorVersion=0x0400
-GetWindowInfo(popup, cbSize 0): ret=1 err=87, cbSize after=0
+GetWindowInfo(popup, cbSize 0): ret=1 err=-, cbSize after=0
 GetTitleBarInfo(overlapped): ret=1 err=-
   rcTitleBar from the window's corner: 22,4 to 4 from the right, height 19
   rgstate[0]=0x00100000
@@ -193,8 +189,8 @@ EnumThreadWindows(this thread): ret=1 err=-
   a yes, b yes, c (owned popup) yes, the child no, the other thread's no
 EnumThreadWindows(this thread), stopped after one: ret=0 err=-, called 1 time(s)
 EnumThreadWindows(the other thread): ret=1 err=-, called 1 time(s), its window yes
-EnumThreadWindows(a thread with no window): ret=1 err=87, called 0 time(s)
-EnumThreadWindows(an ended thread): ret=1 err=87, called 0 time(s)
+EnumThreadWindows(a thread with no window): ret=1 err=-, called 0 time(s)
+EnumThreadWindows(an ended thread): ret=1 err=-, called 0 time(s)
 winmisc: done
 <<< exit code=0
 >>> winmisc.exe flash

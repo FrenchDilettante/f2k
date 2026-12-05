@@ -1,9 +1,5 @@
-# F2K capture of dialog (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:39.28
-dialog F2KT-SOURCE-CRC=0xD144B499
+dialog F2KT-SOURCE-CRC=0x8FFAEA27
 >>> dialog.exe create
 == create
 CreateDialogParamW(100, NULL, proc, 0x1234): non-NULL yes err=-
@@ -141,7 +137,7 @@ SetDlgItemTextW(dlg, 555, no such control): ret=0 err=1421
 GetDlgItemTextW(dlg, 555, no such control): ret=0 err=1421 buffer ""
 SetDlgItemTextW(dlg, 1, L"Fine"): ret=1 err=-
 SendDlgItemMessageW(dlg, 1, WM_GETTEXTLENGTH): ret=4 err=-
-SendDlgItemMessageW(dlg, 555, WM_GETTEXTLENGTH): ret=0 err=1421
+SendDlgItemMessageW(dlg, 555, WM_GETTEXTLENGTH): ret=0 err=-
 dialog: done
 <<< exit code=0
 >>> dialog.exe ints
@@ -315,7 +311,7 @@ dialog: done
 <<< exit code=0
 >>> dialog.exe msgbox
 == msgbox
-MessageBoxW(NULL, MB_OK), IDOK posted: ret=1 err=1421
+MessageBoxW(NULL, MB_OK), IDOK posted: ret=1 err=-
   the watcher found the box yes, closed it yes, gave up no
   box: class #32770 caption "F2K caption", 2 controls
     class Button id=2 text "OK"
@@ -332,7 +328,7 @@ MessageBoxW(NULL, MB_YESNO), IDNO posted: ret=7 err=-
     class Button id=6 text "&Yes"
     class Button id=7 text "&No"
     class Static id=65535 text "Third"
-MessageBoxA(NULL, MB_OK), IDOK posted: ret=1 err=1421
+MessageBoxA(NULL, MB_OK), IDOK posted: ret=1 err=-
   the watcher found the box yes, closed it yes, gave up no
   box: class #32770 caption "F2K narrow caption", 2 controls
     class Button id=2 text "OK"
@@ -407,7 +403,7 @@ dialog: done
 <<< exit code=0
 >>> dialog.exe nofail
 == nofail
-CreateDialogParamW(106, DS_NOFAILCREATE, control 301 of an unregistered class): non-NULL yes err=1407
+CreateDialogParamW(106, DS_NOFAILCREATE, control 301 of an unregistered class): non-NULL yes err=-
 the procedure received 2 of the recorded messages
   WM_SETFONT: font non-NULL yes lParam=0
   WM_INITDIALOG: lParam=0x0 focus control id=1

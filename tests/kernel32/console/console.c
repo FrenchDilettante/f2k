@@ -200,7 +200,7 @@ static void info_on(const char *what, HANDLE h)
 
     arm();
     r = GetConsoleScreenBufferInfo(h, &csbi);
-    line("GetConsoleScreenBufferInfo(%s): ret=%d err=%s", what, r, le());
+    line("GetConsoleScreenBufferInfo(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 /* One character written after a CR: the column the CR left, the
@@ -226,7 +226,7 @@ static void cursor_step(int wide)
     } else {
         r = WriteConsoleA(con_out, "x", 1, &written, NULL);
     }
-    e = le();
+    e = leif(r == 0);
     GetConsoleScreenBufferInfo(con_out, &after);
     if (wide) {
         WriteConsoleW(con_out, L"\r \r", 3, &ignored, NULL);
@@ -249,14 +249,14 @@ static void sec_info(void)
 
     arm();
     con_out = open_console("CONOUT$");
-    line("CreateFileA(CONOUT$): valid %s err=%s", yesno(con_out != INVALID_HANDLE_VALUE), le());
+    line("CreateFileA(CONOUT$): valid %s err=%s", yesno(con_out != INVALID_HANDLE_VALUE), leif(con_out == INVALID_HANDLE_VALUE));
     arm();
     con_in = open_console("CONIN$");
-    line("CreateFileA(CONIN$): valid %s err=%s", yesno(con_in != INVALID_HANDLE_VALUE), le());
+    line("CreateFileA(CONIN$): valid %s err=%s", yesno(con_in != INVALID_HANDLE_VALUE), leif(con_in == INVALID_HANDLE_VALUE));
 
     arm();
     r = GetConsoleScreenBufferInfo(con_out, &csbi);
-    line("GetConsoleScreenBufferInfo(CONOUT$): ret=%d err=%s", r, le());
+    line("GetConsoleScreenBufferInfo(CONOUT$): ret=%d err=%s", r, leif(r == 0));
     if (r) {
         line("buffer size: %d x %d", csbi.dwSize.X, csbi.dwSize.Y);
         line("window size: %d x %d", w->Right - w->Left + 1, w->Bottom - w->Top + 1);
@@ -290,9 +290,9 @@ static void mode_get(int deferred, const char *what, HANDLE h)
     arm();
     r = GetConsoleMode(h, &m);
     if (r) {
-        say(deferred, "GetConsoleMode(%s): ret=%d err=%s mode 0x%lX", what, r, le(), m);
+        say(deferred, "GetConsoleMode(%s): ret=%d err=%s mode 0x%lX", what, r, leif(r == 0), m);
     } else {
-        say(deferred, "GetConsoleMode(%s): ret=%d err=%s mode untouched %s", what, r, le(), yesno(m == UNSET));
+        say(deferred, "GetConsoleMode(%s): ret=%d err=%s mode untouched %s", what, r, leif(r == 0), yesno(m == UNSET));
     }
 }
 
@@ -302,7 +302,7 @@ static void mode_set(int deferred, const char *what, HANDLE h, DWORD m)
 
     arm();
     r = SetConsoleMode(h, m);
-    say(deferred, "SetConsoleMode(%s, 0x%lX): ret=%d err=%s", what, m, r, le());
+    say(deferred, "SetConsoleMode(%s, 0x%lX): ret=%d err=%s", what, m, r, leif(r == 0));
 }
 
 /* A value set, then read back. */
@@ -423,7 +423,7 @@ static void queue(int wide, const char *text)
         r = WriteConsoleInputA(con_in, recs, count, &written);
     }
     line("WriteConsoleInput%s([%s]): ret=%d written %lu of %lu err=%s", wide ? "W" : "A",
-         vis_a(text, (DWORD)strlen(text)), r, written, count, le());
+         vis_a(text, (DWORD)strlen(text)), r, written, count, leif(r == 0));
 }
 
 static void events(const char *when)
@@ -433,7 +433,7 @@ static void events(const char *when)
 
     arm();
     r = GetNumberOfConsoleInputEvents(con_in, &n);
-    line("GetNumberOfConsoleInputEvents %s: ret=%d count %lu err=%s", when, r, n, le());
+    line("GetNumberOfConsoleInputEvents %s: ret=%d count %lu err=%s", when, r, n, leif(r == 0));
 }
 
 static void flush(void)
@@ -442,7 +442,7 @@ static void flush(void)
 
     arm();
     r = FlushConsoleInputBuffer(con_in);
-    line("FlushConsoleInputBuffer: ret=%d err=%s", r, le());
+    line("FlushConsoleInputBuffer: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* One read of at most `size` units (size <= 64): what it returned. */
@@ -465,7 +465,7 @@ static void read_once(int wide, DWORD size)
     } else {
         r = ReadConsoleA(con_in, ab, size, &n, NULL);
     }
-    e = le();
+    e = leif(r == 0);
     if (!r || n > size) {
         line("ReadConsole%s(%lu): ret=%d read %lu err=%s", wide ? "W" : "A", size, r, n, e);
         return;
@@ -480,7 +480,7 @@ static void input_mode(DWORD m)
 
     arm();
     r = SetConsoleMode(con_in, m);
-    line("SetConsoleMode(CONIN$, 0x%lX): ret=%d err=%s", m, r, le());
+    line("SetConsoleMode(CONIN$, 0x%lX): ret=%d err=%s", m, r, leif(r == 0));
 }
 
 /* The reads through ReadConsoleW or (narrow) ReadConsoleA, over input
@@ -580,7 +580,7 @@ static void set_title_w(const char *what, const WCHAR *title)
 
     arm();
     r = SetConsoleTitleW(title);
-    line("SetConsoleTitleW(%s): ret=%d err=%s", what, r, le());
+    line("SetConsoleTitleW(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void set_title_a(const char *what, const char *title)
@@ -589,7 +589,7 @@ static void set_title_a(const char *what, const char *title)
 
     arm();
     r = SetConsoleTitleA(title);
-    line("SetConsoleTitleA(%s): ret=%d err=%s", what, r, le());
+    line("SetConsoleTitleA(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 /* GetConsoleTitleW into a buffer of `size` units, filled with '#'
@@ -605,7 +605,7 @@ static void get_title_w(DWORD size)
     }
     arm();
     n = GetConsoleTitleW(wtitle, size);
-    e = le();
+    e = leif(n == 0);
     line("GetConsoleTitleW(%lu): ret=%lu err=%s buffer [%s] after it untouched %s", size, n, e,
          vis_w(wtitle, shown_w(size)), yesno(wtitle[size] == L'#' && wtitle[size + 1] == L'#'));
 }
@@ -621,7 +621,7 @@ static void get_title_a(DWORD size)
     }
     arm();
     n = GetConsoleTitleA(atitle, size);
-    e = le();
+    e = leif(n == 0);
     line("GetConsoleTitleA(%lu): ret=%lu err=%s buffer [%s] after it untouched %s", size, n, e,
          vis_a(atitle, shown_a(size)), yesno(atitle[size] == '#' && atitle[size + 1] == '#'));
 }
@@ -662,7 +662,7 @@ static void sec_title(void)
     }
     arm();
     n = GetConsoleTitleW(wtitle, 1024);
-    e = le();
+    e = leif(n == 0);
     line("GetConsoleTitleW(1024): ret=%lu err=%s the title set %s", n, e,
          yesno(n == 300 && memcmp(wtitle, wlong, sizeof wlong) == 0));
 
@@ -680,7 +680,7 @@ static void sec_title(void)
     }
     arm();
     n = GetConsoleTitleA(atitle, 1024);
-    e = le();
+    e = leif(n == 0);
     line("GetConsoleTitleA(1024): ret=%lu err=%s the title set %s", n, e,
          yesno(n == 300 && memcmp(atitle, along, sizeof along) == 0));
 
@@ -708,7 +708,7 @@ static void ctrl(const char *what, PHANDLER_ROUTINE routine, BOOL add)
 
     arm();
     r = SetConsoleCtrlHandler(routine, add);
-    line("SetConsoleCtrlHandler(%s, %s): ret=%d err=%s", what, add ? "TRUE" : "FALSE", r, le());
+    line("SetConsoleCtrlHandler(%s, %s): ret=%d err=%s", what, add ? "TRUE" : "FALSE", r, leif(r == 0));
 }
 
 static void sec_ctrl(void)
@@ -738,7 +738,7 @@ static void sec_ctrl(void)
             break;
         }
     }
-    e = le();
+    e = leif(r == 0);
     line("added 20 times: removals before one failed %d, its err=%s", i, e);
 }
 

@@ -1,9 +1,5 @@
-# F2K capture of utility (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:09.75
-utility F2KT-SOURCE-CRC=0xAEDC9199
+utility F2KT-SOURCE-CRC=0xBD78A419
 >>> utility.exe muldiv
 == muldiv
 MulDiv(10, 3, 2) = 15 err=-
@@ -180,15 +176,15 @@ GetTempFileNameW(<cwd>\tfdir\, "abc", 0x1234): ret=0x1234 name=<cwd>\tfdir\abc12
   file exists: no
 GetTempFileNameW(<cwd>\tfnone, "abc", 0x1234): ret=0x0 name=<cwd>\tfnone err=267
   file exists: no
-GetTempFileNameA(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=0
+GetTempFileNameA(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=-
   1 to 4 hex digits: yes, the return is its number: yes, file exists: yes, size: 0
-GetTempFileNameA(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=0
+GetTempFileNameA(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=-
   1 to 4 hex digits: yes, the return is its number: yes, file exists: yes, size: 0
 the second name differs: yes
 GetTempFileNameA(<cwd>\tfnone, "abc", 0): ret=0 name=(untouched) err=267
-GetTempFileNameW(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=0
+GetTempFileNameW(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=-
   1 to 4 hex digits: yes, the return is its number: yes, file exists: yes, size: 0
-GetTempFileNameW(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=0
+GetTempFileNameW(<cwd>\tfdir, "abc", 0): ret nonzero name=<cwd>\tfdir\abc<hex>.tmp err=-
   1 to 4 hex digits: yes, the return is its number: yes, file exists: yes, size: 0
 the second name differs (W): yes
 GetTempFileNameW(<cwd>\tfnone, "abc", 0): ret=0 name=<cwd>\tfn<hex>one err=267

@@ -1,9 +1,5 @@
-# F2K capture of guipaint (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:36.38
-guipaint F2KT-SOURCE-CRC=0xCE4D2A6F
+guipaint F2KT-SOURCE-CRC=0xDF32DA0C
 >>> guipaint.exe invalidate
 == invalidate
 InvalidateRect(h, NULL, TRUE): ret=1 err=-

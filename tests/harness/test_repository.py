@@ -37,8 +37,8 @@ def fixture_source(fixture: str) -> Path:
     return cpp if cpp.is_file() else directory / f"{fixture}.c"
 
 
-# The shared headers a kernel-mode fixture's binaries are stamped with besides f2kt.h, in build.bat's
-# order (its :kernelmode label): the companion's, the driver's, the protocol both include.
+# The shared headers a kernel-mode fixture's binaries are stamped with besides f2kt.h, in its
+# build.bat's order (its kernel-mode build): the companion's, the driver's, the protocol both include.
 KERNEL_MODE_HEADERS = ("f2kdhost.h", "f2kd.h", "f2kdproto.h")
 
 
@@ -49,7 +49,7 @@ def driver_source(fixture: str) -> Path:
 
 
 def fixture_sources(fixture: str) -> list[Path]:
-    """Every source a fixture's binary is built from, in the order build.bat stamps them: its own,
+    """Every source a fixture's binary is built from, in the order its build.bat stamps them: its own,
     then a C++ fixture's other translation units by name (crt/cxxeh's cxxehopt.cpp), or a
     kernel-mode fixture's driver source and the headers it shares with its driver. A C fixture's
     other sources are its companion programs', stamped by none."""
@@ -329,17 +329,27 @@ def test_kernel_mode_fixtures_agree_with_their_drivers(fixture: str):
 
 
 def test_the_capture_script_lists_bares_modes():
-    """bare has no section table: capture.bat lists its modes, which must be bare.c's."""
-    script = (TESTS / "capture.bat").read_text(encoding="latin-1")
+    """bare has no section table: its capture.bat lists its modes, which must be bare.c's."""
+    script = (TESTS / "core" / "bare" / "capture.bat").read_text(encoding="latin-1")
     listed = set(re.search(r"for %%M in \(([^)]*)\) do call :cap bare\.exe", script).group(1).split())
     assert listed | {"(default)"} == declared_sections("bare")
 
 
+def stamp_header() -> Path:
+    """The shared header tests/common/stamp.bat appends after the sources it is given (the last
+    argument of its srcsum.exe call), so the stamp covers the sources and common/f2kt.h."""
+    script = (TESTS / "common" / "stamp.bat").read_text(encoding="latin-1")
+    invoked = re.search(r"srcsum\.exe\s+([^\r\n']*)'", script).group(1).split()
+    assert invoked[-1] == r"..\..\common\f2kt.h", "stamp.bat must end the source list with the shared header"
+    return TESTS / "common" / "f2kt.h"
+
+
 def source_stamp(fixture: str) -> str:
-    """The stamp build.bat computes (common/srcsum.c): the CRC-32 of the sources and f2kt.h, LF."""
+    """The stamp the fixture's build.bat computes by calling common/stamp.bat (common/srcsum.c):
+    the CRC-32 of the sources and f2kt.h, LF."""
     data = b"".join(
         path.read_bytes().replace(b"\r\n", b"\n")
-        for path in (*fixture_sources(fixture), TESTS / "common" / "f2kt.h")
+        for path in (*fixture_sources(fixture), stamp_header())
     )
     return f"0x{zlib.crc32(data):08X}"
 

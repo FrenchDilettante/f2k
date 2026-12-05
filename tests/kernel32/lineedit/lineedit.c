@@ -357,7 +357,7 @@ static BOOL queue(const char *label, const char *spec)
     } else {
         r = WriteConsoleInputA(con_in, recs, (DWORD)n, &written);
     }
-    e = le();
+    e = leif(r == 0);
     line("keys [%s]: WriteConsoleInput%s ret=%d all written %s err=%s", label, wide ? "W" : "A", r,
          yesno(written == (DWORD)n), e);
     return r && written == (DWORD)n;
@@ -423,7 +423,7 @@ static void read_line(void)
     } else {
         r = ReadConsoleA(con_in, abuf, 590, &n, NULL);
     }
-    e = le();
+    e = leif(r == 0);
     SetEvent(watch_done);
     if (t != NULL) {
         WaitForSingleObject(t, WAIT_MS);
@@ -561,7 +561,7 @@ static void set_mode(DWORD m)
 
     arm();
     r = SetConsoleMode(con_in, m);
-    e = le();
+    e = leif(r == 0);
     GetConsoleMode(con_in, &now);
     line("SetConsoleMode(CONIN$, 0x%lX): ret=%d err=%s, the mode now 0x%lX", m, r, e, now);
 }
@@ -573,7 +573,7 @@ static void show_mode(void)
 
     arm();
     r = GetConsoleMode(con_in, &m);
-    line("GetConsoleMode(CONIN$): ret=%d err=%s mode 0x%lX", r, le(), m);
+    line("GetConsoleMode(CONIN$): ret=%d err=%s mode 0x%lX", r, leif(r == 0), m);
 }
 
 /* A section: both halves of its body, between the setup and the

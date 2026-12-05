@@ -123,7 +123,7 @@ static void sec_quota(void)
         arm();
         h = CreateMenu();
         if (h == NULL) {
-            e = le();
+            e = leif(h == NULL);
             break;
         }
         menus[made++] = h;
@@ -146,16 +146,16 @@ static void sec_quota(void)
     /* One freed: the next create takes it, the one after fails again. */
     arm();
     i = DestroyMenu(menus[made - 1]);
-    line("DestroyMenu(the last): ret=%d err=%s", i, le());
+    line("DestroyMenu(the last): ret=%d err=%s", i, leif(i == 0));
     arm();
     h = CreateMenu();
-    e = le();
+    e = leif(h == NULL);
     line("CreateMenu after it: non-NULL %s err=%s", yesno(h != NULL), e);
     if (h != NULL) {
         menus[made - 1] = h;
         arm();
         h = CreateMenu();
-        e = le();
+        e = leif(h == NULL);
         line("CreateMenu again: non-NULL %s err=%s", yesno(h != NULL), e);
         if (h != NULL && made < QUOTA_BOUND) {
             menus[made++] = h;
@@ -196,7 +196,7 @@ static void sec_windows(void)
         arm();
         h = make_window();
         if (h == NULL) {
-            e = le();
+            e = leif(h == NULL);
             break;
         }
         windows[made++] = h;

@@ -171,7 +171,7 @@ static HANDLE make_file(DWORD access)
     h = CreateFileA(name_a, access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS,
                     FILE_ATTRIBUTE_NORMAL, NULL);
     line("CreateFileA(%s, access 0x%08lX, CREATE_ALWAYS): %s err=%s", name_a, access,
-         h != INVALID_HANDLE_VALUE && h != NULL ? "a handle" : "no handle", le());
+         h != INVALID_HANDLE_VALUE && h != NULL ? "a handle" : "no handle", leif(h == INVALID_HANDLE_VALUE));
     return (h == INVALID_HANDLE_VALUE) ? NULL : h;
 }
 
@@ -183,11 +183,11 @@ static void drop_file(HANDLE h)
     if (h != NULL) {
         arm();
         r = CloseHandle(h);
-        line("CloseHandle: ret=%d err=%s", r, le());
+        line("CloseHandle: ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     r = DeleteFileA(name_a);
-    line("DeleteFileA(%s): ret=%d err=%s", name_a, r, le());
+    line("DeleteFileA(%s): ret=%d err=%s", name_a, r, leif(r == 0));
 }
 
 /* An absolute SD in sd_buf with a DACL allowing Everyone `mask`. */
@@ -263,7 +263,7 @@ static void sec_getset(void)
     need = F2KT_UNTOUCHED;
     arm();
     r = p_get_fs_a(name_a, WANT_INFO, NULL, 0, &need);
-    line("GetFileSecurityA(%s, no buffer): ret=%d err=%s; the size needed %s", name_a, r, le(),
+    line("GetFileSecurityA(%s, no buffer): ret=%d err=%s; the size needed %s", name_a, r, leif(r != 0),
          need == F2KT_UNTOUCHED ? "untouched" : "set");
     if (need != F2KT_UNTOUCHED && need <= sizeof out_buf) {
         memset(out_buf, 0xCC, sizeof out_buf);
@@ -271,19 +271,19 @@ static void sec_getset(void)
         arm();
         r = p_get_fs_a(name_a, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, len, &need2);
         line("GetFileSecurityA(a byte short): ret=%d err=%s; the size needed the same: %s; the buffer untouched: %s",
-             r, le(), yesno(need2 == need), yesno(out_buf[0] == 0xCCCCCCCCu));
+             r, leif(r != 0), yesno(need2 == need), yesno(out_buf[0] == 0xCCCCCCCCu));
         memset(out_buf, 0, sizeof out_buf);
         len = need;
         arm();
         r = p_get_fs_a(name_a, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, len, &need2);
-        line("GetFileSecurityA(the size asked for): ret=%d err=%s", r, le());
+        line("GetFileSecurityA(the size asked for): ret=%d err=%s", r, leif(r != 0));
         if (r) {
             show_sd("the SD read back", out_buf, need2);
         }
         memset(out_buf, 0, sizeof out_buf);
         arm();
         r = p_get_fs_w(name_w, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, need, &need2);
-        line("GetFileSecurityW(%s, the size asked for) (W): ret=%d err=%s", name_a, r, le());
+        line("GetFileSecurityW(%s, the size asked for) (W): ret=%d err=%s", name_a, r, leif(r != 0));
         if (r) {
             show_sd("the SD read back (W)", out_buf, need2);
         }
@@ -292,22 +292,22 @@ static void sec_getset(void)
     build_sd(0x000F01FF);
     arm();
     r = p_set_fs_a(name_a, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("SetFileSecurityA(%s, DACL, allow Everyone 0x000F01FF): ret=%d err=%s", name_a, r, le());
+    line("SetFileSecurityA(%s, DACL, allow Everyone 0x000F01FF): ret=%d err=%s", name_a, r, leif(r != 0));
     arm();
     r = p_set_fs_w(name_w, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("SetFileSecurityW(%s, DACL) (W): ret=%d err=%s", name_a, r, le());
+    line("SetFileSecurityW(%s, DACL) (W): ret=%d err=%s", name_a, r, leif(r != 0));
     memset(out_buf, 0, sizeof out_buf);
     need2 = F2KT_UNTOUCHED;
     arm();
     r = p_get_fs_a(name_a, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, sizeof out_buf, &need2);
-    line("GetFileSecurityA(%s, DACL, read back): ret=%d err=%s", name_a, r, le());
+    line("GetFileSecurityA(%s, DACL, read back): ret=%d err=%s", name_a, r, leif(r != 0));
     if (r) {
         show_sd("the DACL read back", out_buf, need2);
     }
     memset(out_buf, 0, sizeof out_buf);
     arm();
     r = p_get_fs_w(name_w, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, sizeof out_buf, &need2);
-    line("GetFileSecurityW(%s, DACL, read back) (W): ret=%d err=%s", name_a, r, le());
+    line("GetFileSecurityW(%s, DACL, read back) (W): ret=%d err=%s", name_a, r, leif(r != 0));
     if (r) {
         show_sd("the DACL read back (W)", out_buf, need2);
     }
@@ -343,28 +343,28 @@ static void sec_named(void)
     arm();
     ret = p_get_named_a(name_a, F2KT_SE_FILE_OBJECT, WANT_INFO, &owner, &group, &dacl, &sacl, &sd);
     line("GetNamedSecurityInfoA(%s, file, owner|group|DACL): ret=%lu err=%s; owner %s, group %s, DACL %s, SD %s",
-         name_a, ret, le(), owner != NULL ? "set" : "NULL", group != NULL ? "set" : "NULL",
+         name_a, ret, leif(ret != 0), owner != NULL ? "set" : "NULL", group != NULL ? "set" : "NULL",
          dacl != NULL ? "set" : "NULL", sd != NULL ? "set" : "NULL");
     owner = group = NULL;
     dacl = sacl = NULL;
     sd = NULL;
     arm();
     ret = p_get_named_w(name_w, F2KT_SE_FILE_OBJECT, WANT_INFO, &owner, &group, &dacl, &sacl, &sd);
-    line("GetNamedSecurityInfoW(%s, file, owner|group|DACL) (W): ret=%lu err=%s; SD %s", name_a, ret, le(),
+    line("GetNamedSecurityInfoW(%s, file, owner|group|DACL) (W): ret=%lu err=%s; SD %s", name_a, ret, leif(ret != 0),
          sd != NULL ? "set" : "NULL");
 
     build_sd(0x000F01FF);
     arm();
     ret = p_set_named_a(name_a, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, (PACL)acl_buf, NULL);
-    line("SetNamedSecurityInfoA(%s, file, DACL, allow Everyone 0x000F01FF): ret=%lu err=%s", name_a, ret, le());
+    line("SetNamedSecurityInfoA(%s, file, DACL, allow Everyone 0x000F01FF): ret=%lu err=%s", name_a, ret, leif(ret != 0));
     arm();
     ret = p_set_named_w(name_w, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, (PACL)acl_buf, NULL);
-    line("SetNamedSecurityInfoW(%s, file, DACL) (W): ret=%lu err=%s", name_a, ret, le());
+    line("SetNamedSecurityInfoW(%s, file, DACL) (W): ret=%lu err=%s", name_a, ret, leif(ret != 0));
     dacl = NULL;
     sd = NULL;
     arm();
     ret = p_get_named_a(name_a, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &dacl, NULL, &sd);
-    line("GetNamedSecurityInfoA(%s, DACL, read back): ret=%lu err=%s; DACL %s", name_a, ret, le(),
+    line("GetNamedSecurityInfoA(%s, DACL, read back): ret=%lu err=%s; DACL %s", name_a, ret, leif(ret != 0),
          dacl != NULL ? "set" : "NULL");
     if (ret == 0 && dacl != NULL) {
         line("  the DACL: AceCount %u, size %u", (unsigned)dacl->AceCount, (unsigned)dacl->AclSize);
@@ -381,16 +381,16 @@ static void sec_named(void)
     sd = NULL;
     arm();
     ret = p_get_info(h, F2KT_SE_FILE_OBJECT, WANT_INFO, &owner, &group, &dacl, &sacl, &sd);
-    line("GetSecurityInfo(the handle, file, owner|group|DACL): ret=%lu err=%s; SD %s", ret, le(),
+    line("GetSecurityInfo(the handle, file, owner|group|DACL): ret=%lu err=%s; SD %s", ret, leif(ret != 0),
          sd != NULL ? "set" : "NULL");
     build_sd(0x00000001);
     arm();
     ret = p_set_info(h, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("SetSecurityInfo(the handle, file, DACL, allow Everyone 1): ret=%lu err=%s", ret, le());
+    line("SetSecurityInfo(the handle, file, DACL, allow Everyone 1): ret=%lu err=%s", ret, leif(ret != 0));
     dacl = NULL;
     arm();
     ret = p_get_info(h, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &dacl, NULL, NULL);
-    line("GetSecurityInfo(the handle, DACL, read back): ret=%lu err=%s; DACL %s", ret, le(),
+    line("GetSecurityInfo(the handle, DACL, read back): ret=%lu err=%s; DACL %s", ret, leif(ret != 0),
          dacl != NULL ? "set" : "NULL");
     if (ret == 0 && dacl != NULL) {
         line("  the DACL: AceCount %u", (unsigned)dacl->AceCount);
@@ -422,21 +422,21 @@ static void sec_errors(void)
     need = F2KT_UNTOUCHED;
     arm();
     r = p_get_fs_a(missing_a, WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, sizeof out_buf, &need);
-    line("GetFileSecurityA(a path that does not exist): ret=%d err=%s; the size needed %s", r, le(),
+    line("GetFileSecurityA(a path that does not exist): ret=%d err=%s; the size needed %s", r, leif(r != 0),
          need == F2KT_UNTOUCHED ? "untouched" : "set");
     arm();
     r = p_set_fs_a(missing_a, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("SetFileSecurityA(a path that does not exist): ret=%d err=%s", r, le());
+    line("SetFileSecurityA(a path that does not exist): ret=%d err=%s", r, leif(r != 0));
     arm();
     ret = p_get_named_a(missing_a, F2KT_SE_FILE_OBJECT, WANT_INFO, &owner, &group, &dacl, &sacl, &sd);
-    line("GetNamedSecurityInfoA(a path that does not exist): ret=%lu err=%s", ret, le());
+    line("GetNamedSecurityInfoA(a path that does not exist): ret=%lu err=%s", ret, leif(ret != 0));
     arm();
     ret = p_get_named_w(missing_w, F2KT_SE_FILE_OBJECT, WANT_INFO, &owner, &group, &dacl, &sacl, &sd);
-    line("GetNamedSecurityInfoW(a path that does not exist) (W): ret=%lu err=%s", ret, le());
+    line("GetNamedSecurityInfoW(a path that does not exist) (W): ret=%lu err=%s", ret, leif(ret != 0));
     arm();
     ret = p_set_named_a(missing_a, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, (PACL)acl_buf,
                         NULL);
-    line("SetNamedSecurityInfoA(a path that does not exist): ret=%lu err=%s", ret, le());
+    line("SetNamedSecurityInfoA(a path that does not exist): ret=%lu err=%s", ret, leif(ret != 0));
 
     /* A handle closed before the call. */
     h = make_file(GENERIC_READ | GENERIC_WRITE);
@@ -445,23 +445,23 @@ static void sec_errors(void)
     }
     arm();
     r = CloseHandle(h);
-    line("CloseHandle: ret=%d err=%s", r, le());
+    line("CloseHandle: ret=%d err=%s", r, leif(r == 0));
     arm();
     ret = p_get_info(h, F2KT_SE_FILE_OBJECT, WANT_INFO, &owner, &group, &dacl, &sacl, &sd);
-    line("GetSecurityInfo(a closed handle): ret=%lu err=%s", ret, le());
+    line("GetSecurityInfo(a closed handle): ret=%lu err=%s", ret, leif(ret != 0));
     arm();
     ret = p_set_info(h, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("SetSecurityInfo(a closed handle): ret=%lu err=%s", ret, le());
+    line("SetSecurityInfo(a closed handle): ret=%lu err=%s", ret, leif(ret != 0));
 
     /* A handle opened with no access. */
     h0 = make_file(0);
     if (h0 != NULL) {
         arm();
         ret = p_get_info(h0, F2KT_SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd);
-        line("GetSecurityInfo(a handle opened with no access, owner): ret=%lu err=%s", ret, le());
+        line("GetSecurityInfo(a handle opened with no access, owner): ret=%lu err=%s", ret, leif(ret != 0));
         arm();
         ret = p_set_info(h0, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-        line("SetSecurityInfo(a handle opened with no access, DACL): ret=%lu err=%s", ret, le());
+        line("SetSecurityInfo(a handle opened with no access, DACL): ret=%lu err=%s", ret, leif(ret != 0));
         drop_file(h0);
     }
 }
@@ -493,7 +493,7 @@ static void sec_namedex(void)
     arm();
     ret = p_get_named_ex_a(name_a, F2KT_SE_FILE_OBJECT, WANT_INFO, NULL, NULL, &alist, &aulist, &owner, &group);
     line("GetNamedSecurityInfoExA(%s, file, owner|group|DACL, no provider): ret=%lu err=%s; access %s, audit %s, "
-         "owner %s, group %s", name_a, ret, le(), alist != NULL ? "set" : "NULL", aulist != NULL ? "set" : "NULL",
+         "owner %s, group %s", name_a, ret, leif(ret != 0), alist != NULL ? "set" : "NULL", aulist != NULL ? "set" : "NULL",
          owner != NULL ? "set" : "NULL", group != NULL ? "set" : "NULL");
     ownerw = NULL;
     groupw = NULL;
@@ -502,18 +502,18 @@ static void sec_namedex(void)
     arm();
     ret = p_get_named_ex_w(name_w, F2KT_SE_FILE_OBJECT, WANT_INFO, NULL, NULL, &alist, &aulist, &ownerw, &groupw);
     line("GetNamedSecurityInfoExW(%s, file, owner|group|DACL, no provider) (W): ret=%lu err=%s; owner %s", name_a, ret,
-         le(), ownerw != NULL ? "set" : "NULL");
+         leif(ret != 0), ownerw != NULL ? "set" : "NULL");
     arm();
     ret = p_set_named_ex_a(name_a, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, NULL,
                            NULL);
-    line("SetNamedSecurityInfoExA(%s, file, DACL, no lists): ret=%lu err=%s", name_a, ret, le());
+    line("SetNamedSecurityInfoExA(%s, file, DACL, no lists): ret=%lu err=%s", name_a, ret, leif(ret != 0));
     arm();
     ret = p_set_named_ex_w(name_w, F2KT_SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, NULL,
                            NULL);
-    line("SetNamedSecurityInfoExW(%s, file, DACL, no lists) (W): ret=%lu err=%s", name_a, ret, le());
+    line("SetNamedSecurityInfoExW(%s, file, DACL, no lists) (W): ret=%lu err=%s", name_a, ret, leif(ret != 0));
     arm();
     ret = p_get_named_ex_a(missing_a, F2KT_SE_FILE_OBJECT, WANT_INFO, NULL, NULL, NULL, NULL, NULL, NULL);
-    line("GetNamedSecurityInfoExA(a path that does not exist): ret=%lu err=%s", ret, le());
+    line("GetNamedSecurityInfoExA(a path that does not exist): ret=%lu err=%s", ret, leif(ret != 0));
     drop_file(h);
 }
 
@@ -534,14 +534,14 @@ static void sec_kernelobj(void)
     need = F2KT_UNTOUCHED;
     arm();
     r = p_get_kernel_obj(GetCurrentProcess(), WANT_INFO, NULL, 0, &need);
-    line("GetKernelObjectSecurity(the process handle, no buffer): ret=%d err=%s; the size needed %s", r, le(),
+    line("GetKernelObjectSecurity(the process handle, no buffer): ret=%d err=%s; the size needed %s", r, leif(r != 0),
          need == F2KT_UNTOUCHED ? "untouched" : "set");
     if (need != F2KT_UNTOUCHED && need <= sizeof out_buf) {
         memset(out_buf, 0, sizeof out_buf);
         need2 = need;
         arm();
         r = p_get_kernel_obj(GetCurrentProcess(), WANT_INFO, (PSECURITY_DESCRIPTOR)out_buf, need2, &need2);
-        line("GetKernelObjectSecurity(the size asked for): ret=%d err=%s", r, le());
+        line("GetKernelObjectSecurity(the size asked for): ret=%d err=%s", r, leif(r != 0));
         if (r) {
             show_sd("the process's SD", out_buf, need2);
         }
@@ -549,12 +549,12 @@ static void sec_kernelobj(void)
     build_sd(0x000F01FF);
     arm();
     r = p_set_kernel_obj(GetCurrentProcess(), DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("SetKernelObjectSecurity(the process handle, DACL, allow Everyone 0x000F01FF): ret=%d err=%s", r, le());
+    line("SetKernelObjectSecurity(the process handle, DACL, allow Everyone 0x000F01FF): ret=%d err=%s", r, leif(r != 0));
     memset(out_buf, 0, sizeof out_buf);
     len = sizeof out_buf;
     arm();
     r = p_get_kernel_obj(GetCurrentProcess(), DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, len, &need);
-    line("GetKernelObjectSecurity(the process handle, DACL, read back): ret=%d err=%s", r, le());
+    line("GetKernelObjectSecurity(the process handle, DACL, read back): ret=%d err=%s", r, leif(r != 0));
     if (r) {
         show_sd("the process's DACL read back", out_buf, need);
     }

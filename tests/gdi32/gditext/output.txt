@@ -1,9 +1,5 @@
-# F2K capture of gditext (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:57.57
-gditext F2KT-SOURCE-CRC=0xF04723CB
+gditext F2KT-SOURCE-CRC=0xEB8D6500
 >>> gditext.exe paint
 == paint
 CreateDCA("DISPLAY", NULL, NULL, NULL): non-NULL yes err=-

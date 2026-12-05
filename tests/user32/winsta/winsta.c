@@ -179,21 +179,21 @@ static void sec_handles(void)
 
     arm();
     w1 = (HANDLE)GetProcessWindowStation();
-    line("GetProcessWindowStation: non-NULL %s err=%s", yesno(w1 != NULL), le());
+    line("GetProcessWindowStation: non-NULL %s err=%s", yesno(w1 != NULL), leif(w1 == NULL));
     arm();
     w2 = (HANDLE)GetProcessWindowStation();
-    line("GetProcessWindowStation, again: the same handle %s err=%s", yesno(w2 == w1), le());
+    line("GetProcessWindowStation, again: the same handle %s err=%s", yesno(w2 == w1), leif(w2 == NULL));
     arm();
     d1 = (HANDLE)GetThreadDesktop(GetCurrentThreadId());
-    line("GetThreadDesktop(the current thread): non-NULL %s err=%s", yesno(d1 != NULL), le());
+    line("GetThreadDesktop(the current thread): non-NULL %s err=%s", yesno(d1 != NULL), leif(d1 == NULL));
     arm();
     d2 = (HANDLE)GetThreadDesktop(GetCurrentThreadId());
     line("GetThreadDesktop(the current thread), again: the same handle %s err=%s",
-         yesno(d2 == d1), le());
+         yesno(d2 == d1), leif(d2 == NULL));
     line("the window station and the desktop handles differ: %s", yesno(w1 != d1));
     arm();
     d3 = (HANDLE)GetThreadDesktop(BOGUS_THREAD);
-    line("GetThreadDesktop(a bogus thread id): NULL %s err=%s", yesno(d3 == NULL), le());
+    line("GetThreadDesktop(a bogus thread id): NULL %s err=%s", yesno(d3 == NULL), leif(d3 == NULL));
 }
 
 /* --- objects ------------------------------------------------------- */
@@ -209,15 +209,15 @@ static void show(HANDLE h, const char *what, int index)
     arm();
     r = info(h, index, 1, sizeof buf.b, &needed);
     if (!r) {
-        line("%s(%s, %s): ret=%d err=%s needed=%s", fn(), what, index_name(index), r, le(),
+        line("%s(%s, %s): ret=%d err=%s needed=%s", fn(), what, index_name(index), r, leif(r == 0),
              number(needed));
     } else if (index == UOI_FLAGS) {
         memcpy(&f, buf.b, sizeof f);
         line("%s(%s, %s): ret=%d err=%s needed=%s fInherit=%d fReserved=%d dwFlags=0x%lX", fn(),
-             what, index_name(index), r, le(), number(needed), f.fInherit, f.fReserved,
+             what, index_name(index), r, leif(r == 0), number(needed), f.fInherit, f.fReserved,
              f.dwFlags);
     } else {
-        line("%s(%s, %s): ret=%d err=%s needed=%s text=%s", fn(), what, index_name(index), r, le(),
+        line("%s(%s, %s): ret=%d err=%s needed=%s text=%s", fn(), what, index_name(index), r, leif(r == 0),
              number(needed), text(units_to_nul() + 1));
     }
 }
@@ -249,7 +249,7 @@ static void size_query(HANDLE h, const char *what, int index)
 
     arm();
     r = info(h, index, 0, 0, &needed);
-    line("%s(%s, %s, NULL, 0): ret=%d err=%s needed=%s", fn(), what, index_name(index), r, le(),
+    line("%s(%s, %s, NULL, 0): ret=%d err=%s needed=%s", fn(), what, index_name(index), r, leif(r == 0),
          number(needed));
 }
 
@@ -273,7 +273,7 @@ static void short_and_exact(HANDLE h, const char *what, int index)
     arm();
     r = info(h, index, 1, length, &needed);
     line("%s(%s, %s, %lu bytes: one character short): ret=%d err=%s needed=%s buffer=%s", fn(),
-         what, index_name(index), length, r, le(), number(needed), text(n));
+         what, index_name(index), length, r, leif(r == 0), number(needed), text(n));
 
     length = (n + 1) * unit;
     needed = UNSET;
@@ -281,7 +281,7 @@ static void short_and_exact(HANDLE h, const char *what, int index)
     arm();
     r = info(h, index, 1, length, &needed);
     line("%s(%s, %s, %lu bytes: exactly its size): ret=%d err=%s needed=%s buffer=%s", fn(),
-         what, index_name(index), length, r, le(), number(needed), text(n + 1));
+         what, index_name(index), length, r, leif(r == 0), number(needed), text(n + 1));
 }
 
 static void sec_sizes(void)
@@ -317,7 +317,7 @@ static void sec_sizes(void)
             r = info(objects[o], UOI_FLAGS, 1, sizeof(USEROBJECTFLAGS) - 1, &needed);
             line("%s(%s, UOI_FLAGS, %u bytes: one byte short): ret=%d err=%s needed=%s "
                  "buffer untouched: %s", fn(), names[o], (unsigned)(sizeof(USEROBJECTFLAGS) - 1),
-                 r, le(), number(needed), yesno(untouched(sizeof(USEROBJECTFLAGS) - 1)));
+                 r, leif(r == 0), number(needed), yesno(untouched(sizeof(USEROBJECTFLAGS) - 1)));
         }
     }
 }
@@ -333,7 +333,7 @@ static void error_line(HANDLE h, const char *what, int index)
     arm();
     r = info(h, index, 1, sizeof buf.b, &needed);
     line("%s(%s, %s): ret=%d err=%s needed=%s buffer untouched: %s", fn(), what,
-         index_name(index), r, le(), number(needed), yesno(untouched(sizeof buf.b)));
+         index_name(index), r, leif(r == 0), number(needed), yesno(untouched(sizeof buf.b)));
 }
 
 static void sec_errors(void)
@@ -359,13 +359,13 @@ static void sec_beep(void)
 
     arm();
     r = MessageBeep(MB_OK);
-    line("MessageBeep(MB_OK): ret=%d err=%s", r, le());
+    line("MessageBeep(MB_OK): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = MessageBeep(0xFFFFFFFF);
-    line("MessageBeep(0xFFFFFFFF): ret=%d err=%s", r, le());
+    line("MessageBeep(0xFFFFFFFF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = MessageBeep(MB_ICONHAND);
-    line("MessageBeep(MB_ICONHAND): ret=%d err=%s", r, le());
+    line("MessageBeep(MB_ICONHAND): ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

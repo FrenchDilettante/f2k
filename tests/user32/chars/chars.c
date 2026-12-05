@@ -136,11 +136,11 @@ static void string_and_chars_w(const char *name, LPWSTR (WINAPI *fn)(LPWSTR), co
     arm();
     r = fn(buf);
     line("%s(L\"%s\"): returns the string %s err=%s, now \"%s\"", name, units_w(src, n),
-         yesno(r == buf), le(), units_w(buf, n));
+         yesno(r == buf), leif(r == NULL), units_w(buf, n));
     for (i = 0; i <= n; i++) {
         arm();
         r = fn((LPWSTR)(DWORD)src[i]);
-        line("%s(character 0x%04X): ret=0x%08lX err=%s", name, (unsigned)src[i], (DWORD)r, le());
+        line("%s(character 0x%04X): ret=0x%08lX err=%s", name, (unsigned)src[i], (DWORD)r, leif(r == NULL));
     }
 }
 
@@ -155,12 +155,12 @@ static void string_and_chars_a(const char *name, LPSTR (WINAPI *fn)(LPSTR), cons
     arm();
     r = fn(buf);
     line("%s(\"%s\"): returns the string %s err=%s, now \"%s\"", name, units_a(src, n),
-         yesno(r == buf), le(), units_a(buf, n));
+         yesno(r == buf), leif(r == NULL), units_a(buf, n));
     for (i = 0; i <= n; i++) {
         arm();
         r = fn((LPSTR)(DWORD)(unsigned char)src[i]);
         line("%s(character 0x%02X): ret=0x%08lX err=%s", name, (unsigned)(unsigned char)src[i],
-             (DWORD)r, le());
+             (DWORD)r, leif(r == NULL));
     }
 }
 
@@ -193,7 +193,7 @@ static void buff_w(const char *name, DWORD (WINAPI *fn)(LPWSTR, DWORD), DWORD co
     memcpy(buf, src, sizeof buf);
     arm();
     r = fn(buf, count);
-    line("%s(L\"%s\", %lu): ret=%lu err=%s, now \"%s\"", name, units_w(src, 8), count, r, le(),
+    line("%s(L\"%s\", %lu): ret=%lu err=%s, now \"%s\"", name, units_w(src, 8), count, r, leif(r == NULL),
          units_w(buf, 8));
 }
 
@@ -206,7 +206,7 @@ static void buff_a(const char *name, DWORD (WINAPI *fn)(LPSTR, DWORD), DWORD cou
     memcpy(buf, src, sizeof buf);
     arm();
     r = fn(buf, count);
-    line("%s(\"%s\", %lu): ret=%lu err=%s, now \"%s\"", name, units_a(src, 8), count, r, le(),
+    line("%s(\"%s\", %lu): ret=%lu err=%s, now \"%s\"", name, units_a(src, 8), count, r, leif(r == NULL),
          units_a(buf, 8));
 }
 
@@ -248,12 +248,12 @@ static void sec_alnum(void)
     for (i = 0; i < (int)(sizeof wide / sizeof wide[0]); i++) {
         arm();
         r = IsCharAlphaNumericW(wide[i]);
-        line("IsCharAlphaNumericW(0x%04X): %s err=%s", (unsigned)wide[i], yesno(r), le());
+        line("IsCharAlphaNumericW(0x%04X): %s err=%s", (unsigned)wide[i], yesno(r), leif(r == 0));
     }
     for (i = 0; i < (int)sizeof narrow; i++) {
         arm();
         r = IsCharAlphaNumericA((CHAR)narrow[i]);
-        line("IsCharAlphaNumericA(0x%02X): %s err=%s", (unsigned)narrow[i], yesno(r), le());
+        line("IsCharAlphaNumericA(0x%02X): %s err=%s", (unsigned)narrow[i], yesno(r), leif(r == 0));
     }
 }
 

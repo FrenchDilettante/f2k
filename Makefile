@@ -205,12 +205,15 @@ help:
 	@echo "  compat       - The tests' pins checked against the export specs, the host scenarios run,"
 	@echo "                 and the DLL compatibility report written (target/compat/report.html)"
 	@echo "  precommit    - The gate before every commit, fastest first: build (disk), check,"
-	@echo "                 fmt-check, file-size, dup, run-tests, test"
+	@echo "                 fixture-syntax, fmt-check, file-size, dup, run-tests, test"
 	@echo "  check-all    - run-tests, then compat, then test"
 	@echo "  check        - cargo check + clippy"
 	@echo "  file-size    - Fail on a Rust file this branch touched that is over FILE_SIZE_MAX (1000)"
 	@echo "  dup          - Copy-paste detection (jscpd, tools/jscpd/): fail on any duplicated block"
 	@echo "                 not marked as deliberate in the code"
+	@echo "  fixture-syntax - Host syntax check of the corpus fixtures' C/C++ sources (clang"
+	@echo "                 -fsyntax-only over tests/*/*/*.c with a generated stub windows.h;"
+	@echo "                 the real build needs the Windows 2000 VM's MSVC 6)"
 	@echo "  miri         - The kernel's host tests (those MIRI_TESTS names) under Miri, the"
 	@echo "                 undefined-behaviour checker (MIRI_TESTS=:: for every test)"
 	@echo "  fmt          - Format the Rust sources (rustfmt) and the Markdown files (rumdl)"
@@ -464,12 +467,14 @@ miri: userland
 
 # The gate every change passes before it is committed, roughly in order of the time each step
 # takes, stopping at the first failure: the build (the system DLLs, the kernel and the disk), cargo
-# check and clippy, formatting, the Rust file-size limit, copy-paste detection, the host unit tests, then the on-target suite
+# check and clippy, the fixtures' C syntax check, formatting, the Rust file-size limit, copy-paste
+# detection, the host unit tests, then the on-target suite
 # (PYTEST_FLAGS passes through, e.g. "-n 2").
 .PHONY: precommit
 precommit:
 	$(MAKE) disk
 	$(MAKE) check
+	$(MAKE) fixture-syntax
 	$(MAKE) fmt-check
 	$(MAKE) file-size
 	$(MAKE) dup
@@ -582,6 +587,17 @@ file-size:
 .PHONY: dup
 dup:
 	tools/jscpd/dup.sh
+
+# The corpus fixtures' C/C++ sources are built on the real Windows 2000 machine with MSVC 6, which
+# the host does not have; but "is this legal C?" does not need it. scripts/fixture_syntax.py
+# generates a stub windows.h into a temp dir and runs clang -fsyntax-only over every
+# tests/<dll>/<name>/ source (the kernel-mode driver side excepted), so a bad edit fails here
+# instead of after a VM round-trip. CLANG overrides the compiler.
+CLANG ?= clang
+
+.PHONY: fixture-syntax
+fixture-syntax:
+	python3 $(SCRIPTS_DIR)/fixture_syntax.py $(CLANG)
 
 
 # Formatting: the Rust sources' settings live in rustfmt.toml at the workspace root, the Markdown

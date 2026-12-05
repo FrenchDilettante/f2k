@@ -188,7 +188,7 @@ static void clipped(canvas_t *c)
     letter_rows(c);
 }
 
-/* A region type by name. Rotates through a few buffers, as le() does. */
+/* A region type by name. Rotates through a few buffers, as leif() does. */
 static const char *rtype(int t)
 {
     static char bufs[4][16];
@@ -213,7 +213,7 @@ static void box(const char *what, HRGN r)
     rc.left = rc.top = rc.right = rc.bottom = -99;
     arm();
     t = GetRgnBox(r, &rc);
-    line("GetRgnBox(%s): %s err=%s box %ld,%ld,%ld,%ld", what, rtype(t), le(), (long)rc.left,
+    line("GetRgnBox(%s): %s err=%s box %ld,%ld,%ld,%ld", what, rtype(t), leif(t == 0), (long)rc.left,
          (long)rc.top, (long)rc.right, (long)rc.bottom);
 }
 
@@ -273,10 +273,10 @@ static void sec_rect(void)
 
     arm();
     a = CreateRectRgn(2, 1, 8, 5);
-    line("CreateRectRgn(2, 1, 8, 5): non-NULL %s err=%s", yesno(a != NULL), le());
+    line("CreateRectRgn(2, 1, 8, 5): non-NULL %s err=%s", yesno(a != NULL), leif(a == NULL));
     arm();
     type = GetObjectType(a);
-    line("GetObjectType(it): ret=%lu err=%s", (unsigned long)type, le());
+    line("GetObjectType(it): ret=%lu err=%s", (unsigned long)type, leif(type == 0));
     box("it", a);
     rc.left = 2;
     rc.top = 1;
@@ -284,51 +284,51 @@ static void sec_rect(void)
     rc.bottom = 5;
     arm();
     b = CreateRectRgnIndirect(&rc);
-    line("CreateRectRgnIndirect(2,1,8,5): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateRectRgnIndirect(2,1,8,5): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     arm();
     t = EqualRgn(a, b);
-    line("EqualRgn(the two): ret=%d err=%s", t, le());
+    line("EqualRgn(the two): ret=%d err=%s", t, leif(t == 0));
     arm();
     c = CreateRectRgn(8, 5, 2, 1);
-    line("CreateRectRgn(8, 5, 2, 1): non-NULL %s err=%s", yesno(c != NULL), le());
+    line("CreateRectRgn(8, 5, 2, 1): non-NULL %s err=%s", yesno(c != NULL), leif(c == NULL));
     box("it", c);
     arm();
     t = EqualRgn(a, c);
-    line("EqualRgn(it, CreateRectRgn(2, 1, 8, 5)'s): ret=%d err=%s", t, le());
+    line("EqualRgn(it, CreateRectRgn(2, 1, 8, 5)'s): ret=%d err=%s", t, leif(t == 0));
     arm();
     e = CreateRectRgn(3, 3, 3, 9);
-    line("CreateRectRgn(3, 3, 3, 9): non-NULL %s err=%s", yesno(e != NULL), le());
+    line("CreateRectRgn(3, 3, 3, 9): non-NULL %s err=%s", yesno(e != NULL), leif(e == NULL));
     box("it", e);
     e2 = CreateRectRgn(0, 0, 0, 0);
     arm();
     t = EqualRgn(e, e2);
-    line("EqualRgn(it, CreateRectRgn(0, 0, 0, 0)'s): ret=%d err=%s", t, le());
+    line("EqualRgn(it, CreateRectRgn(0, 0, 0, 0)'s): ret=%d err=%s", t, leif(t == 0));
 
     for (i = 0; i < 6; i++) {
         arm();
         in = PtInRegion(a, probes[i][0], probes[i][1]);
-        line("PtInRegion(2,1,8,5, %d, %d): ret=%d err=%s", probes[i][0], probes[i][1], in, le());
+        line("PtInRegion(2,1,8,5, %d, %d): ret=%d err=%s", probes[i][0], probes[i][1], in, leif(in == 0));
     }
 
     arm();
     r = SetRectRgn(a, 0, 0, 4, 4);
-    line("SetRectRgn(0, 0, 4, 4): ret=%d err=%s", r, le());
+    line("SetRectRgn(0, 0, 4, 4): ret=%d err=%s", r, leif(r == 0));
     box("it", a);
     arm();
     r = SetRectRgn(a, 5, 5, 5, 5);
-    line("SetRectRgn(5, 5, 5, 5): ret=%d err=%s", r, le());
+    line("SetRectRgn(5, 5, 5, 5): ret=%d err=%s", r, leif(r == 0));
     box("it", a);
     arm();
     r = SetRectRgn(a, 6, 2, 1, 0);
-    line("SetRectRgn(6, 2, 1, 0): ret=%d err=%s", r, le());
+    line("SetRectRgn(6, 2, 1, 0): ret=%d err=%s", r, leif(r == 0));
     box("it", a);
     arm();
     t = OffsetRgn(a, 3, -2);
-    line("OffsetRgn(it, 3, -2): %s err=%s", rtype(t), le());
+    line("OffsetRgn(it, 3, -2): %s err=%s", rtype(t), leif(t == 0));
     box("it", a);
     arm();
     t = OffsetRgn(e, 3, 3);
-    line("OffsetRgn(an empty region, 3, 3): %s err=%s", rtype(t), le());
+    line("OffsetRgn(an empty region, 3, 3): %s err=%s", rtype(t), leif(t == 0));
     box("it", e);
 
     d = CreateRectRgn(0, 0, 4, 4);
@@ -336,13 +336,13 @@ static void sec_rect(void)
     box("a deleted region", d);
     arm();
     t = EqualRgn(a, d);
-    line("EqualRgn(a region, a deleted one): ret=%d err=%s", t, le());
+    line("EqualRgn(a region, a deleted one): ret=%d err=%s", t, leif(t == 0));
     arm();
     in = PtInRegion(d, 1, 1);
-    line("PtInRegion(a deleted region, 1, 1): ret=%d err=%s", in, le());
+    line("PtInRegion(a deleted region, 1, 1): ret=%d err=%s", in, leif(in == 0));
     arm();
     t = OffsetRgn(d, 1, 1);
-    line("OffsetRgn(a deleted region, 1, 1): %s err=%s", rtype(t), le());
+    line("OffsetRgn(a deleted region, 1, 1): %s err=%s", rtype(t), leif(t == 0));
 
     DeleteObject(a);
     DeleteObject(b);
@@ -371,7 +371,7 @@ static void combine(HRGN d, HRGN s1, HRGN s2, int mode, const char *what)
 
     arm();
     t = CombineRgn(d, s1, s2, mode);
-    line("CombineRgn(%s): %s err=%s", what, rtype(t), le());
+    line("CombineRgn(%s): %s err=%s", what, rtype(t), leif(t == 0));
 }
 
 static void sec_combine(void)
@@ -431,7 +431,7 @@ static void polygon(const char *what, const POINT *p, int n, int mode, int w, in
 
     arm();
     r = CreatePolygonRgn(p, n, mode);
-    line("CreatePolygonRgn(%s): non-NULL %s err=%s", what, yesno(r != NULL), le());
+    line("CreatePolygonRgn(%s): non-NULL %s err=%s", what, yesno(r != NULL), leif(r == NULL));
     if (r == NULL) {
         return;
     }
@@ -458,7 +458,7 @@ static void sec_polygon(void)
     rw = CreatePolygonRgn(tri, 3, WINDING);
     arm();
     t = EqualRgn(ra, rw);
-    line("EqualRgn(the triangle under ALTERNATE, under WINDING): ret=%d err=%s", t, le());
+    line("EqualRgn(the triangle under ALTERNATE, under WINDING): ret=%d err=%s", t, leif(t == 0));
     DeleteObject(ra);
     DeleteObject(rw);
     polygon("6,0 10,11 0,4 12,4 2,11, ALTERNATE", star, 5, ALTERNATE, 13, 12);
@@ -477,14 +477,14 @@ static void data_of(const char *what, HRGN r)
 
     arm();
     need = GetRegionData(r, 0, NULL);
-    line("GetRegionData(%s, 0, NULL): ret=%lu err=%s", what, (unsigned long)need, le());
+    line("GetRegionData(%s, 0, NULL): ret=%lu err=%s", what, (unsigned long)need, leif(need == 0));
     if (need == 0 || need > sizeof d) {
         return;
     }
     ZeroMemory(&d, sizeof d);
     arm();
     got = GetRegionData(r, need, (RGNDATA *)&d);
-    line("GetRegionData(%s, %lu): ret=%lu err=%s", what, (unsigned long)need, (unsigned long)got, le());
+    line("GetRegionData(%s, %lu): ret=%lu err=%s", what, (unsigned long)need, (unsigned long)got, leif(got == 0));
     line("  dwSize=%lu iType=%lu nCount=%lu nRgnSize=%lu rcBound=%ld,%ld,%ld,%ld",
          (unsigned long)d.h.dwSize, (unsigned long)d.h.iType, (unsigned long)d.h.nCount,
          (unsigned long)d.h.nRgnSize, (long)d.h.rcBound.left, (long)d.h.rcBound.top,
@@ -508,13 +508,13 @@ static void sec_data(void)
     ZeroMemory(&d, sizeof d);
     arm();
     got = GetRegionData(x, need - 1, (RGNDATA *)&d);
-    line("GetRegionData(x, its size - 1): ret=%lu err=%s nCount=%lu", (unsigned long)got, le(),
+    line("GetRegionData(x, its size - 1): ret=%lu err=%s nCount=%lu", (unsigned long)got, leif(got == 0),
          (unsigned long)d.h.nCount);
     ZeroMemory(&d, sizeof d);
     arm();
     got = GetRegionData(x, sizeof(RGNDATAHEADER), (RGNDATA *)&d);
     line("GetRegionData(x, sizeof(RGNDATAHEADER)): ret=%lu err=%s nCount=%lu", (unsigned long)got,
-         le(), (unsigned long)d.h.nCount);
+         leif(got == 0), (unsigned long)d.h.nCount);
     data_of("0,0,6,6", a);
     e = CreateRectRgn(0, 0, 0, 0);
     data_of("an empty region", e);
@@ -546,36 +546,36 @@ static void sec_fill(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = FillRgn(c.dc, x, red);
-    line("FillRgn(x, red): ret=%d err=%s", r, le());
+    line("FillRgn(x, red): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     e = CreateRectRgn(0, 0, 0, 0);
     arm();
     r = FillRgn(c.dc, e, red);
-    line("FillRgn(an empty region, red): ret=%d err=%s", r, le());
+    line("FillRgn(an empty region, red): ret=%d err=%s", r, leif(r == 0));
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = FillRgn(c.dc, x, (HBRUSH)GetStockObject(NULL_BRUSH));
-    line("FillRgn(x, NULL_BRUSH): ret=%d err=%s", r, le());
+    line("FillRgn(x, NULL_BRUSH): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     OffsetRgn(x, 2, 1);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = FillRgn(c.dc, x, (HBRUSH)GetStockObject(BLACK_BRUSH));
-    line("FillRgn(x offset by 2, 1, BLACK_BRUSH): ret=%d err=%s", r, le());
+    line("FillRgn(x offset by 2, 1, BLACK_BRUSH): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     OffsetRgn(x, -2, -1);
     SetWindowOrgEx(c.dc, -1, -1, NULL);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = FillRgn(c.dc, x, red);
-    line("FillRgn(x, red) through the window origin -1,-1: ret=%d err=%s", r, le());
+    line("FillRgn(x, red) through the window origin -1,-1: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     SetWindowOrgEx(c.dc, 0, 0, NULL);
     gone = CreateRectRgn(0, 0, 2, 2);
     DeleteObject(gone);
     arm();
     r = FillRgn(c.dc, gone, red);
-    line("FillRgn(a deleted region, red): ret=%d err=%s", r, le());
+    line("FillRgn(a deleted region, red): ret=%d err=%s", r, leif(r == 0));
 
     DeleteObject(red);
     DeleteObject(a);
@@ -595,7 +595,7 @@ static void clip_box(HDC dc)
     rc.left = rc.top = rc.right = rc.bottom = -99;
     arm();
     t = GetClipBox(dc, &rc);
-    line("GetClipBox: %s err=%s %ld,%ld,%ld,%ld", rtype(t), le(), (long)rc.left, (long)rc.top,
+    line("GetClipBox: %s err=%s %ld,%ld,%ld,%ld", rtype(t), leif(t == 0), (long)rc.left, (long)rc.top,
          (long)rc.right, (long)rc.bottom);
 }
 
@@ -607,7 +607,7 @@ static void clip_rgn(HDC dc)
     r = CreateRectRgn(0, 0, 0, 0);
     arm();
     n = GetClipRgn(dc, r);
-    line("GetClipRgn: ret=%d err=%s", n, le());
+    line("GetClipRgn: ret=%d err=%s", n, leif(n == 0));
     if (n == 1) {
         box("the clipping region", r);
         rects(r);
@@ -621,7 +621,7 @@ static void visible(HDC dc, int x, int y)
 
     arm();
     v = PtVisible(dc, x, y);
-    line("PtVisible(%d, %d): ret=%d err=%s", x, y, v, le());
+    line("PtVisible(%d, %d): ret=%d err=%s", x, y, v, leif(v == 0));
 }
 
 static void rect_visible(HDC dc, int l, int t, int r, int b)
@@ -635,7 +635,7 @@ static void rect_visible(HDC dc, int l, int t, int r, int b)
     rc.bottom = b;
     arm();
     v = RectVisible(dc, &rc);
-    line("RectVisible(%d,%d,%d,%d): ret=%d err=%s", l, t, r, b, v, le());
+    line("RectVisible(%d,%d,%d,%d): ret=%d err=%s", l, t, r, b, v, leif(v == 0));
 }
 
 static void sec_clip(void)
@@ -659,7 +659,7 @@ static void sec_clip(void)
     r = CreateRectRgn(2, 2, 10, 8);
     arm();
     t = SelectClipRgn(c.dc, r);
-    line("SelectClipRgn(2,2,10,8): %s err=%s", rtype(t), le());
+    line("SelectClipRgn(2,2,10,8): %s err=%s", rtype(t), leif(t == 0));
     DeleteObject(r);
     line("the region deleted after its selection");
     clip_box(c.dc);
@@ -668,13 +668,13 @@ static void sec_clip(void)
 
     arm();
     t = IntersectClipRect(c.dc, 4, 0, 16, 6);
-    line("IntersectClipRect(4, 0, 16, 6): %s err=%s", rtype(t), le());
+    line("IntersectClipRect(4, 0, 16, 6): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     clipped(&c);
 
     arm();
     t = ExcludeClipRect(c.dc, 6, 3, 8, 5);
-    line("ExcludeClipRect(6, 3, 8, 5): %s err=%s", rtype(t), le());
+    line("ExcludeClipRect(6, 3, 8, 5): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     clip_rgn(c.dc);
     clipped(&c);
@@ -687,18 +687,18 @@ static void sec_clip(void)
 
     arm();
     t = OffsetClipRgn(c.dc, 2, 3);
-    line("OffsetClipRgn(2, 3): %s err=%s", rtype(t), le());
+    line("OffsetClipRgn(2, 3): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     clipped(&c);
 
     arm();
     t = SelectClipRgn(c.dc, NULL);
-    line("SelectClipRgn(NULL): %s err=%s", rtype(t), le());
+    line("SelectClipRgn(NULL): %s err=%s", rtype(t), leif(t == 0));
     clip_rgn(c.dc);
     clip_box(c.dc);
     arm();
     t = OffsetClipRgn(c.dc, 1, 1);
-    line("OffsetClipRgn(1, 1) with no clipping region: %s err=%s", rtype(t), le());
+    line("OffsetClipRgn(1, 1) with no clipping region: %s err=%s", rtype(t), leif(t == 0));
     clip_rgn(c.dc);
     canvas_close(&c);
 }
@@ -722,41 +722,41 @@ static void sec_extclip(void)
         SelectClipRgn(c.dc, a);
         arm();
         t = ExtSelectClipRgn(c.dc, b, rgn_modes[i].mode);
-        line("SelectClipRgn(a), ExtSelectClipRgn(b, %s): %s err=%s", rgn_modes[i].name, rtype(t), le());
+        line("SelectClipRgn(a), ExtSelectClipRgn(b, %s): %s err=%s", rgn_modes[i].name, rtype(t), leif(t == 0));
         clip_box(c.dc);
         clipped(&c);
     }
     arm();
     t = ExtSelectClipRgn(c.dc, NULL, RGN_COPY);
-    line("ExtSelectClipRgn(NULL, RGN_COPY): %s err=%s", rtype(t), le());
+    line("ExtSelectClipRgn(NULL, RGN_COPY): %s err=%s", rtype(t), leif(t == 0));
     clip_rgn(c.dc);
     SelectClipRgn(c.dc, a);
     arm();
     t = ExtSelectClipRgn(c.dc, NULL, RGN_AND);
-    line("SelectClipRgn(a), ExtSelectClipRgn(NULL, RGN_AND): %s err=%s", rtype(t), le());
+    line("SelectClipRgn(a), ExtSelectClipRgn(NULL, RGN_AND): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
 
     SelectClipRgn(c.dc, NULL);
     arm();
     t = ExtSelectClipRgn(c.dc, b, RGN_AND);
-    line("with no clipping region, ExtSelectClipRgn(b, RGN_AND): %s err=%s", rtype(t), le());
+    line("with no clipping region, ExtSelectClipRgn(b, RGN_AND): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     SelectClipRgn(c.dc, NULL);
     arm();
     t = ExtSelectClipRgn(c.dc, b, RGN_OR);
-    line("with no clipping region, ExtSelectClipRgn(b, RGN_OR): %s err=%s", rtype(t), le());
+    line("with no clipping region, ExtSelectClipRgn(b, RGN_OR): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     SelectClipRgn(c.dc, NULL);
     arm();
     t = ExtSelectClipRgn(c.dc, b, RGN_DIFF);
-    line("with no clipping region, ExtSelectClipRgn(b, RGN_DIFF): %s err=%s", rtype(t), le());
+    line("with no clipping region, ExtSelectClipRgn(b, RGN_DIFF): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     clipped(&c);
 
     SelectClipRgn(c.dc, NULL);
     arm();
     t = ExcludeClipRect(c.dc, 4, 4, 8, 8);
-    line("with no clipping region, ExcludeClipRect(4, 4, 8, 8): %s err=%s", rtype(t), le());
+    line("with no clipping region, ExcludeClipRect(4, 4, 8, 8): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     clipped(&c);
 
@@ -764,7 +764,7 @@ static void sec_extclip(void)
     SetWindowOrgEx(c.dc, 2, 1, NULL);
     arm();
     t = IntersectClipRect(c.dc, 2, 1, 6, 4);
-    line("window origin 2,1: IntersectClipRect(2, 1, 6, 4): %s err=%s", rtype(t), le());
+    line("window origin 2,1: IntersectClipRect(2, 1, 6, 4): %s err=%s", rtype(t), leif(t == 0));
     clip_box(c.dc);
     clip_rgn(c.dc);
     clipped(&c);
@@ -776,7 +776,7 @@ static void sec_extclip(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     t = FillRgn(c.dc, red_rgn, red);
-    line("clipped to a: FillRgn(0,0,16,6, red): ret=%d err=%s", t, le());
+    line("clipped to a: FillRgn(0,0,16,6, red): ret=%d err=%s", t, leif(t == 0));
     letter_rows(&c);
     DeleteObject(red_rgn);
     DeleteObject(red);
@@ -797,7 +797,7 @@ static void update_rgn(HWND h, HRGN out, HRGN like, const char *what)
 
     arm();
     t = GetUpdateRgn(h, out, FALSE);
-    err = le();
+    err = leif(t == 0);
     same = like != NULL ? EqualRgn(out, like) : -1;
     line("GetUpdateRgn(FALSE): %s err=%s%s%s%s", rtype(t), err, like != NULL ? "; the same as " : "",
          like != NULL ? what : "", like != NULL ? (same == TRUE ? ": yes" : ": no") : "");
@@ -809,7 +809,7 @@ static void invalidate(HWND h, HRGN r, BOOL erase, const char *what)
 
     arm();
     ok = InvalidateRgn(h, r, erase);
-    line("InvalidateRgn(%s, %s): ret=%d err=%s", what, erase ? "TRUE" : "FALSE", ok, le());
+    line("InvalidateRgn(%s, %s): ret=%d err=%s", what, erase ? "TRUE" : "FALSE", ok, leif(ok == 0));
 }
 
 static void sec_update(void)

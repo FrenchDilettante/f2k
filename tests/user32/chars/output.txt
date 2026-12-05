@@ -1,9 +1,5 @@
-# F2K capture of chars (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.19
-chars F2KT-SOURCE-CRC=0x26376325
+chars F2KT-SOURCE-CRC=0x6CFF1500
 >>> chars.exe upper
 == upper
 user default LCID is 0x0409: yes, system default LCID is 0x0409: yes, ANSI code page 1252: yes

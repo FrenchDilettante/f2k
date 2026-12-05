@@ -146,7 +146,7 @@ static void sec_sysinfo(void)
     }
     arm();
     st = g_nqsi(5, buf, sizeof buf, &rl);
-    line("NtQuerySystemInformation(5): status=0x%08lX err=%s filled=%s", (unsigned long)st, le(),
+    line("NtQuerySystemInformation(5): status=0x%08lX err=%s filled=%s", (unsigned long)st, leif(st < 0),
         rl > 0 ? "yes" : "no");
 }
 
@@ -163,7 +163,7 @@ static void sec_procinfo(void)
     memset(&pbi, 0, sizeof pbi);
     arm();
     st = g_nqip(GetCurrentProcess(), 0, &pbi, sizeof pbi, &rl);
-    line("NtQueryInformationProcess(0): status=0x%08lX err=%s peb=%s", (unsigned long)st, le(),
+    line("NtQueryInformationProcess(0): status=0x%08lX err=%s peb=%s", (unsigned long)st, leif(st < 0),
         pbi.PebBaseAddress != NULL ? "set" : "null");
 }
 
@@ -183,7 +183,7 @@ static void sec_threadinfo(void)
     arm();
     st = g_nqit(GetCurrentThread(), 0, &tbi, sizeof tbi, &rl);
     line("NtQueryInformationThread(0, %u bytes): status=0x%08lX err=%s length=%lu", (unsigned)sizeof tbi,
-        (unsigned long)st, le(), (unsigned long)rl);
+        (unsigned long)st, leif(st < 0), (unsigned long)rl);
     if (st >= 0) {
         line("ExitStatus=0x%08lX, TEB set: %s, the one fs points at: %s", (unsigned long)tbi.ExitStatus,
             yesno(tbi.TebBaseAddress != NULL), yesno((DWORD)tbi.TebBaseAddress == fs_dword(0x18)));
@@ -197,7 +197,7 @@ static void sec_threadinfo(void)
     arm();
     st = g_nqit(GetCurrentThread(), 0, big, sizeof big, &rl);
     line("NtQueryInformationThread(0, %u bytes): status=0x%08lX err=%s", (unsigned)sizeof big,
-        (unsigned long)st, le());
+        (unsigned long)st, leif(st < 0));
 }
 
 static void sec_pebread(void)
@@ -216,7 +216,7 @@ static void sec_pebread(void)
     memset(&pbi, 0, sizeof pbi);
     arm();
     st = g_nqip(GetCurrentProcess(), 0, &pbi, sizeof pbi, &rl);
-    line("NtQueryInformationProcess(0): status=0x%08lX err=%s peb=%s, the TEB's: %s", (unsigned long)st, le(),
+    line("NtQueryInformationProcess(0): status=0x%08lX err=%s peb=%s, the TEB's: %s", (unsigned long)st, leif(st < 0),
         pbi.PebBaseAddress != NULL ? "set" : "null", yesno((DWORD)pbi.PebBaseAddress == fs_dword(0x30)));
     if (st < 0 || pbi.PebBaseAddress == NULL) {
         return;
@@ -225,7 +225,7 @@ static void sec_pebread(void)
     memset(&peb, 0xCC, sizeof peb);
     arm();
     ok = ReadProcessMemory(GetCurrentProcess(), pbi.PebBaseAddress, &peb, sizeof peb, &n);
-    line("ReadProcessMemory(own PEB, %u bytes): ret=%d err=%s read=%lu", (unsigned)sizeof peb, ok, le(),
+    line("ReadProcessMemory(own PEB, %u bytes): ret=%d err=%s read=%lu", (unsigned)sizeof peb, ok, leif(ok == 0),
         (unsigned long)n);
     if (!ok) {
         return;
@@ -243,7 +243,7 @@ static void sec_scmfail(void)
 
     arm();
     h = OpenSCManagerA(NULL, NULL, SC_MANAGER_ALL_ACCESS);
-    line("OpenSCManagerA: ret=%s err=%s", h != NULL ? "ok" : "null", le());
+    line("OpenSCManagerA: ret=%s err=%s", h != NULL ? "ok" : "null", leif(h == NULL));
     if (h != NULL) {
         CloseServiceHandle(h);
     }
@@ -307,6 +307,7 @@ static void sec_children(void)
     DWORD n;
     DWORD code;
     ULONG at;
+    BOOL ok;
 
     if (g_nqsi == NULL) {
         line("NtQuerySystemInformation not found");
@@ -322,7 +323,7 @@ static void sec_children(void)
     ready = CreateSemaphoreA(NULL, 0, CHILDREN, ready_name);
     go = CreateEventA(NULL, TRUE, FALSE, go_name);
     if (ready == NULL || go == NULL) {
-        line("the semaphore and the event: not made err=%s", le());
+        line("the semaphore and the event: not made err=%s", leif(ready == NULL || go == NULL));
         return;
     }
     _snprintf(command, sizeof command - 1, "\"%s\" --kid %s %s", self, ready_name, go_name);
@@ -331,8 +332,9 @@ static void sec_children(void)
         memset(&si, 0, sizeof si);
         si.cb = sizeof si;
         arm();
-        if (!CreateProcessA(self, command, NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &si, &kids[i])) {
-            line("CreateProcessA, child %d: failed err=%s", i + 1, le());
+        ok = CreateProcessA(self, command, NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &si, &kids[i]);
+        if (!ok) {
+            line("CreateProcessA, child %d: failed err=%s", i + 1, leif(ok == 0));
             break;
         }
         CloseHandle(kids[i].hThread);
@@ -350,13 +352,13 @@ static void sec_children(void)
     arm();
     st = g_nqsi(5, buf, 1024, &rl);
     line("NtQuerySystemInformation(5) into 1024 bytes: status=0x%08lX err=%s, the length it reports: %s",
-        (unsigned long)st, le(), rl == 0 ? "zero" : rl > 1024 ? "more than the buffer" : "within the buffer");
+        (unsigned long)st, leif(st < 0), rl == 0 ? "zero" : rl > 1024 ? "more than the buffer" : "within the buffer");
 
     rl = 0;
     arm();
     st = g_nqsi(5, buf, sizeof buf, &rl);
     line("NtQuerySystemInformation(5) into %u KiB: status=0x%08lX err=%s, a length reported: %s",
-        (unsigned)(sizeof buf / 1024), (unsigned long)st, le(), yesno(rl != 0 && rl <= sizeof buf));
+        (unsigned)(sizeof buf / 1024), (unsigned long)st, leif(st < 0), yesno(rl != 0 && rl <= sizeof buf));
     if (st >= 0) {
         at = 0;
         for (;;) {

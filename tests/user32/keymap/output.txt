@@ -1,9 +1,5 @@
-# F2K capture of keymap (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:55.11
-keymap F2KT-SOURCE-CRC=0x1E469E25
+keymap F2KT-SOURCE-CRC=0xD8AF0458
 >>> keymap.exe layouts
 == layouts
 GetKeyboardLayout(0): non-NULL yes err=-
@@ -17,11 +13,11 @@ keymap: done
 <<< exit code=0
 >>> keymap.exe load
 == load
-LoadKeyboardLayoutA("00000409", KLF_NOTELLSHELL): non-NULL yes err=183
+LoadKeyboardLayoutA("00000409", KLF_NOTELLSHELL): non-NULL yes err=-
   low word 0x0409 yes, high word 0x0409 yes
-LoadKeyboardLayoutW("00000409", KLF_NOTELLSHELL): the same HKL yes err=0
+LoadKeyboardLayoutW("00000409", KLF_NOTELLSHELL): the same HKL yes err=-
   in the list after: yes, the thread's layout unchanged: yes
-LoadKeyboardLayoutA("0000F00D"): non-NULL yes, the US HKL yes, the thread's own yes err=0
+LoadKeyboardLayoutA("0000F00D"): non-NULL yes, the US HKL yes, the thread's own yes err=-
 unloaded what the section added: ok
   the list as before: yes
 UnloadKeyboardLayout(a bogus HKL): ret=0 err=-

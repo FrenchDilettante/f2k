@@ -415,7 +415,7 @@ static void describe(const char *what, HICON h)
     ZeroMemory(&ii, sizeof ii);
     arm();
     ok = p_GetIconInfo(h, &ii);
-    err = le();
+    err = leif(ok == 0);
     if (!ok) {
         line("  %s: GetIconInfo ret=0 err=%s", what, err);
         return;
@@ -518,23 +518,23 @@ static void sec_stock(void)
     for (i = 0; i < (int)(sizeof icons / sizeof icons[0]); i++) {
         arm();
         h = LoadIconA(NULL, icons[i].id);
-        line("LoadIconA(NULL, %s): non-NULL %s err=%s", icons[i].name, yesno(h != NULL), le());
+        line("LoadIconA(NULL, %s): non-NULL %s err=%s", icons[i].name, yesno(h != NULL), leif(h == NULL));
         describe(icons[i].name, h);
     }
     for (i = 0; i < (int)(sizeof cursors / sizeof cursors[0]); i++) {
         arm();
         h = LoadCursorA(NULL, cursors[i].id);
-        line("LoadCursorA(NULL, %s): non-NULL %s err=%s", cursors[i].name, yesno(h != NULL), le());
+        line("LoadCursorA(NULL, %s): non-NULL %s err=%s", cursors[i].name, yesno(h != NULL), leif(h == NULL));
         describe(cursors[i].name, h);
     }
     h = LoadIconA(NULL, IDI_APPLICATION);
     arm();
     hw = LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION);
     line("LoadIconW(NULL, IDI_APPLICATION): non-NULL %s err=%s, the same as LoadIconA's %s",
-         yesno(hw != NULL), le(), yesno(hw == h));
+         yesno(hw != NULL), leif(hw == NULL), yesno(hw == h));
     arm();
     ok = p_GetIconInfo(NULL, &ii);
-    line("GetIconInfo(NULL): ret=%d err=%s", ok, le());
+    line("GetIconInfo(NULL): ret=%d err=%s", ok, leif(ok == 0));
 }
 
 /* --- create -------------------------------------------------------- */
@@ -583,7 +583,7 @@ static HICON indirect(const char *what, BOOL icon, DWORD hx, DWORD hy, HBITMAP m
     ii.hbmColor = colour;
     arm();
     h = CreateIconIndirect(&ii);
-    line("CreateIconIndirect(%s): non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("CreateIconIndirect(%s): non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     describe("it", h);
     return h;
 }
@@ -604,19 +604,19 @@ static void sec_create(void)
 
     arm();
     mono = p_CreateIcon(inst, 16, 16, 1, 1, mono_and, mono_xor);
-    line("CreateIcon(16x16, 1 plane, 1 bit): non-NULL %s err=%s", yesno(mono != NULL), le());
+    line("CreateIcon(16x16, 1 plane, 1 bit): non-NULL %s err=%s", yesno(mono != NULL), leif(mono == NULL));
     describe("it", mono);
     check_drawn("it", mono, imgmono, 16);
 
     arm();
     colour = p_CreateIcon(inst, 16, 16, 1, 32, colour_and, (const BYTE *)colour_xor);
-    line("CreateIcon(16x16, 1 plane, 32 bits): non-NULL %s err=%s", yesno(colour != NULL), le());
+    line("CreateIcon(16x16, 1 plane, 32 bits): non-NULL %s err=%s", yesno(colour != NULL), leif(colour == NULL));
     describe("it", colour);
     check_drawn("it", colour, img16, 16);
 
     arm();
     cur = p_CreateCursor(inst, 3, 4, 16, 16, mono_and, mono_xor);
-    line("CreateCursor(hotspot 3,4, 16x16): non-NULL %s err=%s", yesno(cur != NULL), le());
+    line("CreateCursor(hotspot 3,4, 16x16): non-NULL %s err=%s", yesno(cur != NULL), leif(cur == NULL));
     describe("it", cur);
     check_drawn("it", cur, imgmono, 16);
 
@@ -644,25 +644,25 @@ static void sec_create(void)
 
     arm();
     ok = DestroyIcon(colour);
-    line("DestroyIcon(the 32-bit icon): ret=%d err=%s", ok, le());
+    line("DestroyIcon(the 32-bit icon): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = DestroyIcon(colour);
-    line("DestroyIcon(it, again): ret=%d err=%s", ok, le());
+    line("DestroyIcon(it, again): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = p_GetIconInfo(colour, &ii);
-    line("GetIconInfo(it) after: ret=%d err=%s", ok, le());
+    line("GetIconInfo(it) after: ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = p_DestroyCursor(cur);
-    line("DestroyCursor(the cursor): ret=%d err=%s", ok, le());
+    line("DestroyCursor(the cursor): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = p_DestroyCursor(cur);
-    line("DestroyCursor(it, again): ret=%d err=%s", ok, le());
+    line("DestroyCursor(it, again): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = p_DestroyCursor(mono);
-    line("DestroyCursor(the monochrome icon): ret=%d err=%s", ok, le());
+    line("DestroyCursor(the monochrome icon): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = DestroyIcon(indcur);
-    line("DestroyIcon(the indirect cursor): ret=%d err=%s", ok, le());
+    line("DestroyIcon(the indirect cursor): ret=%d err=%s", ok, leif(ok == 0));
     if (ind != NULL) {
         DestroyIcon(ind);
     }
@@ -675,10 +675,10 @@ static void sec_create(void)
     stock = LoadIconA(NULL, IDI_APPLICATION);
     arm();
     ok = DestroyIcon(stock);
-    line("DestroyIcon(IDI_APPLICATION, shared): ret=%d err=%s", ok, le());
+    line("DestroyIcon(IDI_APPLICATION, shared): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = p_GetIconInfo(stock, &ii);
-    line("GetIconInfo(it) after: ret=%d err=%s", ok, le());
+    line("GetIconInfo(it) after: ret=%d err=%s", ok, leif(ok == 0));
     if (ok) {
         DeleteObject(ii.hbmMask);
         if (ii.hbmColor != NULL) {
@@ -794,30 +794,30 @@ static void sec_lookup(void)
 
     arm();
     id = p_LookupIconIdFromDirectory(group_icon, TRUE);
-    line("LookupIconIdFromDirectory(the icon group, TRUE): %s err=%s", icon_entry(id), le());
+    line("LookupIconIdFromDirectory(the icon group, TRUE): %s err=%s", icon_entry(id), leif(id == 0));
     arm();
     id = p_LookupIconIdFromDirectory(group_cursor, FALSE);
-    line("LookupIconIdFromDirectory(the cursor group, FALSE): %s err=%s", icon_entry(id), le());
+    line("LookupIconIdFromDirectory(the cursor group, FALSE): %s err=%s", icon_entry(id), leif(id == 0));
     arm();
     id = p_LookupIconIdFromDirectory(group_icon, FALSE);
-    line("LookupIconIdFromDirectory(the icon group, FALSE): %s err=%s", icon_entry(id), le());
+    line("LookupIconIdFromDirectory(the icon group, FALSE): %s err=%s", icon_entry(id), leif(id == 0));
     arm();
     id = p_LookupIconIdFromDirectory(group_cursor, TRUE);
-    line("LookupIconIdFromDirectory(the cursor group, TRUE): %s err=%s", icon_entry(id), le());
+    line("LookupIconIdFromDirectory(the cursor group, TRUE): %s err=%s", icon_entry(id), leif(id == 0));
     for (i = 0; i < (int)(sizeof asks / sizeof asks[0]); i++) {
         arm();
         id = p_LookupIconIdFromDirectoryEx(group_icon, TRUE, asks[i].cx, asks[i].cx, asks[i].flags);
         line("LookupIconIdFromDirectoryEx(the icon group, TRUE, %s): %s err=%s", asks[i].what,
-             icon_entry(id), le());
+             icon_entry(id), leif(id == 0));
     }
     arm();
     id = p_LookupIconIdFromDirectoryEx(group_icon, TRUE, 32, 16, LR_DEFAULTCOLOR);
     line("LookupIconIdFromDirectoryEx(the icon group, TRUE, 32x16, LR_DEFAULTCOLOR): %s err=%s",
-         icon_entry(id), le());
+         icon_entry(id), leif(id == 0));
     arm();
     id = p_LookupIconIdFromDirectoryEx(group_cursor, FALSE, 16, 16, LR_DEFAULTCOLOR);
     line("LookupIconIdFromDirectoryEx(the cursor group, FALSE, 16x16, LR_DEFAULTCOLOR): %s err=%s",
-         icon_entry(id), le());
+         icon_entry(id), leif(id == 0));
 }
 
 /* --- fromres ------------------------------------------------------- */
@@ -848,7 +848,7 @@ static void sec_fromres(void)
         }
         arm();
         h = p_CreateIconFromResource(bits, size, TRUE, 0x00030000);
-        line("CreateIconFromResource(it, TRUE, 0x30000): non-NULL %s err=%s", yesno(h != NULL), le());
+        line("CreateIconFromResource(it, TRUE, 0x30000): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
         describe("it", h);
         check_drawn("it", h, images[i], sizes[i]);
         if (h != NULL) {
@@ -860,7 +860,7 @@ static void sec_fromres(void)
         arm();
         h = p_CreateIconFromResourceEx(bits, size, TRUE, 0x00030000, 16, 16, LR_DEFAULTCOLOR);
         line("CreateIconFromResourceEx(it, TRUE, 0x30000, 16x16): non-NULL %s err=%s", yesno(h != NULL),
-             le());
+             leif(h == NULL));
         describe("it", h);
         if (h != NULL) {
             DestroyIcon(h);
@@ -868,21 +868,21 @@ static void sec_fromres(void)
         arm();
         h = p_CreateIconFromResourceEx(bits, size, TRUE, 0x00030000, 0, 0, 0);
         line("CreateIconFromResourceEx(it, TRUE, 0x30000, 0x0, 0): non-NULL %s err=%s", yesno(h != NULL),
-             le());
+             leif(h == NULL));
         describe("it", h);
         if (h != NULL) {
             DestroyIcon(h);
         }
         arm();
         h = p_CreateIconFromResource(bits, size, TRUE, 0x00020000);
-        line("CreateIconFromResource(it, TRUE, 0x20000): non-NULL %s err=%s", yesno(h != NULL), le());
+        line("CreateIconFromResource(it, TRUE, 0x20000): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
         describe("it", h);
         if (h != NULL) {
             DestroyIcon(h);
         }
         arm();
         h = p_CreateIconFromResource(bits, size, TRUE, 0x00010000);
-        line("CreateIconFromResource(it, TRUE, 0x10000): non-NULL %s err=%s", yesno(h != NULL), le());
+        line("CreateIconFromResource(it, TRUE, 0x10000): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
         if (h != NULL) {
             DestroyIcon(h);
         }
@@ -896,7 +896,7 @@ static void sec_fromres(void)
                  yesno(dword_at(bits + 4) == 40));
             arm();
             h = p_CreateIconFromResource(bits, size, FALSE, 0x00030000);
-            line("CreateIconFromResource(it, FALSE, 0x30000): non-NULL %s err=%s", yesno(h != NULL), le());
+            line("CreateIconFromResource(it, FALSE, 0x30000): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
             describe("it", h);
             check_drawn("it", h, imgcur, 32);
             if (h != NULL) {
@@ -908,7 +908,7 @@ static void sec_fromres(void)
     sprintf(what, "64 zero bytes");
     arm();
     h = p_CreateIconFromResource(zeros, sizeof zeros, TRUE, 0x00030000);
-    line("CreateIconFromResource(%s, TRUE, 0x30000): non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("CreateIconFromResource(%s, TRUE, 0x30000): non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DestroyIcon(h);
     }
@@ -924,7 +924,7 @@ static void draw_grid(canvas_t *c, HICON h, UINT flags, const char *what)
     canvas_fill(c, BG);
     arm();
     ok = p_DrawIconEx(c->dc, 0, 0, h, 0, 0, 0, NULL, flags);
-    line("DrawIconEx(the 16x16 icon, 0x0, %s): ret=%d err=%s", what, ok, le());
+    line("DrawIconEx(the 16x16 icon, 0x0, %s): ret=%d err=%s", what, ok, leif(ok == 0));
     canvas_grid(c, 16, 16);
 }
 
@@ -960,7 +960,7 @@ static void sec_draw(void)
     canvas_fill(&c, BG);
     arm();
     ok = p_DrawIconEx(c.dc, 0, 0, h16, 0, 0, 0, NULL, 0);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(the 16x16 icon, 0x0, no flags): ret=%d err=%s, the canvas untouched %s", ok, e,
          yesno(untouched(&c)));
 
@@ -968,7 +968,7 @@ static void sec_draw(void)
     canvas_fill(&c, BG);
     arm();
     ok = p_DrawIconEx(c.dc, 0, 0, h16, 0, 0, 0, lime, DI_NORMAL);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(the 16x16 icon, a lime flicker-free brush, DI_NORMAL): ret=%d err=%s", ok, e);
     line("  pixels not the image's over lime: %d, over the background: %d",
          mismatches_over(&c, img16, 16, 1, 0x00FF00), mismatches(&c, img16, 16, 1));
@@ -977,52 +977,52 @@ static void sec_draw(void)
     canvas_fill(&big, BG);
     arm();
     ok = p_DrawIconEx(big.dc, 0, 0, h16, 32, 32, 0, NULL, DI_NORMAL);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(the 16x16 icon, 32x32, DI_NORMAL): ret=%d err=%s, pixels not the image's doubled: %d",
          ok, e, mismatches(&big, img16, 16, 2));
     canvas_fill(&big, BG);
     arm();
     ok = p_DrawIconEx(big.dc, 0, 0, h16, 0, 0, 0, NULL, DI_NORMAL | DI_DEFAULTSIZE);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(the 16x16 icon, 0x0, DI_NORMAL|DI_DEFAULTSIZE): ret=%d err=%s, "
          "pixels not the image's doubled: %d", ok, e, mismatches(&big, img16, 16, 2));
     canvas_fill(&big, BG);
     arm();
     ok = p_DrawIconEx(big.dc, 0, 0, h32, 0, 0, 0, NULL, DI_NORMAL | DI_DEFAULTSIZE);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(the 32x32 icon, 0x0, DI_NORMAL|DI_DEFAULTSIZE): ret=%d err=%s, "
          "pixels not the 8-bit image's: %d, not the 4-bit one's: %d", ok, e, mismatches(&big, img32b, 32, 1),
          mismatches(&big, img32a, 32, 1));
     canvas_fill(&big, BG);
     arm();
     ok = p_DrawIcon(big.dc, 0, 0, h32);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIcon(the 32x32 icon): ret=%d err=%s, pixels not the 8-bit image's: %d", ok, e,
          mismatches(&big, img32b, 32, 1));
     canvas_fill(&big, BG);
     arm();
     ok = p_DrawIcon(big.dc, 0, 0, h16);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIcon(the 16x16 icon): ret=%d err=%s, pixels not the image's doubled: %d, "
          "not the image's at its size: %d", ok, e, mismatches(&big, img16, 16, 2), mismatches(&big, img16, 16, 1));
     canvas_fill(&big, BG);
     arm();
     ok = p_DrawIcon(big.dc, 0, 0, cur);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIcon(the cursor): ret=%d err=%s, pixels not the image's: %d", ok, e,
          mismatches(&big, imgcur, 32, 1));
     arm();
     ok = p_DrawIconEx(NULL, 0, 0, h16, 0, 0, 0, NULL, DI_NORMAL);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(no DC): ret=%d err=%s", ok, e);
     canvas_fill(&c, BG);
     arm();
     ok = p_DrawIconEx(c.dc, 0, 0, NULL, 0, 0, 0, NULL, DI_NORMAL);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIconEx(no icon): ret=%d err=%s, the canvas untouched %s", ok, e, yesno(untouched(&c)));
     arm();
     ok = p_DrawIcon(c.dc, 0, 0, NULL);
-    e = le();
+    e = leif(ok == 0);
     line("DrawIcon(no icon): ret=%d err=%s", ok, e);
 
     canvas_close(&c);
@@ -1048,7 +1048,7 @@ static HANDLE copy(HANDLE h, UINT type, int cx, int cy, UINT flags, const char *
 
     arm();
     c = p_CopyImage(h, type, cx, cy, flags);
-    line("CopyImage(%s): non-NULL %s err=%s, the original %s", what, yesno(c != NULL), le(),
+    line("CopyImage(%s): non-NULL %s err=%s, the original %s", what, yesno(c != NULL), leif(c == NULL),
          yesno(c != NULL && c == h));
     return c;
 }
@@ -1102,7 +1102,7 @@ static void sec_copy(void)
         describe("it", del);
         arm();
         ok = p_GetIconInfo(c, &ii);
-        line("  GetIconInfo(the first copy) after: ret=%d err=%s", ok, le());
+        line("  GetIconInfo(the first copy) after: ret=%d err=%s", ok, leif(ok == 0));
         if (ok) {
             DeleteObject(ii.hbmMask);
             if (ii.hbmColor != NULL) {
@@ -1149,7 +1149,7 @@ static void sec_copy(void)
 
     arm();
     ci = CopyIcon(h32);
-    line("CopyIcon(the icon): non-NULL %s err=%s, the original %s", yesno(ci != NULL), le(),
+    line("CopyIcon(the icon): non-NULL %s err=%s, the original %s", yesno(ci != NULL), leif(ci == NULL),
          yesno(ci != NULL && ci == h32));
     describe("it", ci);
     check_drawn("it", ci, img32b, 32);
@@ -1200,16 +1200,16 @@ static void sec_extract(void)
 
     arm();
     n = p_PrivateExtractIconsA(path, 0, 32, 32, NULL, NULL, 0, 0);
-    line("PrivateExtractIconsA(the program, 0, 32x32, no buffers): ret=%u err=%s", n, le());
+    line("PrivateExtractIconsA(the program, 0, 32x32, no buffers): ret=%u err=%s", n, leif(n == 0));
     arm();
     n = p_PrivateExtractIconsW(wpath, 0, 32, 32, NULL, NULL, 0, 0);
-    line("PrivateExtractIconsW(the program, 0, 32x32, no buffers): ret=%u err=%s", n, le());
+    line("PrivateExtractIconsW(the program, 0, 32x32, no buffers): ret=%u err=%s", n, leif(n == 0));
 
     h = NULL;
     id = 0xEEEE;
     arm();
     n = p_PrivateExtractIconsA(path, 0, 32, 32, &h, &id, 1, 0);
-    line("PrivateExtractIconsA(the program, 0, 32x32, 1): ret=%u err=%s, an icon %s, id %s", n, le(),
+    line("PrivateExtractIconsA(the program, 0, 32x32, 1): ret=%u err=%s, an icon %s, id %s", n, leif(n == 0),
          yesno(h != NULL), icon_entry_or_group(id));
     describe("it", h);
     check_drawn("it", h, img32b, 32);
@@ -1220,7 +1220,7 @@ static void sec_extract(void)
     id = 0xEEEE;
     arm();
     n = p_PrivateExtractIconsW(wpath, 0, 16, 16, &h, &id, 1, 0);
-    line("PrivateExtractIconsW(the program, 0, 16x16, 1): ret=%u err=%s, an icon %s, id %s", n, le(),
+    line("PrivateExtractIconsW(the program, 0, 16x16, 1): ret=%u err=%s, an icon %s, id %s", n, leif(n == 0),
          yesno(h != NULL), icon_entry_or_group(id));
     describe("it", h);
     check_drawn("it", h, img16, 16);
@@ -1230,7 +1230,7 @@ static void sec_extract(void)
     h = NULL;
     arm();
     n = p_PrivateExtractIconsA(path, 1, 32, 32, &h, NULL, 1, 0);
-    line("PrivateExtractIconsA(the program, index 1, 32x32, 1): ret=%u err=%s, an icon %s", n, le(),
+    line("PrivateExtractIconsA(the program, index 1, 32x32, 1): ret=%u err=%s, an icon %s", n, leif(n == 0),
          yesno(h != NULL));
     if (h != NULL) {
         DestroyIcon(h);
@@ -1238,7 +1238,7 @@ static void sec_extract(void)
     h = NULL;
     arm();
     n = p_PrivateExtractIconsA("f2knone.exe", 0, 32, 32, &h, NULL, 1, 0);
-    line("PrivateExtractIconsA(a missing file, 0, 32x32, 1): ret=%u err=%s, an icon %s", n, le(),
+    line("PrivateExtractIconsA(a missing file, 0, 32x32, 1): ret=%u err=%s, an icon %s", n, leif(n == 0),
          yesno(h != NULL));
     if (h != NULL) {
         DestroyIcon(h);
@@ -1246,15 +1246,15 @@ static void sec_extract(void)
 
     arm();
     n = p_PrivateExtractIconExA(path, -1, NULL, NULL, 0);
-    line("PrivateExtractIconExA(the program, -1, NULL, NULL, 0): ret=%u err=%s", n, le());
+    line("PrivateExtractIconExA(the program, -1, NULL, NULL, 0): ret=%u err=%s", n, leif(n == NULL));
     arm();
     n = p_PrivateExtractIconExW(wpath, -1, NULL, NULL, 0);
-    line("PrivateExtractIconExW(the program, -1, NULL, NULL, 0): ret=%u err=%s", n, le());
+    line("PrivateExtractIconExW(the program, -1, NULL, NULL, 0): ret=%u err=%s", n, leif(n == NULL));
     large = NULL;
     small = NULL;
     arm();
     n = p_PrivateExtractIconExA(path, 0, &large, &small, 1);
-    line("PrivateExtractIconExA(the program, 0, large, small, 1): ret=%u err=%s", n, le());
+    line("PrivateExtractIconExA(the program, 0, large, small, 1): ret=%u err=%s", n, leif(n == NULL));
     icon_size(large, &w, &ht);
     line("  large: %s %dx%d", yesno(large != NULL), w, ht);
     icon_size(small, &w, &ht);
@@ -1269,7 +1269,7 @@ static void sec_extract(void)
     small = NULL;
     arm();
     n = p_PrivateExtractIconExW(wpath, 0, &large, &small, 1);
-    line("PrivateExtractIconExW(the program, 0, large, small, 1): ret=%u err=%s", n, le());
+    line("PrivateExtractIconExW(the program, 0, large, small, 1): ret=%u err=%s", n, leif(n == NULL));
     icon_size(large, &w, &ht);
     line("  large: %s %dx%d", yesno(large != NULL), w, ht);
     icon_size(small, &w, &ht);
@@ -1283,7 +1283,7 @@ static void sec_extract(void)
     large = NULL;
     arm();
     n = p_PrivateExtractIconExA(path, 0, &large, NULL, 1);
-    line("PrivateExtractIconExA(the program, 0, large, NULL, 1): ret=%u err=%s, large %s", n, le(),
+    line("PrivateExtractIconExA(the program, 0, large, NULL, 1): ret=%u err=%s, large %s", n, leif(n == NULL),
          yesno(large != NULL));
     if (large != NULL) {
         DestroyIcon(large);
@@ -1338,20 +1338,20 @@ static void sec_cursors(void)
 
     arm();
     ca = p_LoadCursorFromFileA(path);
-    line("LoadCursorFromFileA(f2kicon.cur): non-NULL %s err=%s", yesno(ca != NULL), le());
+    line("LoadCursorFromFileA(f2kicon.cur): non-NULL %s err=%s", yesno(ca != NULL), leif(ca == NULL));
     describe("it", ca);
     check_drawn("it", ca, imgcur, 32);
     arm();
     cw = p_LoadCursorFromFileW(wpath);
-    line("LoadCursorFromFileW(f2kicon.cur): non-NULL %s err=%s, the same as A's %s", yesno(cw != NULL), le(),
+    line("LoadCursorFromFileW(f2kicon.cur): non-NULL %s err=%s, the same as A's %s", yesno(cw != NULL), leif(cw == NULL),
          yesno(cw != NULL && cw == ca));
     describe("it", cw);
     arm();
     r = p_LoadCursorFromFileA("f2knone.cur");
-    line("LoadCursorFromFileA(a missing file): non-NULL %s err=%s", yesno(r != NULL), le());
+    line("LoadCursorFromFileA(a missing file): non-NULL %s err=%s", yesno(r != NULL), leif(r == NULL));
     arm();
     r = p_LoadCursorFromFileW(L"f2knone.cur");
-    line("LoadCursorFromFileW(a missing file): non-NULL %s err=%s", yesno(r != NULL), le());
+    line("LoadCursorFromFileW(a missing file): non-NULL %s err=%s", yesno(r != NULL), leif(r == NULL));
 
     if (ca != NULL) {
         rate = 0xEEEE;
@@ -1359,7 +1359,7 @@ static void sec_cursors(void)
         arm();
         r = p_GetCursorFrameInfo(ca, 0, 0, &rate, &steps);
         line("GetCursorFrameInfo(the file's cursor, 0, step 0): the cursor itself %s, non-NULL %s err=%s "
-             "rate=%lu steps=%lu", yesno(r == ca), yesno(r != NULL), le(), rate, steps);
+             "rate=%lu steps=%lu", yesno(r == ca), yesno(r != NULL), leif(r == 0), rate, steps);
     }
     arrow = LoadCursorA(NULL, IDC_ARROW);
     rate = 0xEEEE;
@@ -1367,21 +1367,21 @@ static void sec_cursors(void)
     arm();
     r = p_GetCursorFrameInfo(arrow, 0, 0, &rate, &steps);
     line("GetCursorFrameInfo(IDC_ARROW, 0, step 0): the cursor itself %s, non-NULL %s err=%s rate=%lu steps=%lu",
-         yesno(r == arrow), yesno(r != NULL), le(), rate, steps);
+         yesno(r == arrow), yesno(r != NULL), leif(r == 0), rate, steps);
 
     arm();
     ok = p_SetSystemCursor(NULL, OCR_NORMAL_);
-    line("SetSystemCursor(NULL, OCR_NORMAL): ret=%d err=%s", ok, le());
+    line("SetSystemCursor(NULL, OCR_NORMAL): ret=%d err=%s", ok, leif(ok == 0));
 
     if (cw != NULL && cw != ca) {
         p_DestroyCursor(cw);
     }
     arm();
     ok = p_DestroyCursor(ca);
-    line("DestroyCursor(the file's cursor): ret=%d err=%s", ok, le());
+    line("DestroyCursor(the file's cursor): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = p_DestroyCursor(ca);
-    line("DestroyCursor(it, again): ret=%d err=%s", ok, le());
+    line("DestroyCursor(it, again): ret=%d err=%s", ok, leif(ok == 0));
     line("f2kicon.cur deleted: %s", yesno(DeleteFileA(path)));
 }
 

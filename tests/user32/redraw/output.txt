@@ -1,9 +1,5 @@
-# F2K capture of redraw (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:36.75
-redraw F2KT-SOURCE-CRC=0x51C1428F
+redraw F2KT-SOURCE-CRC=0xBAA608F0
 >>> redraw.exe redraw
 == redraw
 setup: the window and its child created: yes
@@ -147,7 +143,7 @@ ValidateRgn(NULL): ret=1 err=-
 ValidateRgn(NULL, nothing invalid): ret=1 err=-
   then: the window's update region NULLREGION
 ExcludeUpdateRgn(the window's DC, nothing invalid): SIMPLEREGION err=-, the DC's clip box the client area
-ValidateRgn(NULL window, NULL): ret=0 err=-
+ValidateRgn(NULL window, NULL): ret=0 err=1400
 a pump then: 0 message(s)
 redraw: done
 <<< exit code=0

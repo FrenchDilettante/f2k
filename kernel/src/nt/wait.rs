@@ -73,8 +73,10 @@ mod tests {
     /// The statuses a multiple wait completes with, as NtWaitForMultipleObjects returns them: a
     /// wait-any STATUS_WAIT_0 + the lowest signaled index, STATUS_ABANDONED_WAIT_0 + it when that
     /// object is a mutant its owner ended holding (taken at once, or woken by the owner's end); a
-    /// wait-all STATUS_WAIT_0, STATUS_ABANDONED_WAIT_0 when an abandoned mutant is among what it
-    /// took; STATUS_TIMEOUT when nothing is signaled in time.
+    /// wait-all takes everything once every object is signaled and answers plain STATUS_WAIT_0 when
+    /// satisfied at once (the wait keys enter only on the parked path, via the completing object's
+    /// block), STATUS_ABANDONED_WAIT_0 when an abandoned mutant is among what it took;
+    /// STATUS_TIMEOUT when nothing is signaled in time.
     #[test]
     fn a_multiple_wait_s_statuses() {
         use crate::sched::event::EventKind;

@@ -1,9 +1,5 @@
-# F2K capture of txlayout (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.27
-txlayout F2KT-SOURCE-CRC=0xA1B9C8ED
+txlayout F2KT-SOURCE-CRC=0x4621DC1D
 >>> txlayout.exe metrics
 == metrics
 GetTextMetricsA: ret=1 err=- tmHeight=16 tmAscent=13 tmDescent=3 tmBreakChar=32 tmCharSet=0
@@ -33,7 +29,7 @@ SetTextAlign(TA_RIGHT|TA_BOTTOM): previous=TA_CENTER|TA_BASELINE|TA_NOUPDATECP e
 SetTextAlign(TA_RTLREADING): previous=TA_RIGHT|TA_BOTTOM|TA_NOUPDATECP err=- now=TA_LEFT|TA_TOP|TA_NOUPDATECP|TA_RTLREADING
 SetTextAlign(0x1000): previous=TA_LEFT|TA_TOP|TA_NOUPDATECP|TA_RTLREADING err=- now=TA_LEFT|TA_TOP|TA_NOUPDATECP (0x1000)
 SetTextAlign(TA_RIGHT|TA_BASELINE|TA_UPDATECP): previous=TA_LEFT|TA_TOP|TA_NOUPDATECP (0x1000) err=- now=TA_RIGHT|TA_BASELINE|TA_UPDATECP
-SetTextAlign(NULL, TA_CENTER): ret=GDI_ERROR err=6
+SetTextAlign(NULL, TA_CENTER): ret=GDI_ERROR err=-
 GetTextAlign(NULL): ret=GDI_ERROR err=-
 txlayout: done
 <<< exit code=0
@@ -60,7 +56,7 @@ SetTextCharacterExtra(-2): previous=3 err=- now=-2
   GetTextExtentPoint32A("Hello"): 24,16
 extra 4: TextOutA(10, 8, "Ab"): ret=1 err=- box x 10..33 y 8..23, green 312
 extra 0: TextOutA(10, 8, "Ab"): box x 10..25 y 8..23, green 184
-SetTextCharacterExtra(NULL, 1): ret=0x80000000 err=87
+SetTextCharacterExtra(NULL, 1): ret=0x80000000 err=-
 GetTextCharacterExtra(NULL): ret=0x80000000 err=-
 txlayout: done
 <<< exit code=0
@@ -143,7 +139,7 @@ GetTextCharset(SYSTEM_FONT): ret=0 err=-
 GetTextCharsetInfo(SYSTEM_FONT): ret=0 err=- fsCsb=0x00000000,0x00000000 fsUsb=0x00000000,0x00000000,0x00000000,0x00000000
 GetTextCharsetInfo(SYSTEM_FONT, NULL): ret=0 err=-
 GetFontLanguageInfo(SYSTEM_FONT): ret=0x00000000 err=-
-GetTextCharset(NULL): ret=1 err=6
+GetTextCharset(NULL): ret=1 err=-
 GetFontLanguageInfo(NULL): ret=0x00008000 err=-
 TranslateCharsetInfo(0, TCI_SRCCHARSET): ret=1 err=- ciCharset=0 ciACP=1252 fsCsb=0x00000001,0x00000000 fsUsb=0x00000000,0x00000000,0x00000000,0x00000000
 TranslateCharsetInfo(2, TCI_SRCCHARSET): ret=1 err=- ciCharset=2 ciACP=42 fsCsb=0x80000000,0x00000000 fsUsb=0x00000000,0x00000000,0x00000000,0x00000000

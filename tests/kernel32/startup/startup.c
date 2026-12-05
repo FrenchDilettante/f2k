@@ -25,7 +25,7 @@ static void sec_startup(void)
     si.cb = sizeof si;
     arm();
     GetStartupInfoA(&si);
-    line("GetStartupInfoA: err=%s", le());
+    line("GetStartupInfoA: err=%s", leif(0));
     line("lpDesktop=%s", si.lpDesktop != NULL ? si.lpDesktop : "(null)");
     line("lpTitle %s lpReserved %s", si.lpTitle != NULL ? "(set)" : "(null)",
         si.lpReserved != NULL ? "(set)" : "(null)");

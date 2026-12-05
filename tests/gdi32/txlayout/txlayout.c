@@ -156,7 +156,7 @@ static void canvas_clear(canvas_t *c)
 }
 
 /* The box of the pixels in rows y0..y1-1 that are not white, and how
- * many are green, as text. Rotates through a few buffers, as le() does. */
+ * many are green, as text. Rotates through a few buffers, as leif() does. */
 static const char *box_rows(canvas_t *c, int y0, int y1)
 {
     static char bufs[4][96];
@@ -268,7 +268,7 @@ static void sec_metrics(void)
     arm();
     r = GetTextMetricsA(c.dc, &tm);
     line("GetTextMetricsA: ret=%d err=%s tmHeight=%ld tmAscent=%ld tmDescent=%ld tmBreakChar=%d"
-         " tmCharSet=%d", r, le(), (long)tm.tmHeight, (long)tm.tmAscent, (long)tm.tmDescent,
+         " tmCharSet=%d", r, leif(r == 0), (long)tm.tmHeight, (long)tm.tmAscent, (long)tm.tmDescent,
          tm.tmBreakChar, tm.tmCharSet);
     GetTextExtentPoint32A(c.dc, "Ab", 2, &sz);
     line("extent of \"Ab\": %ld,%ld", (long)sz.cx, (long)sz.cy);
@@ -309,36 +309,36 @@ static void sec_align(void)
     }
     arm();
     got = GetTextAlign(c.dc);
-    line("GetTextAlign(a new DC): ret=%s err=%s", ta_name(got), le());
+    line("GetTextAlign(a new DC): ret=%s err=%s", ta_name(got), leif(got == GDI_ERROR));
     for (i = 0; aligns[i].name != NULL; i++) {
         arm();
         prev = SetTextAlign(c.dc, aligns[i].ta);
         got = GetTextAlign(c.dc);
-        line("SetTextAlign(%s): previous=%s err=%s now=%s", aligns[i].name, ta_name(prev), le(),
+        line("SetTextAlign(%s): previous=%s err=%s now=%s", aligns[i].name, ta_name(prev), leif(prev == 0),
              ta_name(got));
         canvas_clear(&c);
         arm();
         r = TextOutA(c.dc, 48, 24, "Ab", 2);
-        line("  TextOutA(48, 24, \"Ab\"): ret=%d err=%s %s", r, le(), box(&c));
+        line("  TextOutA(48, 24, \"Ab\"): ret=%d err=%s %s", r, leif(r == 0), box(&c));
     }
     arm();
     prev = SetTextAlign(c.dc, TA_RTLREADING);
-    line("SetTextAlign(TA_RTLREADING): previous=%s err=%s now=%s", ta_name(prev), le(),
+    line("SetTextAlign(TA_RTLREADING): previous=%s err=%s now=%s", ta_name(prev), leif(prev == 0),
          ta_name(GetTextAlign(c.dc)));
     arm();
     prev = SetTextAlign(c.dc, 0x1000);
-    line("SetTextAlign(0x1000): previous=%s err=%s now=%s", ta_name(prev), le(),
+    line("SetTextAlign(0x1000): previous=%s err=%s now=%s", ta_name(prev), leif(prev == 0),
          ta_name(GetTextAlign(c.dc)));
     arm();
     prev = SetTextAlign(c.dc, TA_RIGHT | TA_BASELINE | TA_UPDATECP);
     line("SetTextAlign(TA_RIGHT|TA_BASELINE|TA_UPDATECP): previous=%s err=%s now=%s", ta_name(prev),
-         le(), ta_name(GetTextAlign(c.dc)));
+         leif(prev == 0), ta_name(GetTextAlign(c.dc)));
     arm();
     prev = SetTextAlign(NULL, TA_CENTER);
-    line("SetTextAlign(NULL, TA_CENTER): ret=%s err=%s", ta_name(prev), le());
+    line("SetTextAlign(NULL, TA_CENTER): ret=%s err=%s", ta_name(prev), leif(prev == 0));
     arm();
     got = GetTextAlign(NULL);
-    line("GetTextAlign(NULL): ret=%s err=%s", ta_name(got), le());
+    line("GetTextAlign(NULL): ret=%s err=%s", ta_name(got), leif(got == GDI_ERROR));
     canvas_close(&c);
 }
 
@@ -370,11 +370,11 @@ static void sec_updatecp(void)
         r = TextOutA(c.dc, 5, 30, "Ab", 2);
         GetCurrentPositionEx(c.dc, &p);
         line("%s: MoveToEx(40, 10), TextOutA(5, 30, \"Ab\"): ret=%d err=%s position=%ld,%ld %s",
-             cps[i].name, r, le(), (long)p.x, (long)p.y, box(&c));
+             cps[i].name, r, leif(r == 0), (long)p.x, (long)p.y, box(&c));
         arm();
         r = TextOutA(c.dc, 5, 30, "Ab", 2);
         GetCurrentPositionEx(c.dc, &p);
-        line("  again: ret=%d err=%s position=%ld,%ld", r, le(), (long)p.x, (long)p.y);
+        line("  again: ret=%d err=%s position=%ld,%ld", r, leif(r == 0), (long)p.x, (long)p.y);
     }
     SetTextAlign(c.dc, TA_LEFT | TA_UPDATECP);
     canvas_clear(&c);
@@ -383,7 +383,7 @@ static void sec_updatecp(void)
     r = ExtTextOutA(c.dc, 0, 0, 0, NULL, "abc", 3, dx);
     GetCurrentPositionEx(c.dc, &p);
     line("TA_LEFT|TA_UPDATECP: MoveToEx(20, 10), ExtTextOutA(\"abc\", dx 10 12 14): ret=%d err=%s"
-         " position=%ld,%ld %s", r, le(), (long)p.x, (long)p.y, box(&c));
+         " position=%ld,%ld %s", r, leif(r == 0), (long)p.x, (long)p.y, box(&c));
     SetTextAlign(c.dc, TA_LEFT | TA_TOP);
     MoveToEx(c.dc, 20, 10, NULL);
     TextOutA(c.dc, 0, 0, "Ab", 2);
@@ -406,33 +406,33 @@ static void sec_extra(void)
     }
     arm();
     got = GetTextCharacterExtra(c.dc);
-    line("GetTextCharacterExtra(a new DC): ret=%d err=%s", got, le());
+    line("GetTextCharacterExtra(a new DC): ret=%d err=%s", got, leif(got == GDI_ERROR));
     arm();
     prev = SetTextCharacterExtra(c.dc, 3);
-    line("SetTextCharacterExtra(3): previous=%d err=%s now=%d", prev, le(), GetTextCharacterExtra(c.dc));
+    line("SetTextCharacterExtra(3): previous=%d err=%s now=%d", prev, leif(prev == 0), GetTextCharacterExtra(c.dc));
     arm();
     r = GetTextExtentPoint32A(c.dc, "Hello", 5, &sz);
-    line("  GetTextExtentPoint32A(\"Hello\"): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("  GetTextExtentPoint32A(\"Hello\"): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     arm();
     prev = SetTextCharacterExtra(c.dc, -2);
-    line("SetTextCharacterExtra(-2): previous=%d err=%s now=%d", prev, le(), GetTextCharacterExtra(c.dc));
+    line("SetTextCharacterExtra(-2): previous=%d err=%s now=%d", prev, leif(prev == 0), GetTextCharacterExtra(c.dc));
     GetTextExtentPoint32A(c.dc, "Hello", 5, &sz);
     line("  GetTextExtentPoint32A(\"Hello\"): %ld,%ld", (long)sz.cx, (long)sz.cy);
     SetTextCharacterExtra(c.dc, 4);
     canvas_clear(&c);
     arm();
     r = TextOutA(c.dc, 10, 8, "Ab", 2);
-    line("extra 4: TextOutA(10, 8, \"Ab\"): ret=%d err=%s %s", r, le(), box(&c));
+    line("extra 4: TextOutA(10, 8, \"Ab\"): ret=%d err=%s %s", r, leif(r == 0), box(&c));
     SetTextCharacterExtra(c.dc, 0);
     canvas_clear(&c);
     TextOutA(c.dc, 10, 8, "Ab", 2);
     line("extra 0: TextOutA(10, 8, \"Ab\"): %s", box(&c));
     arm();
     prev = SetTextCharacterExtra(NULL, 1);
-    line("SetTextCharacterExtra(NULL, 1): ret=0x%X err=%s", (unsigned)prev, le());
+    line("SetTextCharacterExtra(NULL, 1): ret=0x%X err=%s", (unsigned)prev, leif(prev == 0));
     arm();
     got = GetTextCharacterExtra(NULL);
-    line("GetTextCharacterExtra(NULL): ret=0x%X err=%s", (unsigned)got, le());
+    line("GetTextCharacterExtra(NULL): ret=0x%X err=%s", (unsigned)got, leif(got == GDI_ERROR));
     canvas_close(&c);
 }
 
@@ -449,7 +449,7 @@ static void sec_justify(void)
     }
     arm();
     r = SetTextJustification(c.dc, 10, 2);
-    line("SetTextJustification(10, 2): ret=%d err=%s", r, le());
+    line("SetTextJustification(10, 2): ret=%d err=%s", r, leif(r == 0));
     GetTextExtentPoint32A(c.dc, "a b c", 5, &sz);
     line("  GetTextExtentPoint32A(\"a b c\"): %ld,%ld", (long)sz.cx, (long)sz.cy);
     canvas_clear(&c);
@@ -461,7 +461,7 @@ static void sec_justify(void)
 
     arm();
     r = SetTextJustification(c.dc, 11, 2);
-    line("SetTextJustification(11, 2): ret=%d err=%s", r, le());
+    line("SetTextJustification(11, 2): ret=%d err=%s", r, leif(r == 0));
     GetTextExtentPoint32A(c.dc, "a b c", 5, &sz);
     line("  GetTextExtentPoint32A(\"a b c\"): %ld,%ld", (long)sz.cx, (long)sz.cy);
     GetTextExtentPoint32A(c.dc, "a b", 3, &sz);
@@ -472,25 +472,25 @@ static void sec_justify(void)
 
     arm();
     r = SetTextJustification(c.dc, 6, 0);
-    line("SetTextJustification(6, 0): ret=%d err=%s", r, le());
+    line("SetTextJustification(6, 0): ret=%d err=%s", r, leif(r == 0));
     GetTextExtentPoint32A(c.dc, "a b c", 5, &sz);
     line("  GetTextExtentPoint32A(\"a b c\"): %ld,%ld", (long)sz.cx, (long)sz.cy);
 
     arm();
     r = SetTextJustification(c.dc, -4, 2);
-    line("SetTextJustification(-4, 2): ret=%d err=%s", r, le());
+    line("SetTextJustification(-4, 2): ret=%d err=%s", r, leif(r == 0));
     GetTextExtentPoint32A(c.dc, "a b c", 5, &sz);
     line("  GetTextExtentPoint32A(\"a b c\"): %ld,%ld", (long)sz.cx, (long)sz.cy);
 
     arm();
     r = SetTextJustification(c.dc, 0, 0);
-    line("SetTextJustification(0, 0): ret=%d err=%s", r, le());
+    line("SetTextJustification(0, 0): ret=%d err=%s", r, leif(r == 0));
     GetTextExtentPoint32A(c.dc, "a b c", 5, &sz);
     line("  GetTextExtentPoint32A(\"a b c\"): %ld,%ld", (long)sz.cx, (long)sz.cy);
 
     arm();
     r = SetTextJustification(NULL, 10, 2);
-    line("SetTextJustification(NULL, 10, 2): ret=%d err=%s", r, le());
+    line("SetTextJustification(NULL, 10, 2): ret=%d err=%s", r, leif(r == 0));
     canvas_close(&c);
 }
 
@@ -521,46 +521,46 @@ static void sec_extentex(void)
         arm();
         r = GetTextExtentExPointA(c.dc, "Hello world", 11, maxes[i], &fit, dx, &sz);
         line("GetTextExtentExPointA(\"Hello world\", max %d): ret=%d err=%s fit=%d size=%ld,%ld dx=%s",
-             maxes[i], r, le(), fit, (long)sz.cx, (long)sz.cy, ints(dx, fit > 0 && fit <= 11 ? fit : 0));
+             maxes[i], r, leif(r == 0), fit, (long)sz.cx, (long)sz.cy, ints(dx, fit > 0 && fit <= 11 ? fit : 0));
         ZeroMemory(dx, sizeof dx);
         fit = -1;
         arm();
         r = GetTextExtentExPointW(c.dc, textw, 11, maxes[i], &fit, dx, &sz);
         line("GetTextExtentExPointW(L\"Hello world\", max %d): ret=%d err=%s fit=%d size=%ld,%ld dx=%s",
-             maxes[i], r, le(), fit, (long)sz.cx, (long)sz.cy, ints(dx, fit > 0 && fit <= 11 ? fit : 0));
+             maxes[i], r, leif(r == 0), fit, (long)sz.cx, (long)sz.cy, ints(dx, fit > 0 && fit <= 11 ? fit : 0));
     }
     ZeroMemory(dx, sizeof dx);
     arm();
     r = GetTextExtentExPointA(c.dc, "Hello", 5, 20, NULL, dx, &sz);
-    line("GetTextExtentExPointA(\"Hello\", max 20, NULL fit): ret=%d err=%s size=%ld,%ld dx=%s", r, le(),
+    line("GetTextExtentExPointA(\"Hello\", max 20, NULL fit): ret=%d err=%s size=%ld,%ld dx=%s", r, leif(r == 0),
          (long)sz.cx, (long)sz.cy, ints(dx, 5));
     fit = -1;
     arm();
     r = GetTextExtentExPointA(c.dc, "Hello", 5, 20, &fit, NULL, &sz);
-    line("GetTextExtentExPointA(\"Hello\", max 20, NULL dx): ret=%d err=%s fit=%d size=%ld,%ld", r, le(),
+    line("GetTextExtentExPointA(\"Hello\", max 20, NULL dx): ret=%d err=%s fit=%d size=%ld,%ld", r, leif(r == 0),
          fit, (long)sz.cx, (long)sz.cy);
     fit = -1;
     sz.cx = sz.cy = -1;
     arm();
     r = GetTextExtentExPointA(c.dc, "Hello", 0, 20, &fit, dx, &sz);
-    line("GetTextExtentExPointA(count 0): ret=%d err=%s fit=%d size=%ld,%ld", r, le(), fit, (long)sz.cx,
+    line("GetTextExtentExPointA(count 0): ret=%d err=%s fit=%d size=%ld,%ld", r, leif(r == 0), fit, (long)sz.cx,
          (long)sz.cy);
     ZeroMemory(dx, sizeof dx);
     fit = -1;
     arm();
     r = GetTextExtentExPointA(c.dc, "Hello", 5, -1, &fit, dx, &sz);
-    line("GetTextExtentExPointA(\"Hello\", max -1): ret=%d err=%s fit=%d size=%ld,%ld", r, le(), fit,
+    line("GetTextExtentExPointA(\"Hello\", max -1): ret=%d err=%s fit=%d size=%ld,%ld", r, leif(r == 0), fit,
          (long)sz.cx, (long)sz.cy);
 
     arm();
     r = GetTextExtentPointA(c.dc, "Hello", 5, &sz);
-    line("GetTextExtentPointA(\"Hello\"): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("GetTextExtentPointA(\"Hello\"): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     arm();
     r = GetTextExtentPointW(c.dc, L"Hello", 5, &sz);
-    line("GetTextExtentPointW(L\"Hello\"): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("GetTextExtentPointW(L\"Hello\"): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     arm();
     r = GetTextExtentPointA(c.dc, "Hello", 0, &sz);
-    line("GetTextExtentPointA(count 0): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("GetTextExtentPointA(count 0): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
 
     indices = (glyph_indices_fn)gdi_proc("GetGlyphIndicesW");
     extent_i = (extent_i_fn)gdi_proc("GetTextExtentPointI");
@@ -573,12 +573,12 @@ static void sec_extentex(void)
     arm();
     n = indices(c.dc, textw, 11, gi, GGI_MARK_NONEXISTING_GLYPHS);
     line("GetGlyphIndicesW(L\"Hello world\"): ret=%ld err=%s 'l' twice the same index: %s,"
-         " 'H' and 'e' differ: %s", (long)n, le(), yesno(gi[2] == gi[3]), yesno(gi[0] != gi[1]));
+         " 'H' and 'e' differ: %s", (long)n, leif(n == 0), yesno(gi[2] == gi[3]), yesno(gi[0] != gi[1]));
     GetTextExtentPoint32W(c.dc, textw, 11, &wsz);
     arm();
     r = extent_i(c.dc, gi, 11, &sz);
     line("GetTextExtentPointI(the indices): ret=%d err=%s the same as GetTextExtentPoint32W's: %s", r,
-         le(), yesno(sz.cx == wsz.cx && sz.cy == wsz.cy));
+         leif(r == 0), yesno(sz.cx == wsz.cx && sz.cy == wsz.cy));
     ZeroMemory(dx, sizeof dx);
     fit = -1;
     arm();
@@ -590,12 +590,12 @@ static void sec_extentex(void)
         ZeroMemory(dxw, sizeof dxw);
         GetTextExtentExPointW(c.dc, textw, 11, 40, &fitw, dxw, &szw);
         line("GetTextExtentExPointI(the indices, max 40): ret=%d err=%s fit, dx and size the same as"
-             " GetTextExtentExPointW's: %s %s %s", r, le(), yesno(fit == fitw),
+             " GetTextExtentExPointW's: %s %s %s", r, leif(r == 0), yesno(fit == fitw),
              yesno(memcmp(dx, dxw, sizeof dx) == 0), yesno(sz.cx == szw.cx && sz.cy == szw.cy));
     }
     arm();
     r = extent_i(c.dc, gi, 0, &sz);
-    line("GetTextExtentPointI(count 0): ret=%d err=%s %ld,%ld", r, le(), (long)sz.cx, (long)sz.cy);
+    line("GetTextExtentPointI(count 0): ret=%d err=%s %ld,%ld", r, leif(r == 0), (long)sz.cx, (long)sz.cy);
     canvas_close(&c);
 }
 
@@ -623,7 +623,7 @@ static void placement_a(HDC dc, const char *what, DWORD flags, int max)
     arm();
     r = GetCharacterPlacementA(dc, "Hello", 5, max, &gr, flags);
     line("GetCharacterPlacementA(\"Hello\", %s): ret=%lu,%lu err=%s nGlyphs=%u nMaxFit=%d out=\"%s\"",
-         what, (unsigned long)LOWORD(r), (unsigned long)HIWORD(r), le(), gr.nGlyphs, gr.nMaxFit, out);
+         what, (unsigned long)LOWORD(r), (unsigned long)HIWORD(r), leif(r == 0), gr.nGlyphs, gr.nMaxFit, out);
     line("  dx=%s caret=%s order=%s", ints(dx, 5), ints(caret, 5), uints(order, 5));
 }
 
@@ -649,7 +649,7 @@ static void placement_w(HDC dc, const char *what, DWORD flags, int max)
     arm();
     r = GetCharacterPlacementW(dc, L"Hello", 5, max, &gr, flags);
     line("GetCharacterPlacementW(L\"Hello\", %s): ret=%lu,%lu err=%s nGlyphs=%u nMaxFit=%d out=\"%s\"",
-         what, (unsigned long)LOWORD(r), (unsigned long)HIWORD(r), le(), gr.nGlyphs, gr.nMaxFit, ws(out));
+         what, (unsigned long)LOWORD(r), (unsigned long)HIWORD(r), leif(r == 0), gr.nGlyphs, gr.nMaxFit, ws(out));
     line("  dx=%s caret=%s order=%s", ints(dx, 5), ints(caret, 5), uints(order, 5));
 }
 
@@ -672,17 +672,17 @@ static void sec_placement(void)
     arm();
     r = GetCharacterPlacementA(c.dc, "Hello", 5, 0, NULL, 0);
     line("GetCharacterPlacementA(\"Hello\", NULL results): ret=%lu,%lu err=%s", (unsigned long)LOWORD(r),
-         (unsigned long)HIWORD(r), le());
+         (unsigned long)HIWORD(r), leif(r == 0));
     arm();
     r = GetCharacterPlacementW(c.dc, L"Hello", 5, 0, NULL, 0);
     line("GetCharacterPlacementW(L\"Hello\", NULL results): ret=%lu,%lu err=%s", (unsigned long)LOWORD(r),
-         (unsigned long)HIWORD(r), le());
+         (unsigned long)HIWORD(r), leif(r == 0));
     ZeroMemory(&gr, sizeof gr);
     gr.lStructSize = sizeof gr;
     arm();
     r = GetCharacterPlacementA(c.dc, "Hello", 0, 0, &gr, 0);
     line("GetCharacterPlacementA(count 0): ret=%lu,%lu err=%s", (unsigned long)LOWORD(r),
-         (unsigned long)HIWORD(r), le());
+         (unsigned long)HIWORD(r), leif(r == 0));
     canvas_close(&c);
 }
 
@@ -710,7 +710,7 @@ static void sec_polytext(void)
     canvas_clear(&c);
     arm();
     r = PolyTextOutA(c.dc, pa, 2);
-    line("PolyTextOutA(\"Ab\" at 4,2; \"abc\" at 30,26): ret=%d err=%s", r, le());
+    line("PolyTextOutA(\"Ab\" at 4,2; \"abc\" at 30,26): ret=%d err=%s", r, leif(r == 0));
     line("  rows 0-23: %s", box_rows(&c, 0, 24));
     line("  rows 24-47: %s", box_rows(&c, 24, 48));
 
@@ -726,7 +726,7 @@ static void sec_polytext(void)
     canvas_clear(&c);
     arm();
     r = PolyTextOutW(c.dc, pw, 2);
-    line("PolyTextOutW(L\"Ab\" at 4,2; L\"abc\" at 30,26): ret=%d err=%s", r, le());
+    line("PolyTextOutW(L\"Ab\" at 4,2; L\"abc\" at 30,26): ret=%d err=%s", r, leif(r == 0));
     line("  rows 0-23: %s", box_rows(&c, 0, 24));
     line("  rows 24-47: %s", box_rows(&c, 24, 48));
 
@@ -738,14 +738,14 @@ static void sec_polytext(void)
     canvas_clear(&c);
     arm();
     r = PolyTextOutA(c.dc, pa, 2);
-    line("PolyTextOutA, the second ETO_OPAQUE over 20,24-90,46: ret=%d err=%s", r, le());
+    line("PolyTextOutA, the second ETO_OPAQUE over 20,24-90,46: ret=%d err=%s", r, leif(r == 0));
     line("  rows 0-23: %s", box_rows(&c, 0, 24));
     line("  rows 24-47: %s", box_rows(&c, 24, 48));
 
     canvas_clear(&c);
     arm();
     r = PolyTextOutA(c.dc, pa, 0);
-    line("PolyTextOutA(count 0): ret=%d err=%s %s", r, le(), box(&c));
+    line("PolyTextOutA(count 0): ret=%d err=%s %s", r, leif(r == 0), box(&c));
     canvas_close(&c);
 }
 
@@ -754,7 +754,7 @@ static void sec_polytext(void)
 static void print_ci(const char *what, BOOL r, const CHARSETINFO *ci)
 {
     line("TranslateCharsetInfo(%s): ret=%d err=%s ciCharset=%u ciACP=%u fsCsb=0x%08lX,0x%08lX"
-         " fsUsb=0x%08lX,0x%08lX,0x%08lX,0x%08lX", what, r, le(), ci->ciCharset, ci->ciACP,
+         " fsUsb=0x%08lX,0x%08lX,0x%08lX,0x%08lX", what, r, leif(r == 0), ci->ciCharset, ci->ciACP,
          (unsigned long)ci->fs.fsCsb[0], (unsigned long)ci->fs.fsCsb[1],
          (unsigned long)ci->fs.fsUsb[0], (unsigned long)ci->fs.fsUsb[1],
          (unsigned long)ci->fs.fsUsb[2], (unsigned long)ci->fs.fsUsb[3]);
@@ -780,26 +780,26 @@ static void sec_charset(void)
     }
     arm();
     cs = GetTextCharset(c.dc);
-    line("GetTextCharset(SYSTEM_FONT): ret=%d err=%s", cs, le());
+    line("GetTextCharset(SYSTEM_FONT): ret=%d err=%s", cs, leif(cs == 0));
     ZeroMemory(&fs, sizeof fs);
     arm();
     cs = GetTextCharsetInfo(c.dc, &fs, 0);
     line("GetTextCharsetInfo(SYSTEM_FONT): ret=%d err=%s fsCsb=0x%08lX,0x%08lX"
-         " fsUsb=0x%08lX,0x%08lX,0x%08lX,0x%08lX", cs, le(), (unsigned long)fs.fsCsb[0],
+         " fsUsb=0x%08lX,0x%08lX,0x%08lX,0x%08lX", cs, leif(cs == 0), (unsigned long)fs.fsCsb[0],
          (unsigned long)fs.fsCsb[1], (unsigned long)fs.fsUsb[0], (unsigned long)fs.fsUsb[1],
          (unsigned long)fs.fsUsb[2], (unsigned long)fs.fsUsb[3]);
     arm();
     cs = GetTextCharsetInfo(c.dc, NULL, 0);
-    line("GetTextCharsetInfo(SYSTEM_FONT, NULL): ret=%d err=%s", cs, le());
+    line("GetTextCharsetInfo(SYSTEM_FONT, NULL): ret=%d err=%s", cs, leif(cs == 0));
     arm();
     info = GetFontLanguageInfo(c.dc);
-    line("GetFontLanguageInfo(SYSTEM_FONT): ret=0x%08lX err=%s", (unsigned long)info, le());
+    line("GetFontLanguageInfo(SYSTEM_FONT): ret=0x%08lX err=%s", (unsigned long)info, leif(info == 0));
     arm();
     cs = GetTextCharset(NULL);
-    line("GetTextCharset(NULL): ret=%d err=%s", cs, le());
+    line("GetTextCharset(NULL): ret=%d err=%s", cs, leif(cs == 0));
     arm();
     info = GetFontLanguageInfo(NULL);
-    line("GetFontLanguageInfo(NULL): ret=0x%08lX err=%s", (unsigned long)info, le());
+    line("GetFontLanguageInfo(NULL): ret=0x%08lX err=%s", (unsigned long)info, leif(info == 0));
 
     for (i = 0; i < (int)(sizeof charsets / sizeof charsets[0]); i++) {
         ZeroMemory(&ci, sizeof ci);

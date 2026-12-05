@@ -283,7 +283,7 @@ static HANDLE open_token(DWORD access, const char *access_name)
 
     arm();
     r = OpenProcessToken(GetCurrentProcess(), access, &token);
-    line("OpenProcessToken(GetCurrentProcess(), %s): ret=%d err=%s, %s", access_name, r, le(),
+    line("OpenProcessToken(GetCurrentProcess(), %s): ret=%d err=%s, %s", access_name, r, leif(r == NULL),
          r && token != NULL ? "a handle" : "no handle");
     return r ? token : NULL;
 }
@@ -299,7 +299,7 @@ static void run_check(const char *label, PSECURITY_DESCRIPTOR sd, HANDLE token, 
     memset(priv_buf, 0, sizeof priv_buf);
     arm();
     r = p_access_check(sd, token, requested, &mapping, (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
-    line("%s: ret=%d err=%s status=0x%08lX granted=0x%08lX", label, r, le(), (unsigned long)status,
+    line("%s: ret=%d err=%s status=0x%08lX granted=0x%08lX", label, r, leif(r == 0), (unsigned long)status,
          (unsigned long)granted);
 }
 
@@ -355,7 +355,7 @@ static void set_priv(HANDLE token, const char *name, DWORD luid, DWORD attribute
     arm();
     r = AdjustTokenPrivileges(token, FALSE, &tp, 0, NULL, NULL);
     line("AdjustTokenPrivileges(%s %s): ret=%d err=%s", name,
-         attributes & SE_PRIVILEGE_ENABLED ? "enable" : "disable", r, le());
+         attributes & SE_PRIVILEGE_ENABLED ? "enable" : "disable", r, leif(r == 0));
 }
 
 /* --- allowed ------------------------------------------------------------ */
@@ -377,7 +377,7 @@ static void sec_allowed(void)
     init_mapping();
     arm();
     r = p_alloc_sid(&nt, 1, 0, 0, 0, 0, 0, 0, 0, 0, &everyone);
-    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s; %s", r, le(),
+    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s; %s", r, leif(r == 0),
          r && everyone != NULL ? sid_text(everyone) : "-");
     build_sd(&sid_everyone, aces, 1);
 
@@ -385,12 +385,12 @@ static void sec_allowed(void)
     arm();
     proc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, GetCurrentProcessId());
     line("OpenProcess(PROCESS_QUERY_INFORMATION, this process): a handle: %s err=%s", yesno(proc != NULL),
-         le());
+         leif(proc == NULL));
     if (proc != NULL) {
         token = NULL;
         arm();
         r = OpenProcessToken(proc, TOKEN_QUERY, &token);
-        line("OpenProcessToken(that handle, TOKEN_QUERY): ret=%d err=%s, %s", r, le(),
+        line("OpenProcessToken(that handle, TOKEN_QUERY): ret=%d err=%s, %s", r, leif(r == NULL),
              r && token != NULL ? "a handle" : "no handle");
         CloseHandle(proc);
     } else {
@@ -410,7 +410,7 @@ static void sec_allowed(void)
 
         arm();
         freed = p_free_sid(everyone);
-        line("FreeSid: returned NULL: %s err=%s", yesno(freed == NULL), le());
+        line("FreeSid: returned NULL: %s err=%s", yesno(freed == NULL), leif(freed == NULL));
     }
     CloseHandle(token);
 }
@@ -439,10 +439,10 @@ static void sec_denied(void)
     len = sizeof wk_buf;
     arm();
     r = p_wk_sid(WK_LOCAL_SYSTEM, NULL, wk_buf, &len);
-    line("CreateWellKnownSid(LocalSystem): ret=%d err=%s; %s", r, le(), r ? sid_text(wk_buf) : "-");
+    line("CreateWellKnownSid(LocalSystem): ret=%d err=%s; %s", r, leif(r == 0), r ? sid_text(wk_buf) : "-");
     arm();
     r = p_equal_sid((PSID)wk_buf, (PSID)&sid_system);
-    line("EqualSid(it, the hand-built SYSTEM): ret=%d err=%s", r, le());
+    line("EqualSid(it, the hand-built SYSTEM): ret=%d err=%s", r, leif(r == 0));
 
     token = open_token(TOKEN_QUERY, "TOKEN_QUERY");
     if (token == NULL) {
@@ -497,11 +497,11 @@ static void sec_owner(void)
     arm();
     r = p_alloc_sid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
                     0, 0, 0, 0, 0, 0, &admins);
-    line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s", r, le());
+    line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s", r, leif(r == 0));
     if (r && admins != NULL) {
         arm();
         r = p_equal_sid(admins, (PSID)&sid_admins);
-        line("EqualSid(it, the hand-built): ret=%d err=%s", r, le());
+        line("EqualSid(it, the hand-built): ret=%d err=%s", r, leif(r == 0));
     }
 
     /* The owner gets READ_CONTROL and WRITE_DAC with an empty DACL. */
@@ -541,7 +541,7 @@ static void sec_maximum(void)
     init_mapping();
     arm();
     r = p_alloc_sid(&nt, 1, 0, 0, 0, 0, 0, 0, 0, 0, &everyone);
-    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s", r, le());
+    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s", r, leif(r == 0));
     build_sd(&sid_everyone, aces, 1);
     token = open_token(TOKEN_QUERY, "TOKEN_QUERY");
     if (token == NULL) {
@@ -553,7 +553,7 @@ static void sec_maximum(void)
     r = p_access_check((PSECURITY_DESCRIPTOR)sd_buf, token, MAXIMUM_ALLOWED, &mapping,
                        (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
     line("AccessCheck(MAXIMUM_ALLOWED, allow 0x000F01FF): ret=%d err=%s status=0x%08lX granted=0x%08lX",
-         r, le(), (unsigned long)status, (unsigned long)granted);
+         r, leif(r == 0), (unsigned long)status, (unsigned long)granted);
     line("  granted the whole allowed mask: %s", yesno(granted == 0x000F01FF));
     if (everyone != NULL) {
         p_free_sid(everyone);
@@ -586,7 +586,7 @@ static void sec_bytype(void)
     init_mapping();
     arm();
     r = p_alloc_sid(&nt, 1, 0, 0, 0, 0, 0, 0, 0, 0, &everyone);
-    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s", r, le());
+    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s", r, leif(r == 0));
     memset(types, 0, sizeof types);
     types[1].data1 = 1;                 /* two distinct zero-ish GUIDs */
     build_sd(&sid_everyone, aces, 1);
@@ -602,13 +602,13 @@ static void sec_bytype(void)
     r = p_acbt((PSECURITY_DESCRIPTOR)sd_buf, token, 0x00000001, 2, types, &mapping,
                (PPRIVILEGE_SET)priv_buf, &priv_len, &granted[0], &status[0]);
     line("AccessCheckByType(two types, requested 1): ret=%d err=%s status=0x%08lX granted=0x%08lX",
-         r, le(), (unsigned long)status[0], (unsigned long)granted[0]);
+         r, leif(r == 0), (unsigned long)status[0], (unsigned long)granted[0]);
     priv_len = sizeof priv_buf;
     memset(priv_buf, 0, sizeof priv_buf);
     arm();
     r = p_acbtrl((PSECURITY_DESCRIPTOR)sd_buf, token, 0x00000001, 2, types, &mapping,
                  (PPRIVILEGE_SET)priv_buf, &priv_len, granted, status);
-    line("AccessCheckByTypeResultList(two types, requested 1): ret=%d err=%s", r, le());
+    line("AccessCheckByTypeResultList(two types, requested 1): ret=%d err=%s", r, leif(r == 0));
     for (i = 0; i < 2; i++) {
         line("  type %lu: status=0x%08lX granted=0x%08lX", i, (unsigned long)status[i], (unsigned long)granted[i]);
     }
@@ -641,19 +641,19 @@ static void sec_areall(void)
     init_mapping();
     arm();
     r = p_alloc_sid(&nt, 1, 0, 0, 0, 0, 0, 0, 0, 0, &everyone);
-    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s", r, le());
+    line("AllocateAndInitializeSid(S-1-1-0): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_are_all(0x000F01FF, 0x00000001);
-    line("AreAllAccessesGranted(0x000F01FF, 1): ret=%d err=%s", r, le());
+    line("AreAllAccessesGranted(0x000F01FF, 1): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_are_all(0x00000001, 0x000F01FF);
-    line("AreAllAccessesGranted(1, 0x000F01FF): ret=%d err=%s", r, le());
+    line("AreAllAccessesGranted(1, 0x000F01FF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_are_any(0x00000001, 0x000F01FF);
-    line("AreAnyAccessesGranted(1, 0x000F01FF): ret=%d err=%s", r, le());
+    line("AreAnyAccessesGranted(1, 0x000F01FF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_are_any(0, 0x000F01FF);
-    line("AreAnyAccessesGranted(0, 0x000F01FF): ret=%d err=%s", r, le());
+    line("AreAnyAccessesGranted(0, 0x000F01FF): ret=%d err=%s", r, leif(r == 0));
 
     build_sd(&sid_everyone, aces, 1);
     token = open_token(TOKEN_QUERY, "TOKEN_QUERY");
@@ -663,10 +663,10 @@ static void sec_areall(void)
         arm();
         r = p_access_check((PSECURITY_DESCRIPTOR)sd_buf, token, 0x00000001, &mapping,
                            (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
-        line("AccessCheck(requested 1): ret=%d err=%s granted=0x%08lX", r, le(), (unsigned long)granted);
+        line("AccessCheck(requested 1): ret=%d err=%s granted=0x%08lX", r, leif(r == 0), (unsigned long)granted);
         arm();
         r = p_are_all(granted, 0x00000001);
-        line("AreAllAccessesGranted(that granted, requested): ret=%d err=%s", r, le());
+        line("AreAllAccessesGranted(that granted, requested): ret=%d err=%s", r, leif(r == 0));
         CloseHandle(token);
     }
     if (everyone != NULL) {
@@ -707,15 +707,15 @@ static void sec_priv(void)
     arm();
     r = p_alloc_sid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
                     0, 0, 0, 0, 0, 0, &admins);
-    line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s", r, le());
+    line("AllocateAndInitializeSid(S-1-5-32-544): ret=%d err=%s", r, leif(r == 0));
     len = sizeof wk_buf;
     arm();
     r = p_wk_sid(WK_LOCAL_SYSTEM, NULL, wk_buf, &len);
-    line("CreateWellKnownSid(LocalSystem): ret=%d err=%s; %s", r, le(), r ? sid_text(wk_buf) : "-");
+    line("CreateWellKnownSid(LocalSystem): ret=%d err=%s; %s", r, leif(r == 0), r ? sid_text(wk_buf) : "-");
     system = (PSID)wk_buf;
     arm();
     r = p_equal_sid(system, (PSID)&sid_system);
-    line("EqualSid(it, the hand-built SYSTEM): ret=%d err=%s", r, le());
+    line("EqualSid(it, the hand-built SYSTEM): ret=%d err=%s", r, leif(r == 0));
 
     /* ACCESS_SYSTEM_SECURITY needs SeSecurityPrivilege enabled. */
     build_sd(user_sid, none, 0);
@@ -780,7 +780,7 @@ static void sec_effrights(void)
     mask = 0;
     arm();
     ret = p_eff_rights_a(dacl, &tr, &mask);
-    line("GetEffectiveRightsFromAclA(allow Everyone 0x000F01FF): ret=%lu err=%s mask=0x%08lX", ret, le(),
+    line("GetEffectiveRightsFromAclA(allow Everyone 0x000F01FF): ret=%lu err=%s mask=0x%08lX", ret, leif(ret == 0),
          (unsigned long)mask);
     memset(&tr, 0, sizeof tr);
     tr.TrusteeForm = TF_NAME;
@@ -789,7 +789,7 @@ static void sec_effrights(void)
     mask = 0;
     arm();
     ret = p_eff_rights_w(dacl, &tr, &mask);
-    line("GetEffectiveRightsFromAclW (W): ret=%lu err=%s mask=0x%08lX", ret, le(), (unsigned long)mask);
+    line("GetEffectiveRightsFromAclW (W): ret=%lu err=%s mask=0x%08lX", ret, leif(ret == 0), (unsigned long)mask);
 
     build_sd(&sid_everyone, deny_first, 2);
     dacl = (PACL)((BYTE *)sd_buf + *(DWORD *)((BYTE *)sd_buf + 12));
@@ -800,7 +800,7 @@ static void sec_effrights(void)
     mask = 0;
     arm();
     ret = p_eff_rights_a(dacl, &tr, &mask);
-    line("GetEffectiveRightsFromAclA(deny Everyone first): ret=%lu err=%s mask=0x%08lX", ret, le(),
+    line("GetEffectiveRightsFromAclA(deny Everyone first): ret=%lu err=%s mask=0x%08lX", ret, leif(ret == 0),
          (unsigned long)mask);
 }
 

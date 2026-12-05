@@ -192,7 +192,7 @@ static void one_thread(const char *heading)
 
     arm();
     h = CreateThread(NULL, 0, thread_main, NULL, 0, &id);
-    line("CreateThread: created %s err=%s", yesno(h != NULL), le());
+    line("CreateThread: created %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return;
     }
@@ -214,10 +214,10 @@ static void sec_threads(void)
     mid = GetModuleHandleA("f2kmid.dll");
     arm();
     r = DisableThreadLibraryCalls(mid);
-    line("DisableThreadLibraryCalls(f2kmid): ret=%d err=%s", r, le());
+    line("DisableThreadLibraryCalls(f2kmid): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = DisableThreadLibraryCalls((HMODULE)0x12340000);
-    line("DisableThreadLibraryCalls, a handle naming no module: ret=%d err=%s", r, le());
+    line("DisableThreadLibraryCalls, a handle naming no module: ret=%d err=%s", r, leif(r == 0));
 
     one_thread("entry-point calls of a second thread, f2kmid's thread calls off");
 }
@@ -233,17 +233,17 @@ static void sec_dynamic(void)
     mark = f2kb_count();
     arm();
     h = LoadLibraryA("f2kdyn.dll");
-    line("LoadLibraryA(f2kdyn.dll): loaded %s err=%s", yesno(h != NULL), le());
+    line("LoadLibraryA(f2kdyn.dll): loaded %s err=%s", yesno(h != NULL), leif(h == NULL));
     show_since("entry-point calls of the load", mark);
     if (h != NULL) {
         mark = f2kb_count();
         arm();
         r = FreeLibrary(h);
-        line("FreeLibrary(f2kdyn): ret=%d err=%s", r, le());
+        line("FreeLibrary(f2kdyn): ret=%d err=%s", r, leif(r == 0));
         show_since("entry-point calls of the free", mark);
         arm();
         again = GetModuleHandleA("f2kdep.dll");
-        line("GetModuleHandleA(f2kdep.dll), after: ret null %s err=%s", yesno(again == NULL), le());
+        line("GetModuleHandleA(f2kdep.dll), after: ret null %s err=%s", yesno(again == NULL), leif(again == NULL));
     }
 
     again = GetModuleHandleA("f2kmid.dll");
@@ -251,11 +251,11 @@ static void sec_dynamic(void)
     arm();
     h = LoadLibraryA("f2kmid.dll");
     line("LoadLibraryA(f2kmid.dll), a static DLL: same module %s err=%s",
-         yesno(h != NULL && h == again), le());
+         yesno(h != NULL && h == again), leif(h == NULL));
     if (h != NULL) {
         arm();
         r = FreeLibrary(h);
-        line("FreeLibrary(f2kmid): ret=%d err=%s", r, le());
+        line("FreeLibrary(f2kmid): ret=%d err=%s", r, leif(r == 0));
     }
     show_since("entry-point calls of the static DLL's load and free", mark);
 
@@ -263,11 +263,11 @@ static void sec_dynamic(void)
     arm();
     h = LoadLibraryA("f2kfail.dll");
     line("LoadLibraryA(f2kfail.dll), its DllMain answering FALSE: ret null %s err=%s",
-         yesno(h == NULL), le());
+         yesno(h == NULL), leif(h == NULL));
     show_since("entry-point calls of the failed load", mark);
     arm();
     again = GetModuleHandleA("f2kfail.dll");
-    line("GetModuleHandleA(f2kfail.dll), after: ret null %s err=%s", yesno(again == NULL), le());
+    line("GetModuleHandleA(f2kfail.dll), after: ret null %s err=%s", yesno(again == NULL), leif(again == NULL));
 }
 
 /* --- search -------------------------------------------------------- */
@@ -278,19 +278,20 @@ static void sec_search(void)
     char path[MAX_PATH];
     char shown[MAX_PATH];
     BOOL r;
+    DWORD n;
     int mark;
 
     arm();
     sub = LoadLibraryA("f2ksub.dll");
     line("LoadLibraryA(f2ksub.dll), the current directory the program's: ret null %s err=%s",
-         yesno(sub == NULL), le());
+         yesno(sub == NULL), leif(sub == NULL));
     if (sub != NULL) {
         FreeLibrary(sub);
     }
 
     arm();
     r = SetCurrentDirectoryA("dllsub");
-    line("SetCurrentDirectoryA(dllsub): ret=%d err=%s", r, le());
+    line("SetCurrentDirectoryA(dllsub): ret=%d err=%s", r, leif(r == 0));
     if (!r) {
         return;
     }
@@ -298,32 +299,32 @@ static void sec_search(void)
     arm();
     sub = LoadLibraryA("f2ksub.dll");
     line("LoadLibraryA(f2ksub.dll), the current directory dllsub: loaded %s err=%s",
-         yesno(sub != NULL), le());
+         yesno(sub != NULL), leif(sub == NULL));
     if (sub != NULL) {
         arm();
-        GetModuleFileNameA(sub, path, sizeof path);
-        line("GetModuleFileNameA(f2ksub): %s err=%s", tail_upper(path, 2, shown, sizeof shown), le());
+        n = GetModuleFileNameA(sub, path, sizeof path);
+        line("GetModuleFileNameA(f2ksub): %s err=%s", tail_upper(path, 2, shown, sizeof shown), leif(n == 0));
     }
     show_since("entry-point calls of the load", mark);
 
     arm();
     dyn = LoadLibraryA("f2kdyn.dll");
     line("LoadLibraryA(f2kdyn.dll), the current directory dllsub: loaded %s err=%s",
-         yesno(dyn != NULL), le());
+         yesno(dyn != NULL), leif(dyn == NULL));
     if (dyn != NULL) {
         arm();
-        GetModuleFileNameA(dyn, path, sizeof path);
-        line("GetModuleFileNameA(f2kdyn): %s err=%s", tail_upper(path, 1, shown, sizeof shown), le());
+        n = GetModuleFileNameA(dyn, path, sizeof path);
+        line("GetModuleFileNameA(f2kdyn): %s err=%s", tail_upper(path, 1, shown, sizeof shown), leif(n == 0));
         FreeLibrary(dyn);
     }
     if (sub != NULL) {
         arm();
         r = FreeLibrary(sub);
-        line("FreeLibrary(f2ksub): ret=%d err=%s", r, le());
+        line("FreeLibrary(f2ksub): ret=%d err=%s", r, leif(r == 0));
     }
     arm();
     r = SetCurrentDirectoryA("..");
-    line("SetCurrentDirectoryA(..): ret=%d err=%s", r, le());
+    line("SetCurrentDirectoryA(..): ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

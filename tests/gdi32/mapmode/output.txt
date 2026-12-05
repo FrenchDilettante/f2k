@@ -1,9 +1,5 @@
-# F2K capture of mapmode (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:57.86
-mapmode F2KT-SOURCE-CRC=0x68A3B121
+mapmode F2KT-SOURCE-CRC=0x8094139C
 >>> mapmode.exe modes
 == modes
 GetMapMode(a new DC): MM_TEXT err=-

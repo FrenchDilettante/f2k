@@ -1,9 +1,5 @@
-# F2K capture of shapes (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:57.93
-shapes F2KT-SOURCE-CRC=0x19A29B5D
+shapes F2KT-SOURCE-CRC=0xC644DEB4
 >>> shapes.exe pens
 == pens
 CreatePen(PS_SOLID, 0, blue): non-NULL yes err=-

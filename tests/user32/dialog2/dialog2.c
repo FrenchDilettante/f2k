@@ -402,7 +402,7 @@ static HWND create(int form, const char *what, LPARAM lp)
     }
     err = GetLastError();
     line("CreateDialogIndirectParam%c(%s): non-NULL %s err=%s", form, what, yesno(dlg != NULL),
-         le_of(err));
+         leif_of(err, dlg == NULL));
     print_record();
     return dlg;
 }
@@ -508,7 +508,7 @@ static void sec_aorw(void)
             dlg = c(instance(), tbuf, NULL, (DLGPROC)recorder, 0x100 + i, flags[i]);
             err = GetLastError();
             line("CreateDialogIndirectParamAorW(flags %lu): non-NULL %s err=%s",
-                 (unsigned long)flags[i], yesno(dlg != NULL), le_of(err));
+                 (unsigned long)flags[i], yesno(dlg != NULL), leif_of(err, dlg == NULL));
             print_record();
             if (dlg != NULL) {
                 line("  IsWindowUnicode: %s, caption \"%s\"", yesno(IsWindowUnicode(dlg)), text_of(dlg));
@@ -524,7 +524,7 @@ static void sec_aorw(void)
             arm();
             r = b(instance(), tbuf, NULL, (DLGPROC)recorder, 0x200 + i, flags[i]);
             line("DialogBoxIndirectParamAorW(flags %lu), ended by EndDialog(1234): ret=%d err=%s",
-                 (unsigned long)flags[i], r, le());
+                 (unsigned long)flags[i], r, leif(r == -1));
             print_record();
             drain();
         }
@@ -554,7 +554,7 @@ static void modal(int form, const char *what, int in_init, LPARAM lp)
         arm();
         r = a(instance(), tbuf, NULL, (DLGPROC)recorder, lp);
     }
-    line("DialogBoxIndirectParam%c(%s): ret=%d err=%s", form, what, r, le());
+    line("DialogBoxIndirectParam%c(%s): ret=%d err=%s", form, what, r, leif(r == 0));
     print_record();
     drain();
 }
@@ -638,11 +638,11 @@ static void walk(HWND dlg, next_item_t next, const char *name)
         from = i < 0 ? NULL : GetDlgItem(dlg, order_ids[i]);
         arm();
         r = next(dlg, from, FALSE);
-        sprintf(prev_buf, "%s err=%s", who(dlg, r), le());
+        sprintf(prev_buf, "%s err=%s", who(dlg, r), leif(r == NULL));
         arm();
         r = next(dlg, from, TRUE);
         line("%s(dlg, %s): next %s, previous %s err=%s", name, who(dlg, from), prev_buf, who(dlg, r),
-             le());
+             leif(r == NULL));
     }
 }
 
@@ -652,15 +652,15 @@ static void around(HWND dlg, next_item_t next, const char *name)
 
     arm();
     r = next(NULL, NULL, FALSE);
-    line("%s(NULL, NULL, FALSE): %s err=%s", name, who(dlg, r), le());
+    line("%s(NULL, NULL, FALSE): %s err=%s", name, who(dlg, r), leif(r == NULL));
     arm();
     r = next(NULL, GetDlgItem(dlg, 201), FALSE);
-    line("%s(NULL, 201, FALSE): %s err=%s", name, who(dlg, r), le());
+    line("%s(NULL, 201, FALSE): %s err=%s", name, who(dlg, r), leif(r == NULL));
     other = CreateWindowExW(0, L"Button", L"outside", WS_POPUP | WS_TABSTOP, 0, 0, 40, 20, NULL, NULL,
                             instance(), NULL);
     arm();
     r = next(dlg, other, FALSE);
-    line("%s(dlg, a popup outside it, FALSE): %s err=%s", name, who(dlg, r), le());
+    line("%s(dlg, a popup outside it, FALSE): %s err=%s", name, who(dlg, r), leif(r == NULL));
     DestroyWindow(other);
 }
 
@@ -741,37 +741,37 @@ static void sec_senditem(void)
     }
     arm();
     r = send_a(dlg, 101, WM_SETTEXT, 0, (LPARAM)"caf\xE9 A");
-    line("SendDlgItemMessageA(101, WM_SETTEXT, \"caf<E9> A\"): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageA(101, WM_SETTEXT, \"caf<E9> A\"): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = send_a(dlg, 101, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageA(101, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageA(101, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     memset(abuf, 0, sizeof abuf);
     arm();
     r = send_a(dlg, 101, WM_GETTEXT, sizeof abuf, (LPARAM)abuf);
-    line("SendDlgItemMessageA(101, WM_GETTEXT, 32): ret=%ld err=%s \"%s\"", (long)r, le(), bytes(abuf));
+    line("SendDlgItemMessageA(101, WM_GETTEXT, 32): ret=%ld err=%s \"%s\"", (long)r, leif(0), bytes(abuf));
     memset(abuf, 0, sizeof abuf);
     arm();
     r = send_a(dlg, 101, WM_GETTEXT, 4, (LPARAM)abuf);
-    line("SendDlgItemMessageA(101, WM_GETTEXT, 4): ret=%ld err=%s \"%s\"", (long)r, le(), bytes(abuf));
+    line("SendDlgItemMessageA(101, WM_GETTEXT, 4): ret=%ld err=%s \"%s\"", (long)r, leif(0), bytes(abuf));
     memset(wbuf, 0, sizeof wbuf);
     arm();
     r = (LONG)SendDlgItemMessageW(dlg, 101, WM_GETTEXT, 32, (LPARAM)wbuf);
-    line("SendDlgItemMessageW(101, WM_GETTEXT, 32): ret=%ld err=%s \"%s\"", (long)r, le(), ws(wbuf));
+    line("SendDlgItemMessageW(101, WM_GETTEXT, 32): ret=%ld err=%s \"%s\"", (long)r, leif(0), ws(wbuf));
     arm();
     r = (LONG)SendDlgItemMessageW(dlg, 101, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageW(101, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageW(101, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = send_a(dlg, IDOK, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageA(IDOK, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageA(IDOK, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = send_a(dlg, 999, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageA(999, a missing id): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageA(999, a missing id): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = (LONG)SendDlgItemMessageW(dlg, 999, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageW(999, a missing id): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageW(999, a missing id): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = send_a(NULL, 101, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageA(NULL, 101): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageA(NULL, 101): ret=%ld err=%s", (long)r, leif(0));
     close_dialog(dlg);
 }
 
@@ -795,7 +795,7 @@ static void tab_through(HWND dlg, is_dialog_message_t fn, const char *name)
         arm();
         r = fn(dlg, &m);
         line("%s(dlg, %s Tab to %s): ret=%d err=%s", name, m.message == WM_KEYDOWN ? "WM_KEYDOWN" : "WM_KEYUP",
-             who(dlg, m.hwnd), r, le());
+             who(dlg, m.hwnd), r, leif(r == 0));
         if (!r) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
@@ -831,10 +831,10 @@ static void sec_alias(void)
     if (PeekMessageW(&m, other, WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE)) {
         arm();
         r = alias(dlg, &m);
-        line("IsDialogMessage(dlg, WM_KEYDOWN Tab to a popup outside it): ret=%d err=%s", r, le());
+        line("IsDialogMessage(dlg, WM_KEYDOWN Tab to a popup outside it): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = IsDialogMessageA(dlg, &m);
-        line("IsDialogMessageA(dlg, the same): ret=%d err=%s", r, le());
+        line("IsDialogMessageA(dlg, the same): ret=%d err=%s", r, leif(r == 0));
     }
     DestroyWindow(other);
     line("  the focus after: %s", who(dlg, GetFocus()));
@@ -979,7 +979,7 @@ static void sec_msgboxex(void)
         arm();
         r = w(NULL, L"F2K box \x00E9", L"F2K dialog2 box ex", MB_OKCANCEL, langs[i].lang);
         line("MessageBoxExW(NULL, MB_OKCANCEL, language %s), IDCANCEL posted: ret=%d err=%s",
-             langs[i].name, r, le());
+             langs[i].name, r, leif(r == 0));
         print_box();
     }
     for (i = 0; a != NULL && i < 3; i++) {
@@ -987,7 +987,7 @@ static void sec_msgboxex(void)
         arm();
         r = a(NULL, "F2K narrow box", "F2K dialog2 box ex A", MB_OK, langs[i].lang);
         line("MessageBoxExA(NULL, MB_OK, language %s), IDOK posted: ret=%d err=%s", langs[i].name, r,
-             le());
+             leif(r == 0));
         print_box();
     }
 }
@@ -1012,7 +1012,7 @@ static void sec_msgboxind(void)
         arm_box(pw.lpszCaption, IDCANCEL);
         arm();
         r = w(&pw);
-        line("MessageBoxIndirectW(MB_OKCANCEL), IDCANCEL posted: ret=%d err=%s", r, le());
+        line("MessageBoxIndirectW(MB_OKCANCEL), IDCANCEL posted: ret=%d err=%s", r, leif(r == 0));
         print_box();
 
         pw.dwStyle = MB_OK | MB_USERICON;
@@ -1022,7 +1022,7 @@ static void sec_msgboxind(void)
         arm();
         r = w(&pw);
         line("MessageBoxIndirectW(MB_OK | MB_USERICON, NULL, IDI_EXCLAMATION), IDOK posted: ret=%d err=%s",
-             r, le());
+             r, leif(r == 0));
         print_box();
 
         pw.dwStyle = MB_OK;
@@ -1031,7 +1031,7 @@ static void sec_msgboxind(void)
         arm_box(pw.lpszCaption, IDOK);
         arm();
         r = w(&pw);
-        line("MessageBoxIndirectW(cbSize 0, MB_OK), IDOK posted: ret=%d err=%s", r, le());
+        line("MessageBoxIndirectW(cbSize 0, MB_OK), IDOK posted: ret=%d err=%s", r, leif(r == 0));
         print_box();
     }
     if (a != NULL) {
@@ -1043,7 +1043,7 @@ static void sec_msgboxind(void)
         arm_box(L"F2K dialog2 box ind A", IDCANCEL);
         arm();
         r = a(&pa);
-        line("MessageBoxIndirectA(MB_OKCANCEL), IDCANCEL posted: ret=%d err=%s", r, le());
+        line("MessageBoxIndirectA(MB_OKCANCEL), IDCANCEL posted: ret=%d err=%s", r, leif(r == 0));
         print_box();
 
         pa.dwStyle = MB_OK | MB_USERICON;
@@ -1052,7 +1052,7 @@ static void sec_msgboxind(void)
         arm();
         r = a(&pa);
         line("MessageBoxIndirectA(MB_OK | MB_USERICON, NULL, IDI_EXCLAMATION), IDOK posted: ret=%d err=%s",
-             r, le());
+             r, leif(r == 0));
         print_box();
     }
 }

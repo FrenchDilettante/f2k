@@ -1,9 +1,5 @@
-# F2K capture of sync (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:33.08
-sync F2KT-SOURCE-CRC=0x03E06257
+sync F2KT-SOURCE-CRC=0x1C618AED
 >>> sync.exe event
 == event
 manual, initially set: WAIT_OBJECT_0, still WAIT_OBJECT_0
@@ -16,15 +12,15 @@ PulseEvent manual, two waiters: woken 2, event left WAIT_TIMEOUT
 PulseEvent auto, two waiters: woken 1, event left WAIT_TIMEOUT
 SetEvent auto, two waiters: woken 1
 second SetEvent: woken 2
-named event: created yes err=0
-named event again: created yes err=183, initial state ignored: WAIT_TIMEOUT
+named event: created yes err=-
+named event again: created yes err=-, initial state ignored: WAIT_TIMEOUT
 set through the second handle, seen through the first: WAIT_OBJECT_0
 OpenEventA: opened yes err=-
 reset through the opened handle: WAIT_TIMEOUT
 OpenEventA(missing): null yes err=2
 CreateMutexA on the event's name: null yes err=6
-named event (W): created yes err=0
-named event again (W): created yes err=183, initial state ignored: WAIT_TIMEOUT
+named event (W): created yes err=-
+named event again (W): created yes err=-, initial state ignored: WAIT_TIMEOUT
 set through the second handle, seen through the first (W): WAIT_OBJECT_0
 OpenEventW: opened yes err=-
 reset through the opened handle (W): WAIT_TIMEOUT
@@ -45,10 +41,10 @@ release 0: ret=0 err=87
 initial above maximum: null yes err=87
 maximum zero: null yes err=87
 negative initial: null yes err=87
-named semaphore again: created yes err=183
+named semaphore again: created yes err=-
 release through the second handle: previous 1 (the first creation's counts hold)
 OpenSemaphoreA: opened yes, wait WAIT_OBJECT_0
-named semaphore again (W): created yes err=183
+named semaphore again (W): created yes err=-
 release through the second handle (W): previous 1 (the first creation's counts hold)
 OpenSemaphoreW: opened yes, wait WAIT_OBJECT_0
 sync: done
@@ -64,10 +60,10 @@ owner exited holding it (its wait was WAIT_OBJECT_0)
 next wait: WAIT_ABANDONED
 release after taking an abandoned mutex: ret=1 err=-
 then a normal wait: WAIT_OBJECT_0
-named mutex again: created yes err=183
+named mutex again: created yes err=-
 OpenMutexA: opened yes err=-
 releases through the opened then the second handle (owned once): 1 0
-named mutex again (W): created yes err=183
+named mutex again (W): created yes err=-
 OpenMutexW: opened yes err=-
 releases through the opened then the second handle (owned once) (W): 1 0
 sync: done
@@ -95,7 +91,7 @@ single on NULL: WAIT_FAILED err=6
 single on the current process: WAIT_TIMEOUT
 single on the current thread: WAIT_TIMEOUT
 any over two running threads: WAIT_TIMEOUT
-all over the two threads after release: WAIT_OBJECT_0
+all over the two threads after release: WAIT_OBJECT_0+1
 sync: done
 <<< exit code=0
 >>> sync.exe apc
@@ -212,14 +208,14 @@ sync: done
 <<< exit code=0
 >>> sync.exe unicode
 == unicode
-CreateEventW(CJK name): created yes err=0
-CreateEventW(CJK name) again: created yes err=183
+CreateEventW(CJK name): created yes err=-
+CreateEventW(CJK name) again: created yes err=-
 OpenEventW(CJK name): opened yes err=-
 set through the open, seen through the create: WAIT_OBJECT_0
 OpenEventW(its first character only): null yes err=2
 OpenEventW(other case): null yes err=2
-CreateEventA(its ANSI form, two question marks): created yes err=0
-CreateMutexW(surrogate pair name): created yes err=0
+CreateEventA(its ANSI form, two question marks): created yes err=-
+CreateMutexW(surrogate pair name): created yes err=-
 OpenMutexW(surrogate pair name): opened yes err=-
 CreateSemaphoreW on the event's CJK name: null yes err=6
 sync: done

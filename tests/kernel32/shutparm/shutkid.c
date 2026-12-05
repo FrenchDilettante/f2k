@@ -66,6 +66,16 @@ static const char *le(void)
     return b;
 }
 
+/* The gated last-error print: `failed` is the observed call's failure
+ * test (e.g. h == NULL, r == 0). On success "-" always. */
+static const char *leif(int failed)
+{
+    if (!failed) {
+        return "-";
+    }
+    return le();
+}
+
 /* GetProcessShutdownParameters, printed as `what`. */
 static void show(const char *what)
 {
@@ -75,7 +85,7 @@ static void show(const char *what)
 
     SetLastError(UNTOUCHED);
     r = GetProcessShutdownParameters(&level, &flags);
-    say("%s: ret=%d err=%s level=0x%lX flags=0x%lX", what, r, le(), level, flags);
+    say("%s: ret=%d err=%s level=0x%lX flags=0x%lX", what, r, leif(r == 0), level, flags);
 }
 
 int main(void)
@@ -86,7 +96,7 @@ int main(void)
     show("started with");
     SetLastError(UNTOUCHED);
     r = SetProcessShutdownParameters(0x101, 0);
-    say("set 0x101, 0: ret=%d err=%s", r, le());
+    say("set 0x101, 0: ret=%d err=%s", r, leif(r == 0));
     show("then");
     return 0;
 }

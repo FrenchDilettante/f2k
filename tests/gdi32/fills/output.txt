@@ -1,9 +1,5 @@
-# F2K capture of fills (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.43
-fills F2KT-SOURCE-CRC=0xA5B30E19
+fills F2KT-SOURCE-CRC=0xFF4F2179
 >>> fills.exe chordpie
 == chordpie
 Chord(2,2-22,22, from 22,12 to 12,2), counterclockwise: ret=1 err=-

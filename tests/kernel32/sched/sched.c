@@ -220,7 +220,7 @@ static void named_timers(int wide)
     SetLastError(F2KT_UNTOUCHED);
     n2 = wide ? CreateWaitableTimerW(NULL, TRUE, L"F2K.sched.timer")
               : CreateWaitableTimerA(NULL, TRUE, "F2K.sched.timer");
-    line("named timer again%s: created %s err=%s", tag, yesno(n2 != NULL), le());
+    line("named timer again%s: created %s err=%s", tag, yesno(n2 != NULL), leif(n2 == NULL));
     due.QuadPart = -10 * 10000;
     SetWaitableTimer(n1, &due, 0, NULL, NULL, FALSE);
     line("set through one handle, waited through the other%s: %s", tag,

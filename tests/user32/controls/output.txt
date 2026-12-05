@@ -1,12 +1,8 @@
-# F2K capture of controls (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:48.55
-controls F2KT-SOURCE-CRC=0x2625A40A
+controls F2KT-SOURCE-CRC=0x03C1BFA3
 >>> controls.exe create
 == create
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 CreateWindowExW("Button", BS_PUSHBUTTON, id 101): non-NULL yes err=-
   class Button style=0x50000000 id=101 text "Push"
@@ -70,7 +66,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe check
 == check
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 BM_SETCHECK(101, BS_PUSHBUTTON, 1): ret=0 err=-
   BM_GETCHECK: ret=0 err=- BM_GETSTATE=0x0000
@@ -183,7 +179,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe click
 == click
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 the parent: foreground yes active yes
 BM_CLICK(101, BS_PUSHBUTTON): ret=0 err=-
@@ -234,7 +230,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe default
 == default
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 BM_SETSTYLE(101, BS_DEFPUSHBUTTON, redraw): ret=0 err=-
   style=0x50000001 WM_GETDLGCODE=0x2010
@@ -252,7 +248,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe static
 == static
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 CreateWindowExW("Static", SS_LEFT, id 201): non-NULL yes err=-
   class Static style=0x50000000 WM_GETTEXT: ret=9 err=- "Left text"
@@ -306,7 +302,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe icon
 == icon
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 LoadIconW(NULL, IDI_APPLICATION) non-NULL yes, IDI_HAND non-NULL yes, the same no
 CreateWindowExW("Static", SS_ICON, empty text, 0x0): non-NULL yes err=-
@@ -328,18 +324,18 @@ controls: done
 <<< exit code=0
 >>> controls.exe ownerdraw
 == ownerdraw
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 CreateWindowExW(Button, WS_CHILD|WS_VISIBLE|BS_OWNERDRAW, id 7): non-NULL yes err=- id=7
 InvalidateRect(the button, NULL, TRUE): ret=1 err=-
 UpdateWindow(the button): ret=1 err=-
-  the parent received WM_DRAWITEM wParam=7 CtlType=4 CtlID=7 itemID=4772448 itemAction=0x1 itemState=0x0 hwndItem is the button yes hDC non-NULL yes rcItem=0 0 140 20 itemData=0
-  the parent received WM_DRAWITEM wParam=7 CtlType=4 CtlID=7 itemID=4772448 itemAction=0x1 itemState=0x0 hwndItem is the button yes hDC non-NULL yes rcItem=0 0 140 20 itemData=0
+  the parent received WM_DRAWITEM wParam=7 CtlType=4 CtlID=7 itemID=5344976 itemAction=0x1 itemState=0x0 hwndItem is the button yes hDC non-NULL yes rcItem=0 0 140 20 itemData=0
+  the parent received WM_DRAWITEM wParam=7 CtlType=4 CtlID=7 itemID=5344976 itemAction=0x1 itemState=0x0 hwndItem is the button yes hDC non-NULL yes rcItem=0 0 140 20 itemData=0
 controls: done
 <<< exit code=0
 >>> controls.exe drawdc
 == drawdc
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 GetStockObject(DEFAULT_GUI_FONT) non-NULL yes, the same as SYSTEM_FONT no
 the parent's GetDC: bk mode 2 bk color 0xFFFFFF (BTNHIGHLIGHT WINDOW) text color 0x000000 (BTNTEXT WINDOWTEXT WINDOWFRAME)
@@ -362,7 +358,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe edges
 == edges
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 SetWindowPos(the parent, HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE): ret=1 err=-
 CreateWindowExW("Static", SS_LEFT, id 401, 120x30): non-NULL yes err=-
@@ -432,7 +428,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe centred
 == centred
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 SetWindowPos(the parent, HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE): ret=1 err=-
 DEFAULT_GUI_FONT: height 13 ascent 11; "0." extent 9x13
@@ -464,7 +460,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe bnnotify
 == bnnotify
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 the parent: foreground yes active yes
 CreateWindowExW("Button", BS_PUSHBUTTON | BS_NOTIFY, id 121): non-NULL yes
@@ -513,7 +509,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe stnclick
 == stnclick
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 the parent: foreground yes active yes
 CreateWindowExW("Static", SS_LEFT | SS_NOTIFY, id 221): non-NULL yes
@@ -533,7 +529,7 @@ controls: done
 <<< exit code=0
 >>> controls.exe odaction
 == odaction
-RegisterClassW(F2KControlsParent): atom nonzero yes err=2
+RegisterClassW(F2KControlsParent): atom nonzero yes err=-
 CreateWindowExW(F2KControlsParent, visible): non-NULL yes err=-
 the parent: foreground yes active yes
 CreateWindowExW(Button, BS_OWNERDRAW, id 7): non-NULL yes

@@ -1,0 +1,161 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+fscache F2KT-SOURCE-CRC=0xF9582088
+>>> fscache.exe viewsee
+== viewsee
+a FILE_MAP_READ view of the file: mapped
+WriteFile of 100 bytes at 5000: done
+the view, mapped before, sees them: yes
+the bytes beside them unchanged: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe viewwrite
+== viewwrite
+a FILE_MAP_WRITE view's write of 64 bytes at 0x2100: done
+ReadFile through another handle, the view still mapped, sees it: yes
+ReadFile through the mapped handle sees it: yes
+after the unmap, through the other handle: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe twoviews
+== twoviews
+a second FILE_MAP_WRITE view of the one mapping: mapped
+the second view sees the first's write: yes
+the first view sees the second's write: yes
+a PAGE_READONLY mapping of the file beside it, a FILE_MAP_READ view: mapped
+its view sees both writes: yes
+and a write through the first view made after it: yes
+the pages no view wrote read the file's bytes: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe twoproc
+== twoproc
+the parent's FILE_MAP_WRITE view wrote at 0x100
+a child's own mapping of the file, opened by name, saw it (0): exit code 0
+the parent's view sees the child's write: yes
+ReadFile after the child's end, its view never unmapped, sees it: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe copyview
+== copyview
+a FILE_MAP_COPY view beside a FILE_MAP_WRITE view: mapped
+the copy view reads its own write: yes
+the write view does not see it: yes
+ReadFile does not see it: yes
+after the copy view's unmap: the file unchanged yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe viewsize
+== viewsize
+the last-write time set to 2000-01-01: yes
+a FILE_MAP_WRITE view wrote its first and last pages
+GetFileSize: 16384
+GetFileTime's last write still 2000-01-01's: yes
+after the unmap and the close: size 16384, last write still 2000-01-01's no
+the view's writes are in the file: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe sizes
+== sizes
+a 1000-byte file, closed, opened again; WriteFile of 8000 bytes at its end: done
+GetFileSize: 9000
+GetFileAttributesEx by name: 9000
+a child's FindFirstFile, the handle still open: exit code 9000
+a child's FindFirstFile after the close: exit code 9000
+fscache: done
+<<< exit code=0
+>>> fscache.exe times
+== times
+the last-write time set to 2000-01-01: yes
+opened again, WriteFile of 100 bytes: done
+GetFileTime on the handle at once: still 2000-01-01's yes
+3 s later: still 2000-01-01's no
+FindFirstFile's, the handle still open: still 2000-01-01's no
+after the close: still 2000-01-01's no, not before the write yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe truncmapped
+== truncmapped
+SetEndOfFile to 4096, a view mapped: ret=0 err=1224
+GetFileSize: 16384
+the view still reads its last page: yes
+again, the view unmapped and the mapping closed: ret=1 err=-
+GetFileSize: 4096
+fscache: done
+<<< exit code=0
+>>> fscache.exe growmapped
+== growmapped
+SetEndOfFile to 32768, a view of the first 16384 mapped: ret=1 err=-
+GetFileSize: 32768
+the view still reads the file: yes
+ReadFile of the new part: zeros yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe nobuffer
+== nobuffer
+CreateFile(FILE_FLAG_NO_BUFFERING): opened
+ReadFile, offset 100, 512 bytes: ret=1 err=- read 512
+ReadFile, offset 0, 100 bytes: ret=1 err=- read 100
+ReadFile, offset 0, 512 bytes, the buffer at an odd address: ret=1 err=- read 512
+WriteFile, offset 0, 100 bytes: ret=1 err=- written 100
+ReadFile, offset 512, 512 bytes, aligned: ret=1 err=- read 512
+it reads the file's bytes: yes
+a cached WriteFile of 16 bytes at 4096 through the first handle: done
+ReadFile, offset 4096, 512 bytes: ret=1 err=- read 512
+it sees the cached write: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe writethrough
+== writethrough
+CreateFile(FILE_FLAG_WRITE_THROUGH): opened
+WriteFile of 6000 bytes: done
+GetFileSize: 6000
+read back through the handle: yes
+read back through another handle: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe flush
+== flush
+FlushFileBuffers(read-write handle, after a write): ret=1 err=-
+FlushFileBuffers(read-only handle): ret=0 err=5
+FlushFileBuffers(the mapped file, after a view's write): ret=1 err=-
+FlushViewOfFile(the whole view): ret=1 err=-
+FlushViewOfFile(256 bytes inside it): ret=1 err=-
+FlushViewOfFile(a private page, in no view): ret=0 err=487
+ReadFile through the read-only handle sees both writes: yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe temp
+== temp
+CreateFile(FILE_ATTRIBUTE_TEMPORARY, FILE_FLAG_DELETE_ON_CLOSE): opened
+WriteFile of 5000 bytes: done
+read back: yes
+after the close, GetFileAttributes: gone err=2
+fscache: done
+<<< exit code=0
+>>> fscache.exe vdl
+== vdl
+an empty file, SetEndOfFile to 1 MiB: ret=1 err=-, size 1048576
+ReadFile of 4096 bytes at 512 KiB: zeros yes
+WriteFile of 16 bytes at 768 KiB: done
+the gap before it, 4096 bytes at 640 KiB: zeros yes
+its bytes read back: yes, the rest of its page zeros yes
+WriteFile of 16 bytes at 1.5 MiB, past the end: done
+GetFileSize: 1572880
+the gap past the old end, 4096 bytes at 1.25 MiB: zeros yes
+the last 4096 bytes before the write: zeros yes
+after the close, through a new handle: the writes yes, the gaps zeros yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe seqscan
+== seqscan
+FILE_FLAG_SEQUENTIAL_SCAN: 1048576 bytes read in 4096-byte reads, the file's yes
+FILE_FLAG_RANDOM_ACCESS: 1048576 bytes read in 4096-byte reads, the file's yes
+fscache: done
+<<< exit code=0
+>>> fscache.exe imageafter
+== imageafter
+CopyFile(this program, FSCIMAGE.EXE): ret=1
+the copy run at once (42): exit code 42
+DeleteFile(FSCIMAGE.EXE) after its end: ret=1 err=-
+fscache: done
+<<< exit code=0

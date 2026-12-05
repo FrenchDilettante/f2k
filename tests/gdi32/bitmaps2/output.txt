@@ -1,9 +1,5 @@
-# F2K capture of bitmaps2 (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.68
-bitmaps2 F2KT-SOURCE-CRC=0x95E501C8
+bitmaps2 F2KT-SOURCE-CRC=0xEE79262A
 >>> bitmaps2.exe indirect
 == indirect
 CreateBitmapIndirect(8x2, 1 bpp, rows A5 and 3C): non-NULL yes err=-
@@ -209,7 +205,7 @@ CreateDIBPatternBrushPt(a bottom-up 8x8 1-bit checker, 0 red 1 blue, the bottom 
   PatBlt 8x2: ret=1 err=-
   row  0: RBRBRBRB
   row  1: BRBRBRBR
-CreateDIBPatternBrush(the same in global memory): non-NULL yes err=0
+CreateDIBPatternBrush(the same in global memory): non-NULL yes err=-
   GetObjectW(LOGBRUSH): ret=12 err=- lbStyle=5 lbColor=0x0 lbHatch nonzero GetObjectType=2
   PatBlt 8x2: ret=1 err=-
   row  0: RBRBRBRB

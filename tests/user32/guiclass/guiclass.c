@@ -161,22 +161,22 @@ static void sec_register(void)
     fill_class_a(&wc, "F2KGuiClass");
     arm();
     a = RegisterClassA(&wc);
-    line("RegisterClassA(\"F2KGuiClass\"): nonzero %s err=%s", yesno(a != 0), le());
+    line("RegisterClassA(\"F2KGuiClass\"): nonzero %s err=%s", yesno(a != 0), leif(a == 0));
 
     fill_ex_a(&wcex, "F2KGuiClassEx");
     arm();
     ax = RegisterClassExA(&wcex);
-    line("RegisterClassExA(\"F2KGuiClassEx\"): nonzero %s err=%s", yesno(ax != 0), le());
+    line("RegisterClassExA(\"F2KGuiClassEx\"): nonzero %s err=%s", yesno(ax != 0), leif(ax == 0));
 
     fill_ex_w(&wcexw, L"F2KGuiClassExW");
     arm();
     axw = RegisterClassExW(&wcexw);
-    line("RegisterClassExW(L\"F2KGuiClassExW\"): nonzero %s err=%s", yesno(axw != 0), le());
+    line("RegisterClassExW(L\"F2KGuiClassExW\"): nonzero %s err=%s", yesno(axw != 0), leif(axw == 0));
 
     fill_class_w(&wcw, L"F2KGuiClassW");
     arm();
     aw = RegisterClassW(&wcw);
-    line("RegisterClassW(L\"F2KGuiClassW\"): nonzero %s err=%s", yesno(aw != 0), le());
+    line("RegisterClassW(L\"F2KGuiClassW\"): nonzero %s err=%s", yesno(aw != 0), leif(aw == 0));
 
     /* Leave nothing behind: the next section (or run) registers the
      * same names again. */
@@ -209,7 +209,7 @@ static void sec_query(void)
     arm();
     r = GetClassInfoA(g_hinst, (LPCSTR)(DWORD)a, &out);
     line("GetClassInfoA(hinst, atom): nonzero %s same atom %s err=%s",
-         yesno(r != 0), yesno(r == a), le());
+         yesno(r != 0), yesno(r == a), leif(r == 0));
     line("GetClassInfoA read back: style %s hbrBackground %s lpfnWndProc %s",
          yesno(out.style == (CS_HREDRAW | CS_VREDRAW)),
          yesno(out.hbrBackground == (HBRUSH)(COLOR_WINDOW + 1)),
@@ -219,7 +219,7 @@ static void sec_query(void)
     arm();
     r = GetClassInfoW(g_hinst, (LPCWSTR)(DWORD)aw, &outw);
     line("GetClassInfoW(hinst, wide atom): nonzero %s same atom %s err=%s",
-         yesno(r != 0), yesno(r == aw), le());
+         yesno(r != 0), yesno(r == aw), leif(r == 0));
     line("GetClassInfoW read back: style %s hbrBackground %s lpfnWndProc %s",
          yesno(outw.style == (CS_HREDRAW | CS_VREDRAW)),
          yesno(outw.hbrBackground == (HBRUSH)(COLOR_WINDOW + 1)),
@@ -228,25 +228,25 @@ static void sec_query(void)
     arm();
     hwnd = make_window("F2KGuiClass");
     line("CreateWindowExA(\"F2KGuiClass\", 320x200): non-NULL %s err=%s",
-         yesno(hwnd != NULL), le());
+         yesno(hwnd != NULL), leif(hwnd == NULL));
 
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetClassNameA(hwnd, buf, (int)sizeof buf);
     buf[sizeof buf - 1] = '\0';
-    line("GetClassNameA: ret=%d err=%s", n, le());
+    line("GetClassNameA: ret=%d err=%s", n, leif(n == 0));
     line("GetClassNameA buffer: %s", buf);
 
     memset(wbuf, 0xCC, sizeof wbuf);
     arm();
     n = GetClassNameW(hwnd, wbuf, (int)(sizeof wbuf / sizeof wbuf[0]));
     wbuf[sizeof wbuf / sizeof wbuf[0] - 1] = 0;
-    line("GetClassNameW: ret=%d err=%s", n, le());
+    line("GetClassNameW: ret=%d err=%s", n, leif(n == 0));
     line("GetClassNameW buffer: %s", ws(wbuf));
 
     arm();
     br = DestroyWindow(hwnd);
-    line("DestroyWindow: ret=%d err=%s", br, le());
+    line("DestroyWindow: ret=%d err=%s", br, leif(br == 0));
     drain();
 
     UnregisterClassA((LPCSTR)(DWORD)a, g_hinst);
@@ -269,11 +269,11 @@ static void sec_duplicate(void)
 
     arm();
     r = RegisterClassA(&wc);
-    line("RegisterClassA(\"F2KGuiClass\") again: nonzero %s err=%s", yesno(r != 0), le());
+    line("RegisterClassA(\"F2KGuiClass\") again: nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 
     arm();
     r = RegisterClassW(&wcw);
-    line("RegisterClassW(L\"F2KGuiClassW\") again: nonzero %s err=%s", yesno(r != 0), le());
+    line("RegisterClassW(L\"F2KGuiClassW\") again: nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 
     UnregisterClassA((LPCSTR)(DWORD)a, g_hinst);
     UnregisterClassW((LPCWSTR)(DWORD)aw, g_hinst);
@@ -303,32 +303,32 @@ static void sec_unregister(void)
     arm();
     hwnd = make_window("F2KGuiClass");
     line("CreateWindowExA(\"F2KGuiClass\", 320x200): non-NULL %s err=%s",
-         yesno(hwnd != NULL), le());
+         yesno(hwnd != NULL), leif(hwnd == NULL));
     arm();
     br = DestroyWindow(hwnd);
-    line("DestroyWindow: ret=%d err=%s", br, le());
+    line("DestroyWindow: ret=%d err=%s", br, leif(br == 0));
     drain();
 
     arm();
     br = UnregisterClassA((LPCSTR)(DWORD)a, g_hinst);
-    line("UnregisterClassA(atom): ret=%d err=%s", br, le());
+    line("UnregisterClassA(atom): ret=%d err=%s", br, leif(br == 0));
     arm();
     br = UnregisterClassA((LPCSTR)(DWORD)a, g_hinst);
-    line("UnregisterClassA(atom) again: ret=%d err=%s", br, le());
+    line("UnregisterClassA(atom) again: ret=%d err=%s", br, leif(br == 0));
     arm();
     br = UnregisterClassW((LPCWSTR)(DWORD)aw, g_hinst);
-    line("UnregisterClassW(wide atom): ret=%d err=%s", br, le());
+    line("UnregisterClassW(wide atom): ret=%d err=%s", br, leif(br == 0));
 
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetClassNameA(hwnd, buf, (int)sizeof buf);
     buf[sizeof buf - 1] = '\0';
-    line("GetClassNameA(the destroyed window): ret=%d err=%s", n, le());
+    line("GetClassNameA(the destroyed window): ret=%d err=%s", n, leif(n == 0));
 
     memset(&out, 0xCC, sizeof out);
     arm();
     r = GetClassInfoA(g_hinst, (LPCSTR)(DWORD)a, &out);
-    line("GetClassInfoA(the unregistered atom): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoA(the unregistered atom): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 }
 
 /* --- errors -------------------------------------------------------- */
@@ -342,12 +342,12 @@ static void sec_errors(void)
     wc.lpfnWndProc = NULL;
     arm();
     r = RegisterClassA(&wc);
-    line("RegisterClassA(lpfnWndProc NULL): nonzero %s err=%s", yesno(r != 0), le());
+    line("RegisterClassA(lpfnWndProc NULL): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 
     memset(&out, 0xCC, sizeof out);
     arm();
     r = GetClassInfoA(g_hinst, (LPCSTR)(DWORD)0x7FFF, &out);
-    line("GetClassInfoA(atom 0x7FFF): ret=%d err=%s", (int)r, le());
+    line("GetClassInfoA(atom 0x7FFF): ret=%d err=%s", (int)r, leif(r == 0));
 }
 
 /* --- infoex -------------------------------------------------------- */
@@ -469,14 +469,14 @@ static void sec_infoex(void)
     a = RegisterClassExW(&wc);
     line("RegisterClassExW(L\"F2KGuiClassInfo\", 8 class bytes, 4 window bytes, an icon, no small "
          "icon, menu L\"F2KMenu\"): nonzero %s err=%s",
-         yesno(a != 0), le());
+         yesno(a != 0), leif(a == 0));
 
     memset(&out, 0xCC, sizeof out);
     out.cbSize = sizeof out;
     arm();
     r = GetClassInfoExW(g_hinst, name, &out);
     line("GetClassInfoExW(hinst, L\"F2KGuiClassInfo\"): nonzero %s, the class's atom %s err=%s",
-         yesno(r != 0), yesno(r == a), le());
+         yesno(r != 0), yesno(r == a), leif(r == 0));
     print_ex_w(&out, name, 1, icon, cursor);
 
     memset(&out, 0xCC, sizeof out);
@@ -484,7 +484,7 @@ static void sec_infoex(void)
     arm();
     r = GetClassInfoExW(g_hinst, (LPCWSTR)(DWORD)a, &out);
     line("GetClassInfoExW(hinst, its atom): nonzero %s, the class's atom %s err=%s",
-         yesno(r != 0), yesno(r == a), le());
+         yesno(r != 0), yesno(r == a), leif(r == 0));
     print_ex_w(&out, (LPCWSTR)(DWORD)a, 0, icon, cursor);
 
     memset(&out, 0xCC, sizeof out);
@@ -493,14 +493,14 @@ static void sec_infoex(void)
     r = GetClassInfoExW(g_hinst, name, &out);
     line("GetClassInfoExW(hinst, L\"F2KGuiClassInfo\"), cbSize 0: nonzero %s err=%s cbSize=%u "
          "style=0x%X",
-         yesno(r != 0), le(), out.cbSize, out.style);
+         yesno(r != 0), leif(r == 0), out.cbSize, out.style);
 
     memset(&outa, 0xCC, sizeof outa);
     outa.cbSize = sizeof outa;
     arm();
     r = GetClassInfoExA(g_hinst, "F2KGuiClassInfo", &outa);
     line("GetClassInfoExA(hinst, \"F2KGuiClassInfo\"): nonzero %s, the class's atom %s err=%s",
-         yesno(r != 0), yesno(r == a), le());
+         yesno(r != 0), yesno(r == a), leif(r == 0));
     line("  cbSize=%u style=0x%X cbClsExtra=%d cbWndExtra=%d lpfnWndProc ours %s, hIcon the "
          "registered %s, hIconSm %s, lpszMenuName \"%s\", lpszClassName \"%s\"",
          outa.cbSize, outa.style, outa.cbClsExtra, outa.cbWndExtra,
@@ -512,20 +512,20 @@ static void sec_infoex(void)
     out.cbSize = sizeof out;
     arm();
     r = GetClassInfoExW(NULL, name, &out);
-    line("GetClassInfoExW(NULL, L\"F2KGuiClassInfo\"): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoExW(NULL, L\"F2KGuiClassInfo\"): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 
     memset(&out, 0xCC, sizeof out);
     out.cbSize = sizeof out;
     arm();
     r = GetClassInfoExW(g_hinst, none, &out);
     line("GetClassInfoExW(hinst, L\"F2KGuiClassNone\"), never registered: nonzero %s err=%s",
-         yesno(r != 0), le());
+         yesno(r != 0), leif(r == 0));
 
     memset(&out, 0xCC, sizeof out);
     out.cbSize = sizeof out;
     arm();
     r = GetClassInfoExW(NULL, button, &out);
-    line("GetClassInfoExW(NULL, L\"Button\"): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoExW(NULL, L\"Button\"): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
     if (r != 0) {
         print_system(&out);
     }
@@ -535,7 +535,7 @@ static void sec_infoex(void)
     arm();
     r = GetClassInfoExW(NULL, dialog, &out);
     line("GetClassInfoExW(NULL, L\"#32770\"): nonzero %s, 32770 %s err=%s", yesno(r != 0),
-         yesno(r == 32770), le());
+         yesno(r == 32770), leif(r == 0));
     if (r != 0) {
         print_system(&out);
     }
@@ -561,8 +561,8 @@ static void get_long(HWND h, const char *index_name, int index)
     arm();
     a = GetClassLongA(h, index);
     ea = GetLastError();
-    line("GetClassLongW(%s)=0x%lX err=%s, GetClassLongA=0x%lX err=%s", index_name, w, le_of(ew),
-         a, le_of(ea));
+    line("GetClassLongW(%s)=0x%lX err=%s, GetClassLongA=0x%lX err=%s", index_name, w, leif_of(ew, w == 0),
+         a, leif_of(ea, a == 0));
 }
 
 /* A value that is a handle, procedure or pointer: as relations. */
@@ -579,8 +579,8 @@ static void get_long_rel(HWND h, const char *index_name, int index, DWORD expect
     ea = GetLastError();
     line("GetClassLongW(%s): the registered value %s, nonzero %s err=%s; GetClassLongA: the "
          "registered value %s, nonzero %s err=%s",
-         index_name, yesno(w == expected), yesno(w != 0), le_of(ew), yesno(a == expected),
-         yesno(a != 0), le_of(ea));
+         index_name, yesno(w == expected), yesno(w != 0), leif_of(ew, w == 0), yesno(a == expected),
+         yesno(a != 0), leif_of(ea, a == 0));
 }
 
 static void set_long_w(HWND h, const char *index_name, int index, DWORD value)
@@ -589,7 +589,7 @@ static void set_long_w(HWND h, const char *index_name, int index, DWORD value)
 
     arm();
     r = SetClassLongW(h, index, (LONG)value);
-    line("SetClassLongW(%s, 0x%lX): ret=0x%lX err=%s", index_name, value, r, le());
+    line("SetClassLongW(%s, 0x%lX): ret=0x%lX err=%s", index_name, value, r, leif(0));
 }
 
 static void sec_classlong(void)
@@ -637,7 +637,7 @@ static void sec_classlong(void)
     get_long(h, "0", 0);
     arm();
     r = SetClassLongA(h, 4, 0x55667788);
-    line("SetClassLongA(4, 0x55667788): ret=0x%lX err=%s", r, le());
+    line("SetClassLongA(4, 0x55667788): ret=0x%lX err=%s", r, leif(0));
     get_long(h, "4", 4);
     get_long(h, "2", 2);
     get_long(h, "5", 5);
@@ -655,7 +655,7 @@ static void sec_classlong(void)
     arm();
     r = SetClassLongW(h, GCL_WNDPROC, (LONG)other_wndproc);
     line("SetClassLongW(GCL_WNDPROC, another procedure): the registered procedure %s err=%s",
-         yesno(r == (DWORD)gui_wndproc), le());
+         yesno(r == (DWORD)gui_wndproc), leif(0));
     get_long_rel(h, "GCL_WNDPROC", GCL_WNDPROC, (DWORD)other_wndproc);
     line("the window's own procedure still the registered one: %s",
          yesno(GetWindowLongW(h, GWL_WNDPROC) == (LONG)gui_wndproc));
@@ -700,48 +700,48 @@ static void sec_intname(void)
     fill_class_a(&wc, "#0");
     arm();
     a = RegisterClassA(&wc);
-    line("RegisterClassA(\"#0\"): atom %s err=%s", atom_is(a, 0), le());
+    line("RegisterClassA(\"#0\"): atom %s err=%s", atom_is(a, 0), leif(a == 0));
     arm();
     r = GetClassInfoA(g_hinst, "#0", &out);
-    line("GetClassInfoA(\"#0\"): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoA(\"#0\"): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
     fill_class_w(&wcw, L"#0");
     arm();
     a = RegisterClassW(&wcw);
-    line("RegisterClassW(L\"#0\"): atom %s err=%s", atom_is(a, 0), le());
+    line("RegisterClassW(L\"#0\"): atom %s err=%s", atom_is(a, 0), leif(a == 0));
 
     fill_class_a(&wc, "#123");
     arm();
     a = RegisterClassA(&wc);
-    line("RegisterClassA(\"#123\"): atom %s err=%s", atom_is(a, 123), le());
+    line("RegisterClassA(\"#123\"): atom %s err=%s", atom_is(a, 123), leif(a == 0));
     arm();
     r = GetClassInfoA(g_hinst, "#123", &out);
-    line("GetClassInfoA(\"#123\"): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoA(\"#123\"): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
     arm();
     r = GetClassInfoA(g_hinst, MAKEINTATOM(123), &out);
-    line("GetClassInfoA(MAKEINTATOM(123)): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoA(MAKEINTATOM(123)): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
     arm();
     r = GetClassInfoW(g_hinst, L"#123", &outw);
-    line("GetClassInfoW(L\"#123\"): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoW(L\"#123\"): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 
     fill_class_w(&wcw, L"#124");
     arm();
     a = RegisterClassW(&wcw);
-    line("RegisterClassW(L\"#124\"): atom %s err=%s", atom_is(a, 124), le());
+    line("RegisterClassW(L\"#124\"): atom %s err=%s", atom_is(a, 124), leif(a == 0));
     arm();
     r = GetClassInfoW(g_hinst, L"#124", &outw);
-    line("GetClassInfoW(L\"#124\"): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoW(L\"#124\"): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
     arm();
     r = GetClassInfoW(g_hinst, (LPCWSTR)MAKEINTATOM(124), &outw);
-    line("GetClassInfoW(MAKEINTATOM(124)): nonzero %s err=%s", yesno(r != 0), le());
+    line("GetClassInfoW(MAKEINTATOM(124)): nonzero %s err=%s", yesno(r != 0), leif(r == 0));
 
     arm();
     h = make_window("#123");
-    line("CreateWindowExA(\"#123\"): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateWindowExA(\"#123\"): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         memset(name, 0xCC, sizeof name);
         arm();
         n = GetClassNameA(h, name, sizeof name);
-        line("GetClassNameA: ret=%d err=%s text \"%s\"", n, le(), n > 0 ? name : "");
+        line("GetClassNameA: ret=%d err=%s text \"%s\"", n, leif(n == 0), n > 0 ? name : "");
         DestroyWindow(h);
         PostQuitMessage(0);
         drain();
@@ -749,10 +749,10 @@ static void sec_intname(void)
 
     arm();
     r = UnregisterClassA("#123", g_hinst);
-    line("UnregisterClassA(\"#123\"): ret=%d err=%s", r, le());
+    line("UnregisterClassA(\"#123\"): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UnregisterClassW(L"#124", g_hinst);
-    line("UnregisterClassW(L\"#124\"): ret=%d err=%s", r, le());
+    line("UnregisterClassW(L\"#124\"): ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

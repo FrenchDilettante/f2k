@@ -167,7 +167,7 @@ static void letter_rows(canvas_t *c)
     }
 }
 
-/* A mapping mode by name. Rotates through a few buffers, as le() does. */
+/* A mapping mode by name. Rotates through a few buffers, as leif() does. */
 static const char *mode_name(int m)
 {
     static char bufs[4][16];
@@ -188,7 +188,7 @@ static const char *mode_name(int m)
     return buf;
 }
 
-/* n points as "x,y x,y". Rotates through a few buffers, as le() does. */
+/* n points as "x,y x,y". Rotates through a few buffers, as leif() does. */
 static const char *pts(const POINT *p, int n)
 {
     static char bufs[4][256];
@@ -211,7 +211,7 @@ static void lp_to_dp(HDC dc, const POINT *in, int n)
     memcpy(p, in, (size_t)n * sizeof(POINT));
     arm();
     r = LPtoDP(dc, p, n);
-    line("LPtoDP(%s): ret=%d err=%s -> %s", pts(in, n), r, le(), pts(p, n));
+    line("LPtoDP(%s): ret=%d err=%s -> %s", pts(in, n), r, leif(r == 0), pts(p, n));
 }
 
 static void dp_to_lp(HDC dc, const POINT *in, int n)
@@ -222,7 +222,7 @@ static void dp_to_lp(HDC dc, const POINT *in, int n)
     memcpy(p, in, (size_t)n * sizeof(POINT));
     arm();
     r = DPtoLP(dc, p, n);
-    line("DPtoLP(%s): ret=%d err=%s -> %s", pts(in, n), r, le(), pts(p, n));
+    line("DPtoLP(%s): ret=%d err=%s -> %s", pts(in, n), r, leif(r == 0), pts(p, n));
 }
 
 /* The extents and origins, as numbers (the program's own values only). */
@@ -307,10 +307,10 @@ static void set_mode(HDC dc, int mode)
 
     arm();
     prev = SetMapMode(dc, mode);
-    line("SetMapMode(%s): previous=%s err=%s", mode_name(mode), mode_name(prev), le());
+    line("SetMapMode(%s): previous=%s err=%s", mode_name(mode), mode_name(prev), leif(prev == 0));
     arm();
     got = GetMapMode(dc);
-    line("GetMapMode: %s err=%s", mode_name(got), le());
+    line("GetMapMode: %s err=%s", mode_name(got), leif(got == 0));
 }
 
 static void sec_modes(void)
@@ -322,7 +322,7 @@ static void sec_modes(void)
     dc = CreateCompatibleDC(NULL);
     arm();
     got = GetMapMode(dc);
-    line("GetMapMode(a new DC): %s err=%s", mode_name(got), le());
+    line("GetMapMode(a new DC): %s err=%s", mode_name(got), leif(got == 0));
     mapping(dc);
     for (i = 0; metric[i].mode != 0; i++) {
         set_mode(dc, metric[i].mode);
@@ -365,7 +365,7 @@ static void set_window_ext(HDC dc, int x, int y)
     prev.cx = prev.cy = -99;
     arm();
     r = SetWindowExtEx(dc, x, y, &prev);
-    line("SetWindowExtEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, le(), (long)prev.cx,
+    line("SetWindowExtEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, leif(r == 0), (long)prev.cx,
          (long)prev.cy);
 }
 
@@ -377,7 +377,7 @@ static void set_viewport_ext(HDC dc, int x, int y)
     prev.cx = prev.cy = -99;
     arm();
     r = SetViewportExtEx(dc, x, y, &prev);
-    line("SetViewportExtEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, le(), (long)prev.cx,
+    line("SetViewportExtEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, leif(r == 0), (long)prev.cx,
          (long)prev.cy);
 }
 
@@ -389,7 +389,7 @@ static void set_window_org(HDC dc, int x, int y)
     prev.x = prev.y = -99;
     arm();
     r = SetWindowOrgEx(dc, x, y, &prev);
-    line("SetWindowOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, le(), (long)prev.x,
+    line("SetWindowOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, leif(r == 0), (long)prev.x,
          (long)prev.y);
 }
 
@@ -401,7 +401,7 @@ static void set_viewport_org(HDC dc, int x, int y)
     prev.x = prev.y = -99;
     arm();
     r = SetViewportOrgEx(dc, x, y, &prev);
-    line("SetViewportOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, le(), (long)prev.x,
+    line("SetViewportOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, leif(r == 0), (long)prev.x,
          (long)prev.y);
 }
 
@@ -420,7 +420,7 @@ static void get_all(HDC dc)
     r4 = GetViewportOrgEx(dc, &vo);
     line("GetWindowExtEx %ld,%ld GetViewportExtEx %ld,%ld GetWindowOrgEx %ld,%ld GetViewportOrgEx"
          " %ld,%ld: rets %d %d %d %d err=%s", (long)we.cx, (long)we.cy, (long)ve.cx, (long)ve.cy,
-         (long)wo.x, (long)wo.y, (long)vo.x, (long)vo.y, r1, r2, r3, r4, le());
+         (long)wo.x, (long)wo.y, (long)vo.x, (long)vo.y, r1, r2, r3, r4, leif(r1 == 0));
 }
 
 static void sec_extorg(void)
@@ -447,10 +447,10 @@ static void sec_extorg(void)
     dp_to_lp(dc, text_dp, 2);
     arm();
     r = SetWindowOrgEx(dc, 0, 0, NULL);
-    line("SetWindowOrgEx(0, 0, NULL): ret=%d err=%s", r, le());
+    line("SetWindowOrgEx(0, 0, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetViewportOrgEx(dc, 0, 0, NULL);
-    line("SetViewportOrgEx(0, 0, NULL): ret=%d err=%s", r, le());
+    line("SetViewportOrgEx(0, 0, NULL): ret=%d err=%s", r, leif(r == 0));
 
     line("-- MM_ANISOTROPIC, its extents first set to 1,1");
     SetMapMode(dc, MM_ANISOTROPIC);
@@ -482,7 +482,7 @@ static void scale_vp(HDC dc, int xn, int xd, int yn, int yd)
     prev.cx = prev.cy = -99;
     arm();
     r = ScaleViewportExtEx(dc, xn, xd, yn, yd, &prev);
-    line("ScaleViewportExtEx(%d/%d, %d/%d): ret=%d err=%s previous=%ld,%ld", xn, xd, yn, yd, r, le(),
+    line("ScaleViewportExtEx(%d/%d, %d/%d): ret=%d err=%s previous=%ld,%ld", xn, xd, yn, yd, r, leif(r == 0),
          (long)prev.cx, (long)prev.cy);
 }
 
@@ -494,7 +494,7 @@ static void scale_win(HDC dc, int xn, int xd, int yn, int yd)
     prev.cx = prev.cy = -99;
     arm();
     r = ScaleWindowExtEx(dc, xn, xd, yn, yd, &prev);
-    line("ScaleWindowExtEx(%d/%d, %d/%d): ret=%d err=%s previous=%ld,%ld", xn, xd, yn, yd, r, le(),
+    line("ScaleWindowExtEx(%d/%d, %d/%d): ret=%d err=%s previous=%ld,%ld", xn, xd, yn, yd, r, leif(r == 0),
          (long)prev.cx, (long)prev.cy);
 }
 
@@ -506,7 +506,7 @@ static void offset_vp(HDC dc, int x, int y)
     prev.x = prev.y = -99;
     arm();
     r = OffsetViewportOrgEx(dc, x, y, &prev);
-    line("OffsetViewportOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, le(), (long)prev.x,
+    line("OffsetViewportOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, leif(r == 0), (long)prev.x,
          (long)prev.y);
 }
 
@@ -518,7 +518,7 @@ static void offset_win(HDC dc, int x, int y)
     prev.x = prev.y = -99;
     arm();
     r = OffsetWindowOrgEx(dc, x, y, &prev);
-    line("OffsetWindowOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, le(), (long)prev.x,
+    line("OffsetWindowOrgEx(%d, %d): ret=%d err=%s previous=%ld,%ld", x, y, r, leif(r == 0), (long)prev.x,
          (long)prev.y);
 }
 
@@ -541,10 +541,10 @@ static void sec_offset(void)
     lp_to_dp(dc, probe, 2);
     arm();
     r = OffsetViewportOrgEx(dc, 1, 1, NULL);
-    line("OffsetViewportOrgEx(1, 1, NULL): ret=%d err=%s", r, le());
+    line("OffsetViewportOrgEx(1, 1, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = OffsetWindowOrgEx(dc, 1, 1, NULL);
-    line("OffsetWindowOrgEx(1, 1, NULL): ret=%d err=%s", r, le());
+    line("OffsetWindowOrgEx(1, 1, NULL): ret=%d err=%s", r, leif(r == 0));
     scale_vp(dc, 3, 2, 1, 4);
     scale_win(dc, 1, 2, 5, 1);
     get_all(dc);
@@ -555,10 +555,10 @@ static void sec_offset(void)
     get_all(dc);
     arm();
     r = ScaleViewportExtEx(dc, 2, 1, 2, 1, NULL);
-    line("ScaleViewportExtEx(2/1, 2/1, NULL): ret=%d err=%s", r, le());
+    line("ScaleViewportExtEx(2/1, 2/1, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = ScaleWindowExtEx(dc, 2, 1, 2, 1, NULL);
-    line("ScaleWindowExtEx(2/1, 2/1, NULL): ret=%d err=%s", r, le());
+    line("ScaleWindowExtEx(2/1, 2/1, NULL): ret=%d err=%s", r, leif(r == 0));
     get_all(dc);
 
     line("-- MM_TEXT");
@@ -622,7 +622,7 @@ static void sec_isotropic(void)
     set_window_ext(dc, 1000, 1000);
     arm();
     r = SetViewportExtEx(dc, 400, -300, NULL);
-    line("SetViewportExtEx(400, -300): ret=%d err=%s", r, le());
+    line("SetViewportExtEx(400, -300): ret=%d err=%s", r, leif(r == 0));
     iso_relations(dc, 400, -300);
     p.x = 1000;
     p.y = 1000;
@@ -632,13 +632,13 @@ static void sec_isotropic(void)
 
     arm();
     r = SetWindowExtEx(dc, 1000, 500, NULL);
-    line("SetWindowExtEx(1000, 500): ret=%d err=%s", r, le());
+    line("SetWindowExtEx(1000, 500): ret=%d err=%s", r, leif(r == 0));
     GetViewportExtEx(dc, &ve2);
     line("  the viewport unchanged: %s; a logical unit as long in x as in y, within 1%%: %s",
          yesno(ve2.cx == ve.cx && ve2.cy == ve.cy), yesno(units_equal(dc)));
     arm();
     r = SetViewportExtEx(dc, 400, -300, NULL);
-    line("SetViewportExtEx(400, -300): ret=%d err=%s", r, le());
+    line("SetViewportExtEx(400, -300): ret=%d err=%s", r, leif(r == 0));
     iso_relations(dc, 400, -300);
 
     GetWindowExtEx(dc, &we);
@@ -647,7 +647,7 @@ static void sec_isotropic(void)
     line("  extents MM_ISOTROPIC's: %s", yesno(same_extents(dc, &we, &ve)));
     arm();
     r = SetViewportExtEx(dc, 400, -300, NULL);
-    line("SetViewportExtEx(400, -300): ret=%d err=%s", r, le());
+    line("SetViewportExtEx(400, -300): ret=%d err=%s", r, leif(r == 0));
     GetViewportExtEx(dc, &ve);
     line("  viewport ext %ld,%ld", (long)ve.cx, (long)ve.cy);
     DeleteDC(dc);
@@ -669,7 +669,7 @@ static void sec_drawing(void)
     SetWindowOrgEx(c.dc, -2, -1, NULL);
     arm();
     r = PatBlt(c.dc, 0, 0, 3, 2, BLACKNESS);
-    line("MM_TEXT, window origin -2,-1: PatBlt(0, 0, 3, 2, BLACKNESS): ret=%d err=%s", r, le());
+    line("MM_TEXT, window origin -2,-1: PatBlt(0, 0, 3, 2, BLACKNESS): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     SetWindowOrgEx(c.dc, 0, 0, NULL);
@@ -680,7 +680,7 @@ static void sec_drawing(void)
     arm();
     r = PatBlt(c.dc, 1, 1, 3, 2, BLACKNESS);
     line("MM_ANISOTROPIC, window ext 8,6, viewport ext 16,12: PatBlt(1, 1, 3, 2, BLACKNESS):"
-         " ret=%d err=%s", r, le());
+         " ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     red = CreateSolidBrush(RGB(255, 0, 0));
@@ -689,7 +689,7 @@ static void sec_drawing(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Rectangle(c.dc, 1, 1, 6, 5);
-    line("the same: Rectangle(1, 1, 6, 5), black pen, red brush: ret=%d err=%s", r, le());
+    line("the same: Rectangle(1, 1, 6, 5), black pen, red brush: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     SelectObject(c.dc, oldp);
     SelectObject(c.dc, oldb);
@@ -701,7 +701,7 @@ static void sec_drawing(void)
     arm();
     r = PatBlt(c.dc, 1, 1, 3, 2, BLACKNESS);
     line("flipped, viewport ext 16,-12, origin 0,12: PatBlt(1, 1, 3, 2, BLACKNESS): ret=%d err=%s", r,
-         le());
+         leif(r == 0));
     letter_rows(&c);
     canvas_close(&c);
 }
@@ -743,7 +743,7 @@ static void save(HDC dc)
 
     arm();
     n = SaveDC(dc);
-    line("SaveDC: ret=%d err=%s", n, le());
+    line("SaveDC: ret=%d err=%s", n, leif(n == 0));
 }
 
 static void restore(HDC dc, int level)
@@ -752,7 +752,7 @@ static void restore(HDC dc, int level)
 
     arm();
     r = RestoreDC(dc, level);
-    line("RestoreDC(%d): ret=%d err=%s", level, r, le());
+    line("RestoreDC(%d): ret=%d err=%s", level, r, leif(r == 0));
 }
 
 static void sec_savedc(void)
@@ -810,7 +810,7 @@ static void sec_savedc(void)
     arm();
     prev = SelectObject(dc2, other);
     line("the other bitmap selected into another DC: previous non-NULL %s err=%s", yesno(prev != NULL),
-         le());
+         leif(prev == NULL));
     SelectObject(dc2, prev);
     DeleteDC(dc2);
     DeleteObject(other);
@@ -820,7 +820,7 @@ static void sec_savedc(void)
     DeleteDC(gone);
     arm();
     n = SaveDC(gone);
-    line("SaveDC(a deleted DC): ret=%d err=%s", n, le());
+    line("SaveDC(a deleted DC): ret=%d err=%s", n, leif(n == 0));
 }
 
 static const section_t sections[] = {

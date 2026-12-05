@@ -375,7 +375,7 @@ static void type_keys(HWND h, int ansi, const char *what, const stroke_t *stroke
     reset_records(last_vk);
     arm();
     sent = send_input((UINT)n, in, (int)sizeof(f2k_input));
-    line("SendInput(%d events): ret=%u err=%s", n, sent, le());
+    line("SendInput(%d events): ret=%u err=%s", n, sent, leif(sent == 0));
     arrived = pump_batch(ansi);
     line("the batch arrived: %s", yesno(arrived));
     print_records();
@@ -406,13 +406,13 @@ static HWND open_window(int ansi, const char *class_name)
         arm();
         a = RegisterClassA(&wca);
         reg_err = GetLastError();
-        line("RegisterClassA(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le_of(reg_err));
+        line("RegisterClassA(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif_of(reg_err, a == 0));
         arm();
         h = CreateWindowExA(0, class_name, "keyinput", WS_POPUP | WS_BORDER | WS_VISIBLE, 40, 40, 160, 80,
                             NULL, NULL, inst, NULL);
         create_err = GetLastError();
         line("CreateWindowExA(%s, visible pop-up): non-NULL %s err=%s", class_name, yesno(h != NULL),
-             le_of(create_err));
+             leif_of(create_err, h == NULL));
     } else {
         MultiByteToWideChar(CP_ACP, 0, class_name, -1, class_w, 64);
         ZeroMemory(&wcw, sizeof wcw);
@@ -423,20 +423,20 @@ static HWND open_window(int ansi, const char *class_name)
         arm();
         a = RegisterClassW(&wcw);
         reg_err = GetLastError();
-        line("RegisterClassW(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le_of(reg_err));
+        line("RegisterClassW(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif_of(reg_err, a == 0));
         arm();
         h = CreateWindowExW(0, class_w, L"keyinput", WS_POPUP | WS_BORDER | WS_VISIBLE, 40, 40, 160, 80,
                             NULL, NULL, inst, NULL);
         create_err = GetLastError();
         line("CreateWindowExW(%s, visible pop-up): non-NULL %s err=%s", class_name, yesno(h != NULL),
-             le_of(create_err));
+             leif_of(create_err, h == NULL));
     }
     if (h == NULL) {
         return NULL;
     }
     arm();
     r = SetForegroundWindow(h);
-    line("SetForegroundWindow(h): ret=%d err=%s", r, le());
+    line("SetForegroundWindow(h): ret=%d err=%s", r, leif(r == 0));
     SetFocus(h);
     dispatch_queued(ansi);
     line("the foreground window: %s; the focus: %s", yesno(GetForegroundWindow() == h),
@@ -825,7 +825,7 @@ static int type_ahead(const char *what)
     reads_lost = 0;
     arm();
     sent = send_input((UINT)COUNT(key_x), in, (int)sizeof(f2k_input));
-    line("SendInput(%d events): ret=%u err=%s", COUNT(key_x), sent, le());
+    line("SendInput(%d events): ret=%u err=%s", COUNT(key_x), sent, leif(sent == 0));
     Sleep(100);
     return 1;
 }
@@ -979,7 +979,7 @@ static void async_masked(const char *what, const char *note, int vk)
     arm();
     r = GetAsyncKeyState(vk);
     line("GetAsyncKeyState(%s)%s: down %s, the other bits but the low one 0x%04X err=%s", what, note,
-         yesno((r & 0x8000) != 0), (unsigned)(r & 0x7FFE), le());
+         yesno((r & 0x8000) != 0), (unsigned)(r & 0x7FFE), leif(0));
 }
 
 /* The whole answer, for a key whose low bit the section has settled. */
@@ -989,7 +989,7 @@ static void async_exact(const char *what, const char *note, int vk)
 
     arm();
     r = GetAsyncKeyState(vk);
-    line("GetAsyncKeyState(%s)%s: 0x%04X err=%s", what, note, (unsigned)(USHORT)r, le());
+    line("GetAsyncKeyState(%s)%s: 0x%04X err=%s", what, note, (unsigned)(USHORT)r, leif(0));
 }
 
 /* One input event alone (a key-down held, or its key-up), then the
@@ -1010,7 +1010,7 @@ static void send_one(HWND h, WORD vk, WORD scan, DWORD flags, const char *what)
     reset_records(0);
     arm();
     sent = send_input(1, &in, (int)sizeof(f2k_input));
-    line("SendInput(1 event, %s): ret=%u err=%s", what, sent, le());
+    line("SendInput(1 event, %s): ret=%u err=%s", what, sent, leif(sent == 0));
     start = GetTickCount();
     for (;;) {
         dispatch_queued(0);

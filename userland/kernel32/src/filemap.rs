@@ -8,11 +8,18 @@
 use crate::base::{set_last_nt_error, win32_bool, SecurityAttributes, CURRENT_PROCESS};
 use crate::edge::{CallerChar, In};
 use crate::error::answer;
-use crate::ntcall::{self, View};
+use crate::ntcall::{self, Destination, View};
 use crate::sync::{self, Name};
 
 const INVALID_HANDLE_VALUE: u32 = 0xFFFF_FFFF;
-use rtl::status::STATUS_INVALID_PARAMETER;
+use rtl::nt::info::MemoryBasicInformation;
+use rtl::pod::Pod;
+use rtl::status::{STATUS_INVALID_PARAMETER, STATUS_NOT_MAPPED_VIEW};
+
+/// MEMORY_BASIC_INFORMATION's state and type bits the view check reads.
+const MEM_COMMIT: u32 = 0x1000;
+const MEM_MAPPED: u32 = 0x4_0000;
+const MEM_IMAGE: u32 = 0x100_0000;
 
 /// The page protections a mapping and a view take.
 const PAGE_NOACCESS: u32 = 0x01;
@@ -207,6 +214,27 @@ pub extern "system" fn map_view_of_file(
 #[unsafe(export_name = "f2k_export_UnmapViewOfFile")]
 pub extern "system" fn unmap_view_of_file(base: usize) -> u32 {
     win32_bool(ntcall::unmap_view_of_section(CURRENT_PROCESS, base))
+}
+
+/// FlushViewOfFile: the dirty pages of the view covering `[base, base + bytes)` written back to its
+/// file. F2K's views map their section's frames directly — a view's writes are the file's pages,
+/// shared with every other view of the file and with reads — so the write-back is in place already;
+/// the call's verdict is what it pins: a committed mapped view flushes (TRUE), an address in no
+/// view fails with STATUS_NOT_MAPPED_VIEW (ERROR_INVALID_ADDRESS), as Windows 2000's
+/// NtFlushVirtualMemory does for a range outside every view.
+#[unsafe(export_name = "f2k_export_FlushViewOfFile")]
+pub extern "system" fn flush_view_of_file(base: usize, _bytes: usize) -> u32 {
+    let mut info = MemoryBasicInformation::default();
+    let queried =
+        ntcall::query_virtual_memory(CURRENT_PROCESS, base, Destination::of(info.as_bytes_mut()));
+    let in_view = queried.is_ok()
+        && info.state == MEM_COMMIT
+        && (info.kind == MEM_MAPPED || info.kind == MEM_IMAGE);
+    win32_bool(if in_view {
+        Ok(())
+    } else {
+        Err(STATUS_NOT_MAPPED_VIEW)
+    })
 }
 
 #[cfg(test)]

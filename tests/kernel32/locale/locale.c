@@ -265,13 +265,13 @@ static void date_case(LCID lcid, const char *lname, DWORD flags, const char *fna
     memset(abuf, 0x7E, sizeof abuf);
     arm();
     r = GetDateFormatW(lcid, flags, st, wp, wout, cch);
-    e = le();
+    e = leif(r == 0);
     line("GetDateFormatW(%s, %s, %s, %s%s%s, %d): ret=%d [%s] err=%s", lname, fname, stname,
          picture != NULL ? "\"" : "", picture != NULL ? picture : "NULL", picture != NULL ? "\"" : "", cch, r,
          wtext(wout, r, size > 0 ? size : 0), e);
     arm();
     r = GetDateFormatA(lcid, flags, st, picture, aout, cch);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d [%s] err=%s", r, atext(aout, r, size > 0 ? size : 0), e);
 }
 
@@ -336,7 +336,7 @@ static void sec_date(void)
     for (i = 0; i < 3; i++) {
         arm();
         need = GetDateFormatW(lcids[i], DATE_LONGDATE, &st1, NULL, NULL, 0);
-        e = le();
+        e = leif(need == 0);
         line("GetDateFormatW(%s, DATE_LONGDATE), the size query: ret=%d err=%s", lcid_names[i], need, e);
         if (need > 1) {
             date_case(lcids[i], lcid_names[i], DATE_LONGDATE, "DATE_LONGDATE", &st1, "2001-02-03", NULL, need);
@@ -362,23 +362,23 @@ static void sec_date(void)
     fill_w(wbuf, 128);
     arm();
     r = GetDateFormatW(0x0409, 0, &st1, NULL, wbuf, -1);
-    e = le();
+    e = leif(r == 0);
     line("GetDateFormatW(0x0409, 0, 2001-02-03, NULL, -1): ret=%d err=%s", r, e);
     arm();
     r = GetDateFormatA(0x0409, 0, &st1, NULL, (char *)wbuf, -1);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d err=%s", r, e);
 
     /* The current date: its length only. */
     fill_w(wbuf, 128);
     arm();
     r = GetDateFormatW(0x0409, DATE_SHORTDATE, NULL, NULL, wbuf, 128);
-    e = le();
+    e = leif(r == 0);
     line("GetDateFormatW(0x0409, DATE_SHORTDATE, NULL): text %s, ret its length plus one %s err=%s",
          yesno(r > 1), yesno(r > 0 && (int)wcslen(wbuf) == r - 1), e);
     arm();
     r = GetDateFormatA(0x0409, DATE_SHORTDATE, NULL, NULL, (char *)wbuf, 128);
-    e = le();
+    e = leif(r == 0);
     line("  (A): text %s, ret its length plus one %s err=%s", yesno(r > 1),
          yesno(r > 0 && (int)strlen((char *)wbuf) == r - 1), e);
 }
@@ -402,13 +402,13 @@ static void time_case(LCID lcid, const char *lname, DWORD flags, const char *fna
     memset(abuf, 0x7E, sizeof abuf);
     arm();
     r = GetTimeFormatW(lcid, flags, st, wp, wout, cch);
-    e = le();
+    e = leif(r == 0);
     line("GetTimeFormatW(%s, %s, %s, %s%s%s, %d): ret=%d [%s] err=%s", lname, fname, stname,
          picture != NULL ? "\"" : "", picture != NULL ? picture : "NULL", picture != NULL ? "\"" : "", cch, r,
          wtext(wout, r, size > 0 ? size : 0), e);
     arm();
     r = GetTimeFormatA(lcid, flags, st, picture, aout, cch);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d [%s] err=%s", r, atext(aout, r, size > 0 ? size : 0), e);
 }
 
@@ -479,7 +479,7 @@ static void sec_time(void)
     for (i = 0; i < 3; i++) {
         arm();
         need = GetTimeFormatW(lcids[i], 0, &afternoon, NULL, NULL, 0);
-        e = le();
+        e = leif(need == 0);
         line("GetTimeFormatW(%s, 0), the size query: ret=%d err=%s", lcid_names[i], need, e);
         if (need > 1) {
             time_case(lcids[i], lcid_names[i], 0, "0", &afternoon, "13:07:08", NULL, need);
@@ -501,12 +501,12 @@ static void sec_time(void)
     fill_w(wbuf, 128);
     arm();
     r = GetTimeFormatW(0x0409, TIME_FORCE24HOURFORMAT, NULL, NULL, wbuf, 128);
-    e = le();
+    e = leif(r == 0);
     line("GetTimeFormatW(0x0409, TIME_FORCE24HOURFORMAT, NULL): text %s, ret its length plus one %s err=%s",
          yesno(r > 1), yesno(r > 0 && (int)wcslen(wbuf) == r - 1), e);
     arm();
     r = GetTimeFormatA(0x0409, TIME_FORCE24HOURFORMAT, NULL, NULL, (char *)wbuf, 128);
-    e = le();
+    e = leif(r == 0);
     line("  (A): text %s, ret its length plus one %s err=%s", yesno(r > 1),
          yesno(r > 0 && (int)strlen((char *)wbuf) == r - 1), e);
 }
@@ -572,12 +572,12 @@ static void number_case(LCID lcid, const char *lname, DWORD flags, const char *f
     memset(abuf, 0x7E, sizeof abuf);
     arm();
     r = GetNumberFormatW(lcid, flags, wvalue, fmt != NULL ? &wf : NULL, wout, cch);
-    e = le();
+    e = leif(r == 0);
     line("GetNumberFormatW(%s, %s, \"%s\", %s, %d): ret=%d [%s] err=%s", lname, fname, value,
          fmt != NULL ? fmt->label : "NULL", cch, r, wtext(wout, r, size > 0 ? size : 0), e);
     arm();
     r = GetNumberFormatA(lcid, flags, value, fmt != NULL ? &af : NULL, aout, cch);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d [%s] err=%s", r, atext(aout, r, size > 0 ? size : 0), e);
 }
 
@@ -657,7 +657,7 @@ static void sec_number(void)
     fill_w(wbuf, 64);
     arm();
     r = GetNumberFormatW(0x0409, 0, one_arabic, NULL, wbuf, 64);
-    e = le();
+    e = leif(r == 0);
     line("GetNumberFormatW(0x0409, 0, \"<U+0661>\", NULL, 64): ret=%d [%s] err=%s", r, wtext(wbuf, r, 64), e);
     number_case(NO_SUCH_LCID, "0x1234", 0, "0", "1234.5", NULL, 128);
 
@@ -665,7 +665,7 @@ static void sec_number(void)
     for (i = 0; i < 3; i++) {
         arm();
         need = GetNumberFormatW(lcids[i], 0, L"-1234567.891", NULL, NULL, 0);
-        e = le();
+        e = leif(need == 0);
         line("GetNumberFormatW(%s, 0, \"-1234567.891\"), the size query: ret=%d err=%s", lcid_names[i], need, e);
         if (need > 1) {
             number_case(lcids[i], lcid_names[i], 0, "0", "-1234567.891", NULL, need);
@@ -734,7 +734,7 @@ static void fold_w(const char *label, DWORD flags, const char *fname, const WCHA
     fill_w(wbuf, 64);
     arm();
     r = FoldStringW(flags, src, count, size > 0 ? wbuf : NULL, size);
-    e = le();
+    e = leif(r == 0);
     if (r > 0 && size > 0) {
         line("FoldStringW(%s, %s, %d, %d): ret=%d [%s]%s err=%s", fname, label, count, size, r,
              wsn(wbuf, count < 0 ? r - 1 : r), count < 0 ? (wbuf[r - 1] == 0 ? ", NUL last" : ", no NUL last") : "",
@@ -753,7 +753,7 @@ static void fold_a(const char *label, DWORD flags, const char *fname, const char
     memset(abuf, 0x7E, sizeof abuf);
     arm();
     r = FoldStringA(flags, src, count, size > 0 ? abuf : NULL, size);
-    e = le();
+    e = leif(r == 0);
     if (r > 0 && size > 0) {
         line("  (A) FoldStringA(%s, %s [%s], %d, %d): ret=%d [%s]%s err=%s", fname, label, aq(src, -1), count,
              size, r, aq(abuf, count < 0 ? r - 1 : r),
@@ -804,12 +804,12 @@ static void sec_fold(void)
     same[2] = 0;
     arm();
     r = FoldStringW(MAP_FOLDCZONE, same, -1, same, 8);
-    e = le();
+    e = leif(r == 0);
     line("FoldStringW(MAP_FOLDCZONE, the source as the destination): ret=%d err=%s", r, e);
     strcpy(asame, "ab");
     arm();
     r = FoldStringA(MAP_FOLDCZONE, asame, -1, asame, 8);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d err=%s", r, e);
 }
 
@@ -893,26 +893,26 @@ static void sec_codepages(void)
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesW(cp_proc_w, CP_INSTALLED);
-    e = le();
+    e = leif(r == 0);
     cp_show("EnumSystemCodePagesW", "CP_INSTALLED", r, e, 1);
     installed_w = cp_count;
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesA(cp_proc_a, CP_INSTALLED);
-    e = le();
+    e = leif(r == 0);
     cp_show("  (A) EnumSystemCodePagesA", "CP_INSTALLED", r, e, 0);
     installed_a = cp_count;
 
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesW(cp_proc_w, CP_SUPPORTED);
-    e = le();
+    e = leif(r == 0);
     cp_show("EnumSystemCodePagesW", "CP_SUPPORTED", r, e, 1);
     supported_w = cp_count;
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesA(cp_proc_a, CP_SUPPORTED);
-    e = le();
+    e = leif(r == 0);
     cp_show("  (A) EnumSystemCodePagesA", "CP_SUPPORTED", r, e, 0);
     supported_a = cp_count;
 
@@ -924,43 +924,43 @@ static void sec_codepages(void)
     cp_reset(1);
     arm();
     r = EnumSystemCodePagesW(cp_proc_w, CP_INSTALLED);
-    e = le();
+    e = leif(r == 0);
     line("EnumSystemCodePagesW(CP_INSTALLED), the callback answering FALSE: ret=%d calls %d err=%s", r, cp_count,
          e);
     cp_reset(1);
     arm();
     r = EnumSystemCodePagesA(cp_proc_a, CP_INSTALLED);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d calls %d err=%s", r, cp_count, e);
 
     /* The errors. */
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesW(cp_proc_w, 0);
-    e = le();
+    e = leif(r == 0);
     line("EnumSystemCodePagesW(0): ret=%d calls %d err=%s", r, cp_count, e);
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesA(cp_proc_a, 0);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d calls %d err=%s", r, cp_count, e);
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesW(cp_proc_w, CP_INSTALLED | CP_SUPPORTED);
-    e = le();
+    e = leif(r == 0);
     line("EnumSystemCodePagesW(CP_INSTALLED|CP_SUPPORTED): ret=%d calls %d err=%s", r, cp_count, e);
     cp_reset(0);
     arm();
     r = EnumSystemCodePagesA(cp_proc_a, CP_INSTALLED | CP_SUPPORTED);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d calls %d err=%s", r, cp_count, e);
     arm();
     r = EnumSystemCodePagesW(NULL, CP_INSTALLED);
-    e = le();
+    e = leif(r == 0);
     line("EnumSystemCodePagesW(NULL, CP_INSTALLED): ret=%d err=%s", r, e);
     arm();
     r = EnumSystemCodePagesA(NULL, CP_INSTALLED);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d err=%s", r, e);
 }
 
@@ -1000,7 +1000,7 @@ static void sec_langgroup(void)
     for (i = 0; cases[i].label != NULL; i++) {
         arm();
         r = is_valid(cases[i].group, cases[i].flags);
-        line("IsValidLanguageGroup(%s): ret=%d err=%s", cases[i].label, r, le());
+        line("IsValidLanguageGroup(%s): ret=%d err=%s", cases[i].label, r, leif(r == 0));
     }
 }
 
@@ -1053,7 +1053,7 @@ static void mb_line(UINT cp, const char *cpname, DWORD flags, const char *fname,
     fill_w(w, 32);
     arm();
     r = MultiByteToWideChar(cp, flags, src, n, w, 32);
-    line("MultiByteToWideChar(%s, %s, %s): ret=%d err=%s %s", cpname, fname, label, r, le(), hexw(w, r));
+    line("MultiByteToWideChar(%s, %s, %s): ret=%d err=%s %s", cpname, fname, label, r, leif(r == 0), hexw(w, r));
 }
 
 /* WideCharToMultiByte(cp, flags) of `n` units into 32 bytes, with
@@ -1069,10 +1069,10 @@ static void wc_line(UINT cp, const char *cpname, DWORD flags, const char *fname,
     arm();
     r = WideCharToMultiByte(cp, flags, src, n, (char *)out, sizeof out, NULL, ask_used ? &used : NULL);
     if (ask_used) {
-        line("WideCharToMultiByte(%s, %s, %s): ret=%d err=%s %s used=%d", cpname, fname, label, r, le(),
+        line("WideCharToMultiByte(%s, %s, %s): ret=%d err=%s %s used=%d", cpname, fname, label, r, leif(r == 0),
              hexb(out, r), used);
     } else {
-        line("WideCharToMultiByte(%s, %s, %s): ret=%d err=%s %s", cpname, fname, label, r, le(), hexb(out, r));
+        line("WideCharToMultiByte(%s, %s, %s): ret=%d err=%s %s", cpname, fname, label, r, leif(r == 0), hexb(out, r));
     }
 }
 
@@ -1083,11 +1083,11 @@ static void cp_facts(UINT cp, const char *cpname)
 
     arm();
     r = IsValidCodePage(cp);
-    line("IsValidCodePage(%s): ret=%d err=%s", cpname, r, le());
+    line("IsValidCodePage(%s): ret=%d err=%s", cpname, r, leif(r == 0));
     memset(&ci, 0xCC, sizeof ci);
     arm();
     r = GetCPInfo(cp, &ci);
-    line("GetCPInfo(%s): ret=%d err=%s MaxCharSize %u DefaultChar %02X %02X LeadByte %02X %02X", cpname, r, le(),
+    line("GetCPInfo(%s): ret=%d err=%s MaxCharSize %u DefaultChar %02X %02X LeadByte %02X %02X", cpname, r, leif(r == 0),
          ci.MaxCharSize, ci.DefaultChar[0], ci.DefaultChar[1], ci.LeadByte[0], ci.LeadByte[1]);
 }
 
@@ -1156,10 +1156,10 @@ static void fit_line(UINT cp, const char *cpname, WCHAR c, const char *what)
     memset(out2, 0xCC, sizeof out2);
     arm();
     r = WideCharToMultiByte(cp, 0, &c, 1, (char *)out, sizeof out, NULL, &used);
-    e = le();
+    e = leif(r == 0);
     arm();
     r2 = WideCharToMultiByte(cp, WC_NO_BEST_FIT_CHARS, &c, 1, (char *)out2, sizeof out2, NULL, &used2);
-    e2 = le();
+    e2 = leif(r2 == 0);
     line("%s U+%04X (%s): 0: ret=%d err=%s %s used=%d; WC_NO_BEST_FIT_CHARS: ret=%d err=%s %s used=%d", cpname,
          (unsigned)c, what, r, e, hexb(out, r), used, r2, e2, hexb(out2, r2), used2);
 }
@@ -1211,12 +1211,12 @@ static void sec_bestfit(void)
     memset(out, 0xCC, sizeof out);
     arm();
     r = WideCharToMultiByte(1252, 0, &to_1252[3].c, 1, (char *)out, sizeof out, "#", &used);
-    line("1252 U+0100 with lpDefaultChar \"#\": ret=%d err=%s %s used=%d", r, le(), hexb(out, r), used);
+    line("1252 U+0100 with lpDefaultChar \"#\": ret=%d err=%s %s used=%d", r, leif(r == 0), hexb(out, r), used);
     used = 7;
     memset(out, 0xCC, sizeof out);
     arm();
     r = WideCharToMultiByte(1252, WC_NO_BEST_FIT_CHARS, &to_1252[3].c, 1, (char *)out, sizeof out, "#", &used);
-    line("1252 U+0100 with lpDefaultChar \"#\", WC_NO_BEST_FIT_CHARS: ret=%d err=%s %s used=%d", r, le(), hexb(out, r),
+    line("1252 U+0100 with lpDefaultChar \"#\", WC_NO_BEST_FIT_CHARS: ret=%d err=%s %s used=%d", r, leif(r == 0), hexb(out, r),
          used);
 
     wc_line(1252, "1252", WC_COMPOSITECHECK, "WC_COMPOSITECHECK", decomposed, 3, 1, "e U+0301 x");
@@ -1234,7 +1234,7 @@ static void sec_bestfit(void)
     fill_w(w, 8);
     arm();
     r = MultiByteToWideChar(1252, MB_COMPOSITE, "\xE9", 1, w, 1);
-    line("MultiByteToWideChar(1252, MB_COMPOSITE, E9) into 1 unit: ret=%d err=%s %s", r, le(), hexw(w, 2));
+    line("MultiByteToWideChar(1252, MB_COMPOSITE, E9) into 1 unit: ret=%d err=%s %s", r, leif(r == 0), hexw(w, 2));
 }
 
 /* --- utf8err ------------------------------------------------------- */
@@ -1293,7 +1293,7 @@ static void map_w(LCID lcid, DWORD flags, const char *fname, const WCHAR *src, i
 
     arm();
     need = LCMapStringW(lcid, flags, src, n, NULL, 0);
-    e = le();
+    e = leif(need == 0);
     if (need <= 0 || need > 128) {
         line("LCMapStringW(%s, %s) size: ret=%d err=%s", fname, label, need, e);
         return;
@@ -1302,9 +1302,9 @@ static void map_w(LCID lcid, DWORD flags, const char *fname, const WCHAR *src, i
     arm();
     r = LCMapStringW(lcid, flags, src, n, out, need);
     if (flags & LCMAP_SORTKEY) {
-        line("LCMapStringW(%s, %s): size %d; ret=%d err=%s %s", fname, label, need, r, le(), hexb((BYTE *)out, r));
+        line("LCMapStringW(%s, %s): size %d; ret=%d err=%s %s", fname, label, need, r, leif(r == 0), hexb((BYTE *)out, r));
     } else {
-        line("LCMapStringW(%s, %s): size %d; ret=%d err=%s %s", fname, label, need, r, le(), hexw(out, r));
+        line("LCMapStringW(%s, %s): size %d; ret=%d err=%s %s", fname, label, need, r, leif(r == 0), hexw(out, r));
     }
 }
 
@@ -1316,7 +1316,7 @@ static void map_a(LCID lcid, DWORD flags, const char *fname, const char *src, in
 
     arm();
     need = LCMapStringA(lcid, flags, src, n, NULL, 0);
-    e = le();
+    e = leif(need == 0);
     if (need <= 0 || need > 256) {
         line("LCMapStringA(%s, %s) size: ret=%d err=%s", fname, label, need, e);
         return;
@@ -1324,7 +1324,7 @@ static void map_a(LCID lcid, DWORD flags, const char *fname, const char *src, in
     memset(out, 0xCC, sizeof out);
     arm();
     r = LCMapStringA(lcid, flags, src, n, (char *)out, need);
-    line("LCMapStringA(%s, %s): size %d; ret=%d err=%s %s", fname, label, need, r, le(), hexb(out, r));
+    line("LCMapStringA(%s, %s): size %d; ret=%d err=%s %s", fname, label, need, r, leif(r == 0), hexb(out, r));
 }
 
 static void sec_lcmap(void)
@@ -1362,7 +1362,7 @@ static void sec_lcmap(void)
     memset(key, 0xCC, sizeof key);
     arm();
     r = LCMapStringW(0x0409, LCMAP_SORTKEY, abc, -1, (WCHAR *)key, 3);
-    line("LCMapStringW(LCMAP_SORTKEY, \"abc\") into 3 bytes: ret=%d err=%s %s", r, le(), hexb(key, 4));
+    line("LCMapStringW(LCMAP_SORTKEY, \"abc\") into 3 bytes: ret=%d err=%s %s", r, leif(r == 0), hexb(key, 4));
 
     map_w(0x0409, LCMAP_BYTEREV, "LCMAP_BYTEREV", abc, -1, "\"abc\"");
     map_w(0x0409, LCMAP_BYTEREV | LCMAP_UPPERCASE, "LCMAP_BYTEREV|LCMAP_UPPERCASE", abc, -1, "\"abc\"");
@@ -1387,31 +1387,31 @@ static void sec_lcmap(void)
     inplace[2] = 0;
     arm();
     r = LCMapStringW(0x0409, LCMAP_UPPERCASE, inplace, -1, inplace, 4);
-    line("LCMapStringW(LCMAP_UPPERCASE, \"ab\") in place: ret=%d err=%s %s", r, le(), hexw(inplace, 3));
+    line("LCMapStringW(LCMAP_UPPERCASE, \"ab\") in place: ret=%d err=%s %s", r, leif(r == 0), hexw(inplace, 3));
     inplace[0] = 'a';
     inplace[1] = 'b';
     inplace[2] = 0;
     arm();
     r = LCMapStringW(0x0409, LCMAP_SORTKEY, inplace, -1, inplace, 4);
-    line("LCMapStringW(LCMAP_SORTKEY, \"ab\") in place: ret=%d err=%s", r, le());
+    line("LCMapStringW(LCMAP_SORTKEY, \"ab\") in place: ret=%d err=%s", r, leif(r == 0));
 
     /* An LCID no Windows 2000 machine has, in both forms. */
     fill_w(out, 64);
     arm();
     r = LCMapStringW(0xDEAD, LCMAP_UPPERCASE, abc, -1, out, 64);
-    line("LCMapStringW(0xDEAD, LCMAP_UPPERCASE, \"abc\"): ret=%d err=%s %s", r, le(), hexw(out, r));
+    line("LCMapStringW(0xDEAD, LCMAP_UPPERCASE, \"abc\"): ret=%d err=%s %s", r, leif(r == 0), hexw(out, r));
     memset(key, 0xCC, sizeof key);
     arm();
     r = LCMapStringA(0xDEAD, LCMAP_UPPERCASE, "abc", -1, (char *)key, sizeof key);
-    line("LCMapStringA(0xDEAD, LCMAP_UPPERCASE, \"abc\"): ret=%d err=%s %s", r, le(), hexb(key, r));
+    line("LCMapStringA(0xDEAD, LCMAP_UPPERCASE, \"abc\"): ret=%d err=%s %s", r, leif(r == 0), hexb(key, r));
     memset(key, 0xCC, sizeof key);
     arm();
     r = LCMapStringA(NO_SUCH_LCID, LCMAP_LOWERCASE, "ABC", 3, (char *)key, sizeof key);
-    line("LCMapStringA(0x1234, LCMAP_LOWERCASE, \"ABC\"): ret=%d err=%s %s", r, le(), hexb(key, r));
+    line("LCMapStringA(0x1234, LCMAP_LOWERCASE, \"ABC\"): ret=%d err=%s %s", r, leif(r == 0), hexb(key, r));
     memset(key, 0xCC, sizeof key);
     arm();
     r = LCMapStringA(0xDEAD, LCMAP_SORTKEY, "abc", -1, (char *)key, sizeof key);
-    line("LCMapStringA(0xDEAD, LCMAP_SORTKEY, \"abc\"): ret=%d err=%s", r, le());
+    line("LCMapStringA(0xDEAD, LCMAP_SORTKEY, \"abc\"): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- locales ------------------------------------------------------- */
@@ -1426,12 +1426,12 @@ static void info_w(LCID lcid, const char *lname, LCTYPE type, const char *tname)
     fill_w(w, 128);
     arm();
     r = GetLocaleInfoW(lcid, type, w, 128);
-    e = le();
+    e = leif(r == 0);
     line("GetLocaleInfoW(%s, %s): ret=%d err=%s [%s]", lname, tname, r, e, wtext(w, r, 128));
     memset(a, 0, sizeof a);
     arm();
     r = GetLocaleInfoA(lcid, type, a, sizeof a);
-    e = le();
+    e = leif(r == 0);
     line("  (A): ret=%d err=%s [%s]", r, e, atext(a, r, (int)sizeof a));
 }
 
@@ -1484,16 +1484,16 @@ static void sec_locales(void)
     for (i = 0; lcid_list[i].name != NULL; i++) {
         arm();
         r = IsValidLocale(lcid_list[i].lcid, LCID_INSTALLED);
-        e = le();
+        e = leif(r == 0);
         arm();
         n = IsValidLocale(lcid_list[i].lcid, LCID_SUPPORTED);
         line("IsValidLocale(%s): LCID_INSTALLED ret=%d err=%s; LCID_SUPPORTED ret=%d err=%s", lcid_list[i].name, r, e,
-             n, le());
+             n, leif(n == 0));
     }
     before = GetThreadLocale();
     arm();
     r = SetThreadLocale(0x040C);
-    line("SetThreadLocale(0x040C): ret=%d err=%s; GetThreadLocale 0x040C now: %s", r, le(),
+    line("SetThreadLocale(0x040C): ret=%d err=%s; GetThreadLocale 0x040C now: %s", r, leif(r == 0),
          yesno(GetThreadLocale() == 0x040C));
     info_w(GetThreadLocale(), "GetThreadLocale()", LOCALE_SENGLANGUAGE, "LOCALE_SENGLANGUAGE");
     SetThreadLocale(before);
@@ -1512,11 +1512,11 @@ static void sec_locales(void)
     fill_w(sig, 32);
     arm();
     n = GetLocaleInfoW(0x0409, LOCALE_FONTSIGNATURE, sig, 32);
-    line("GetLocaleInfoW(0x0409, LOCALE_FONTSIGNATURE): ret=%d err=%s %s", n, le(), hexw(sig, n));
+    line("GetLocaleInfoW(0x0409, LOCALE_FONTSIGNATURE): ret=%d err=%s %s", n, leif(n == 0), hexw(sig, n));
     fill_w(sig, 32);
     arm();
     n = GetLocaleInfoW(0x040C, LOCALE_FONTSIGNATURE, sig, 32);
-    line("GetLocaleInfoW(0x040C, LOCALE_FONTSIGNATURE): ret=%d err=%s %s", n, le(), hexw(sig, n));
+    line("GetLocaleInfoW(0x040C, LOCALE_FONTSIGNATURE): ret=%d err=%s %s", n, leif(n == 0), hexw(sig, n));
 }
 
 /* --- nullsrc ------------------------------------------------------- */
@@ -1528,7 +1528,7 @@ static void null_result(const char *call, int r, DWORD e, DWORD code)
     if (code != 0) {
         line("%s: faulted 0x%08lX", call, code);
     } else {
-        line("%s: ret=%d err=%s", call, r, le_of(e));
+        line("%s: ret=%d err=%s", call, r, leif_of(e, e != F2KT_UNTOUCHED));
     }
 }
 

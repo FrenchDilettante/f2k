@@ -97,7 +97,9 @@ impl Dispatcher {
     }
 
     /// Consume the signal of every non-timer object of a wait-all chain, head included. Returns the
-    /// status bits the takes add (an abandoned mutex's).
+    /// status bits the takes add (an abandoned mutex's); the completing object's key enters the
+    /// wait status through `unwait` below, as on Windows 2000 the completing object's wait block
+    /// contributes its key.
     fn satisfy_chain(&mut self, block: BlockId) -> NtStatus {
         let mut status = STATUS_SUCCESS;
         let mut probe = block;

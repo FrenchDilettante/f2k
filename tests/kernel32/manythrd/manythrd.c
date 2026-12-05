@@ -84,14 +84,14 @@ static void sec_alive(void)
 
     go = CreateEventA(NULL, TRUE, FALSE, NULL);
     if (go == NULL) {
-        line("the event: not made err=%s", le());
+        line("the event: not made err=%s", leif(go == NULL));
         return;
     }
     for (i = 0; i < THREADS; i++) {
         arm();
         handles[i] = CreateThread(NULL, 0, holder, (LPVOID)i, 0, &tids[i]);
         if (handles[i] == NULL) {
-            line("CreateThread, thread %d: failed err=%s", i + 1, le());
+            line("CreateThread, thread %d: failed err=%s", i + 1, leif(handles[i] == NULL));
             break;
         }
         made++;
@@ -132,7 +132,7 @@ static void sec_alive(void)
     arm();
     h = open_thread(THREAD_QUERY_INFORMATION, FALSE, tids[0]);
     line("OpenThread by the first one's id, ended and its handle closed: a handle %s err=%s", yesno(h != NULL),
-        le());
+        leif(h == NULL));
     if (h != NULL) {
         CloseHandle(h);
     }

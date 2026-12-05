@@ -1,9 +1,5 @@
-# F2K capture of vmdemand (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:10.53
-vmdemand F2KT-SOURCE-CRC=0x23C19D8B
+vmdemand F2KT-SOURCE-CRC=0x07B87AA5
 >>> vmdemand.exe commitlimit
 == commitlimit
 GlobalMemoryStatus: total page file > 0: yes, avail <= total: yes, total a page multiple: yes
@@ -51,7 +47,7 @@ the kept half: state 0x1000 protect 0x4
 recommit the half: ok err=-
 then: state 0x1000 protect 0x4
 first dword of the recommitted half zero: yes
-CreateFileMapping(paging, 1 MiB): ret=ok err=0
+CreateFileMapping(paging, 1 MiB): ret=ok err=-
 MapViewOfFile: ret=ok err=-
 VirtualAlloc(the paging view, MEM_RESET): the address err=-
 then: state 0x1000 protect 0x4
@@ -82,7 +78,7 @@ vmdemand: done
 performance class: status=0x00000000 err=- retlen>=128: yes
 commit: limit pages == dwTotalPageFile/pages: yes, avail == (limit-committed): yes
 fault counts nonzero: page faults yes, demand zero yes, transitions yes, copy-on-write yes
-memory load 46 <= 100: yes
+memory load 47 <= 100: yes
 vmdemand: done
 <<< exit code=0
 >>> vmdemand.exe pageroundtrip
@@ -97,7 +93,7 @@ vmdemand: done
 <<< exit code=0
 >>> vmdemand.exe filepagein
 == filepagein
-CreateFileMapping(file, PAGE_READWRITE): ret=ok err=0
+CreateFileMapping(file, PAGE_READWRITE): ret=ok err=-
 FILE_MAP_READ view: yes
 the view reads the file's bytes: first yes, last yes
 NtQueryVirtualMemory over the view: status=0x00000000 type 0x40000 (MEM_MAPPED): yes state 0x1000: yes

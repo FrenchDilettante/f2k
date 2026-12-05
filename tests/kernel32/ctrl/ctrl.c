@@ -223,6 +223,7 @@ static BOOL start_kid(const char *args, DWORD flags, PROCESS_INFORMATION *pi)
 {
     char cmd[200];
     STARTUPINFOA si;
+    BOOL ok;
 
     sprintf(cmd, "ctrlkid %s", args);
     memset(&si, 0, sizeof si);
@@ -230,8 +231,9 @@ static BOOL start_kid(const char *args, DWORD flags, PROCESS_INFORMATION *pi)
     memset(pi, 0, sizeof *pi);
     ResetEvent(ev_ready);
     arm();
-    if (!CreateProcessA(kid, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si, pi)) {
-        line("ctrlkid not started, err=%s", le());
+    ok = CreateProcessA(kid, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si, pi);
+    if (!ok) {
+        line("ctrlkid not started, err=%s", leif(ok == 0));
         return FALSE;
     }
     if (WaitForSingleObject(ev_ready, WAIT_MS) != WAIT_OBJECT_0) {
@@ -255,7 +257,7 @@ static void send_event(DWORD event, const PROCESS_INFORMATION *pi)
     }
     arm();
     r = GenerateConsoleCtrlEvent(event, pi->dwProcessId);
-    e = le();
+    e = leif(r == 0);
     say_later("GenerateConsoleCtrlEvent(%s, the child's group): ret=%d err=%s", event_name(event), r, e);
 }
 
@@ -383,7 +385,7 @@ static void sec_lone(void)
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
     HANDLE dup = NULL;
     char cmd[100];
-    BOOL r;
+    BOOL r, ok;
 
     guard_on();
     r = DuplicateHandle(GetCurrentProcess(), out, GetCurrentProcess(), &dup, 0, TRUE, DUPLICATE_SAME_ACCESS);
@@ -400,9 +402,10 @@ static void sec_lone(void)
     si.hStdError = dup;
     sprintf(cmd, "ctrlkid lone %lu", GetCurrentProcessId());
     arm();
-    if (!CreateProcessA(kid, cmd, NULL, NULL, TRUE, CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si,
-                        &pi)) {
-        line("ctrlkid not started, err=%s", le());
+    ok = CreateProcessA(kid, cmd, NULL, NULL, TRUE, CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si,
+                        &pi);
+    if (!ok) {
+        line("ctrlkid not started, err=%s", leif(ok == 0));
     } else {
         reap(&pi, 4 * WAIT_MS);
     }
@@ -585,7 +588,7 @@ static void key_read(int step, int wide, const char *what)
     } else {
         r = ReadConsoleA(con_in, ab, 64, &n, NULL);
     }
-    e = le();
+    e = leif(r == 0);
     SetEvent(key_done);
     if (t != NULL) {
         WaitForSingleObject(t, WAIT_MS);
@@ -658,10 +661,10 @@ static void sec_keys(void)
     key_done = CreateEventA(NULL, TRUE, FALSE, NULL);
     arm();
     r = SetConsoleMode(con_in, LINE_MODE);
-    line("SetConsoleMode(CONIN$, 0x%lX): ret=%d err=%s", (DWORD)LINE_MODE, r, le());
+    line("SetConsoleMode(CONIN$, 0x%lX): ret=%d err=%s", (DWORD)LINE_MODE, r, leif(r == 0));
     arm();
     r = SetConsoleCtrlHandler(key_handler, TRUE);
-    line("SetConsoleCtrlHandler(handler, TRUE): ret=%d err=%s", r, le());
+    line("SetConsoleCtrlHandler(handler, TRUE): ret=%d err=%s", r, leif(r == 0));
 
     key_read(1, 1, "type abc, then press Ctrl+C");
     key_read(2, 0, "type abc, then press Ctrl+C");

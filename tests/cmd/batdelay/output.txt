@@ -1,8 +1,4 @@
-# F2K capture of batdelay (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:41:03.41
 >>> cmd /c batdelay.cmd
 == off by default
 [!BATDLA!]

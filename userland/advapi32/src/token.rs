@@ -537,9 +537,9 @@ pub unsafe extern "system" fn open_thread_token(
     }
 }
 
-/// The language id the display-name lookups answer: the display strings' own language
-/// (English, sublanguage 6).
-const DISPLAY_LANGUAGE: u32 = 0x1809;
+/// The language id the display-name lookups answer: the display strings' own language,
+/// English (United States) — the only locale F2K carries (LCID 0x0409).
+const DISPLAY_LANGUAGE: u32 = 0x0409;
 
 /// The well-known privileges' display names, one per LUID from 2 to 27, separated by newlines
 /// (the English display strings the lookups answer with).
@@ -1131,7 +1131,7 @@ mod tests {
     }
     /// LookupPrivilegeDisplayName answers with the privilege's display name ("Shut down the
     /// system" for SeShutdownPrivilege, 20 chars), the language id written whatever the answer
-    /// (0x1809): the size query fails ERROR_INSUFFICIENT_BUFFER with the count including the
+    /// (0x0409): the size query fails ERROR_INSUFFICIENT_BUFFER with the count including the
     /// terminator, a fitting room gets the text, the count without it and ERROR_IO_PENDING; an
     /// unknown name is ERROR_NO_SUCH_PRIVILEGE.
     #[test]
@@ -1157,7 +1157,7 @@ mod tests {
                 cch,
                 lang
             ),
-            (0, 122, 21, 0x1809),
+            (0, 122, 21, 0x0409),
             "the size query sets the language"
         );
         let mut cch = 21u32;
@@ -1170,7 +1170,7 @@ mod tests {
                 cch,
                 lang
             ),
-            (1, 997, 20, 0x1809)
+            (1, 997, 20, 0x0409)
         );
         assert_eq!(
             &buffer[..20],
@@ -1202,7 +1202,7 @@ mod tests {
         };
         assert_eq!(
             (ok, last_error(), cch, lang),
-            (1, 997, 20, 0x1809),
+            (1, 997, 20, 0x0409),
             "the A form"
         );
         assert_eq!(&ansi[..21], b"Shut down the system\0");

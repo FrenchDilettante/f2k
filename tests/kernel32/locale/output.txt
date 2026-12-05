@@ -1,9 +1,5 @@
-# F2K capture of locale (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:15.19
-locale F2KT-SOURCE-CRC=0x4459D27A
+locale F2KT-SOURCE-CRC=0x362471D0
 >>> locale.exe date
 == date
 GetUserDefaultLCID is 0x0409: yes, GetSystemDefaultLCID is 0x0409: yes

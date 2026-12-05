@@ -181,10 +181,10 @@ static HWND open_window(const char *class_name)
     HWND h;
 
     a = register_class(class_name);
-    line("RegisterClass(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le_of(reg_err));
+    line("RegisterClass(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif_of(reg_err, a == 0));
     h = make_window(class_name);
     line("CreateWindowEx(%s, hidden, 320x200): non-NULL %s err=%s", class_name, yesno(h != NULL),
-         le_of(create_err));
+         leif_of(create_err, h == NULL));
     return h;
 }
 
@@ -209,27 +209,27 @@ static void sec_query(void)
     reset_recorder(ANSWER_TRUE);
     arm();
     r = SendMessageA(h, WM_QUERYENDSESSION, 0, 0);
-    line("SendMessageA(h, WM_QUERYENDSESSION, 0, 0), answering TRUE: ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(h, WM_QUERYENDSESSION, 0, 0), answering TRUE: ret=%ld err=%s", (long)r, leif(0));
     print_recorded(me);
 
     reset_recorder(ANSWER_TRUE);
     arm();
     r = SendMessageA(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
     line("SendMessageA(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF), answering TRUE: ret=%ld err=%s",
-         (long)r, le());
+         (long)r, leif(0));
     print_recorded(me);
 
     reset_recorder(ANSWER_FALSE);
     arm();
     r = SendMessageA(h, WM_QUERYENDSESSION, 0, 0);
-    line("SendMessageA(h, WM_QUERYENDSESSION, 0, 0), answering FALSE: ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(h, WM_QUERYENDSESSION, 0, 0), answering FALSE: ret=%ld err=%s", (long)r, leif(0));
     print_recorded(me);
 
     reset_recorder(ANSWER_DEFAULT);
     arm();
     r = SendMessageW(h, WM_QUERYENDSESSION, 0, 0);
     line("SendMessageW(h, WM_QUERYENDSESSION, 0, 0), DefWindowProc's answer: ret=%ld err=%s", (long)r,
-         le());
+         leif(0));
     print_recorded(me);
 
     reset_recorder(ANSWER_DEFAULT);
@@ -237,7 +237,7 @@ static void sec_query(void)
     r = SendMessageW(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
     line("SendMessageW(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF), DefWindowProc's answer: ret=%ld "
          "err=%s",
-         (long)r, le());
+         (long)r, leif(0));
     print_recorded(me);
 
     destroy_window(h);
@@ -274,11 +274,11 @@ static void sec_end(void)
         } else {
             r = SendMessageA(h, WM_ENDSESSION, calls[i].wparam, calls[i].lparam);
         }
-        line("%s, DefWindowProc's answer: ret=%ld err=%s", calls[i].name, (long)r, le());
+        line("%s, DefWindowProc's answer: ret=%ld err=%s", calls[i].name, (long)r, leif(0));
         print_recorded(me);
         arm();
         alive = IsWindow(h);
-        line("IsWindow(h) after it: %s err=%s", yesno(alive != FALSE), le());
+        line("IsWindow(h) after it: %s err=%s", yesno(alive != FALSE), leif(alive == 0));
     }
 
     destroy_window(h);
@@ -297,26 +297,26 @@ static void sec_defproc(void)
 
     arm();
     r = DefWindowProcA(h, WM_QUERYENDSESSION, 0, 0);
-    line("DefWindowProcA(h, WM_QUERYENDSESSION, 0, 0): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcA(h, WM_QUERYENDSESSION, 0, 0): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = DefWindowProcA(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
-    line("DefWindowProcA(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcA(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = DefWindowProcW(h, WM_QUERYENDSESSION, 0, 0);
-    line("DefWindowProcW(h, WM_QUERYENDSESSION, 0, 0): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcW(h, WM_QUERYENDSESSION, 0, 0): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = DefWindowProcW(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
-    line("DefWindowProcW(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcW(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = DefWindowProcA(h, WM_ENDSESSION, FALSE, 0);
-    line("DefWindowProcA(h, WM_ENDSESSION, FALSE, 0): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcA(h, WM_ENDSESSION, FALSE, 0): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = DefWindowProcW(h, WM_ENDSESSION, FALSE, 0);
-    line("DefWindowProcW(h, WM_ENDSESSION, FALSE, 0): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcW(h, WM_ENDSESSION, FALSE, 0): ret=%ld err=%s", (long)r, leif(0));
     line("procedure called: %s", yesno(call_count != 0));
     arm();
     alive = IsWindow(h);
-    line("IsWindow(h) after them: %s err=%s", yesno(alive != FALSE), le());
+    line("IsWindow(h) after them: %s err=%s", yesno(alive != FALSE), leif(alive == 0));
 
     destroy_window(h);
 }
@@ -349,7 +349,7 @@ static void sec_thread(void)
     ATOM a;
 
     a = register_class("F2KEndsessThread");
-    line("RegisterClass(F2KEndsessThread): atom nonzero %s err=%s", yesno(a != 0), le_of(reg_err));
+    line("RegisterClass(F2KEndsessThread): atom nonzero %s err=%s", yesno(a != 0), leif_of(reg_err, a == 0));
     reset_recorder(ANSWER_TRUE);
     thread_window = NULL;
     thread_ready = CreateEventA(NULL, TRUE, FALSE, NULL);
@@ -360,7 +360,7 @@ static void sec_thread(void)
     }
     w = WaitForSingleObject(thread_ready, WAIT_MS);
     line("the second thread's window: made %s err=%s (wait %s)", yesno(thread_window != NULL),
-         le_of(create_err), wr(w));
+         leif_of(create_err, thread_window == NULL), wr(w));
     if (thread_window == NULL) {
         WaitForSingleObject(th, WAIT_MS);
         CloseHandle(th);
@@ -371,11 +371,11 @@ static void sec_thread(void)
     arm();
     r = SendMessageA(thread_window, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
     line("SendMessageA(h, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF), answering TRUE: ret=%ld err=%s",
-         (long)r, le());
+         (long)r, leif(0));
     print_recorded(thread_tid);
     arm();
     r = SendMessageA(thread_window, WM_ENDSESSION, TRUE, ENDSESSION_LOGOFF);
-    line("SendMessageA(h, WM_ENDSESSION, TRUE, ENDSESSION_LOGOFF): ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(h, WM_ENDSESSION, TRUE, ENDSESSION_LOGOFF): ret=%ld err=%s", (long)r, leif(0));
     print_recorded(thread_tid);
 
     PostMessageA(thread_window, WM_ENDSESS_STOP, 0, 0);

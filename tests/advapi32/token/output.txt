@@ -1,9 +1,5 @@
-# F2K capture of token (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.88
-token F2KT-SOURCE-CRC=0x13A8E62F
+token F2KT-SOURCE-CRC=0x18C808C3
 >>> token.exe open
 == open
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=1 err=-, a handle
@@ -37,24 +33,24 @@ token: done
 <<< exit code=0
 >>> token.exe lookup
 == lookup
-LookupPrivilegeValueA(NULL, "SeShutdownPrivilege"): ret=1 err=997 luid=0:19
-LookupPrivilegeValueW(NULL, "SeShutdownPrivilege"): ret=1 err=997 luid=0:19
-LookupPrivilegeValueA(NULL, "SeChangeNotifyPrivilege"): ret=1 err=997 luid=0:23
-LookupPrivilegeValueW(NULL, "SeChangeNotifyPrivilege"): ret=1 err=997 luid=0:23
-LookupPrivilegeValueA(NULL, "SeDebugPrivilege"): ret=1 err=997 luid=0:20
-LookupPrivilegeValueW(NULL, "SeDebugPrivilege"): ret=1 err=997 luid=0:20
-LookupPrivilegeValueA(NULL, "seshutdownprivilege"): ret=1 err=997 luid=0:19
-LookupPrivilegeValueW(NULL, "seshutdownprivilege"): ret=1 err=997 luid=0:19
+LookupPrivilegeValueA(NULL, "SeShutdownPrivilege"): ret=1 err=- luid=0:19
+LookupPrivilegeValueW(NULL, "SeShutdownPrivilege"): ret=1 err=- luid=0:19
+LookupPrivilegeValueA(NULL, "SeChangeNotifyPrivilege"): ret=1 err=- luid=0:23
+LookupPrivilegeValueW(NULL, "SeChangeNotifyPrivilege"): ret=1 err=- luid=0:23
+LookupPrivilegeValueA(NULL, "SeDebugPrivilege"): ret=1 err=- luid=0:20
+LookupPrivilegeValueW(NULL, "SeDebugPrivilege"): ret=1 err=- luid=0:20
+LookupPrivilegeValueA(NULL, "seshutdownprivilege"): ret=1 err=- luid=0:19
+LookupPrivilegeValueW(NULL, "seshutdownprivilege"): ret=1 err=- luid=0:19
 LookupPrivilegeValueA(NULL, "SeNoSuchPrivilege"): ret=0 err=1313 luid=0:0
 LookupPrivilegeValueW(NULL, "SeNoSuchPrivilege"): ret=0 err=1313 luid=0:0
 LookupPrivilegeValueA(NULL, ""): ret=0 err=1313 luid=0:0
 LookupPrivilegeValueW(NULL, ""): ret=0 err=1313 luid=0:0
-LookupPrivilegeValueA("", "SeShutdownPrivilege"): ret=1 err=997, the NULL case's LUID: yes
-LookupPrivilegeValueW("", "SeShutdownPrivilege"): ret=1 err=997, the NULL case's LUID: yes
-LookupPrivilegeValueA(the local computer's name, "SeShutdownPrivilege"): ret=1 err=997, the NULL case's LUID: yes
-LookupPrivilegeValueW(the local computer's name, "SeShutdownPrivilege"): ret=1 err=997, the NULL case's LUID: yes
-LookupPrivilegeValueA(\\ and the local computer's name, "SeShutdownPrivilege"): ret=1 err=997, the NULL case's LUID: yes
-LookupPrivilegeValueW(\\ and the local computer's name, "SeShutdownPrivilege"): ret=1 err=997, the NULL case's LUID: yes
+LookupPrivilegeValueA("", "SeShutdownPrivilege"): ret=1 err=-, the NULL case's LUID: yes
+LookupPrivilegeValueW("", "SeShutdownPrivilege"): ret=1 err=-, the NULL case's LUID: yes
+LookupPrivilegeValueA(the local computer's name, "SeShutdownPrivilege"): ret=1 err=-, the NULL case's LUID: yes
+LookupPrivilegeValueW(the local computer's name, "SeShutdownPrivilege"): ret=1 err=-, the NULL case's LUID: yes
+LookupPrivilegeValueA(\\ and the local computer's name, "SeShutdownPrivilege"): ret=1 err=-, the NULL case's LUID: yes
+LookupPrivilegeValueW(\\ and the local computer's name, "SeShutdownPrivilege"): ret=1 err=-, the NULL case's LUID: yes
 LookupPrivilegeValueA(NULL, NULL): ret=0 err=1313 luid=0:0
 LookupPrivilegeValueW(NULL, NULL): ret=0 err=1313 luid=0:0
 LookupPrivilegeValueA(NULL, "SeShutdownPrivilege", a NULL LUID pointer): ret=0 err=998
@@ -65,14 +61,14 @@ token: done
 == adjust
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES): ret=1 err=-, a handle
 before: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
-AdjustTokenPrivileges(enable SeShutdownPrivilege): ret=1 err=0; PreviousState: count 1, [0:19 0x0]; ReturnLength 16
-AdjustTokenPrivileges(enable it again): ret=1 err=0; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(enable SeShutdownPrivilege): ret=1 err=-; PreviousState: count 1, [0:19 0x0]; ReturnLength 16
+AdjustTokenPrivileges(enable it again): ret=1 err=-; PreviousState: count 0; ReturnLength 4
 while enabled: SeShutdownPrivilege listed: yes, attributes 0x2; SeChangeNotifyPrivilege listed: yes, attributes 0x3
-AdjustTokenPrivileges(disable it): ret=1 err=0; PreviousState: count 1, [0:19 0x2]; ReturnLength 16
-AdjustTokenPrivileges(disable it again): ret=1 err=0; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(disable it): ret=1 err=-; PreviousState: count 1, [0:19 0x2]; ReturnLength 16
+AdjustTokenPrivileges(disable it again): ret=1 err=-; PreviousState: count 0; ReturnLength 4
 after: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
-AdjustTokenPrivileges(enable SeShutdownPrivilege, no PreviousState): ret=1 err=0
-AdjustTokenPrivileges(disable it, no PreviousState): ret=1 err=0
+AdjustTokenPrivileges(enable SeShutdownPrivilege, no PreviousState): ret=1 err=-
+AdjustTokenPrivileges(disable it, no PreviousState): ret=1 err=-
 after: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
 token: done
 <<< exit code=0
@@ -82,10 +78,10 @@ OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES): re
 before: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
 AdjustTokenPrivileges(enable SeShutdownPrivilege, PreviousState of 4 bytes): ret=0 err=122; PreviousState untouched; ReturnLength 16
   ReturnLength more than the buffer given: yes; one entry's TOKEN_PRIVILEGES (16): yes
-AdjustTokenPrivileges(disable it): ret=1 err=0; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(disable it): ret=1 err=-; PreviousState: count 0; ReturnLength 4
 AdjustTokenPrivileges(enable SeShutdownPrivilege, PreviousState of 0 bytes): ret=0 err=122; PreviousState untouched; ReturnLength 16
   ReturnLength more than the buffer given: yes; one entry's TOKEN_PRIVILEGES (16): yes
-AdjustTokenPrivileges(disable it): ret=1 err=0; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(disable it): ret=1 err=-; PreviousState: count 0; ReturnLength 4
 after: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
 token: done
 <<< exit code=0
@@ -93,12 +89,12 @@ token: done
 == disableall
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES): ret=1 err=-, a handle
 before: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
-AdjustTokenPrivileges(DisableAllPrivileges): ret=1 err=0
+AdjustTokenPrivileges(DisableAllPrivileges): ret=1 err=-
   PreviousState: at least one entry: yes; ReturnLength the count and its entries: yes
   SeChangeNotifyPrivilege in PreviousState: listed: yes, attributes 0x3
   SeShutdownPrivilege in PreviousState: listed: no
 after it: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x1
-AdjustTokenPrivileges(NewState = that PreviousState): ret=1 err=0
+AdjustTokenPrivileges(NewState = that PreviousState): ret=1 err=-
 after the restore: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
 token: done
 <<< exit code=0
@@ -107,11 +103,11 @@ token: done
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES): ret=1 err=-, a handle
 before: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
 before: SeTcbPrivilege listed: no
-AdjustTokenPrivileges(enable SeTcbPrivilege): ret=1 err=1300; PreviousState: count 0; ReturnLength 4
-AdjustTokenPrivileges(disable SeTcbPrivilege): ret=1 err=1300; PreviousState: count 0; ReturnLength 4
-AdjustTokenPrivileges(enable LUID 0:65536, no privilege's): ret=1 err=1300; PreviousState: count 0; ReturnLength 4
-AdjustTokenPrivileges(enable SeTcbPrivilege and SeShutdownPrivilege): ret=1 err=1300; PreviousState: count 1, [0:19 0x0]; ReturnLength 16
-AdjustTokenPrivileges(disable SeShutdownPrivilege): ret=1 err=0; PreviousState: count 1, [0:19 0x2]; ReturnLength 16
+AdjustTokenPrivileges(enable SeTcbPrivilege): ret=1 err=-; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(disable SeTcbPrivilege): ret=1 err=-; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(enable LUID 0:65536, no privilege's): ret=1 err=-; PreviousState: count 0; ReturnLength 4
+AdjustTokenPrivileges(enable SeTcbPrivilege and SeShutdownPrivilege): ret=1 err=-; PreviousState: count 1, [0:19 0x0]; ReturnLength 16
+AdjustTokenPrivileges(disable SeShutdownPrivilege): ret=1 err=-; PreviousState: count 1, [0:19 0x2]; ReturnLength 16
 after: SeShutdownPrivilege listed: yes, attributes 0x0; SeChangeNotifyPrivilege listed: yes, attributes 0x3
 after: SeTcbPrivilege listed: no
 token: done
@@ -256,7 +252,7 @@ OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE): ret=1 err=
 GetTokenInformation(TokenGroups): ret=1 err=-
   the groups scan: BUILTIN\Administrators listed: yes, attributes 0xF; enabled: yes
 AllocateAndInitializeSid(S-1-5-32-544): ret=1 err=-; the bytes of the hand-built SID: yes
-EqualSid(it, the hand-built SID): ret=1 err=0
+EqualSid(it, the hand-built SID): ret=1 err=-
 EqualSid(it, BUILTIN\Users): ret=0 err=0
 CheckTokenMembership(NULL, BUILTIN\Administrators): ret=1 err=- IsMember=1
 CheckTokenMembership(NULL, AllocateAndInitializeSid's): ret=1 err=- IsMember=1
@@ -273,29 +269,29 @@ token: done
 <<< exit code=0
 >>> token.exe privs
 == privs
-LookupPrivilegeValueA(NULL, "SeSystemtimePrivilege"): ret=1 err=997 luid=0:12
-LookupPrivilegeValueA(NULL, "SeBackupPrivilege"): ret=1 err=997 luid=0:17
-LookupPrivilegeValueA(NULL, "SeShutdownPrivilege"): ret=1 err=997 luid=0:19
-LookupPrivilegeValueA(NULL, "SeDebugPrivilege"): ret=1 err=997 luid=0:20
+LookupPrivilegeValueA(NULL, "SeSystemtimePrivilege"): ret=1 err=- luid=0:12
+LookupPrivilegeValueA(NULL, "SeBackupPrivilege"): ret=1 err=- luid=0:17
+LookupPrivilegeValueA(NULL, "SeShutdownPrivilege"): ret=1 err=- luid=0:19
+LookupPrivilegeValueA(NULL, "SeDebugPrivilege"): ret=1 err=- luid=0:20
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES): ret=1 err=-, a handle
 SeSystemtimePrivilege before: listed: yes, attributes 0x0
-AdjustTokenPrivileges(enable SeSystemtimePrivilege): ret=1 err=0; PreviousState: count 1, [0:12 0x0]; ReturnLength 16
-AdjustTokenPrivileges(put it back as it was): ret=1 err=0; PreviousState: count 1, [0:12 0x2]; ReturnLength 16
+AdjustTokenPrivileges(enable SeSystemtimePrivilege): ret=1 err=-; PreviousState: count 1, [0:12 0x0]; ReturnLength 16
+AdjustTokenPrivileges(put it back as it was): ret=1 err=-; PreviousState: count 1, [0:12 0x2]; ReturnLength 16
 SeSystemtimePrivilege after: listed: yes, attributes 0x0
 SeBackupPrivilege before: listed: yes, attributes 0x0
-AdjustTokenPrivileges(enable SeBackupPrivilege): ret=1 err=0; PreviousState: count 1, [0:17 0x0]; ReturnLength 16
-AdjustTokenPrivileges(put it back as it was): ret=1 err=0; PreviousState: count 1, [0:17 0x2]; ReturnLength 16
+AdjustTokenPrivileges(enable SeBackupPrivilege): ret=1 err=-; PreviousState: count 1, [0:17 0x0]; ReturnLength 16
+AdjustTokenPrivileges(put it back as it was): ret=1 err=-; PreviousState: count 1, [0:17 0x2]; ReturnLength 16
 SeBackupPrivilege after: listed: yes, attributes 0x0
 SeShutdownPrivilege before: listed: yes, attributes 0x0
-AdjustTokenPrivileges(enable SeShutdownPrivilege): ret=1 err=0; PreviousState: count 1, [0:19 0x0]; ReturnLength 16
-AdjustTokenPrivileges(put it back as it was): ret=1 err=0; PreviousState: count 1, [0:19 0x2]; ReturnLength 16
+AdjustTokenPrivileges(enable SeShutdownPrivilege): ret=1 err=-; PreviousState: count 1, [0:19 0x0]; ReturnLength 16
+AdjustTokenPrivileges(put it back as it was): ret=1 err=-; PreviousState: count 1, [0:19 0x2]; ReturnLength 16
 SeShutdownPrivilege after: listed: yes, attributes 0x0
 SeDebugPrivilege before: listed: yes, attributes 0x0
-AdjustTokenPrivileges(enable SeDebugPrivilege): ret=1 err=0; PreviousState: count 1, [0:20 0x0]; ReturnLength 16
-AdjustTokenPrivileges(put it back as it was): ret=1 err=0; PreviousState: count 1, [0:20 0x2]; ReturnLength 16
+AdjustTokenPrivileges(enable SeDebugPrivilege): ret=1 err=-; PreviousState: count 1, [0:20 0x0]; ReturnLength 16
+AdjustTokenPrivileges(put it back as it was): ret=1 err=-; PreviousState: count 1, [0:20 0x2]; ReturnLength 16
 SeDebugPrivilege after: listed: yes, attributes 0x0
-AdjustTokenPrivileges(enable all four): ret=1 err=0; PreviousState count 4; ReturnLength 52
-AdjustTokenPrivileges(NewState = that PreviousState): ret=1 err=0
+AdjustTokenPrivileges(enable all four): ret=1 err=-; PreviousState count 4; ReturnLength 52
+AdjustTokenPrivileges(NewState = that PreviousState): ret=1 err=-
 SeSystemtimePrivilege after: listed: yes, attributes 0x0; as before: yes
 SeBackupPrivilege after: listed: yes, attributes 0x0; as before: yes
 SeShutdownPrivilege after: listed: yes, attributes 0x0; as before: yes

@@ -1,8 +1,4 @@
-# F2K capture of batpipe (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:41:02.30
 >>> cmd /c batpipe.cmd
 == two stages
 HELLO 
@@ -48,8 +44,8 @@ PIPEKID: LINE 1
 X
 Y
 == built-ins
-ONE.TXT
 TWO.TXT
+ONE.TXT
 pipekid: count: 2 lines, 18 bytes; the last read: ret=0 err=109
 pipekid: count: 0 lines, 0 bytes; the last read: ret=0 err=109
 BATPIPEV: not set

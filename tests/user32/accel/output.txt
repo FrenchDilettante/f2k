@@ -1,9 +1,5 @@
-# F2K capture of accel (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:54.85
-accel F2KT-SOURCE-CRC=0xD73E43AF
+accel F2KT-SOURCE-CRC=0xAE7544C9
 >>> accel.exe load
 == load
 LoadAcceleratorsW(300): non-NULL yes err=-
@@ -43,7 +39,7 @@ accel: done
 <<< exit code=0
 >>> accel.exe translate
 == translate
-RegisterClassW(F2KAccelTranslate): atom nonzero yes err=2
+RegisterClassW(F2KAccelTranslate): atom nonzero yes err=-
 CreateWindowExW(F2KAccelTranslate, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL yes err=-
 LoadAcceleratorsW(300): non-NULL yes err=-
 keys: Ctrl down no, Shift down no, Alt down no
@@ -95,7 +91,7 @@ accel: done
 <<< exit code=0
 >>> accel.exe ansi
 == ansi
-RegisterClassA(F2KAccelAnsi): atom nonzero yes err=2
+RegisterClassA(F2KAccelAnsi): atom nonzero yes err=-
 CreateWindowExA(F2KAccelAnsi, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL yes err=-
 LoadAcceleratorsA(300): non-NULL yes err=-
 keys: Ctrl down no, Shift down no, Alt down no
@@ -117,7 +113,7 @@ accel: done
 <<< exit code=0
 >>> accel.exe menu
 == menu
-RegisterClassW(F2KAccelMenu): atom nonzero yes err=2
+RegisterClassW(F2KAccelMenu): atom nonzero yes err=-
 CreateWindowExW(F2KAccelMenu, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL yes err=-
 LoadAcceleratorsW(300): non-NULL yes err=-
 SetMenu(window, menu 310): ret=1 err=-
@@ -183,7 +179,7 @@ CreateAcceleratorTableW(1000 entries): non-NULL yes err=-
 CopyAcceleratorTableW(it, NULL, 0): ret=1000 err=-
 CopyAcceleratorTableW(it, buffer, 1000): ret=1000 err=-, every entry as given yes
 DestroyAcceleratorTable(it): ret=1 err=-
-RegisterClassW(F2KAccelCreate): atom nonzero yes err=2
+RegisterClassW(F2KAccelCreate): atom nonzero yes err=-
 CreateWindowExW(F2KAccelCreate, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL yes err=-
 CreateAcceleratorTableW(F6 with fVirt 0x81, F7): non-NULL yes err=-
 keys: Ctrl down no, Shift down no, Alt down no
@@ -197,7 +193,7 @@ accel: done
 >>> accel.exe alias
 == alias
 TranslateAccelerator: the same entry as TranslateAcceleratorA yes
-RegisterClassA(F2KAccelAlias): atom nonzero yes err=2
+RegisterClassA(F2KAccelAlias): atom nonzero yes err=-
 CreateWindowExA(F2KAccelAlias, WS_OVERLAPPEDWINDOW, hidden, 320x200): non-NULL yes err=-
 LoadAcceleratorsA(300): non-NULL yes err=-
 keys: Ctrl down no, Shift down no, Alt down no

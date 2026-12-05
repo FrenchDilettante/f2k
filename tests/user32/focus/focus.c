@@ -268,14 +268,14 @@ static void state(int with_foreground)
 
     arm();
     h = GetFocus();
-    line("  GetFocus: %s err=%s", label(h), le());
+    line("  GetFocus: %s err=%s", label(h), leif(h == NULL));
     arm();
     h = GetActiveWindow();
-    line("  GetActiveWindow: %s err=%s", label(h), le());
+    line("  GetActiveWindow: %s err=%s", label(h), leif(h == NULL));
     if (with_foreground) {
         arm();
         h = GetForegroundWindow();
-        line("  GetForegroundWindow: %s err=%s", label(h), le());
+        line("  GetForegroundWindow: %s err=%s", label(h), leif(h == NULL));
     }
 }
 
@@ -361,7 +361,7 @@ static void set_focus(const char *name, HWND h)
     r = SetFocus(h);
     e = GetLastError();
     settle();
-    line("SetFocus(%s): ret=%s err=%s", name, label(r), le_of(e));
+    line("SetFocus(%s): ret=%s err=%s", name, label(r), leif_of(e, 0));
     print_records();
     state(0);
 }
@@ -392,7 +392,7 @@ static void enable(const char *name, HWND h, BOOL on)
     r = EnableWindow(h, on);
     e = GetLastError();
     settle();
-    line("EnableWindow(%s, %s): ret=%d err=%s", name, on ? "TRUE" : "FALSE", r, le_of(e));
+    line("EnableWindow(%s, %s): ret=%d err=%s", name, on ? "TRUE" : "FALSE", r, leif_of(e, r != 0));
     print_records();
     state(0);
 }
@@ -403,7 +403,7 @@ static void is_enabled(const char *name, HWND h)
 
     arm();
     r = IsWindowEnabled(h);
-    line("IsWindowEnabled(%s): ret=%d err=%s", name, r, le());
+    line("IsWindowEnabled(%s): ret=%d err=%s", name, r, leif(r == 0));
 }
 
 static void sec_enable(void)
@@ -443,7 +443,7 @@ static void set_active(const char *name, HWND h)
     r = SetActiveWindow(h);
     e = GetLastError();
     settle();
-    line("SetActiveWindow(%s): ret=%s err=%s", name, label(r), le_of(e));
+    line("SetActiveWindow(%s): ret=%s err=%s", name, label(r), leif_of(e, 0));
     print_records();
     state(1);
 }
@@ -473,7 +473,7 @@ static void destroy(const char *name, HWND h)
     r = DestroyWindow(h);
     e = GetLastError();
     settle();
-    line("DestroyWindow(%s): ret=%d err=%s", name, r, le_of(e));
+    line("DestroyWindow(%s): ret=%d err=%s", name, r, leif_of(e, r == 0));
     print_records();
     state(1);
 }
@@ -548,7 +548,7 @@ static void set_foreground(const char *name, HWND h)
     settle();
     settle();
     settle();
-    line("SetForegroundWindow(%s): ret=%d err=%s", name, r, le_of(e));
+    line("SetForegroundWindow(%s): ret=%d err=%s", name, r, leif_of(e, r == 0));
     if (remote != NULL) {
         EnterCriticalSection(&record_lock);
         line("  this thread:");

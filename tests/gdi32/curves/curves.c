@@ -206,29 +206,29 @@ static void sec_bezier(void)
     MoveToEx(c.dc, 3, 3, NULL);
     arm();
     r = PolyBezier(c.dc, one, 4);
-    line("PolyBezier((1,14) (5,1) (20,1) (30,14)): ret=%d err=%s", r, le());
+    line("PolyBezier((1,14) (5,1) (20,1) (30,14)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyBezier(c.dc, two, 7);
-    line("PolyBezier((1,8) (4,0) (10,0) (14,8) (18,15) (26,15) (30,8)): ret=%d err=%s", r, le());
+    line("PolyBezier((1,8) (4,0) (10,0) (14,8) (18,15) (26,15) (30,8)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyBezier(c.dc, one, 3);
-    line("PolyBezier(3 points): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyBezier(3 points): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     arm();
     r = PolyBezier(c.dc, one, 1);
-    line("PolyBezier(1 point): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyBezier(1 point): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
 
     canvas_fill(&c, 0x00FFFFFF);
     MoveToEx(c.dc, 1, 14, NULL);
     arm();
     r = PolyBezierTo(c.dc, to, 3);
-    line("MoveToEx(1, 14), PolyBezierTo((8,0) (22,15) (30,2)): ret=%d err=%s", r, le());
+    line("MoveToEx(1, 14), PolyBezierTo((8,0) (22,15) (30,2)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
@@ -236,7 +236,7 @@ static void sec_bezier(void)
     MoveToEx(c.dc, 1, 14, NULL);
     arm();
     r = PolyBezierTo(c.dc, to, 2);
-    line("MoveToEx(1, 14), PolyBezierTo(2 points): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("MoveToEx(1, 14), PolyBezierTo(2 points): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     where(&c);
     canvas_close(&c);
 }
@@ -259,7 +259,7 @@ static void sec_polyto(void)
     MoveToEx(c.dc, 2, 2, NULL);
     arm();
     r = PolylineTo(c.dc, to, 3);
-    line("MoveToEx(2, 2), PolylineTo((12,2) (12,8) (2,8)): ret=%d err=%s", r, le());
+    line("MoveToEx(2, 2), PolylineTo((12,2) (12,8) (2,8)): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
@@ -267,20 +267,20 @@ static void sec_polyto(void)
     MoveToEx(c.dc, 0, 9, NULL);
     arm();
     r = PolyPolyline(c.dc, pp, counts, 2);
-    line("PolyPolyline({(1,1) (6,1) (6,6)}, {(9,2) (14,7)}): ret=%d err=%s", r, le());
+    line("PolyPolyline({(1,1) (6,1) (6,6)}, {(9,2) (14,7)}): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PolyPolyline(c.dc, pp, bad, 2);
-    line("PolyPolyline(counts 3 and 1): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyPolyline(counts 3 and 1): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     arm();
     r = PolyPolyline(c.dc, pp, counts, 0);
-    line("PolyPolyline(no polyline): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyPolyline(no polyline): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     arm();
     r = PolylineTo(c.dc, to, 0);
-    line("PolylineTo(0 points): ret=%d err=%s", r, le());
+    line("PolylineTo(0 points): ret=%d err=%s", r, leif(r == 0));
     canvas_close(&c);
 }
 
@@ -305,7 +305,7 @@ static void sec_polydraw(void)
     arm();
     r = PolyDraw(c.dc, pts, types, 7);
     line("PolyDraw(move 2,2; line 14,2; bezier 14,8 8,13 2,8; line+close 2,5; move 9,6): ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
@@ -313,14 +313,14 @@ static void sec_polydraw(void)
     MoveToEx(c.dc, 0, 0, NULL);
     arm();
     r = PolyDraw(c.dc, pts, badtype, 3);
-    line("PolyDraw(move, type 0x10, line): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyDraw(move, type 0x10, line): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     where(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     MoveToEx(c.dc, 0, 0, NULL);
     arm();
     r = PolyDraw(c.dc, pts, shortbez, 4);
-    line("PolyDraw(move, line, two bezier points): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("PolyDraw(move, line, two bezier points): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     where(&c);
     canvas_close(&c);
 }
@@ -338,41 +338,41 @@ static void sec_arcs(void)
     }
     arm();
     got = GetArcDirection(c.dc);
-    line("GetArcDirection(a new DC): ret=%d err=%s", got, le());
+    line("GetArcDirection(a new DC): ret=%d err=%s", got, leif(got == 0));
 
     canvas_fill(&c, 0x00FFFFFF);
     MoveToEx(c.dc, 0, 0, NULL);
     arm();
     r = Arc(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("Arc(2,2-22,22, from 22,12 to 12,2), counterclockwise: ret=%d err=%s", r, le());
+    line("Arc(2,2-22,22, from 22,12 to 12,2), counterclockwise: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
     arm();
     prev = SetArcDirection(c.dc, AD_CLOCKWISE);
-    line("SetArcDirection(AD_CLOCKWISE): previous=%d err=%s now=%d", prev, le(), GetArcDirection(c.dc));
+    line("SetArcDirection(AD_CLOCKWISE): previous=%d err=%s now=%d", prev, leif(prev == 0), GetArcDirection(c.dc));
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Arc(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("Arc(the same), clockwise: ret=%d err=%s", r, le());
+    line("Arc(the same), clockwise: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     arm();
     prev = SetArcDirection(c.dc, 3);
-    line("SetArcDirection(3): ret=%d err=%s now=%d", prev, le(), GetArcDirection(c.dc));
+    line("SetArcDirection(3): ret=%d err=%s now=%d", prev, leif(prev == 0), GetArcDirection(c.dc));
     SetArcDirection(c.dc, AD_COUNTERCLOCKWISE);
 
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Arc(c.dc, 4, 6, 20, 18, 20, 12, 20, 12);
-    line("Arc(4,6-20,18, from 20,12 to the same radial): ret=%d err=%s", r, le());
+    line("Arc(4,6-20,18, from 20,12 to the same radial): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
 
     canvas_fill(&c, 0x00FFFFFF);
     MoveToEx(c.dc, 0, 23, NULL);
     arm();
     r = ArcTo(c.dc, 2, 2, 22, 22, 22, 12, 12, 2);
-    line("MoveToEx(0, 23), ArcTo(2,2-22,22, from 22,12 to 12,2): ret=%d err=%s", r, le());
+    line("MoveToEx(0, 23), ArcTo(2,2-22,22, from 22,12 to 12,2): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
@@ -380,7 +380,7 @@ static void sec_arcs(void)
     MoveToEx(c.dc, 2, 12, NULL);
     arm();
     r = AngleArc(c.dc, 12, 12, 8, 0.0f, 90.0f);
-    line("MoveToEx(2, 12), AngleArc(12,12, radius 8, start 0, sweep 90): ret=%d err=%s", r, le());
+    line("MoveToEx(2, 12), AngleArc(12,12, radius 8, start 0, sweep 90): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
@@ -388,7 +388,7 @@ static void sec_arcs(void)
     MoveToEx(c.dc, 12, 2, NULL);
     arm();
     r = AngleArc(c.dc, 12, 12, 8, 45.0f, -90.0f);
-    line("MoveToEx(12, 2), AngleArc(12,12, radius 8, start 45, sweep -90): ret=%d err=%s", r, le());
+    line("MoveToEx(12, 2), AngleArc(12,12, radius 8, start 45, sweep -90): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     where(&c);
 
@@ -396,7 +396,7 @@ static void sec_arcs(void)
     MoveToEx(c.dc, 2, 2, NULL);
     arm();
     r = AngleArc(c.dc, 12, 12, 0, 0.0f, 90.0f);
-    line("MoveToEx(2, 2), AngleArc(radius 0): ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("MoveToEx(2, 2), AngleArc(radius 0): ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     where(&c);
     canvas_close(&c);
 }
@@ -429,7 +429,7 @@ static void dda(int x1, int y1, int x2, int y2)
     d.text[0] = '\0';
     arm();
     r = LineDDA(x1, y1, x2, y2, dda_point, (LPARAM)&d);
-    line("LineDDA(%d,%d to %d,%d): ret=%d err=%s %d points:%s", x1, y1, x2, y2, r, le(), d.n, d.text);
+    line("LineDDA(%d,%d to %d,%d): ret=%d err=%s %d points:%s", x1, y1, x2, y2, r, leif(r == 0), d.n, d.text);
 }
 
 static void sec_linedda(void)
@@ -461,21 +461,21 @@ static void sec_miter(void)
     got = -1.0f;
     arm();
     r = GetMiterLimit(c.dc, &got);
-    line("GetMiterLimit(a new DC): ret=%d err=%s limit=%.3f", r, le(), (double)got);
+    line("GetMiterLimit(a new DC): ret=%d err=%s limit=%.3f", r, leif(r == 0), (double)got);
     old = -1.0f;
     arm();
     r = SetMiterLimit(c.dc, 3.0f, &old);
     GetMiterLimit(c.dc, &got);
-    line("SetMiterLimit(3.0): ret=%d err=%s previous=%.3f now=%.3f", r, le(), (double)old, (double)got);
+    line("SetMiterLimit(3.0): ret=%d err=%s previous=%.3f now=%.3f", r, leif(r == 0), (double)old, (double)got);
     old = -1.0f;
     arm();
     r = SetMiterLimit(c.dc, 0.5f, &old);
     GetMiterLimit(c.dc, &got);
-    line("SetMiterLimit(0.5): ret=%d err=%s previous=%.3f now=%.3f", r, le(), (double)old, (double)got);
+    line("SetMiterLimit(0.5): ret=%d err=%s previous=%.3f now=%.3f", r, leif(r == 0), (double)old, (double)got);
     arm();
     r = SetMiterLimit(c.dc, 1.0f, NULL);
     GetMiterLimit(c.dc, &got);
-    line("SetMiterLimit(1.0, NULL): ret=%d err=%s now=%.3f", r, le(), (double)got);
+    line("SetMiterLimit(1.0, NULL): ret=%d err=%s now=%.3f", r, leif(r == 0), (double)got);
 
     lb.lbStyle = BS_SOLID;
     lb.lbColor = RGB(0, 0, 0);
@@ -487,7 +487,7 @@ static void sec_miter(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Polyline(c.dc, corner, 3);
-    line("a width-5 mitered corner (2,14) (10,2) (14,14), limit 10: ret=%d err=%s inked=%d", r, le(),
+    line("a width-5 mitered corner (2,14) (10,2) (14,14), limit 10: ret=%d err=%s inked=%d", r, leif(r == 0),
          inked(&c));
     letter_rows(&c);
 
@@ -495,7 +495,7 @@ static void sec_miter(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = Polyline(c.dc, corner, 3);
-    line("the same, limit 1: ret=%d err=%s inked=%d", r, le(), inked(&c));
+    line("the same, limit 1: ret=%d err=%s inked=%d", r, leif(r == 0), inked(&c));
     letter_rows(&c);
 
     SelectObject(c.dc, oldp);
@@ -518,7 +518,7 @@ static HPEN pen_indirect(const char *name, UINT style, LONG width)
     arm();
     pen = CreatePenIndirect(&lp);
     line("CreatePenIndirect(%s, width %ld,99, blue): non-NULL %s err=%s", name, (long)width,
-         yesno(pen != NULL), le());
+         yesno(pen != NULL), leif(pen == NULL));
     if (pen == NULL) {
         return NULL;
     }
@@ -526,7 +526,7 @@ static HPEN pen_indirect(const char *name, UINT style, LONG width)
     arm();
     n = GetObjectW(pen, sizeof back, &back);
     line("  GetObjectW(LOGPEN): ret=%d err=%s lopnStyle=%u lopnWidth=%ld,%ld lopnColor=0x%06lX"
-         " GetObjectType=%lu", n, le(), back.lopnStyle, (long)back.lopnWidth.x, (long)back.lopnWidth.y,
+         " GetObjectType=%lu", n, leif(n == 0), back.lopnStyle, (long)back.lopnWidth.x, (long)back.lopnWidth.y,
          (unsigned long)back.lopnColor, (unsigned long)GetObjectType(pen));
     return pen;
 }

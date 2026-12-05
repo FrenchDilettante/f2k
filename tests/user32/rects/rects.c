@@ -91,7 +91,7 @@ static void is_empty(const char *label, RECT a)
 
     arm();
     r = IsRectEmpty(&a);
-    line("IsRectEmpty(%s, %s): ret=%d err=%s", label, rs(&a), r, le());
+    line("IsRectEmpty(%s, %s): ret=%d err=%s", label, rs(&a), r, leif(r == 0));
 }
 
 static void equal(const char *label, RECT a, RECT b)
@@ -100,7 +100,7 @@ static void equal(const char *label, RECT a, RECT b)
 
     arm();
     r = EqualRect(&a, &b);
-    line("EqualRect(%s, %s, %s): ret=%d err=%s", label, rs(&a), rs(&b), r, le());
+    line("EqualRect(%s, %s, %s): ret=%d err=%s", label, rs(&a), rs(&b), r, leif(r == 0));
 }
 
 static void sec_empty(void)
@@ -111,7 +111,7 @@ static void sec_empty(void)
     d = unset();
     arm();
     r = SetRectEmpty(&d);
-    line("SetRectEmpty((111,222,333,444)): ret=%d err=%s rect=%s", r, le(), rs(&d));
+    line("SetRectEmpty((111,222,333,444)): ret=%d err=%s rect=%s", r, leif(r == 0), rs(&d));
 
     is_empty("normal", mk(0, 0, 10, 10));
     is_empty("zero width", mk(5, 0, 5, 10));
@@ -134,11 +134,11 @@ static void sec_empty(void)
     d = unset();
     arm();
     r = CopyRect(&d, &a);
-    line("CopyRect(dst, %s): ret=%d err=%s rect=%s", rs(&a), r, le(), rs(&d));
+    line("CopyRect(dst, %s): ret=%d err=%s rect=%s", rs(&a), r, leif(r == 0), rs(&d));
     a = mk(5, 6, 7, 8);
     arm();
     r = CopyRect(&a, &a);
-    line("CopyRect(a, a), a (5,6,7,8): ret=%d err=%s rect=%s", r, le(), rs(&a));
+    line("CopyRect(a, a), a (5,6,7,8): ret=%d err=%s rect=%s", r, leif(r == 0), rs(&a));
 }
 
 /* --- inflate ------------------------------------------------------- */
@@ -150,7 +150,7 @@ static void inflate(const char *label, RECT a, int dx, int dy)
 
     arm();
     r = InflateRect(&a, dx, dy);
-    line("InflateRect(%s %s, %d, %d): ret=%d err=%s rect=%s", label, rs(&in), dx, dy, r, le(),
+    line("InflateRect(%s %s, %d, %d): ret=%d err=%s rect=%s", label, rs(&in), dx, dy, r, leif(r == 0),
          rs(&a));
 }
 
@@ -177,7 +177,7 @@ static void pt_in(const char *label, RECT a, LONG x, LONG y)
     p.y = y;
     arm();
     r = PtInRect(&a, p);
-    line("PtInRect(%s, (%ld,%ld)), %s: ret=%d err=%s", rs(&a), x, y, label, r, le());
+    line("PtInRect(%s, (%ld,%ld)), %s: ret=%d err=%s", rs(&a), x, y, label, r, leif(r == 0));
 }
 
 static void sec_pt(void)
@@ -211,7 +211,7 @@ static void intersect(const char *label, RECT a, RECT b)
 
     arm();
     r = IntersectRect(&d, &a, &b);
-    line("IntersectRect(%s, %s, %s): ret=%d err=%s rect=%s", label, rs(&a), rs(&b), r, le(),
+    line("IntersectRect(%s, %s, %s): ret=%d err=%s rect=%s", label, rs(&a), rs(&b), r, leif(r == 0),
          rs(&d));
 }
 
@@ -240,13 +240,13 @@ static void sec_intersect(void)
     b = mk(5, 5, 15, 15);
     arm();
     r = IntersectRect(&a, &a, &b);
-    line("IntersectRect(a, a, b), a (0,0,10,10), b (5,5,15,15): ret=%d err=%s a=%s", r, le(),
+    line("IntersectRect(a, a, b), a (0,0,10,10), b (5,5,15,15): ret=%d err=%s a=%s", r, leif(r == 0),
          rs(&a));
     a = mk(0, 0, 10, 10);
     b = mk(20, 20, 30, 30);
     arm();
     r = IntersectRect(&b, &a, &b);
-    line("IntersectRect(b, a, b), a (0,0,10,10), b (20,20,30,30): ret=%d err=%s b=%s", r, le(),
+    line("IntersectRect(b, a, b), a (0,0,10,10), b (20,20,30,30): ret=%d err=%s b=%s", r, leif(r == 0),
          rs(&b));
 }
 
@@ -259,7 +259,7 @@ static void unite(const char *label, RECT a, RECT b)
 
     arm();
     r = UnionRect(&d, &a, &b);
-    line("UnionRect(%s, %s, %s): ret=%d err=%s rect=%s", label, rs(&a), rs(&b), r, le(),
+    line("UnionRect(%s, %s, %s): ret=%d err=%s rect=%s", label, rs(&a), rs(&b), r, leif(r == 0),
          rs(&d));
 }
 
@@ -285,7 +285,7 @@ static void sec_union(void)
     b = mk(5, 5, 15, 15);
     arm();
     r = UnionRect(&a, &a, &b);
-    line("UnionRect(a, a, b), a (0,0,10,10), b (5,5,15,15): ret=%d err=%s a=%s", r, le(), rs(&a));
+    line("UnionRect(a, a, b), a (0,0,10,10), b (5,5,15,15): ret=%d err=%s a=%s", r, leif(r == 0), rs(&a));
 }
 
 /* --- subtract ------------------------------------------------------ */
@@ -297,7 +297,7 @@ static void subtract(const char *label, RECT a, RECT b)
 
     arm();
     r = SubtractRect(&d, &a, &b);
-    line("SubtractRect(%s, %s, %s): ret=%d err=%s rect=%s", label, rs(&a), rs(&b), r, le(),
+    line("SubtractRect(%s, %s, %s): ret=%d err=%s rect=%s", label, rs(&a), rs(&b), r, leif(r == 0),
          rs(&d));
 }
 
@@ -334,13 +334,13 @@ static void sec_subtract(void)
     b = mk(0, 0, 5, 10);
     arm();
     r = SubtractRect(&a, &a, &b);
-    line("SubtractRect(a, a, b), a (0,0,10,10), b (0,0,5,10): ret=%d err=%s a=%s", r, le(),
+    line("SubtractRect(a, a, b), a (0,0,10,10), b (0,0,5,10): ret=%d err=%s a=%s", r, leif(r == 0),
          rs(&a));
     a = mk(0, 0, 10, 10);
     b = mk(-1, -1, 11, 11);
     arm();
     r = SubtractRect(&a, &a, &b);
-    line("SubtractRect(a, a, b), a (0,0,10,10), b (-1,-1,11,11): ret=%d err=%s a=%s", r, le(),
+    line("SubtractRect(a, a, b), a (0,0,10,10), b (-1,-1,11,11): ret=%d err=%s a=%s", r, leif(r == 0),
          rs(&a));
 }
 
@@ -422,9 +422,9 @@ static void sec_nulls(void)
         arm();
         r = null_call(i, &a, &b, &d, &faulted);
         if (faulted) {
-            line("%s, a (0,0,10,10), b (5,5,15,15): faulted err=%s", null_labels[i], le());
+            line("%s, a (0,0,10,10), b (5,5,15,15): faulted err=%s", null_labels[i], leif(r == 0));
         } else {
-            line("%s, a (0,0,10,10), b (5,5,15,15): ret=%d err=%s dst=%s", null_labels[i], r, le(),
+            line("%s, a (0,0,10,10), b (5,5,15,15): ret=%d err=%s dst=%s", null_labels[i], r, leif(r == 0),
                  rs(&d));
         }
     }

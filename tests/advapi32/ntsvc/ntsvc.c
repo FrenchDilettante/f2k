@@ -297,7 +297,7 @@ static HANDLE make_file(DWORD access, LPSECURITY_ATTRIBUTES sa)
                     FILE_ATTRIBUTE_NORMAL, NULL);
     line("CreateFileA(%s, access 0x%08lX, CREATE_ALWAYS%s): %s err=%s", name_a, access,
          sa != NULL ? ", with a SECURITY_ATTRIBUTES" : "", h != INVALID_HANDLE_VALUE && h != NULL ? "a handle" : "NULL",
-         le());
+         leif(h == INVALID_HANDLE_VALUE));
     return (h == INVALID_HANDLE_VALUE) ? NULL : h;
 }
 
@@ -331,7 +331,7 @@ static void sec_ntaccesscheck(void)
     }
     arm();
     r = OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token2);
-    line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=%d err=%s, %s", r, le(),
+    line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=%d err=%s, %s", r, leif(r == NULL),
          r && token2 != NULL ? "a handle" : "no handle");
 
     build_sd(allow, 1);
@@ -343,7 +343,7 @@ static void sec_ntaccesscheck(void)
     status = p_nt_access_check((PSECURITY_DESCRIPTOR)sd_buf, token, 0x00000001, &mapping,
                                (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
     line("NtAccessCheck(allow Everyone 0x000F01FF, requested 1): status=0x%08lX granted=0x%08lX err=%s",
-         (unsigned long)status, (unsigned long)granted, le());
+         (unsigned long)status, (unsigned long)granted, leif(status < 0));
     priv_len = sizeof priv_buf;
     memset(priv_buf, 0, sizeof priv_buf);
     granted = 0;
@@ -352,7 +352,7 @@ static void sec_ntaccesscheck(void)
     status = p_nt_access_check((PSECURITY_DESCRIPTOR)sd_buf, token, 0x00000004, &mapping,
                                (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
     line("NtAccessCheck(same, requested 4, outside the mask): status=0x%08lX granted=0x%08lX err=%s",
-         (unsigned long)status, (unsigned long)granted, le());
+         (unsigned long)status, (unsigned long)granted, leif(status < 0));
 
     build_sd(deny_first, 2);
     priv_len = sizeof priv_buf;
@@ -363,7 +363,7 @@ static void sec_ntaccesscheck(void)
     status = p_nt_access_check((PSECURITY_DESCRIPTOR)sd_buf, token, 0x00000001, &mapping,
                                (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
     line("NtAccessCheck(deny Everyone first, requested 1): status=0x%08lX granted=0x%08lX err=%s",
-         (unsigned long)status, (unsigned long)granted, le());
+         (unsigned long)status, (unsigned long)granted, leif(status < 0));
     if (token2 != NULL) {
         priv_len = sizeof priv_buf;
         memset(priv_buf, 0, sizeof priv_buf);
@@ -373,7 +373,7 @@ static void sec_ntaccesscheck(void)
         status = p_nt_access_check((PSECURITY_DESCRIPTOR)sd_buf, token2, 0x00000001, &mapping,
                                    (PPRIVILEGE_SET)priv_buf, &priv_len, &granted, &status);
         line("NtAccessCheck(the advapi32-opened token, deny first, requested 1): status=0x%08lX granted=0x%08lX err=%s",
-             (unsigned long)status, (unsigned long)granted, le());
+             (unsigned long)status, (unsigned long)granted, leif(status < 0));
         CloseHandle(token2);
     }
     CloseHandle(token);
@@ -407,7 +407,7 @@ static void sec_ntprivcheck(void)
     arm();
     status = p_nt_query_token(token, NT_TOKEN_PRIVILEGES, info, len, &len);
     line("NtQueryInformationToken(TokenPrivileges): status=0x%08lX err=%s ReturnLength %lu", (unsigned long)status,
-         le(), len);
+         leif(status < 0), len);
     if (status >= 0) {
         count = tp->PrivilegeCount;
         if (count > 500) {
@@ -429,7 +429,7 @@ static void sec_ntprivcheck(void)
     result = FALSE;
     arm();
     status = p_nt_priv_check(token, &ps, &result);
-    line("NtPrivilegeCheck(an empty set): status=0x%08lX result=%d err=%s", (unsigned long)status, result, le());
+    line("NtPrivilegeCheck(an empty set): status=0x%08lX result=%d err=%s", (unsigned long)status, result, leif(status < 0));
 
     ps.PrivilegeCount = 1;
     ps.Privilege[0].Luid.LowPart = SHUTDOWN_LUID;
@@ -439,14 +439,14 @@ static void sec_ntprivcheck(void)
     arm();
     status = p_nt_priv_check(token, &ps, &result);
     line("NtPrivilegeCheck(SeShutdownPrivilege enabled, held disabled): status=0x%08lX result=%d err=%s",
-         (unsigned long)status, result, le());
+         (unsigned long)status, result, leif(status < 0));
 
     ps.Privilege[0].Luid.LowPart = CHANGE_NOTIFY_LUID;
     result = FALSE;
     arm();
     status = p_nt_priv_check(token, &ps, &result);
     line("NtPrivilegeCheck(SeChangeNotifyPrivilege enabled, held enabled): status=0x%08lX result=%d err=%s",
-         (unsigned long)status, result, le());
+         (unsigned long)status, result, leif(status < 0));
     CloseHandle(token);
 }
 
@@ -457,6 +457,7 @@ static void sec_ntquerysecobj(void)
     HANDLE h, proc;
     ULONG need, len;
     NTSTATUS status;
+    BOOL ok;
 
     if (!have("NtQuerySecurityObject", (void *)p_nt_query_sec)) {
         return;
@@ -470,20 +471,20 @@ static void sec_ntquerysecobj(void)
     status = p_nt_query_sec(h, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                             NULL, 0, &need);
     line("NtQuerySecurityObject(the file handle, no buffer): status=0x%08lX err=%s; the size needed %s",
-         (unsigned long)status, le(), need == F2KT_UNTOUCHED ? "untouched" : "set");
+         (unsigned long)status, leif(status < 0), need == F2KT_UNTOUCHED ? "untouched" : "set");
     if (need != F2KT_UNTOUCHED && need <= sizeof out_buf && need >= 20) {
         memset(out_buf, 0xCC, sizeof out_buf);
         len = need - 1;
         arm();
         status = p_nt_query_sec(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, len, &need);
         line("NtQuerySecurityObject(a byte short): status=0x%08lX err=%s; the buffer untouched: %s",
-             (unsigned long)status, le(), yesno(out_buf[0] == 0xCCCCCCCCu));
+             (unsigned long)status, leif(status < 0), yesno(out_buf[0] == 0xCCCCCCCCu));
         memset(out_buf, 0, sizeof out_buf);
         len = need;
         arm();
         status = p_nt_query_sec(h, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                                 (PSECURITY_DESCRIPTOR)out_buf, len, &need);
-        line("NtQuerySecurityObject(the size asked for): status=0x%08lX err=%s", (unsigned long)status, le());
+        line("NtQuerySecurityObject(the size asked for): status=0x%08lX err=%s", (unsigned long)status, leif(status < 0));
         if (status >= 0) {
             show_sd("the file's SD", out_buf, need);
         }
@@ -491,7 +492,7 @@ static void sec_ntquerysecobj(void)
     arm();
     status = p_nt_query_sec(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, sizeof out_buf, &len);
     line("NtQuerySecurityObject(the file handle, DACL, a big buffer): status=0x%08lX err=%s", (unsigned long)status,
-         le());
+         leif(status < 0));
     if (status >= 0) {
         show_sd("the file's DACL read", out_buf, len);
     }
@@ -503,7 +504,7 @@ static void sec_ntquerysecobj(void)
     status = p_nt_query_sec(proc, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                             NULL, 0, &need);
     line("NtQuerySecurityObject(the process handle, no buffer): status=0x%08lX err=%s; the size needed %s",
-         (unsigned long)status, le(), need == F2KT_UNTOUCHED ? "untouched" : "set");
+         (unsigned long)status, leif(status < 0), need == F2KT_UNTOUCHED ? "untouched" : "set");
     if (need != F2KT_UNTOUCHED && need <= sizeof out_buf && need >= 20) {
         memset(out_buf, 0, sizeof out_buf);
         len = need;
@@ -511,17 +512,17 @@ static void sec_ntquerysecobj(void)
         status = p_nt_query_sec(proc, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                                 (PSECURITY_DESCRIPTOR)out_buf, len, &need);
         line("NtQuerySecurityObject(the process handle, the size asked for): status=0x%08lX err=%s",
-             (unsigned long)status, le());
+             (unsigned long)status, leif(status < 0));
         if (status >= 0) {
             show_sd("the process's SD", out_buf, need);
         }
     }
     arm();
     status = p_nt_query_sec(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, sizeof out_buf, &len);
-    line("NtQuerySecurityObject(a closed handle): status=0x%08lX err=%s", (unsigned long)status, le());
+    line("NtQuerySecurityObject(a closed handle): status=0x%08lX err=%s", (unsigned long)status, leif(status < 0));
     arm();
-    DeleteFileA(name_a);
-    line("DeleteFileA(%s): err=%s", name_a, le());
+    ok = DeleteFileA(name_a);
+    line("DeleteFileA(%s): err=%s", name_a, leif(ok == 0));
 }
 
 /* --- ntsetsecobj --------------------------------------------------------- */
@@ -534,6 +535,7 @@ static void sec_ntsetsecobj(void)
     HANDLE h;
     ULONG need, len;
     NTSTATUS status;
+    BOOL ok;
 
     if (!have("NtSetSecurityObject", (void *)p_nt_set_sec) || !have("NtQuerySecurityObject", (void *)p_nt_query_sec)) {
         return;
@@ -546,26 +548,26 @@ static void sec_ntsetsecobj(void)
     arm();
     status = p_nt_set_sec(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
     line("NtSetSecurityObject(the file handle, DACL, allow Everyone 0x000F01FF): status=0x%08lX err=%s",
-         (unsigned long)status, le());
+         (unsigned long)status, leif(status < 0));
     memset(out_buf, 0, sizeof out_buf);
     len = sizeof out_buf;
     arm();
     status = p_nt_query_sec(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, len, &need);
     line("NtQuerySecurityObject(the file handle, DACL, read back): status=0x%08lX err=%s", (unsigned long)status,
-         le());
+         leif(status < 0));
     if (status >= 0) {
         show_sd("the file's SD read back", out_buf, need);
     }
     arm();
     status = p_nt_set_sec(GetCurrentProcess(), DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("NtSetSecurityObject(the process handle, DACL): status=0x%08lX err=%s", (unsigned long)status, le());
+    line("NtSetSecurityObject(the process handle, DACL): status=0x%08lX err=%s", (unsigned long)status, leif(status < 0));
     arm();
     status = p_nt_set_sec(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)sd_buf);
-    line("NtSetSecurityObject(a closed handle): status=0x%08lX err=%s", (unsigned long)status, le());
+    line("NtSetSecurityObject(a closed handle): status=0x%08lX err=%s", (unsigned long)status, leif(status < 0));
     CloseHandle(h);
     arm();
-    DeleteFileA(name_a);
-    line("DeleteFileA(%s): err=%s", name_a, le());
+    ok = DeleteFileA(name_a);
+    line("DeleteFileA(%s): err=%s", name_a, leif(ok == 0));
 }
 
 /* --- createwithsd -------------------------------------------------------- */
@@ -590,7 +592,7 @@ static void sec_createwithsd(void)
     if (h != NULL) {
         arm();
         r = CloseHandle(h);
-        line("CloseHandle: ret=%d err=%s", r, le());
+        line("CloseHandle: ret=%d err=%s", r, leif(r == 0));
     }
     build_sd(deny, 1);
     sa.lpSecurityDescriptor = sd_buf;
@@ -598,18 +600,18 @@ static void sec_createwithsd(void)
     if (h != NULL) {
         arm();
         r = CloseHandle(h);
-        line("CloseHandle(the denied case's handle, if any): ret=%d err=%s", r, le());
+        line("CloseHandle(the denied case's handle, if any): ret=%d err=%s", r, leif(r == 0));
     }
     sa.lpSecurityDescriptor = NULL;
     h = make_file(GENERIC_READ | GENERIC_WRITE, &sa);
     if (h != NULL) {
         arm();
         r = CloseHandle(h);
-        line("CloseHandle: ret=%d err=%s", r, le());
+        line("CloseHandle: ret=%d err=%s", r, leif(r == 0));
     }
     arm();
-    DeleteFileA(name_a);
-    line("DeleteFileA(%s): err=%s", name_a, le());
+    r = DeleteFileA(name_a);
+    line("DeleteFileA(%s): err=%s", name_a, leif(r == 0));
 }
 
 /* --- ntbytype ------------------------------------------------------------ */
@@ -656,7 +658,7 @@ static void sec_ntbytype(void)
     st = p_nt_acbt((PSECURITY_DESCRIPTOR)sd_buf, NULL, token, 0x00000001, list, 2, &mapping,
                    (PPRIVILEGE_SET)priv_buf, &priv_len, &granted[0], &status[0]);
     line("NtAccessCheckByType(two types, requested 1): status=0x%08lX granted=0x%08lX err=%s", (unsigned long)st,
-         (unsigned long)granted[0], le());
+         (unsigned long)granted[0], leif(st < 0));
     priv_len = sizeof priv_buf;
     memset(priv_buf, 0, sizeof priv_buf);
     granted[0] = granted[1] = 0;
@@ -665,7 +667,7 @@ static void sec_ntbytype(void)
     st = p_nt_acbtrl((PSECURITY_DESCRIPTOR)sd_buf, NULL, token, 0x00000004, list, 2, &mapping,
                      (PPRIVILEGE_SET)priv_buf, &priv_len, granted, status);
     line("NtAccessCheckByTypeResultList(two types, requested 4, outside the mask): status=0x%08lX err=%s",
-         (unsigned long)st, le());
+         (unsigned long)st, leif(st < 0));
     for (i = 0; i < 2; i++) {
         line("  type %lu: status=0x%08lX granted=0x%08lX", i, (unsigned long)status[i], (unsigned long)granted[i]);
     }
@@ -695,7 +697,7 @@ static void sec_ntgroups(void)
     arm();
     st = p_nt_adjust_groups(token, FALSE, NULL, 0, NULL, &len);
     line("NtAdjustGroupsToken(ResetToDefault=FALSE, NewState NULL): status=0x%08lX err=%s; ReturnLength %s",
-         (unsigned long)st, le(), len == F2KT_UNTOUCHED ? "untouched" : "set");
+         (unsigned long)st, leif(st < 0), len == F2KT_UNTOUCHED ? "untouched" : "set");
     memset(&ng, 0, sizeof ng);
     ng.GroupCount = 1;
     ng.Groups[0].Sid = (PSID)&sid_everyone;
@@ -704,7 +706,7 @@ static void sec_ntgroups(void)
     arm();
     st = p_nt_adjust_groups(token, FALSE, &ng, 4, NULL, &len);
     line("NtAdjustGroupsToken(NewState one group, PreviousState 4 bytes): status=0x%08lX err=%s; ReturnLength %s",
-         (unsigned long)st, le(), len == F2KT_UNTOUCHED ? "untouched" : "set");
+         (unsigned long)st, leif(st < 0), len == F2KT_UNTOUCHED ? "untouched" : "set");
     CloseHandle(token);
 }
 
@@ -729,13 +731,13 @@ static void sec_ntsetinfo(void)
     }
     arm();
     st = p_nt_set_info(token, 0xFFFF, &dummy, sizeof dummy);
-    line("NtSetInformationToken(class 0xFFFF): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("NtSetInformationToken(class 0xFFFF): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
     arm();
     st = p_nt_set_info(token, NT_TI_TOKEN_USER, &dummy, 4);
-    line("NtSetInformationToken(TokenUser, a 4-byte buffer): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("NtSetInformationToken(TokenUser, a 4-byte buffer): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
     arm();
     st = p_nt_set_info(token, NT_TI_TOKEN_TYPE, &dummy, 4);
-    line("NtSetInformationToken(TokenType, a read-only class): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("NtSetInformationToken(TokenType, a read-only class): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
     CloseHandle(token);
 }
 
@@ -755,7 +757,7 @@ static void sec_ntcreatefilter(void)
     st = p_nt_create_token(&h, TOKEN_QUERY, NULL, 1 /* TokenPrimary */, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                            NULL, NULL);
     line("NtCreateToken(TOKEN_QUERY, no object attributes, all else NULL): status=0x%08lX err=%s, %s",
-         (unsigned long)st, le(), st >= 0 && h != NULL ? "a handle" : "no handle");
+         (unsigned long)st, leif(st < 0), st >= 0 && h != NULL ? "a handle" : "no handle");
     if (st >= 0 && h != NULL) {
         CloseHandle(h);
     }
@@ -768,7 +770,7 @@ static void sec_ntcreatefilter(void)
     newh = NULL;
     arm();
     st = p_nt_filter_token(token, 0, NULL, NULL, NULL, &newh);
-    line("NtFilterToken(flags 0, nothing disabled or restricted): status=0x%08lX err=%s, %s", (unsigned long)st, le(),
+    line("NtFilterToken(flags 0, nothing disabled or restricted): status=0x%08lX err=%s, %s", (unsigned long)st, leif(st < 0),
          st >= 0 && newh != NULL ? "a handle" : "no handle");
     if (st >= 0 && newh != NULL) {
         CloseHandle(newh);
@@ -789,7 +791,7 @@ static void sec_ntthreadtok(void)
     arm();
     st = p_nt_open_thread_token(GetCurrentThread(), TOKEN_QUERY, FALSE, &tt);
     line("NtOpenThreadToken(GetCurrentThread(), TOKEN_QUERY, OpenAsSelf=FALSE): status=0x%08lX err=%s, %s",
-         (unsigned long)st, le(), st >= 0 && tt != NULL ? "a handle" : "no handle");
+         (unsigned long)st, leif(st < 0), st >= 0 && tt != NULL ? "a handle" : "no handle");
     if (st >= 0 && tt != NULL) {
         CloseHandle(tt);
     }
@@ -797,7 +799,7 @@ static void sec_ntthreadtok(void)
     arm();
     st = p_nt_open_thread_token(GetCurrentThread(), TOKEN_QUERY, TRUE, &tt);
     line("NtOpenThreadToken(GetCurrentThread(), TOKEN_QUERY, OpenAsSelf=TRUE): status=0x%08lX err=%s, %s",
-         (unsigned long)st, le(), st >= 0 && tt != NULL ? "a handle" : "no handle");
+         (unsigned long)st, leif(st < 0), st >= 0 && tt != NULL ? "a handle" : "no handle");
     if (st >= 0 && tt != NULL) {
         CloseHandle(tt);
     }
@@ -817,17 +819,17 @@ static void sec_ntrtlpriv(void)
     arm();
     st = p_rtl_adjust_priv(SHUTDOWN_LUID, TRUE, FALSE, &prev);
     line("RtlAdjustPrivilege(SeShutdownPrivilege, enable, the process): status=0x%08lX err=%s previous=%d",
-         (unsigned long)st, le(), prev);
+         (unsigned long)st, leif(st < 0), prev);
     prev = FALSE;
     arm();
     st = p_rtl_adjust_priv(SHUTDOWN_LUID, FALSE, FALSE, &prev);
     line("RtlAdjustPrivilege(SeShutdownPrivilege, disable, the process): status=0x%08lX err=%s previous=%d",
-         (unsigned long)st, le(), prev);
+         (unsigned long)st, leif(st < 0), prev);
     prev = FALSE;
     arm();
     st = p_rtl_adjust_priv(65536, TRUE, FALSE, &prev);
     line("RtlAdjustPrivilege(an unknown privilege, enable): status=0x%08lX err=%s previous=%d", (unsigned long)st,
-         le(), prev);
+         leif(st < 0), prev);
 }
 
 /* --- main --------------------------------------------------------------- */

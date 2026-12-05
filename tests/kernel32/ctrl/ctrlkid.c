@@ -125,6 +125,16 @@ static const char *le(void)
     return b;
 }
 
+/* The gated last-error print: `failed` is the observed call's failure
+ * test (e.g. h == NULL, r == 0). On success "-" always. */
+static const char *leif(int failed)
+{
+    if (!failed) {
+        return "-";
+    }
+    return le();
+}
+
 static const char *yesno(int v)
 {
     return v ? "yes" : "no";
@@ -242,7 +252,7 @@ static void recording(void)
     SetLastError(UNTOUCHED);
     r = SetConsoleCtrlHandler(recorder, TRUE);
     if (!r) {
-        say("SetConsoleCtrlHandler(recorder, TRUE): ret=0 err=%s", le());
+        say("SetConsoleCtrlHandler(recorder, TRUE): ret=0 err=%s", leif(r == 0));
     }
 }
 
@@ -288,7 +298,8 @@ static void apply(const char *op)
     if (strcmp(op, "ignore") == 0 || strcmp(op, "process") == 0) {
         SetLastError(UNTOUCHED);
         r = SetConsoleCtrlHandler(NULL, strcmp(op, "ignore") == 0);
-        say("SetConsoleCtrlHandler(NULL, %s): ret=%d err=%s", strcmp(op, "ignore") == 0 ? "TRUE" : "FALSE", r, le());
+        say("SetConsoleCtrlHandler(NULL, %s): ret=%d err=%s", strcmp(op, "ignore") == 0 ? "TRUE" : "FALSE", r,
+            leif(r == 0));
     }
 }
 
@@ -312,14 +323,16 @@ static BOOL start(const char *args, DWORD flags, PROCESS_INFORMATION *pi)
 {
     char cmd[MAX_PATH + 100];
     STARTUPINFOA si;
+    BOOL ok;
 
     sprintf(cmd, "ctrlkid %s", args);
     memset(&si, 0, sizeof si);
     si.cb = sizeof si;
     memset(pi, 0, sizeof *pi);
     SetLastError(UNTOUCHED);
-    if (!CreateProcessA(self, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si, pi)) {
-        say("the grandchild not started, err=%s", le());
+    ok = CreateProcessA(self, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si, pi);
+    if (!ok) {
+        say("the grandchild not started, err=%s", leif(ok == 0));
         return FALSE;
     }
     return TRUE;
@@ -409,12 +422,12 @@ static void lone_case(const char *what, DWORD group)
 
     SetLastError(UNTOUCHED);
     r = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, group);
-    e = le();
+    e = leif(r == 0);
     say("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, %s): ret=%d err=%s", what, r, e);
     SetLastError(UNTOUCHED);
     r = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, GetCurrentProcessId());
     if (!r) {
-        say("the fence not sent, err=%s", le());
+        say("the fence not sent, err=%s", leif(r == 0));
     }
     while (counts[1] < before + 1) {
         if (WaitForSingleObject(seen_break, WAIT_MS) != WAIT_OBJECT_0) {

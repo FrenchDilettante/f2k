@@ -1,9 +1,5 @@
-# F2K capture of batspawn (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:09.96
-batspawn F2KT-SOURCE-CRC=0xF3CD7886
+batspawn F2KT-SOURCE-CRC=0x6535E2ED
 >>> batspawn.exe comspec
 == comspec
 CreateProcessA(ComSpec blkid.exe: NULL, job.bat one):
@@ -73,7 +69,7 @@ blkid: image SCRATCH\CMD.EXE
 CreateProcessA(NULL, with space\job.bat x unquoted):
 blkid: command line [cmd /c "with space\job.bat x"]
 blkid: image SCRATCH\CMD.EXE
-  ret=1 err=2; the child's end: WAIT_OBJECT_0, exit code 0
+  ret=1 err=-; the child's end: WAIT_OBJECT_0, exit code 0
 CreateProcessA(NULL, with space\job.bat x quoted):
 blkid: command line [cmd /c ""with space\job.bat" x"]
 blkid: image SCRATCH\CMD.EXE
@@ -133,7 +129,7 @@ blkid: image SCRATCH\CMD.EXE
 CreateProcessW(NULL, with space\job.bat x unquoted):
 blkid: command line [cmd /c "with space\job.bat x"]
 blkid: image SCRATCH\CMD.EXE
-  ret=1 err=2; the child's end: WAIT_OBJECT_0, exit code 0
+  ret=1 err=-; the child's end: WAIT_OBJECT_0, exit code 0
 CreateProcessW(NULL, with space\job.bat x quoted):
 blkid: command line [cmd /c ""with space\job.bat" x"]
 blkid: image SCRATCH\CMD.EXE

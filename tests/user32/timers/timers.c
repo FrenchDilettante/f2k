@@ -150,7 +150,7 @@ static UINT set(const char *what, HWND h, UINT id, UINT ms)
     arm();
     r = (UINT)SetTimer(h, id, ms, NULL);
     line("SetTimer(%s): %s err=%s", what, r == 0 ? "0" : r == id ? "the id given" : r == 1 ? "1" : "another non-zero",
-         le());
+         leif(r == -1));
     return r;
 }
 
@@ -371,7 +371,7 @@ static void sec_reset(void)
     Sleep(200);
     arm();
     r = (UINT)SetTimer(h, 30, 300, NULL);
-    line("SetTimer(h, 30, 300 ms) again after 200 ms: %s err=%s", r == 30 ? "the id" : r == 0 ? "0" : "another", le());
+    line("SetTimer(h, 30, 300 ms) again after 200 ms: %s err=%s", r == 30 ? "the id" : r == 0 ? "0" : "another", leif(r == -1));
     first_timer("from the first SetTimer", start, 450, 650);
     KillTimer(h, 30);
     drain();
@@ -444,7 +444,7 @@ static void sec_proc(void)
     proc_timers = 0;
     arm();
     r = DispatchMessageW(&m);
-    line("DispatchMessageW: ret=%ld err=%s, the window procedure's WM_TIMER count %d", (long)r, le(), proc_timers);
+    line("DispatchMessageW: ret=%ld err=%s, the window procedure's WM_TIMER count %d", (long)r, leif(0), proc_timers);
     callback_report("  then", h, 40);
     KillTimer(h, 40);
     drain();
@@ -456,7 +456,7 @@ static void sec_proc(void)
     cb_calls = 0;
     arm();
     r = DispatchMessageW(&m);
-    line("DispatchMessageW: ret=%ld err=%s", (long)r, le());
+    line("DispatchMessageW: ret=%ld err=%s", (long)r, leif(0));
     callback_report("  then", NULL, id);
     KillTimer(NULL, id);
     drain();
@@ -468,7 +468,7 @@ static void sec_proc(void)
     arm();
     r = DispatchMessageW(&m);
     line("a WM_TIMER posted by hand, lParam the TIMERPROC: DispatchMessageW ret=%ld err=%s, window procedure %d",
-         (long)r, le(), proc_timers);
+         (long)r, leif(0), proc_timers);
     callback_report("  then", h, 99);
     cb_calls = 0;
     proc_timers = 0;
@@ -477,7 +477,7 @@ static void sec_proc(void)
     arm();
     r = DispatchMessageW(&m);
     line("a WM_TIMER posted by hand, lParam 0: DispatchMessageW ret=%ld err=%s, window procedure %d, id %lu",
-         (long)r, le(), proc_timers, (unsigned long)proc_last_id);
+         (long)r, leif(0), proc_timers, (unsigned long)proc_last_id);
     line("  the callback ran %d time(s)", cb_calls);
     end_window();
 }
@@ -491,7 +491,7 @@ static void peek(const char *what, HWND h, UINT lo, UINT hi, UINT flags)
 
     arm();
     r = PeekMessageW(&m, h, lo, hi, flags);
-    line("PeekMessageW(%s): ret=%d err=%s%s", what, r, le(),
+    line("PeekMessageW(%s): ret=%d err=%s%s", what, r, leif(r == 0),
          r ? (m.message == WM_TIMER ? (m.wParam == 50 ? ", WM_TIMER 50" : ", WM_TIMER, another id") : ", another message") : "");
 }
 
@@ -530,7 +530,7 @@ static void elapse(HWND h, const char *what, UINT ms)
 
     arm();
     r = (UINT)SetTimer(h, 60, ms, NULL);
-    line("SetTimer(h, 60, %s): %s err=%s", what, r == 60 ? "the id" : r == 0 ? "0" : "another", le());
+    line("SetTimer(h, 60, %s): %s err=%s", what, r == 60 ? "the id" : r == 0 ? "0" : "another", leif(r == -1));
     start = GetTickCount();
     while (GetTickCount() - start < 200) {
         if (PeekMessageW(&m, NULL, WM_TIMER, WM_TIMER, PM_REMOVE)) {

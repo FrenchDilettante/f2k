@@ -300,7 +300,7 @@ static void muldiv(int a, int b, int c)
 
     arm();
     r = MulDiv(a, b, c);
-    line("MulDiv(%d, %d, %d) = %d err=%s", a, b, c, r, le());
+    line("MulDiv(%d, %d, %d) = %d err=%s", a, b, c, r, leif(0));
 }
 
 static void sec_muldiv(void)
@@ -345,13 +345,13 @@ static void sec_dbcs(void)
     for (i = 0; i < (int)(sizeof all / sizeof all[0]); i++) {
         arm();
         r = IsDBCSLeadByte(all[i]);
-        line("IsDBCSLeadByte(0x%02X) = %d err=%s", all[i], r, le());
+        line("IsDBCSLeadByte(0x%02X) = %d err=%s", all[i], r, leif(r == 0));
     }
     for (i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++) {
         for (j = 0; j < (int)(sizeof some / sizeof some[0]); j++) {
             arm();
             r = IsDBCSLeadByteEx(pages[i].cp, some[j]);
-            line("IsDBCSLeadByteEx(%s, 0x%02X) = %d err=%s", pages[i].name, some[j], r, le());
+            line("IsDBCSLeadByteEx(%s, 0x%02X) = %d err=%s", pages[i].name, some[j], r, leif(r == 0));
         }
     }
 }
@@ -448,7 +448,7 @@ static void st_a(LCID lcid, DWORD type, int count, int shown, int null_out)
         return;
     }
     line("GetStringTypeExA(%s, %s, count %d%s): ret=%d err=%s%s%s, the same as GetStringTypeA: %s",
-         st_locale(lcid), st_type(type), count, null_out ? ", NULL output" : "", r1, le_of(e1),
+         st_locale(lcid), st_type(type), count, null_out ? ", NULL output" : "", r1, leif_of(e1, r1 == 0),
          null_out ? "" : " words=", null_out ? "" : st_words(w1, shown), yesno(same));
 }
 
@@ -483,7 +483,7 @@ static void st_w(LCID lcid, DWORD type, int count, int shown, int null_out)
         return;
     }
     line("GetStringTypeExW(%s, %s, count %d%s): ret=%d err=%s%s%s, the same as GetStringTypeW: %s",
-         st_locale(lcid), st_type(type), count, null_out ? ", NULL output" : "", r1, le_of(e1),
+         st_locale(lcid), st_type(type), count, null_out ? ", NULL output" : "", r1, leif_of(e1, r1 == 0),
          null_out ? "" : " words=", null_out ? "" : st_words(w1, shown), yesno(same));
 }
 
@@ -531,7 +531,7 @@ static void sec_langid(void)
 
     arm();
     id = GetUserDefaultLangID();
-    e = le();
+    e = leif(id == 0);
     lcid = GetUserDefaultLCID();
     line("GetUserDefaultLangID = 0x%04X err=%s, the language of GetUserDefaultLCID: %s",
          id, e, yesno(id == LANGIDFROMLCID(lcid)));
@@ -552,40 +552,40 @@ static void sec_sysdir(void)
     fill_a(a, sizeof a);
     arm();
     r = GetSystemDirectoryA(a, MAX_PATH);
-    line("GetSystemDirectoryA(MAX_PATH): %s path=%s err=%s", rel_len(r, strlen(a)), shown_a(a, sizeof a), le());
+    line("GetSystemDirectoryA(MAX_PATH): %s path=%s err=%s", rel_len(r, strlen(a)), shown_a(a, sizeof a), leif(r == 0));
     strcpy(full, a);
     need = strlen(full);
 
     arm();
     r = GetSystemDirectoryA(NULL, 0);
-    line("GetSystemDirectoryA(NULL, 0): %s err=%s", rel_len(r, need), le());
+    line("GetSystemDirectoryA(NULL, 0): %s err=%s", rel_len(r, need), leif(r == 0));
     fill_a(a, sizeof a);
     arm();
     r = GetSystemDirectoryA(a, (UINT)need);
-    line("GetSystemDirectoryA(length): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), le());
+    line("GetSystemDirectoryA(length): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), leif(r == 0));
     fill_a(a, sizeof a);
     arm();
     r = GetSystemDirectoryA(a, (UINT)need + 1);
-    line("GetSystemDirectoryA(length + 1): %s path=%s err=%s", rel_len(r, need), shown_a(a, sizeof a), le());
+    line("GetSystemDirectoryA(length + 1): %s path=%s err=%s", rel_len(r, need), shown_a(a, sizeof a), leif(r == 0));
 
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetSystemDirectoryW(w, MAX_PATH);
-    line("GetSystemDirectoryW(MAX_PATH): %s path=%s err=%s", rel_len(r, wcslen(w)), shown_w(w, MAX_PATH + 8), le());
+    line("GetSystemDirectoryW(MAX_PATH): %s path=%s err=%s", rel_len(r, wcslen(w)), shown_w(w, MAX_PATH + 8), leif(r == 0));
     wcscpy(wfull, w);
     wneed = wcslen(wfull);
 
     arm();
     r = GetSystemDirectoryW(NULL, 0);
-    line("GetSystemDirectoryW(NULL, 0): %s err=%s", rel_len(r, wneed), le());
+    line("GetSystemDirectoryW(NULL, 0): %s err=%s", rel_len(r, wneed), leif(r == 0));
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetSystemDirectoryW(w, (UINT)wneed);
-    line("GetSystemDirectoryW(length): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), le());
+    line("GetSystemDirectoryW(length): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), leif(r == 0));
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetSystemDirectoryW(w, (UINT)wneed + 1);
-    line("GetSystemDirectoryW(length + 1): %s path=%s err=%s", rel_len(r, wneed), shown_w(w, MAX_PATH + 8), le());
+    line("GetSystemDirectoryW(length + 1): %s path=%s err=%s", rel_len(r, wneed), shown_w(w, MAX_PATH + 8), leif(r == 0));
 
     widen(wa, MAX_PATH + 8, full);
     line("the W path is the A path widened: %s", yesno(wcscmp(wa, wfull) == 0));
@@ -620,12 +620,12 @@ static void tp_case(const char *tmp, const char *temp, const char *prof)
     fill_a(a, sizeof a);
     arm();
     r = GetTempPathA(MAX_PATH, a);
-    line("GetTempPathA: %s path=%s err=%s", rel_len(r, untouched_a(a, sizeof a) ? 0 : strlen(a)), shown_a(a, sizeof a), le());
+    line("GetTempPathA: %s path=%s err=%s", rel_len(r, untouched_a(a, sizeof a) ? 0 : strlen(a)), shown_a(a, sizeof a), leif(r == 0));
 
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetTempPathW(MAX_PATH, w);
-    line("GetTempPathW: %s path=%s err=%s", rel_len(r, untouched_w(w, MAX_PATH + 8) ? 0 : wcslen(w)), shown_w(w, MAX_PATH + 8), le());
+    line("GetTempPathW: %s path=%s err=%s", rel_len(r, untouched_w(w, MAX_PATH + 8) ? 0 : wcslen(w)), shown_w(w, MAX_PATH + 8), leif(r == 0));
 }
 
 static void sec_temppath(void)
@@ -667,19 +667,19 @@ static void sec_temppath(void)
     fill_a(a, sizeof a);
     arm();
     r = GetTempPathA(0, a);
-    line("GetTempPathA(0): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), le());
+    line("GetTempPathA(0): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), leif(r == 0));
     fill_a(a, sizeof a);
     arm();
     r = GetTempPathA(3, a);
-    line("GetTempPathA(3): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), le());
+    line("GetTempPathA(3): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), leif(r == 0));
     fill_a(a, sizeof a);
     arm();
     r = GetTempPathA((DWORD)need, a);
-    line("GetTempPathA(length): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), le());
+    line("GetTempPathA(length): %s buffer untouched: %s err=%s", rel_len(r, need), yesno(untouched_a(a, sizeof a)), leif(r == 0));
     fill_a(a, sizeof a);
     arm();
     r = GetTempPathA((DWORD)need + 1, a);
-    line("GetTempPathA(length + 1): %s path=%s err=%s", rel_len(r, need), shown_a(a, sizeof a), le());
+    line("GetTempPathA(length + 1): %s path=%s err=%s", rel_len(r, need), shown_a(a, sizeof a), leif(r == 0));
 
     fill_w(w, MAX_PATH + 8);
     GetTempPathW(MAX_PATH, w);
@@ -687,19 +687,19 @@ static void sec_temppath(void)
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetTempPathW(0, w);
-    line("GetTempPathW(0): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), le());
+    line("GetTempPathW(0): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), leif(r == 0));
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetTempPathW(3, w);
-    line("GetTempPathW(3): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), le());
+    line("GetTempPathW(3): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), leif(r == 0));
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetTempPathW((DWORD)wneed, w);
-    line("GetTempPathW(length): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), le());
+    line("GetTempPathW(length): %s buffer untouched: %s err=%s", rel_len(r, wneed), yesno(untouched_w(w, MAX_PATH + 8)), leif(r == 0));
     fill_w(w, MAX_PATH + 8);
     arm();
     r = GetTempPathW((DWORD)wneed + 1, w);
-    line("GetTempPathW(length + 1): %s path=%s err=%s", rel_len(r, wneed), shown_w(w, MAX_PATH + 8), le());
+    line("GetTempPathW(length + 1): %s path=%s err=%s", rel_len(r, wneed), shown_w(w, MAX_PATH + 8), leif(r == 0));
 
     RemoveDirectoryA(tp_dir);
     RemoveDirectoryA(tp_env);
@@ -745,7 +745,7 @@ static void tf_a(const char *path, const char *pre, UINT u)
     fill_a(name, sizeof name);
     arm();
     r = GetTempFileNameA(path, pre, u, name);
-    e = le();
+    e = leif(r == 0);
     line("GetTempFileNameA(%s, \"%s\", 0x%X): ret=0x%X name=%s err=%s", pa(path), pre, u, r,
          shown_a(name, sizeof name), e);
     if (!untouched_a(name, sizeof name)) {
@@ -762,7 +762,7 @@ static void tf_w(const WCHAR *path, const WCHAR *pre, UINT u)
     fill_w(name, MAX_PATH + 8);
     arm();
     r = GetTempFileNameW(path, pre, u, name);
-    e = le();
+    e = leif(r == 0);
     line("GetTempFileNameW(%s, \"%s\", 0x%X): ret=0x%X name=%s err=%s", pw(path), ws(pre), u, r,
          shown_w(name, MAX_PATH + 8), e);
     if (!untouched_w(name, MAX_PATH + 8)) {
@@ -835,7 +835,7 @@ static void tf0_a(const char *path, char *out)
     fill_a(name, sizeof name);
     arm();
     r = GetTempFileNameA(path, "abc", 0, name);
-    e = le();
+    e = leif(r == 0);
     if (untouched_a(name, sizeof name)) {
         line("GetTempFileNameA(%s, \"abc\", 0): %s name=(untouched) err=%s", pa(path),
              r == 0 ? "ret=0" : "ret nonzero", e);
@@ -878,7 +878,7 @@ static void tf0_w(const WCHAR *path, WCHAR *out)
     fill_w(name, MAX_PATH + 8);
     arm();
     r = GetTempFileNameW(path, L"abc", 0, name);
-    e = le();
+    e = leif(r == 0);
     if (untouched_w(name, MAX_PATH + 8)) {
         line("GetTempFileNameW(%s, \"abc\", 0): %s name=(untouched) err=%s", pw(path),
              r == 0 ? "ret=0" : "ret nonzero", e);
@@ -1010,7 +1010,7 @@ static void sec_filetime(void)
         r2 = LocalFileTimeToFileTime(&loc, &back);
         e2 = GetLastError();
         line("%s UTC: FileTimeToLocalFileTime ret=%d err=%s, back with LocalFileTimeToFileTime ret=%d err=%s, the original: %s",
-             ft_values[i].name, r1, le_of(e1), r2, le_of(e2), yesno(ft64(&back) == ft64(&in)));
+             ft_values[i].name, r1, leif_of(e1, r1 == 0), r2, leif_of(e2, r2 == 0), yesno(ft64(&back) == ft64(&in)));
 
         arm();
         r3 = LocalFileTimeToFileTime(&in, &utc);
@@ -1018,7 +1018,7 @@ static void sec_filetime(void)
         to_local = (__int64)(ft64(&loc) - ft64(&in));
         to_utc = (__int64)(ft64(&utc) - ft64(&in));
         line("%s local: LocalFileTimeToFileTime ret=%d err=%s, its shift the negative of FileTimeToLocalFileTime's: %s, whole minutes: %s",
-             ft_values[i].name, r3, le_of(e3), yesno(to_utc == -to_local),
+             ft_values[i].name, r3, leif_of(e3, r3 == 0), yesno(to_utc == -to_local),
              yesno(to_utc % TICKS_PER_MINUTE == 0));
         if (i == 0) {
             first_shift = to_utc;
@@ -1033,7 +1033,7 @@ static void sec_filetime(void)
     x.dwHighDateTime = ft_values[0].hi;
     arm();
     r3 = LocalFileTimeToFileTime(&x, &x);
-    line("LocalFileTimeToFileTime in place: ret=%d err=%s, the same result: %s", r3, le(),
+    line("LocalFileTimeToFileTime in place: ret=%d err=%s, the same result: %s", r3, leif(r3 == 0),
          yesno(ft64(&x) == ft64(&first_utc)));
 }
 
@@ -1046,14 +1046,14 @@ static void sec_version(void)
 
     arm();
     v0 = GetProcessVersion(0);
-    line("GetProcessVersion(0) = 0x%08lX err=%s", v0, le());
+    line("GetProcessVersion(0) = 0x%08lX err=%s", v0, leif(v0 == 0));
     arm();
     vself = GetProcessVersion(GetCurrentProcessId());
-    e = le();
+    e = leif(vself == 0);
     line("GetProcessVersion(own id) = 0x%08lX err=%s, the same as for 0: %s", vself, e, yesno(vself == v0));
     arm();
     vbad = GetProcessVersion(3);
-    line("GetProcessVersion(3) = 0x%08lX err=%s", vbad, le());
+    line("GetProcessVersion(3) = 0x%08lX err=%s", vbad, leif(vbad == 0));
 }
 
 /* ------------------------------------------------------------------ */

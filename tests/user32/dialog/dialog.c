@@ -365,7 +365,7 @@ static HWND open_main(void)
     reset_events();
     arm();
     dlg = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_MAIN), NULL, (DLGPROC)recorder, 0x1234);
-    line("CreateDialogParamW(100, NULL, proc, 0x1234): non-NULL %s err=%s", yesno(dlg != NULL), le());
+    line("CreateDialogParamW(100, NULL, proc, 0x1234): non-NULL %s err=%s", yesno(dlg != NULL), leif(dlg == NULL));
     return dlg;
 }
 
@@ -480,7 +480,7 @@ static void sec_create(void)
     reset_events();
     arm();
     dlg = CreateDialogParamA(instance(), MAKEINTRESOURCEA(DLG_MAIN), NULL, (DLGPROC)recorder, 0x5678);
-    line("CreateDialogParamA(100, NULL, proc, 0x5678): non-NULL %s err=%s", yesno(dlg != NULL), le());
+    line("CreateDialogParamA(100, NULL, proc, 0x5678): non-NULL %s err=%s", yesno(dlg != NULL), leif(dlg == NULL));
     if (dlg != NULL) {
         print_events("the procedure");
         print_dialog(dlg);
@@ -493,7 +493,7 @@ static void sec_create(void)
     arm();
     dlg = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_MISSING), NULL, (DLGPROC)recorder, 0);
     line("CreateDialogParamW(999, a template that does not exist): non-NULL %s err=%s",
-         yesno(dlg != NULL), le());
+         yesno(dlg != NULL), leif(dlg == NULL));
     print_events("the procedure");
     close_dialog(dlg);
 }
@@ -517,7 +517,7 @@ static void sec_default(void)
     arm();
     dlg = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_DEFAULT), NULL, (DLGPROC)recorder, 0);
     line("CreateDialogParamW(103, template at -32768, -32768): non-NULL %s err=%s", yesno(dlg != NULL),
-         le());
+         leif(dlg == NULL));
     if (dlg == NULL) {
         return;
     }
@@ -546,7 +546,7 @@ static void sec_ex(void)
     reset_events();
     arm();
     dlg = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_EX), NULL, (DLGPROC)recorder, 0x2222);
-    line("CreateDialogParamW(101, DIALOGEX): non-NULL %s err=%s", yesno(dlg != NULL), le());
+    line("CreateDialogParamW(101, DIALOGEX): non-NULL %s err=%s", yesno(dlg != NULL), leif(dlg == NULL));
     if (dlg == NULL) {
         return;
     }
@@ -583,77 +583,77 @@ static void sec_items(void)
     for (t = main_items; t->id != 0; t++) {
         arm();
         h = GetDlgItem(dlg, t->id);
-        line("GetDlgItem(dlg, %d): non-NULL %s err=%s class %s", t->id, yesno(h != NULL), le(),
+        line("GetDlgItem(dlg, %d): non-NULL %s err=%s class %s", t->id, yesno(h != NULL), leif(h == NULL),
              h != NULL ? class_of(h) : "-");
         arm();
         id = GetDlgCtrlID(h);
-        line("GetDlgCtrlID of it: %d err=%s", id, le());
+        line("GetDlgCtrlID of it: %d err=%s", id, leif(id == 0));
     }
     arm();
     h = GetDlgItem(dlg, 555);
-    line("GetDlgItem(dlg, 555, no such control): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("GetDlgItem(dlg, 555, no such control): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     arm();
     h = GetDlgItem(NULL, 1);
-    line("GetDlgItem(NULL, 1): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("GetDlgItem(NULL, 1): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     arm();
     id = GetDlgCtrlID(dlg);
-    line("GetDlgCtrlID(the dialog): %d err=%s", id, le());
+    line("GetDlgCtrlID(the dialog): %d err=%s", id, leif(id == 0));
     arm();
     id = GetDlgCtrlID(NULL);
-    line("GetDlgCtrlID(NULL): %d err=%s", id, le());
+    line("GetDlgCtrlID(NULL): %d err=%s", id, leif(id == 0));
 
     arm();
     n = GetDlgItemTextW(dlg, 110, wbuf, 32);
-    line("GetDlgItemTextW(dlg, 110, 32): ret=%u err=%s \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 110, 32): ret=%u err=%s \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     b = SetDlgItemTextW(dlg, 111, L"Wide <\x00E9>");
-    line("SetDlgItemTextW(dlg, 111, L\"Wide <U+00E9>\"): ret=%d err=%s", b, le());
+    line("SetDlgItemTextW(dlg, 111, L\"Wide <U+00E9>\"): ret=%d err=%s", b, leif(b == 0));
     arm();
     n = GetDlgItemTextW(dlg, 111, wbuf, 32);
-    line("GetDlgItemTextW(dlg, 111, 32): ret=%u err=%s \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 111, 32): ret=%u err=%s \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     n = GetDlgItemTextA(dlg, 111, abuf, 32);
-    line("GetDlgItemTextA(dlg, 111, 32): ret=%u err=%s \"%s\"", n, le(), abuf);
+    line("GetDlgItemTextA(dlg, 111, 32): ret=%u err=%s \"%s\"", n, leif(n == 0), abuf);
     lstrcpyW(wbuf, L"xxxxxxxxxx");
     arm();
     n = GetDlgItemTextW(dlg, 111, wbuf, 4);
-    line("GetDlgItemTextW(dlg, 111, 4): ret=%u err=%s \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 111, 4): ret=%u err=%s \"%s\"", n, leif(n == 0), ws(wbuf));
     lstrcpyA(abuf, "xxxxxxxxxx");
     arm();
     n = GetDlgItemTextA(dlg, 111, abuf, 4);
-    line("GetDlgItemTextA(dlg, 111, 4): ret=%u err=%s \"%s\"", n, le(), abuf);
+    line("GetDlgItemTextA(dlg, 111, 4): ret=%u err=%s \"%s\"", n, leif(n == 0), abuf);
     lstrcpyW(wbuf, L"xxxxxxxxxx");
     arm();
     n = GetDlgItemTextW(dlg, 111, wbuf, 0);
-    line("GetDlgItemTextW(dlg, 111, 0): ret=%u err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 111, 0): ret=%u err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     b = SetDlgItemTextA(dlg, 111, "Narrow");
-    line("SetDlgItemTextA(dlg, 111, \"Narrow\"): ret=%d err=%s", b, le());
+    line("SetDlgItemTextA(dlg, 111, \"Narrow\"): ret=%d err=%s", b, leif(b == 0));
     arm();
     n = GetDlgItemTextW(dlg, 111, wbuf, 32);
-    line("GetDlgItemTextW(dlg, 111, 32): ret=%u err=%s \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 111, 32): ret=%u err=%s \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     b = SetDlgItemTextW(dlg, 111, L"");
-    line("SetDlgItemTextW(dlg, 111, L\"\"): ret=%d err=%s", b, le());
+    line("SetDlgItemTextW(dlg, 111, L\"\"): ret=%d err=%s", b, leif(b == 0));
     arm();
     n = GetDlgItemTextW(dlg, 111, wbuf, 32);
-    line("GetDlgItemTextW(dlg, 111, 32): ret=%u err=%s \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 111, 32): ret=%u err=%s \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     b = SetDlgItemTextW(dlg, 555, L"none");
-    line("SetDlgItemTextW(dlg, 555, no such control): ret=%d err=%s", b, le());
+    line("SetDlgItemTextW(dlg, 555, no such control): ret=%d err=%s", b, leif(b == 0));
     lstrcpyW(wbuf, L"xxxxxxxxxx");
     arm();
     n = GetDlgItemTextW(dlg, 555, wbuf, 32);
-    line("GetDlgItemTextW(dlg, 555, no such control): ret=%u err=%s buffer \"%s\"", n, le(), ws(wbuf));
+    line("GetDlgItemTextW(dlg, 555, no such control): ret=%u err=%s buffer \"%s\"", n, leif(n == 0), ws(wbuf));
     arm();
     b = SetDlgItemTextW(dlg, 1, L"Fine");
-    line("SetDlgItemTextW(dlg, 1, L\"Fine\"): ret=%d err=%s", b, le());
+    line("SetDlgItemTextW(dlg, 1, L\"Fine\"): ret=%d err=%s", b, leif(b == 0));
     arm();
     r = SendDlgItemMessageW(dlg, 1, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageW(dlg, 1, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageW(dlg, 1, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     arm();
     r = SendDlgItemMessageW(dlg, 555, WM_GETTEXTLENGTH, 0, 0);
-    line("SendDlgItemMessageW(dlg, 555, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendDlgItemMessageW(dlg, 555, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     close_dialog(dlg);
 }
 
@@ -668,11 +668,11 @@ static void get_int(HWND dlg, const WCHAR *text, const char *shown)
     ok = 7;
     arm();
     v = GetDlgItemInt(dlg, 111, &ok, TRUE);
-    line("\"%s\" signed: ret=%ld translated=%d err=%s", shown, (long)(int)v, ok, le());
+    line("\"%s\" signed: ret=%ld translated=%d err=%s", shown, (long)(int)v, ok, leif(!(ok)));
     ok = 7;
     arm();
     v = GetDlgItemInt(dlg, 111, &ok, FALSE);
-    line("\"%s\" unsigned: ret=%lu translated=%d err=%s", shown, (unsigned long)v, ok, le());
+    line("\"%s\" unsigned: ret=%lu translated=%d err=%s", shown, (unsigned long)v, ok, leif(!(ok)));
 }
 
 static void sec_ints(void)
@@ -691,18 +691,18 @@ static void sec_ints(void)
     arm();
     b = SetDlgItemInt(dlg, 111, (UINT)-42, TRUE);
     GetDlgItemTextW(dlg, 111, wbuf, 32);
-    line("SetDlgItemInt(dlg, 111, -42, signed): ret=%d err=%s text \"%s\"", b, le(), ws(wbuf));
+    line("SetDlgItemInt(dlg, 111, -42, signed): ret=%d err=%s text \"%s\"", b, leif(b == 0), ws(wbuf));
     arm();
     b = SetDlgItemInt(dlg, 111, (UINT)-42, FALSE);
     GetDlgItemTextW(dlg, 111, wbuf, 32);
-    line("SetDlgItemInt(dlg, 111, -42, unsigned): ret=%d err=%s text \"%s\"", b, le(), ws(wbuf));
+    line("SetDlgItemInt(dlg, 111, -42, unsigned): ret=%d err=%s text \"%s\"", b, leif(b == 0), ws(wbuf));
     arm();
     b = SetDlgItemInt(dlg, 111, 0, TRUE);
     GetDlgItemTextW(dlg, 111, wbuf, 32);
-    line("SetDlgItemInt(dlg, 111, 0, signed): ret=%d err=%s text \"%s\"", b, le(), ws(wbuf));
+    line("SetDlgItemInt(dlg, 111, 0, signed): ret=%d err=%s text \"%s\"", b, leif(b == 0), ws(wbuf));
     arm();
     b = SetDlgItemInt(dlg, 555, 5, TRUE);
-    line("SetDlgItemInt(dlg, 555, no such control): ret=%d err=%s", b, le());
+    line("SetDlgItemInt(dlg, 555, no such control): ret=%d err=%s", b, leif(b == 0));
 
     get_int(dlg, L"123", "123");
     get_int(dlg, L"-42", "-42");
@@ -722,12 +722,12 @@ static void sec_ints(void)
     SetDlgItemTextW(dlg, 111, L"99");
     arm();
     v = GetDlgItemInt(dlg, 111, NULL, TRUE);
-    line("\"99\" signed, NULL translated: ret=%ld err=%s", (long)(int)v, le());
+    line("\"99\" signed, NULL translated: ret=%ld err=%s", (long)(int)v, leif(!(NULL)));
     ok = 7;
     arm();
     v = GetDlgItemInt(dlg, 555, &ok, TRUE);
     line("GetDlgItemInt(dlg, 555, no such control): ret=%ld translated=%d err=%s", (long)(int)v, ok,
-         le());
+         leif(!(ok)));
     close_dialog(dlg);
 }
 
@@ -747,10 +747,10 @@ static void check(HWND dlg, int id, UINT state, const char *what)
 
     arm();
     b = CheckDlgButton(dlg, id, state);
-    line("CheckDlgButton(dlg, %d, %u) (%s): ret=%d err=%s", id, state, what, b, le());
+    line("CheckDlgButton(dlg, %d, %u) (%s): ret=%d err=%s", id, state, what, b, leif(b == 0));
     arm();
     s = IsDlgButtonChecked(dlg, id);
-    line("IsDlgButtonChecked(dlg, %d): ret=%u err=%s", id, s, le());
+    line("IsDlgButtonChecked(dlg, %d): ret=%u err=%s", id, s, leif(s == 0));
 }
 
 static void radio(HWND dlg, int first, int last, int id)
@@ -759,7 +759,7 @@ static void radio(HWND dlg, int first, int last, int id)
 
     arm();
     b = CheckRadioButton(dlg, first, last, id);
-    line("CheckRadioButton(dlg, %d, %d, %d): ret=%d err=%s", first, last, id, b, le());
+    line("CheckRadioButton(dlg, %d, %d, %d): ret=%d err=%s", first, last, id, b, leif(b == 0));
     print_checks(dlg);
 }
 
@@ -786,7 +786,7 @@ static void sec_buttons(void)
     check(dlg, 555, BST_CHECKED, "no such control");
     arm();
     s = IsDlgButtonChecked(NULL, 130);
-    line("IsDlgButtonChecked(NULL, 130): ret=%u err=%s", s, le());
+    line("IsDlgButtonChecked(NULL, 130): ret=%u err=%s", s, leif(s == 0));
 
     radio(dlg, 121, 123, 121);
     radio(dlg, 121, 123, 123);
@@ -826,28 +826,28 @@ static void sec_modal(void)
     reset_modal(0);
     arm();
     r = DialogBoxParamW(instance(), MAKEINTRESOURCEW(DLG_MAIN), NULL, (DLGPROC)modal, 0x5678);
-    line("DialogBoxParamW(100, NULL, proc, 0x5678), ended by EndDialog(1234): ret=%d err=%s", r, le());
+    line("DialogBoxParamW(100, NULL, proc, 0x5678), ended by EndDialog(1234): ret=%d err=%s", r, leif(r == -1));
     print_modal();
     drain();
 
     reset_modal(0);
     arm();
     r = DialogBoxParamA(instance(), MAKEINTRESOURCEA(DLG_MAIN), NULL, (DLGPROC)modal, 0x9ABC);
-    line("DialogBoxParamA(100, NULL, proc, 0x9ABC), ended by EndDialog(1234): ret=%d err=%s", r, le());
+    line("DialogBoxParamA(100, NULL, proc, 0x9ABC), ended by EndDialog(1234): ret=%d err=%s", r, leif(r == -1));
     print_modal();
     drain();
 
     reset_modal(1);
     arm();
     r = DialogBoxParamW(instance(), MAKEINTRESOURCEW(DLG_MAIN), NULL, (DLGPROC)modal, 0x1111);
-    line("DialogBoxParamW(100), EndDialog(77) inside WM_INITDIALOG: ret=%d err=%s", r, le());
+    line("DialogBoxParamW(100), EndDialog(77) inside WM_INITDIALOG: ret=%d err=%s", r, leif(r == -1));
     print_modal();
     drain();
 
     reset_modal(0);
     arm();
     r = DialogBoxParamW(instance(), MAKEINTRESOURCEW(DLG_MISSING), NULL, (DLGPROC)modal, 0);
-    line("DialogBoxParamW(999, a template that does not exist): ret=%d err=%s", r, le());
+    line("DialogBoxParamW(999, a template that does not exist): ret=%d err=%s", r, leif(r == -1));
     print_modal();
     drain();
 
@@ -855,14 +855,14 @@ static void sec_modal(void)
                             NULL);
     arm();
     b = EndDialog(plain, 5);
-    line("EndDialog(a Static window, 5): ret=%d err=%s IsWindow after %s", b, le(),
+    line("EndDialog(a Static window, 5): ret=%d err=%s IsWindow after %s", b, leif(b == 0),
          yesno(IsWindow(plain)));
     if (plain != NULL) {
         DestroyWindow(plain);
     }
     arm();
     b = EndDialog(NULL, 5);
-    line("EndDialog(NULL, 5): ret=%d err=%s", b, le());
+    line("EndDialog(NULL, 5): ret=%d err=%s", b, leif(b == 0));
     drain();
 }
 
@@ -877,7 +877,7 @@ static void print_units(HWND dlg, int cx, int cy, const char *what)
     SetRect(&r, 0, 0, 4, 8);
     arm();
     b = MapDialogRect(dlg, &r);
-    line("MapDialogRect(%s, 0,0,4,8): ret=%d err=%s -> %ld,%ld,%ld,%ld", what, b, le(), r.left, r.top,
+    line("MapDialogRect(%s, 0,0,4,8): ret=%d err=%s -> %ld,%ld,%ld,%ld", what, b, leif(b == 0), r.left, r.top,
          r.right, r.bottom);
     GetClientRect(dlg, &client);
     SetRect(&r, 0, 0, cx, cy);
@@ -901,7 +901,7 @@ static void sec_units(void)
     units = GetDialogBaseUnits();
     bx = LOWORD(units);
     by = HIWORD(units);
-    line("GetDialogBaseUnits: ret x=%d y=%d err=%s", bx, by, le());
+    line("GetDialogBaseUnits: ret x=%d y=%d err=%s", bx, by, leif(units == 0));
 
     sysfont = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_SYSFONT), NULL, (DLGPROC)recorder, 0);
     line("CreateDialogParamW(102, no font): non-NULL %s", yesno(sysfont != NULL));
@@ -909,7 +909,7 @@ static void sec_units(void)
         SetRect(&r, 0, 0, 4, 8);
         arm();
         b = MapDialogRect(sysfont, &r);
-        line("MapDialogRect(102, 0,0,4,8): ret=%d err=%s right==base x %s bottom==base y %s", b, le(),
+        line("MapDialogRect(102, 0,0,4,8): ret=%d err=%s right==base x %s bottom==base y %s", b, leif(b == 0),
              yesno(r.right == bx), yesno(r.bottom == by));
         SetRect(&r, 0, 0, 100, 50);
         MapDialogRect(sysfont, &r);
@@ -937,7 +937,7 @@ static void sec_units(void)
     SetRect(&r, 0, 0, 4, 8);
     arm();
     b = MapDialogRect(NULL, &r);
-    line("MapDialogRect(NULL): ret=%d err=%s", b, le());
+    line("MapDialogRect(NULL): ret=%d err=%s", b, leif(b == 0));
 }
 
 /* --- keys -------------------------------------------------------------- */
@@ -1085,7 +1085,7 @@ static void sec_keys(void)
     m.lParam = 1 | (0x0F << 16);
     arm();
     r = IsDialogMessageW(dlg, &m);
-    line("IsDialogMessageW(dlg, Tab for another top-level window): ret=%d err=%s focus %s", r, le(),
+    line("IsDialogMessageW(dlg, Tab for another top-level window): ret=%d err=%s focus %s", r, leif(r == 0),
          focus_label());
     if (other != NULL) {
         DestroyWindow(other);
@@ -1110,7 +1110,7 @@ static void set_check(HWND dlg, int id, WPARAM state)
 
     arm();
     r = SendDlgItemMessageW(dlg, id, BM_SETCHECK, state, 0);
-    line("BM_SETCHECK(%d, %lu): ret=%ld err=%s", id, (unsigned long)state, (long)r, le());
+    line("BM_SETCHECK(%d, %lu): ret=%ld err=%s", id, (unsigned long)state, (long)r, leif(0));
     print_tabstops(dlg);
 }
 
@@ -1133,7 +1133,7 @@ static void sec_radiotab(void)
     set_check(dlg, 121, BST_UNCHECKED);
     arm();
     b = CheckRadioButton(dlg, 121, 123, 123);
-    line("CheckRadioButton(dlg, 121, 123, 123): ret=%d err=%s", b, le());
+    line("CheckRadioButton(dlg, 121, 123, 123): ret=%d err=%s", b, leif(b == 0));
     print_tabstops(dlg);
 
     ShowWindow(dlg, SW_SHOWNORMAL);
@@ -1266,7 +1266,7 @@ static void sec_nested(void)
     arm();
     nested_outer = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_OUTER), NULL, (DLGPROC)nested_proc, 0);
     err = GetLastError();
-    line("CreateDialogParamW(104, the outer dialog): non-NULL %s err=%s", yesno(nested_outer != NULL), le_of(err));
+    line("CreateDialogParamW(104, the outer dialog): non-NULL %s err=%s", yesno(nested_outer != NULL), leif_of(err, nested_outer == NULL));
     if (nested_outer == NULL) {
         return;
     }
@@ -1274,7 +1274,7 @@ static void sec_nested(void)
     nested_inner = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_INNER), nested_outer, (DLGPROC)nested_proc, 0);
     err = GetLastError();
     line("CreateDialogParamW(105, DS_CONTROL, its parent the outer dialog): non-NULL %s err=%s",
-         yesno(nested_inner != NULL), le_of(err));
+         yesno(nested_inner != NULL), leif_of(err, nested_inner == NULL));
     if (nested_inner == NULL) {
         close_dialog(nested_outer);
         return;
@@ -1364,17 +1364,17 @@ static void sec_nofail(void)
     dlg = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_NOFAIL), NULL, (DLGPROC)recorder, 0);
     err = GetLastError();
     line("CreateDialogParamW(106, DS_NOFAILCREATE, control 301 of an unregistered class): non-NULL %s err=%s",
-         yesno(dlg != NULL), le_of(err));
+         yesno(dlg != NULL), leif_of(err, dlg == NULL));
     print_events("the procedure");
     if (dlg != NULL) {
         print_dialog(dlg);
         print_ids(dlg);
         arm();
         h = GetDlgItem(dlg, 301);
-        line("GetDlgItem(dlg, 301): non-NULL %s err=%s", yesno(h != NULL), le());
+        line("GetDlgItem(dlg, 301): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
         arm();
         h = GetDlgItem(dlg, 302);
-        line("GetDlgItem(dlg, 302): non-NULL %s err=%s", yesno(h != NULL), le());
+        line("GetDlgItem(dlg, 302): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
         close_dialog(dlg);
     }
 
@@ -1383,7 +1383,7 @@ static void sec_nofail(void)
     dlg = CreateDialogParamW(instance(), MAKEINTRESOURCEW(DLG_FAIL), NULL, (DLGPROC)recorder, 0);
     err = GetLastError();
     line("CreateDialogParamW(107, no DS_NOFAILCREATE, the same controls): non-NULL %s err=%s", yesno(dlg != NULL),
-         le_of(err));
+         leif_of(err, dlg == NULL));
     print_events("the procedure");
     if (dlg != NULL) {
         print_ids(dlg);
@@ -1393,7 +1393,7 @@ static void sec_nofail(void)
     reset_modal(0);
     arm();
     r = DialogBoxParamW(instance(), MAKEINTRESOURCEW(DLG_FAIL), NULL, (DLGPROC)modal, 0);
-    line("DialogBoxParamW(107): ret=%d err=%s", r, le());
+    line("DialogBoxParamW(107): ret=%d err=%s", r, leif(r == -1));
     print_modal();
     drain();
 }
@@ -1535,25 +1535,25 @@ static void sec_msgbox(void)
     arm_box(L"F2K caption", IDOK);
     arm();
     r = MessageBoxW(NULL, L"F2K message box", L"F2K caption", MB_OK);
-    line("MessageBoxW(NULL, MB_OK), IDOK posted: ret=%d err=%s", r, le());
+    line("MessageBoxW(NULL, MB_OK), IDOK posted: ret=%d err=%s", r, leif(r == 0));
     print_box();
 
     arm_box(L"F2K caption", IDCANCEL);
     arm();
     r = MessageBoxW(NULL, L"Second <\x00E9>", L"F2K caption", MB_OKCANCEL);
-    line("MessageBoxW(NULL, MB_OKCANCEL), IDCANCEL posted: ret=%d err=%s", r, le());
+    line("MessageBoxW(NULL, MB_OKCANCEL), IDCANCEL posted: ret=%d err=%s", r, leif(r == 0));
     print_box();
 
     arm_box(L"F2K caption", IDNO);
     arm();
     r = MessageBoxW(NULL, L"Third", L"F2K caption", MB_YESNO);
-    line("MessageBoxW(NULL, MB_YESNO), IDNO posted: ret=%d err=%s", r, le());
+    line("MessageBoxW(NULL, MB_YESNO), IDNO posted: ret=%d err=%s", r, leif(r == 0));
     print_box();
 
     arm_box(L"F2K narrow caption", IDOK);
     arm();
     r = MessageBoxA(NULL, "F2K narrow box", "F2K narrow caption", MB_OK);
-    line("MessageBoxA(NULL, MB_OK), IDOK posted: ret=%d err=%s", r, le());
+    line("MessageBoxA(NULL, MB_OK), IDOK posted: ret=%d err=%s", r, leif(r == 0));
     print_box();
     drain();
 }

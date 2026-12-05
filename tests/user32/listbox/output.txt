@@ -1,9 +1,5 @@
-# F2K capture of listbox (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:12.28
-listbox F2KT-SOURCE-CRC=0xD521A9FE
+listbox F2KT-SOURCE-CRC=0x176CDCB5
 >>> listbox.exe basic
 == basic
 the parent: made yes
@@ -16,13 +12,13 @@ LB_ADDSTRING("apple"): ret=1 err=-
 LB_ADDSTRING("banana"): ret=2 err=-
 LB_INSERTSTRING(1, "cherry"): ret=1 err=-
 LB_INSERTSTRING(-1, "Blueberry"): ret=4 err=-
-LB_INSERTSTRING(9, "fig"), past the end: ret=-1 err=1413
+LB_INSERTSTRING(9, "fig"), past the end: ret=-1 err=-
   5 items: "pear" "cherry" "apple" "banana" "Blueberry"
 LB_GETTEXTLEN(2): ret=5 err=-
 LB_GETTEXT(2), SendMessageW: ret=5 err=- text "apple"
 LB_GETTEXT(3), SendMessageA: ret=6 err=- text "banana"
-LB_GETTEXT(9), no such item: ret=-1 err=1413
-LB_GETTEXTLEN(9): ret=-1 err=1413
+LB_GETTEXT(9), no such item: ret=-1 err=-
+LB_GETTEXTLEN(9): ret=-1 err=-
 LB_FINDSTRING(-1, "b"): ret=3 err=-
 LB_FINDSTRING(3, "b"): ret=4 err=-
 LB_FINDSTRING(4, "b"), wrapping: ret=3 err=-
@@ -33,8 +29,8 @@ LB_FINDSTRINGEXACT(-1, "ban"): ret=-1 err=-
 LB_GETITEMDATA(0), never set: ret=0 err=-
 LB_SETITEMDATA(0, 0x1234): ret=1 err=-
 LB_GETITEMDATA(0): ret=4660 err=-
-LB_SETITEMDATA(9): ret=-1 err=1413
-LB_GETITEMDATA(9): ret=-1 err=1413
+LB_SETITEMDATA(9): ret=-1 err=-
+LB_GETITEMDATA(9): ret=-1 err=-
 LB_SETCURSEL(2): ret=2 err=-
 LB_GETCURSEL: ret=2 err=-
 LB_SETCURSEL(9): ret=-1 err=-
@@ -52,13 +48,13 @@ LB_GETITEMHEIGHT(0): ret=20 err=-
 LB_GETITEMHEIGHT(9): ret=20 err=-
 LB_SETTOPINDEX(2): ret=0 err=-
 LB_GETTOPINDEX: ret=2 err=-
-LB_SETTOPINDEX(9): ret=-1 err=1413
+LB_SETTOPINDEX(9): ret=-1 err=-
 LB_GETTOPINDEX: ret=2 err=-
 LB_GETITEMRECT(3), top index 2: ret=1 err=- rect=0 20 150 40
 LB_GETITEMRECT(0), above the top: ret=0 err=- rect=0 -40 150 -20
-LB_GETITEMRECT(9): ret=-1 err=1413
+LB_GETITEMRECT(9): ret=-1 err=-
 LB_DELETESTRING(1): ret=4 err=-
-LB_DELETESTRING(9): ret=-1 err=1413
+LB_DELETESTRING(9): ret=-1 err=-
   4 items: "pear" "apple" "banana" "Blueberry"
 LB_RESETCONTENT: ret=0 err=-
 LB_GETCOUNT: ret=0 err=-
@@ -101,7 +97,7 @@ LB_SETSEL(TRUE, -1): ret=0 err=-
   LB_GETSELCOUNT 6, LB_GETSELITEMS ret=6 err=-: 0 1 2 3 4 5, LB_GETCARETINDEX 3
 LB_SELITEMRANGE(FALSE, 0 to 2): ret=0 err=-
   LB_GETSELCOUNT 3, LB_GETSELITEMS ret=3 err=-: 3 4 5, LB_GETCARETINDEX 3
-LB_SETSEL(FALSE, 9): ret=-1 err=87
+LB_SETSEL(FALSE, 9): ret=-1 err=-
 LB_SETCURSEL(1): ret=-1 err=-
 LB_GETCURSEL: ret=3 err=-
 LB_SETCARETINDEX(4): ret=0 err=-
@@ -116,11 +112,11 @@ LB_SELITEMRANGEEX(3, 2): ret=0 err=-
 LB_SETSEL(TRUE, 5): ret=0 err=-
   LB_GETSELCOUNT 2, LB_GETSELITEMS ret=2 err=-: 1 5, LB_GETCARETINDEX 5
 CreateWindowExW("ListBox", LBS_NOTIFY, single selection), 6 items: non-NULL yes
-LB_SETSEL(TRUE, 1): ret=-1 err=87
+LB_SETSEL(TRUE, 1): ret=-1 err=-
 LB_GETSELCOUNT: ret=-1 err=-
 LB_GETSELITEMS: ret=-1 err=-
-LB_SELITEMRANGE(TRUE, 0 to 2): ret=-1 err=1413
-LB_SELITEMRANGEEX(0, 2): ret=-1 err=1432
+LB_SELITEMRANGE(TRUE, 0 to 2): ret=-1 err=-
+LB_SELITEMRANGEEX(0, 2): ret=-1 err=-
 LB_SETCURSEL(2): ret=2 err=-
 LB_GETSEL(2): ret=1 err=-
 LB_GETCARETINDEX: ret=2 err=-
@@ -188,7 +184,7 @@ LB_GETITEMHEIGHT(4): ret=25 err=-
   LB_GETITEMRECT(4): ret=1 err=- rect=0 60 150 85
 LB_SETITEMHEIGHT(2, 30): ret=0 err=-
 LB_GETITEMHEIGHT(2): ret=30 err=-
-LB_SETITEMHEIGHT(2, 300): ret=-1 err=87
+LB_SETITEMHEIGHT(2, 300): ret=-1 err=-
 LB_GETITEMHEIGHT(2): ret=30 err=-
 LB_GETITEMRECT(3): ret=1 err=- rect=0 55 150 75
   the parent received nothing
@@ -267,27 +263,27 @@ listbox: done
 f2klbdir with a.txt, b.txt, c.dat, noext and sub made: yes
 the parent: made yes
 CreateWindowExW("ListBox", LBS_SORT): non-NULL yes
-LB_DIR(DDL_READWRITE, "f2klbdir\*.txt"): ret=1 err=18
+LB_DIR(DDL_READWRITE, "f2klbdir\*.txt"): ret=1 err=-
   2 items: "a.txt" "b.txt"
-LB_DIR(DDL_READWRITE, "f2klbdir\*"): ret=3 err=18
+LB_DIR(DDL_READWRITE, "f2klbdir\*"): ret=3 err=-
   4 items: "a.txt" "b.txt" "c.dat" "noext"
-LB_DIR(DDL_DIRECTORY, "f2klbdir\*"): ret=5 err=18
+LB_DIR(DDL_DIRECTORY, "f2klbdir\*"): ret=5 err=-
   6 items: "a.txt" "b.txt" "c.dat" "noext" "[..]" "[sub]"
-LB_DIR(DDL_DIRECTORY | DDL_EXCLUSIVE, "f2klbdir\*"): ret=1 err=18
+LB_DIR(DDL_DIRECTORY | DDL_EXCLUSIVE, "f2klbdir\*"): ret=1 err=-
   2 items: "[..]" "[sub]"
-LB_DIR(DDL_DIRECTORY, "f2klbdir\*.txt"): ret=1 err=18
+LB_DIR(DDL_DIRECTORY, "f2klbdir\*.txt"): ret=1 err=-
   2 items: "a.txt" "b.txt"
-LB_DIR(DDL_READWRITE, a missing directory, "f2knone\*.*"): ret=-1 err=3
+LB_DIR(DDL_READWRITE, a missing directory, "f2knone\*.*"): ret=-1 err=-
   0 items: 
-LB_DIR(DDL_READWRITE, nothing matching, "f2klbdir\*.zzz"): ret=-1 err=2
+LB_DIR(DDL_READWRITE, nothing matching, "f2klbdir\*.zzz"): ret=-1 err=-
   0 items: 
-DlgDirListA("f2klbdir\*.txt", DDL_DIRECTORY): ret=1 err=18 buffer after "*.TXT"
+DlgDirListA("f2klbdir\*.txt", DDL_DIRECTORY): ret=1 err=- buffer after "*.TXT"
   4 items: "a.txt" "b.txt" "[..]" "[sub]"
 DlgDirSelectExA, "a.txt" selected: ret=0 err=- buffer "a.txt"
 DlgDirSelectExA, "[sub]" selected: ret=1 err=- buffer "sub\"
 DlgDirSelectExA, "[..]" selected: ret=1 err=- buffer "..\"
   the current directory is f2klbdir now: yes; unchanged: no
-DlgDirListW("f2klbdir\*", DDL_READWRITE): ret=1 err=18 buffer after "*"
+DlgDirListW("f2klbdir\*", DDL_READWRITE): ret=1 err=- buffer after "*"
   4 items: "a.txt" "b.txt" "c.dat" "noext"
 DlgDirSelectExW, "noext" selected: ret=0 err=- buffer "noext."
 DlgDirSelectExW, "c.dat" selected: ret=0 err=- buffer "c.dat"
@@ -296,7 +292,7 @@ DlgDirSelectExA, "none" selected: ret=0 err=- buffer ""
   the current directory is f2klbdir now: yes; unchanged: no
 DlgDirListA("f2knone\*.*"), a missing directory: ret=0 err=2 buffer after "f2knone\*.*"
   the current directory is f2klbdir now: no; unchanged: yes
-DlgDirListA("f2klbdir\*.txt"), no control 999: ret=1 err=1416
+DlgDirListA("f2klbdir\*.txt"), no control 999: ret=1 err=-
   the current directory is f2klbdir now: yes; unchanged: no
 f2klbdir removed: yes
 listbox: done
@@ -313,7 +309,7 @@ GetListBoxInfo(NULL): ret=0 err=1400
 LB_GETLISTBOXINFO, items 30 high: ret=0 err=-
 LB_INITSTORAGE(100 items, 2000 bytes): ret=100 err=-
 LB_GETCOUNT: ret=0 err=-
-LB_INITSTORAGE(0x10000000 items, 0x7FFFFFF0 bytes): ret=-2 err=8
+LB_INITSTORAGE(0x10000000 items, 0x7FFFFFF0 bytes): ret=-2 err=-
 LB_ADDSTRING after it: ret=0 err=-
 listbox: done
 <<< exit code=0

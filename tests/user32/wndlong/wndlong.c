@@ -250,7 +250,7 @@ static void register_w(const WCHAR *name, const char *shown, int extra)
     a = RegisterClassW(&wc);
     err = GetLastError();
     line("RegisterClassW(%s, %d extra bytes): atom nonzero %s err=%s", shown, extra, yesno(a != 0),
-         le_of(err));
+         leif_of(err, a == 0));
 }
 
 /* A hidden window of a class: top-level (WS_OVERLAPPED | WS_CAPTION) or
@@ -265,7 +265,7 @@ static HWND make_w(const WCHAR *cls, const char *shown, HWND parent, int id)
     h = CreateWindowExW(0, cls, L"wndlong", style, 10, 10, 200, 100, parent, (HMENU)id, instance(), NULL);
     err = GetLastError();
     line("CreateWindowExW(%s, %s): non-NULL %s err=%s", shown, parent != NULL ? "child" : "top-level",
-         yesno(h != NULL), le_of(err));
+         yesno(h != NULL), leif_of(err, h == NULL));
     return h;
 }
 
@@ -285,11 +285,11 @@ static void get_long(HWND h, int index, const char *name)
 
     arm();
     w = GetWindowLongW(h, index);
-    ew = le();
+    ew = leif(w == 0);
     arm();
     a = GetWindowLongA(h, index);
     line("GetWindowLongW(%s): ret=0x%08lX err=%s; GetWindowLongA the same %s err=%s", name,
-         (unsigned long)w, ew, yesno(a == w), le());
+         (unsigned long)w, ew, yesno(a == w), leif(a == 0));
 }
 
 /* --- style ------------------------------------------------------------- */
@@ -302,7 +302,7 @@ static void set_style(HWND h, int index, const char *name, DWORD value)
     arm();
     r = SetWindowLongW(h, index, (LONG)value);
     line("SetWindowLongW(%s, 0x%08lX): ret=0x%08lX err=%s", name, (unsigned long)value, (unsigned long)r,
-         le());
+         leif(0));
     line("  GetWindowLongW after: 0x%08lX", (unsigned long)GetWindowLongW(h, index));
     print_style_events();
 }
@@ -331,7 +331,7 @@ static void sec_style(void)
     arm();
     style = SetWindowLongA(h, GWL_STYLE, GetWindowLongA(h, GWL_STYLE) | WS_SYSMENU);
     line("SetWindowLongA(GWL_STYLE, | WS_SYSMENU): ret=0x%08lX err=%s after 0x%08lX", (unsigned long)style,
-         le(), (unsigned long)GetWindowLongA(h, GWL_STYLE));
+         leif(0), (unsigned long)GetWindowLongA(h, GWL_STYLE));
     print_style_events();
     destroy(h);
 }
@@ -355,29 +355,29 @@ static void sec_id(void)
     get_long(child, GWL_ID, "child, GWL_ID");
     arm();
     r = SetWindowLongW(child, GWL_ID, 88);
-    line("SetWindowLongW(child, GWL_ID, 88): ret=%ld err=%s after %ld", (long)r, le(),
+    line("SetWindowLongW(child, GWL_ID, 88): ret=%ld err=%s after %ld", (long)r, leif(0),
          (long)GetWindowLongW(child, GWL_ID));
     arm();
     r = SetWindowLongA(child, GWL_ID, 99);
-    line("SetWindowLongA(child, GWL_ID, 99): ret=%ld err=%s after %ld", (long)r, le(),
+    line("SetWindowLongA(child, GWL_ID, 99): ret=%ld err=%s after %ld", (long)r, leif(0),
          (long)GetWindowLongA(child, GWL_ID));
     get_long(parent, GWL_ID, "top-level, GWL_ID");
 
     arm();
     r = GetWindowLongW(child, GWL_HWNDPARENT);
     line("GetWindowLongW(child, GWL_HWNDPARENT): the parent %s non-NULL %s err=%s",
-         yesno((HWND)r == parent), yesno(r != 0), le());
+         yesno((HWND)r == parent), yesno(r != 0), leif(r == 0));
     arm();
     r = GetWindowLongW(parent, GWL_HWNDPARENT);
-    line("GetWindowLongW(top-level, GWL_HWNDPARENT): non-NULL %s err=%s", yesno(r != 0), le());
+    line("GetWindowLongW(top-level, GWL_HWNDPARENT): non-NULL %s err=%s", yesno(r != 0), leif(r == 0));
     arm();
     r = GetWindowLongW(child, GWL_HINSTANCE);
     line("GetWindowLongW(child, GWL_HINSTANCE): the module %s err=%s", yesno((HINSTANCE)r == instance()),
-         le());
+         leif(r == 0));
     arm();
     r = GetWindowLongA(parent, GWL_HINSTANCE);
     line("GetWindowLongA(top-level, GWL_HINSTANCE): the module %s err=%s",
-         yesno((HINSTANCE)r == instance()), le());
+         yesno((HINSTANCE)r == instance()), leif(r == 0));
     destroy(parent);
 }
 
@@ -397,18 +397,18 @@ static void sec_userdata(void)
     get_long(h, GWL_USERDATA, "GWL_USERDATA");
     arm();
     r = SetWindowLongW(h, GWL_USERDATA, 0x12345678);
-    line("SetWindowLongW(GWL_USERDATA, 0x12345678): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongW(GWL_USERDATA, 0x12345678): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     get_long(h, GWL_USERDATA, "GWL_USERDATA");
     arm();
     r = SetWindowLongA(h, GWL_USERDATA, -5);
-    line("SetWindowLongA(GWL_USERDATA, -5): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongA(GWL_USERDATA, -5): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     get_long(h, GWL_USERDATA, "GWL_USERDATA");
     arm();
     r = SetWindowLongW(h, GWL_USERDATA, 0);
-    line("SetWindowLongW(GWL_USERDATA, 0): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongW(GWL_USERDATA, 0): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     arm();
     r = SetWindowLongW(h, GWL_USERDATA, 0);
-    line("SetWindowLongW(GWL_USERDATA, 0) again: ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongW(GWL_USERDATA, 0) again: ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     destroy(h);
 }
 
@@ -421,7 +421,7 @@ static void set_extra(HWND h, int index, LONG value)
     arm();
     r = SetWindowLongW(h, index, value);
     line("SetWindowLongW(%d, 0x%08lX): ret=0x%08lX err=%s", index, (unsigned long)value, (unsigned long)r,
-         le());
+         leif(0));
 }
 
 static void get_extra(HWND h, int index)
@@ -430,7 +430,7 @@ static void get_extra(HWND h, int index)
 
     arm();
     r = GetWindowLongW(h, index);
-    line("GetWindowLongW(%d): ret=0x%08lX err=%s", index, (unsigned long)r, le());
+    line("GetWindowLongW(%d): ret=0x%08lX err=%s", index, (unsigned long)r, leif(r == 0));
 }
 
 static void sec_extra(void)
@@ -467,24 +467,24 @@ static void sec_extra(void)
 
     arm();
     w = SetWindowWord(h, 0, 0xABCD);
-    line("SetWindowWord(0, 0xABCD): ret=0x%04X err=%s", (unsigned)w, le());
+    line("SetWindowWord(0, 0xABCD): ret=0x%04X err=%s", (unsigned)w, leif(0));
     arm();
     w = GetWindowWord(h, 0);
-    line("GetWindowWord(0): ret=0x%04X err=%s", (unsigned)w, le());
+    line("GetWindowWord(0): ret=0x%04X err=%s", (unsigned)w, leif(w == 0));
     get_extra(h, 0);
     arm();
     w = SetWindowWord(h, 10, 0x1234);
-    line("SetWindowWord(10, 0x1234): ret=0x%04X err=%s", (unsigned)w, le());
+    line("SetWindowWord(10, 0x1234): ret=0x%04X err=%s", (unsigned)w, leif(0));
     arm();
     w = GetWindowWord(h, 10);
-    line("GetWindowWord(10): ret=0x%04X err=%s", (unsigned)w, le());
+    line("GetWindowWord(10): ret=0x%04X err=%s", (unsigned)w, leif(w == 0));
     get_extra(h, 8);
     arm();
     w = GetWindowWord(h, 11);
-    line("GetWindowWord(11): ret=0x%04X err=%s", (unsigned)w, le());
+    line("GetWindowWord(11): ret=0x%04X err=%s", (unsigned)w, leif(w == 0));
     arm();
     w = SetWindowWord(h, 11, 1);
-    line("SetWindowWord(11, 1): ret=0x%04X err=%s", (unsigned)w, le());
+    line("SetWindowWord(11, 1): ret=0x%04X err=%s", (unsigned)w, leif(0));
     destroy(h);
 
     none = make_w(L"F2KWndlongNone", "F2KWndlongNone", NULL, 0);
@@ -504,7 +504,7 @@ static void probe(HWND h, int ansi)
     step_count = 0;
     arm();
     r = ansi ? SendMessageA(h, WM_PROBE, 0, 0) : SendMessageW(h, WM_PROBE, 0, 0);
-    line("%s(WM_PROBE): ret=%ld err=%s", ansi ? "SendMessageA" : "SendMessageW", (long)r, le());
+    line("%s(WM_PROBE): ret=%ld err=%s", ansi ? "SendMessageA" : "SendMessageW", (long)r, leif(0));
     print_steps();
 }
 
@@ -544,7 +544,7 @@ static void sec_wndproc(void)
     r = SetWindowLongW(h, GWL_WNDPROC, (LONG)sub_w);
     prev_w = (WNDPROC)r;
     line("SetWindowLongW(GWL_WNDPROC, subclass W): previous is base %s non-NULL %s err=%s",
-         yesno(r == (LONG)base_proc), yesno(r != 0), le());
+         yesno(r == (LONG)base_proc), yesno(r != 0), leif(0));
     print_procs(h, "subclassed W");
     probe(h, 0);
     probe(h, 1);
@@ -553,7 +553,7 @@ static void sec_wndproc(void)
     r = SetWindowLongA(h, GWL_WNDPROC, (LONG)sub_a);
     prev_a = (WNDPROC)r;
     line("SetWindowLongA(GWL_WNDPROC, subclass A): previous is subclass W %s non-NULL %s err=%s",
-         yesno(r == (LONG)sub_w), yesno(r != 0), le());
+         yesno(r == (LONG)sub_w), yesno(r != 0), leif(0));
     print_procs(h, "subclassed A over W");
     probe(h, 0);
     probe(h, 1);
@@ -561,12 +561,12 @@ static void sec_wndproc(void)
     arm();
     r = SetWindowLongA(h, GWL_WNDPROC, (LONG)prev_a);
     line("SetWindowLongA(GWL_WNDPROC, the value it returned): previous is subclass A %s err=%s",
-         yesno(r == (LONG)sub_a), le());
+         yesno(r == (LONG)sub_a), leif(0));
     print_procs(h, "A subclass removed");
     arm();
     r = SetWindowLongW(h, GWL_WNDPROC, (LONG)prev_w);
     line("SetWindowLongW(GWL_WNDPROC, the value it returned): previous is subclass W %s err=%s",
-         yesno(r == (LONG)sub_w), le());
+         yesno(r == (LONG)sub_w), leif(0));
     print_procs(h, "restored");
     probe(h, 0);
     destroy(h);
@@ -578,12 +578,12 @@ static void sec_wndproc(void)
     arm();
     atom = RegisterClassA(&wca);
     err = GetLastError();
-    line("RegisterClassA(F2KWndlongProcA): atom nonzero %s err=%s", yesno(atom != 0), le_of(err));
+    line("RegisterClassA(F2KWndlongProcA): atom nonzero %s err=%s", yesno(atom != 0), leif_of(err, atom == 0));
     arm();
     ha = CreateWindowExA(0, "F2KWndlongProcA", "wndlong", WS_OVERLAPPED | WS_CAPTION, 10, 10, 200, 100,
                          NULL, NULL, instance(), NULL);
     err = GetLastError();
-    line("CreateWindowExA(F2KWndlongProcA, top-level): non-NULL %s err=%s", yesno(ha != NULL), le_of(err));
+    line("CreateWindowExA(F2KWndlongProcA, top-level): non-NULL %s err=%s", yesno(ha != NULL), leif_of(err, ha == NULL));
     if (ha != NULL) {
         w = GetWindowLongW(ha, GWL_WNDPROC);
         a = GetWindowLongA(ha, GWL_WNDPROC);
@@ -595,7 +595,7 @@ static void sec_wndproc(void)
         prev_w = (WNDPROC)r;
         line("SetWindowLongW(A window, GWL_WNDPROC, subclass W): previous is its procedure %s "
              "non-NULL %s err=%s IsWindowUnicode %s",
-             yesno(r == (LONG)base_proc_a), yesno(r != 0), le(), yesno(IsWindowUnicode(ha)));
+             yesno(r == (LONG)base_proc_a), yesno(r != 0), leif(0), yesno(IsWindowUnicode(ha)));
         probe(ha, 1);
         destroy(ha);
     }
@@ -662,7 +662,7 @@ static void sec_dialog(void)
     arm();
     dlg = CreateDialogIndirectParamW(instance(), build_template(), NULL, (DLGPROC)dlg_proc, 0);
     line("CreateDialogIndirectParamW(no controls, system font): non-NULL %s err=%s", yesno(dlg != NULL),
-         le());
+         leif(dlg == NULL));
     if (dlg == NULL) {
         return;
     }
@@ -673,11 +673,11 @@ static void sec_dialog(void)
     arm();
     w = GetWindowLongW(dlg, DWL_DLGPROC);
     line("GetWindowLongW(DWL_DLGPROC): the procedure %s non-NULL %s err=%s", yesno(w == (LONG)dlg_proc),
-         yesno(w != 0), le());
+         yesno(w != 0), leif(w == 0));
     arm();
     a = GetWindowLongA(dlg, DWL_DLGPROC);
     line("GetWindowLongA(DWL_DLGPROC): the procedure %s the same as through W %s err=%s",
-         yesno(a == (LONG)dlg_proc), yesno(a == w), le());
+         yesno(a == (LONG)dlg_proc), yesno(a == w), leif(a == 0));
 
     user32 = GetModuleHandleA("user32.dll");
     defdlg_w = GetProcAddress(user32, "DefDlgProcW");
@@ -691,20 +691,20 @@ static void sec_dialog(void)
     get_long(dlg, DWL_USER, "DWL_USER");
     arm();
     r = SetWindowLongW(dlg, DWL_USER, 0x0BADF00D);
-    line("SetWindowLongW(DWL_USER, 0x0BADF00D): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongW(DWL_USER, 0x0BADF00D): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     get_long(dlg, DWL_USER, "DWL_USER");
     get_long(dlg, DWL_MSGRESULT, "DWL_MSGRESULT");
 
     step_count = 0;
     arm();
     s = SendMessageW(dlg, WM_RESULT_TRUE, 0, 0);
-    line("SendMessageW(WM_USER+2: DWL_MSGRESULT 55, TRUE): ret=%ld err=%s", (long)s, le());
+    line("SendMessageW(WM_USER+2: DWL_MSGRESULT 55, TRUE): ret=%ld err=%s", (long)s, leif(0));
     print_steps();
     get_long(dlg, DWL_MSGRESULT, "DWL_MSGRESULT");
     step_count = 0;
     arm();
     s = SendMessageW(dlg, WM_RESULT_FALSE, 0, 0);
-    line("SendMessageW(WM_USER+3: DWL_MSGRESULT 66, FALSE): ret=%ld err=%s", (long)s, le());
+    line("SendMessageW(WM_USER+3: DWL_MSGRESULT 66, FALSE): ret=%ld err=%s", (long)s, leif(0));
     print_steps();
     get_long(dlg, DWL_MSGRESULT, "DWL_MSGRESULT");
     destroy(dlg);
@@ -746,7 +746,7 @@ static void set_edited(HWND h, int index, const char *name, DWORD value, const c
     arm();
     r = SetWindowLongW(h, index, (LONG)value);
     line("SetWindowLongW(%s, 0x%08lX), the procedure %s: ret=0x%08lX err=%s", name,
-         (unsigned long)value, edit, (unsigned long)r, le());
+         (unsigned long)value, edit, (unsigned long)r, leif(0));
     edit_set = 0;
     edit_clear = 0;
     edit_veto = 0;
@@ -772,7 +772,7 @@ static void sec_stylechg(void)
     a = RegisterClassW(&wc);
     err = GetLastError();
     line("RegisterClassW(F2KWndlongEdit, the editing procedure): atom nonzero %s err=%s",
-         yesno(a != 0), le_of(err));
+         yesno(a != 0), leif_of(err, a == 0));
     h = make_w(L"F2KWndlongEdit", "F2KWndlongEdit", NULL, 0);
     if (h == NULL) {
         return;
@@ -804,22 +804,22 @@ static void sec_errors(void)
     drain();
     arm();
     r = GetWindowLongW(NULL, GWL_STYLE);
-    line("GetWindowLongW(NULL, GWL_STYLE): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("GetWindowLongW(NULL, GWL_STYLE): ret=0x%08lX err=%s", (unsigned long)r, leif(r == 0));
     arm();
     r = SetWindowLongW(NULL, GWL_USERDATA, 1);
-    line("SetWindowLongW(NULL, GWL_USERDATA, 1): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongW(NULL, GWL_USERDATA, 1): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     register_w(L"F2KWndlongGone", "F2KWndlongGone", 4);
     h = make_w(L"F2KWndlongGone", "F2KWndlongGone", NULL, 0);
     destroy(h);
     arm();
     r = GetWindowLongW(h, GWL_STYLE);
-    line("GetWindowLongW(a destroyed window, GWL_STYLE): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("GetWindowLongW(a destroyed window, GWL_STYLE): ret=0x%08lX err=%s", (unsigned long)r, leif(r == 0));
     arm();
     r = GetWindowLongA(h, 0);
-    line("GetWindowLongA(a destroyed window, 0): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("GetWindowLongA(a destroyed window, 0): ret=0x%08lX err=%s", (unsigned long)r, leif(r == 0));
     arm();
     r = SetWindowLongW(h, GWL_USERDATA, 1);
-    line("SetWindowLongW(a destroyed window, GWL_USERDATA, 1): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("SetWindowLongW(a destroyed window, GWL_USERDATA, 1): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
 }
 
 static const section_t sections[] = {

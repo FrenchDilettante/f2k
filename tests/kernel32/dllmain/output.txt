@@ -1,9 +1,5 @@
-# F2K capture of dllmain (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:52.21
-dllmain F2KT-SOURCE-CRC=0xFE8D3BA4
+dllmain F2KT-SOURCE-CRC=0x95A1A67A
 >>> dllmain.exe attach
 == attach
 entry-point calls before main: 2

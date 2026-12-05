@@ -553,162 +553,162 @@ static void sec_rtlsd(void)
     memset(sd_buf, 0xCC, sizeof sd_buf);
     arm();
     st = p_create_sd(sd, SECURITY_DESCRIPTOR_REVISION);
-    line("RtlCreateSecurityDescriptor(sd, REVISION): status=0x%08lX err=%s; control 0x%04X", (unsigned long)st, le(),
+    line("RtlCreateSecurityDescriptor(sd, REVISION): status=0x%08lX err=%s; control 0x%04X", (unsigned long)st, leif(st < 0),
          sd_control(sd));
 
     arm();
     len = p_sd_len(sd);
-    line("RtlLengthSecurityDescriptor(the initialized SD): ret=%lu err=%s", len, le());
+    line("RtlLengthSecurityDescriptor(the initialized SD): ret=%lu err=%s", len, leif(len == 0));
 
     arm();
     r = p_valid_sd(sd);
-    line("RtlValidSecurityDescriptor(the absolute SD): ret=%d err=%s", r, le());
+    line("RtlValidSecurityDescriptor(the absolute SD): ret=%d err=%s", r, leif(r == 0));
     ((BYTE *)sd)[0] = 0xCC;
     arm();
     r = p_valid_sd(sd);
-    line("RtlValidSecurityDescriptor(a bad revision): ret=%d err=%s", r, le());
+    line("RtlValidSecurityDescriptor(a bad revision): ret=%d err=%s", r, leif(r == 0));
     ((BYTE *)sd)[0] = SECURITY_DESCRIPTOR_REVISION;
 
     control = 0;
     revision = 0;
     arm();
     r = p_get_control(sd, &control, &revision);
-    line("RtlGetControlSecurityDescriptor: ret=%d err=%s; control 0x%04X, revision %lu", r, le(), control, revision);
+    line("RtlGetControlSecurityDescriptor: ret=%d err=%s; control 0x%04X, revision %lu", r, leif(r == 0), control, revision);
 
     arm();
     r = p_set_control(sd, SE_DACL_PROTECTED_C, SE_DACL_PROTECTED_C);
-    line("RtlSetControlSecurityDescriptor(SE_DACL_PROTECTED, set): ret=%d err=%s; control now 0x%04X", r, le(),
+    line("RtlSetControlSecurityDescriptor(SE_DACL_PROTECTED, set): ret=%d err=%s; control now 0x%04X", r, leif(r == 0),
          sd_control(sd));
     arm();
     r = p_set_control(sd, SE_DACL_PROTECTED_C, 0);
-    line("RtlSetControlSecurityDescriptor(SE_DACL_PROTECTED, clear): ret=%d err=%s; control now 0x%04X", r, le(),
+    line("RtlSetControlSecurityDescriptor(SE_DACL_PROTECTED, clear): ret=%d err=%s; control now 0x%04X", r, leif(r == 0),
          sd_control(sd));
 
     revision = F2KT_UNTOUCHED;
     arm();
     r = p_set_attrs(sd, SE_DACL_PRESENT, &revision);
     line("RtlSetAttributesSecurityDescriptor(SE_DACL_PRESENT, &revision): ret=%d err=%s; control now 0x%04X, revision %s",
-         r, le(), sd_control(sd), le_of(revision));
+         r, leif(r == 0), sd_control(sd), leif_of(revision, revision != F2KT_UNTOUCHED));
     arm();
     r = p_set_control(sd, 0xFFFF, 0);
-    line("RtlSetControlSecurityDescriptor(all bits, clear): ret=%d err=%s; control now 0x%04X", r, le(),
+    line("RtlSetControlSecurityDescriptor(all bits, clear): ret=%d err=%s; control now 0x%04X", r, leif(r == 0),
          sd_control(sd));
 
     rm = 0xCC;
     arm();
     r = p_get_rm(sd, &rm);
-    line("RtlGetSecurityDescriptorRMControl: ret=%d err=%s; byte 0x%02X", r, le(), (unsigned)rm);
+    line("RtlGetSecurityDescriptorRMControl: ret=%d err=%s; byte 0x%02X", r, leif(r == 0), (unsigned)rm);
     rm = 0;
     arm();
     r = p_set_rm(sd, &rm);
-    line("RtlSetSecurityDescriptorRMControl(0): ret=%d err=%s", r, le());
+    line("RtlSetSecurityDescriptorRMControl(0): ret=%d err=%s", r, leif(r == 0));
     rm = 0xCC;
     arm();
     r = p_get_rm(sd, &rm);
-    line("RtlGetSecurityDescriptorRMControl again: ret=%d err=%s; byte 0x%02X", r, le(), (unsigned)rm);
+    line("RtlGetSecurityDescriptorRMControl again: ret=%d err=%s; byte 0x%02X", r, leif(r == 0), (unsigned)rm);
 
     /* The owner/group/DACL/SACL round trips, the ACLs built by hand. */
     hand_acl((BYTE *)tmp_buf, sizeof tmp_buf, ACL_REVISION, allow_everyone, 1);
     arm();
     r = p_set_owner(sd, (PSID)&sid_admins, FALSE);
-    line("RtlSetOwnerSecurityDescriptor(S-1-5-32-544, not defaulted): ret=%d err=%s", r, le());
+    line("RtlSetOwnerSecurityDescriptor(S-1-5-32-544, not defaulted): ret=%d err=%s", r, leif(r == 0));
     owner = NULL;
     defaulted = F2KT_UNTOUCHED;
     arm();
     r = p_get_owner(sd, &owner, &defaulted);
-    line("RtlGetOwnerSecurityDescriptor: ret=%d err=%s; owner %s, defaulted %s", r, le(),
-         owner != NULL ? sid_text(owner) : "NULL", le_of(defaulted));
+    line("RtlGetOwnerSecurityDescriptor: ret=%d err=%s; owner %s, defaulted %s", r, leif(r == 0),
+         owner != NULL ? sid_text(owner) : "NULL", leif_of(defaulted, defaulted != F2KT_UNTOUCHED));
 
     arm();
     r = p_set_group(sd, (PSID)&sid_everyone, TRUE);
-    line("RtlSetGroupSecurityDescriptor(S-1-1-0, defaulted): ret=%d err=%s", r, le());
+    line("RtlSetGroupSecurityDescriptor(S-1-1-0, defaulted): ret=%d err=%s", r, leif(r == 0));
     owner = NULL;
     defaulted = F2KT_UNTOUCHED;
     arm();
     r = p_get_group(sd, &owner, &defaulted);
-    line("RtlGetGroupSecurityDescriptor: ret=%d err=%s; group %s, defaulted %s", r, le(),
-         owner != NULL ? sid_text(owner) : "NULL", le_of(defaulted));
+    line("RtlGetGroupSecurityDescriptor: ret=%d err=%s; group %s, defaulted %s", r, leif(r == 0),
+         owner != NULL ? sid_text(owner) : "NULL", leif_of(defaulted, defaulted != F2KT_UNTOUCHED));
 
     arm();
     r = p_set_dacl(sd, TRUE, (PACL)tmp_buf, FALSE);
-    line("RtlSetDaclSecurityDescriptor(present, one allowed ACE): ret=%d err=%s; control 0x%04X", r, le(),
+    line("RtlSetDaclSecurityDescriptor(present, one allowed ACE): ret=%d err=%s; control 0x%04X", r, leif(r < 0),
          sd_control(sd));
     present = F2KT_UNTOUCHED;
     dacl = NULL;
     defaulted = F2KT_UNTOUCHED;
     arm();
     r = p_get_dacl(sd, &present, &dacl, &defaulted);
-    line("RtlGetDaclSecurityDescriptor: ret=%d err=%s; present %s, the ACL %s, defaulted %s", r, le(),
-         le_of(present), dacl != NULL ? "set" : "NULL", le_of(defaulted));
+    line("RtlGetDaclSecurityDescriptor: ret=%d err=%s; present %s, the ACL %s, defaulted %s", r, leif(r == 0),
+         leif_of(present, present != F2KT_UNTOUCHED), dacl != NULL ? "set" : "NULL", leif_of(defaulted, defaulted != F2KT_UNTOUCHED));
     if (dacl != NULL) {
         line("  the DACL: revision %u, size %u, AceCount %u", (unsigned)dacl->AclRevision, (unsigned)dacl->AclSize,
              (unsigned)dacl->AceCount);
     }
     arm();
     r = p_set_dacl(sd, FALSE, NULL, FALSE);
-    line("RtlSetDaclSecurityDescriptor(not present, NULL): ret=%d err=%s; control 0x%04X", r, le(), sd_control(sd));
+    line("RtlSetDaclSecurityDescriptor(not present, NULL): ret=%d err=%s; control 0x%04X", r, leif(r < 0), sd_control(sd));
     present = F2KT_UNTOUCHED;
     dacl = NULL;
     arm();
     r = p_get_dacl(sd, &present, &dacl, &defaulted);
-    line("RtlGetDaclSecurityDescriptor after the clear: ret=%d err=%s; present %s, the ACL %s", r, le(), le_of(present),
+    line("RtlGetDaclSecurityDescriptor after the clear: ret=%d err=%s; present %s, the ACL %s", r, leif(r == 0), leif_of(present, present != F2KT_UNTOUCHED),
          dacl != NULL ? "set" : "NULL");
     arm();
     r = p_set_dacl(sd, TRUE, (PACL)tmp_buf, FALSE);
-    line("RtlSetDaclSecurityDescriptor(back): ret=%d err=%s", r, le());
+    line("RtlSetDaclSecurityDescriptor(back): ret=%d err=%s", r, leif(r < 0));
 
     hand_acl((BYTE *)tmp_buf, sizeof tmp_buf, ACL_REVISION, audit_everyone, 1);
     arm();
     r = p_set_sacl(sd, TRUE, (PACL)tmp_buf, FALSE);
-    line("RtlSetSaclSecurityDescriptor(present, one audit ACE): ret=%d err=%s; control 0x%04X", r, le(),
+    line("RtlSetSaclSecurityDescriptor(present, one audit ACE): ret=%d err=%s; control 0x%04X", r, leif(r == 0),
          sd_control(sd));
     present = F2KT_UNTOUCHED;
     dacl = NULL;
     defaulted = F2KT_UNTOUCHED;
     arm();
     r = p_get_sacl(sd, &present, &dacl, &defaulted);
-    line("RtlGetSaclSecurityDescriptor: ret=%d err=%s; present %s, the ACL %s, defaulted %s", r, le(), le_of(present),
-         dacl != NULL ? "set" : "NULL", le_of(defaulted));
+    line("RtlGetSaclSecurityDescriptor: ret=%d err=%s; present %s, the ACL %s, defaulted %s", r, leif(r == 0), leif_of(present, present != F2KT_UNTOUCHED),
+         dacl != NULL ? "set" : "NULL", leif_of(defaulted, defaulted != F2KT_UNTOUCHED));
 
     /* The self-relative conversions. */
     len = 0;
     arm();
     st = p_make_self_rel(sd, (PSECURITY_DESCRIPTOR)rel, &len);
-    line("RtlMakeSelfRelativeSD(size query): status=0x%08lX err=%s; the length needed %s", (unsigned long)st, le(),
-         le_of(len));
+    line("RtlMakeSelfRelativeSD(size query): status=0x%08lX err=%s; the length needed %s", (unsigned long)st, leif(st < 0),
+         leif_of(len, len != F2KT_UNTOUCHED));
     rel_len = len;
     if (len != 0 && len <= sizeof rel_buf) {
         arm();
         st = p_make_self_rel(sd, (PSECURITY_DESCRIPTOR)rel, &len);
         line("RtlMakeSelfRelativeSD(the length asked for): status=0x%08lX err=%s; length %lu, control 0x%04X",
-             (unsigned long)st, le(), len, sd_control(rel));
+             (unsigned long)st, leif(st < 0), len, sd_control(rel));
         arm();
         len = p_sd_len((PSECURITY_DESCRIPTOR)rel);
-        line("RtlLengthSecurityDescriptor(the self-relative SD): ret=%lu err=%s", len, le());
+        line("RtlLengthSecurityDescriptor(the self-relative SD): ret=%lu err=%s", len, leif(len == 0));
         arm();
         r = p_valid_sd((PSECURITY_DESCRIPTOR)rel);
-        line("RtlValidSecurityDescriptor(the self-relative SD): ret=%d err=%s", r, le());
+        line("RtlValidSecurityDescriptor(the self-relative SD): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_valid_rel((PSECURITY_DESCRIPTOR)rel, len, len);
-        line("RtlValidRelativeSecurityDescriptor(len, len): ret=%d err=%s", r, le());
+        line("RtlValidRelativeSecurityDescriptor(len, len): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_valid_rel((PSECURITY_DESCRIPTOR)rel, len - 1, len);
-        line("RtlValidRelativeSecurityDescriptor(a byte short): ret=%d err=%s", r, le());
+        line("RtlValidRelativeSecurityDescriptor(a byte short): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_valid_rel((PSECURITY_DESCRIPTOR)rel, len, len + 8);
-        line("RtlValidRelativeSecurityDescriptor(a longer requirement): ret=%d err=%s", r, le());
+        line("RtlValidRelativeSecurityDescriptor(a longer requirement): ret=%d err=%s", r, leif(r == 0));
     }
 
     len = 0;
     arm();
     st = p_abs_to_self(sd, (PSECURITY_DESCRIPTOR)out_buf, &len);
     line("RtlAbsoluteToSelfRelativeSD(size query): status=0x%08lX err=%s; the length needed %s", (unsigned long)st,
-         le(), le_of(len));
+         leif(st < 0), leif_of(len, len != F2KT_UNTOUCHED));
     if (len != 0 && len <= sizeof out_buf) {
         arm();
         st = p_abs_to_self(sd, (PSECURITY_DESCRIPTOR)out_buf, &len);
         line("RtlAbsoluteToSelfRelativeSD(the length asked for): status=0x%08lX err=%s; length %lu, control 0x%04X",
-             (unsigned long)st, le(), len, sd_control(out_buf));
+             (unsigned long)st, leif(st < 0), len, sd_control(out_buf));
     }
 
     /* RtlSelfRelativeToAbsoluteSD: the pieces in conv_buf, after the
@@ -726,7 +726,7 @@ static void sec_rtlsd(void)
             line("RtlSelfRelativeToAbsoluteSD(the size query): faulted 0x%08lX", g_code);
         } else {
             line("RtlSelfRelativeToAbsoluteSD(the size query): status=0x%08lX err=%s; abs %lu, DACL %lu, SACL %lu, owner %lu, group %lu",
-                 (unsigned long)st, le_of(g_err), abs_len, dacl_len, sacl_len, owner_len, group_len);
+                 (unsigned long)st, leif_of(g_err, st < 0), abs_len, dacl_len, sacl_len, owner_len, group_len);
         }
         if (g_code == 0 && abs_len != 0 && abs_len <= 1024 && dacl_len <= 1024 && sacl_len <= 1024 && owner_len <= 256
             && group_len <= 256) {
@@ -737,7 +737,7 @@ static void sec_rtlsd(void)
                 line("RtlSelfRelativeToAbsoluteSD(the sizes asked for): faulted 0x%08lX", g_code);
             } else {
                 line("RtlSelfRelativeToAbsoluteSD(the sizes asked for): status=0x%08lX err=%s", (unsigned long)st,
-                     le_of(g_err));
+                     leif_of(g_err, st < 0));
                 show_sd_shape("  the absolute SD", conv);
             }
         }
@@ -750,7 +750,7 @@ static void sec_rtlsd(void)
             line("RtlSelfRelativeToAbsoluteSD2(a 4 KiB buffer): faulted 0x%08lX", g_code);
         } else {
             line("RtlSelfRelativeToAbsoluteSD2(a 4 KiB buffer): status=0x%08lX err=%s; the size now %lu",
-                 (unsigned long)st, le_of(g_err), need);
+                 (unsigned long)st, leif_of(g_err, st < 0), need);
             show_sd_shape("  the SD2 result", (const BYTE *)sd2_buf);
         }
         memcpy(sd2_buf, rel, rel_len);
@@ -760,7 +760,7 @@ static void sec_rtlsd(void)
             line("RtlSelfRelativeToAbsoluteSD2(an 8-byte buffer): faulted 0x%08lX", g_code);
         } else {
             line("RtlSelfRelativeToAbsoluteSD2(an 8-byte buffer): status=0x%08lX err=%s; the size now %lu",
-                 (unsigned long)st, le_of(g_err), need);
+                 (unsigned long)st, leif_of(g_err, st < 0), need);
         }
     }
 }
@@ -796,43 +796,43 @@ static void sec_rtlsid(void)
 
     arm();
     st = p_alloc_sid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &admins);
-    line("RtlAllocateAndInitializeSid(S-1-5-32-544): status=0x%08lX err=%s; %s", (unsigned long)st, le(),
+    line("RtlAllocateAndInitializeSid(S-1-5-32-544): status=0x%08lX err=%s; %s", (unsigned long)st, leif(st < 0),
          admins != NULL ? sid_text(admins) : "NULL");
     if (admins != NULL) {
         arm();
         len = p_len_sid(admins);
-        line("RtlLengthSid: ret=%lu err=%s; 16: %s", len, le(), yesno(len == 16));
+        line("RtlLengthSid: ret=%lu err=%s; 16: %s", len, leif(len == 0), yesno(len == 16));
         arm();
         r = p_valid_sid(admins);
-        line("RtlValidSid: ret=%d err=%s", r, le());
+        line("RtlValidSid: ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_equal_sid(admins, (PSID)&sid_admins);
-        line("RtlEqualSid(it, the hand-built S-1-5-32-544): ret=%d err=%s", r, le());
+        line("RtlEqualSid(it, the hand-built S-1-5-32-544): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_equal_sid(admins, (PSID)&sid_everyone);
-        line("RtlEqualSid(it, Everyone): ret=%d err=%s", r, le());
+        line("RtlEqualSid(it, Everyone): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_equal_prefix(admins, (PSID)&sid_builtin);
-        line("RtlEqualPrefixSid(it, S-1-5-32): ret=%d err=%s", r, le());
+        line("RtlEqualPrefixSid(it, S-1-5-32): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_equal_prefix((PSID)&sid_builtin, admins);
-        line("RtlEqualPrefixSid(S-1-5-32, it): ret=%d err=%s", r, le());
+        line("RtlEqualPrefixSid(S-1-5-32, it): ret=%d err=%s", r, leif(r == 0));
         arm();
         r = p_equal_prefix(admins, admins);
-        line("RtlEqualPrefixSid(it, itself): ret=%d err=%s", r, le());
+        line("RtlEqualPrefixSid(it, itself): ret=%d err=%s", r, leif(r == 0));
 
         arm();
         cnt = p_sub_count(admins);
-        line("RtlSubAuthorityCountSid: the count %s", cnt != NULL ? le_of((DWORD)*cnt) : "NULL");
+        line("RtlSubAuthorityCountSid: the count %s", cnt != NULL ? leif_of((DWORD)*cnt, (DWORD)*cnt != F2KT_UNTOUCHED) : "NULL");
         arm();
         sub = p_sub_sid(admins, 0);
-        line("RtlSubAuthoritySid(0): %s", sub != NULL ? le_of(*sub) : "NULL");
+        line("RtlSubAuthoritySid(0): %s", sub != NULL ? leif_of(*sub, *sub != F2KT_UNTOUCHED) : "NULL");
         arm();
         sub = p_sub_sid(admins, 1);
-        line("RtlSubAuthoritySid(1): %s", sub != NULL ? le_of(*sub) : "NULL");
+        line("RtlSubAuthoritySid(1): %s", sub != NULL ? leif_of(*sub, *sub != F2KT_UNTOUCHED) : "NULL");
         arm();
         sub = p_sub_sid(admins, 5);
-        line("RtlSubAuthoritySid(5, past the end): %s", sub != NULL ? le_of(*sub) : "NULL");
+        line("RtlSubAuthoritySid(5, past the end): %s", sub != NULL ? leif_of(*sub, *sub != F2KT_UNTOUCHED) : "NULL");
         arm();
         ia = p_id_auth(admins);
         line("RtlIdentifierAuthoritySid: the authority %02X%02X%02X%02X%02X%02X",
@@ -843,10 +843,10 @@ static void sec_rtlsid(void)
         memset(sid_buf, 0xCC, sizeof sid_buf);
         arm();
         r32 = p_copy_sid((DWORD)sizeof sid_buf, (PSID)sid_buf, admins);
-        line("RtlCopySid(256, ...): ret=%lu err=%s; the copy %s", r32, le(), sid_text(sid_buf));
+        line("RtlCopySid(256, ...): ret=%lu err=%s; the copy %s", r32, leif(r32 < 0), sid_text(sid_buf));
         arm();
         r32 = p_copy_sid(4, (PSID)sid_buf, admins);
-        line("RtlCopySid(4, ...): ret=%lu err=%s", r32, le());
+        line("RtlCopySid(4, ...): ret=%lu err=%s", r32, leif(r32 < 0));
 
         us.Length = 0;
         us.MaximumLength = (unsigned short)sizeof wbuf;
@@ -854,14 +854,14 @@ static void sec_rtlsid(void)
         arm();
         st = p_sid_to_unicode(&us, admins, FALSE);
         line("RtlConvertSidToUnicodeString(room, Allocate=FALSE): status=0x%08lX err=%s; string %s, length %u",
-             (unsigned long)st, le(), ws(us.Buffer), (unsigned)us.Length);
+             (unsigned long)st, leif(st < 0), ws(us.Buffer), (unsigned)us.Length);
         us.Length = 0;
         us.MaximumLength = 4;
         us.Buffer = wbuf;
         arm();
         st = p_sid_to_unicode(&us, admins, FALSE);
         line("RtlConvertSidToUnicodeString(a 4-byte buffer): status=0x%08lX err=%s; length %u", (unsigned long)st,
-             le(), (unsigned)us.Length);
+             leif(st < 0), (unsigned)us.Length);
         us.Length = 0;
         us.MaximumLength = 0;
         us.Buffer = NULL;
@@ -870,7 +870,7 @@ static void sec_rtlsid(void)
             line("RtlConvertSidToUnicodeString(Allocate=TRUE): faulted 0x%08lX", g_code);
         } else {
             line("RtlConvertSidToUnicodeString(Allocate=TRUE): status=0x%08lX err=%s; string %s, length %u",
-                 (unsigned long)st, le_of(g_err), us.Buffer != NULL ? ws(us.Buffer) : "(null)",
+                 (unsigned long)st, leif_of(g_err, st < 0), us.Buffer != NULL ? ws(us.Buffer) : "(null)",
                  (unsigned)us.Length);
             /* ntdll allocated the string from the process heap; the
              * fixture is short-lived, so it is left there. */
@@ -882,7 +882,7 @@ static void sec_rtlsid(void)
         if (g_code != 0) {
             line("RtlConvertSidToUnicodeString(NULL sid): faulted 0x%08lX", g_code);
         } else {
-            line("RtlConvertSidToUnicodeString(NULL sid): status=0x%08lX err=%s", (unsigned long)st, le_of(g_err));
+            line("RtlConvertSidToUnicodeString(NULL sid): status=0x%08lX err=%s", (unsigned long)st, leif_of(g_err, st < 0));
         }
 
         /* RtlCopySidAndAttributesArray: one entry, into a buffer laid out
@@ -896,24 +896,24 @@ static void sec_rtlsid(void)
         arm();
         st = p_copy_sid_attr(1, src, (DWORD)(sizeof dst + sizeof sidspace), dst, (PSID)sidspace, &next, &remaining);
         line("RtlCopySidAndAttributesArray(1 entry): status=0x%08lX err=%s; remaining %s, the SID %s, the next SID %ld bytes on",
-             (unsigned long)st, le(), le_of(remaining), sid_text(sidspace),
+             (unsigned long)st, leif(st < 0), leif_of(remaining, remaining != F2KT_UNTOUCHED), sid_text(sidspace),
              next != NULL ? (long)((BYTE *)next - sidspace) : -1L);
 
         arm();
         freed = p_free_sid(admins);
-        line("RtlFreeSid(it): returned NULL: %s err=%s", yesno(freed == NULL), le());
+        line("RtlFreeSid(it): returned NULL: %s err=%s", yesno(freed == NULL), leif(freed == NULL));
         admins = NULL;
     }
 
     /* S-1-5 with no sub-authorities. */
     arm();
     st = p_alloc_sid(&nt, 0, 0, 0, 0, 0, 0, 0, 0, 0, &bare);
-    line("RtlAllocateAndInitializeSid(S-1-5): status=0x%08lX err=%s; %s", (unsigned long)st, le(),
+    line("RtlAllocateAndInitializeSid(S-1-5): status=0x%08lX err=%s; %s", (unsigned long)st, leif(st < 0),
          bare != NULL ? sid_text(bare) : "NULL");
     if (bare != NULL) {
         arm();
         freed = p_free_sid(bare);
-        line("RtlFreeSid(S-1-5): returned NULL: %s err=%s", yesno(freed == NULL), le());
+        line("RtlFreeSid(S-1-5): returned NULL: %s err=%s", yesno(freed == NULL), leif(freed == NULL));
     }
 
     /* RtlInitializeSid by hand, the sub-authorities written through
@@ -921,7 +921,7 @@ static void sec_rtlsid(void)
     memset(sid_buf, 0, sizeof sid_buf);
     arm();
     st = p_init_sid((PSID)sid_buf, &nt, 2);
-    line("RtlInitializeSid(sid, the NT authority, 2): status=0x%08lX err=%s; the count %u", (unsigned long)st, le(),
+    line("RtlInitializeSid(sid, the NT authority, 2): status=0x%08lX err=%s; the count %u", (unsigned long)st, leif(st < 0),
          (unsigned)((BYTE *)sid_buf)[1]);
     sub = p_sub_sid((PSID)sid_buf, 0);
     if (sub != NULL) {
@@ -934,22 +934,22 @@ static void sec_rtlsid(void)
     line("  after writing the sub-authorities: %s", sid_text(sid_buf));
     arm();
     len = p_len_sid((PSID)sid_buf);
-    line("RtlLengthSid(the hand-initialized): ret=%lu err=%s", len, le());
+    line("RtlLengthSid(the hand-initialized): ret=%lu err=%s", len, leif(len == 0));
     arm();
     r = p_valid_sid((PSID)sid_buf);
-    line("RtlValidSid(the hand-initialized): ret=%d err=%s", r, le());
+    line("RtlValidSid(the hand-initialized): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_equal_sid((PSID)sid_buf, (PSID)&sid_admins);
-    line("RtlEqualSid(it, the hand-built admins): ret=%d err=%s", r, le());
+    line("RtlEqualSid(it, the hand-built admins): ret=%d err=%s", r, leif(r == 0));
 
     for (i = 0; i <= 2; i++) {
         arm();
         len = p_len_req_sid(i);
-        line("RtlLengthRequiredSid(%lu): ret=%lu err=%s", i, len, le());
+        line("RtlLengthRequiredSid(%lu): ret=%lu err=%s", i, len, leif(len == 0));
     }
     arm();
     len = p_len_req_sid(15);
-    line("RtlLengthRequiredSid(15): ret=%lu err=%s", len, le());
+    line("RtlLengthRequiredSid(15): ret=%lu err=%s", len, leif(len == 0));
 }
 
 /* --- rtlacl -------------------------------------------------------------- */
@@ -974,56 +974,56 @@ static void sec_rtlacl(void)
     memset(acl_buf, 0xCC, sizeof acl_buf);
     arm();
     r = p_create_acl(acl, (DWORD)sizeof acl_buf, ACL_REVISION);
-    line("RtlCreateAcl(1024, ACL_REVISION): ret=%d err=%s; revision %u, size %u, AceCount %u", r, le(),
+    line("RtlCreateAcl(1024, ACL_REVISION): ret=%d err=%s; revision %u, size %u, AceCount %u", r, leif(r < 0),
          (unsigned)acl->AclRevision, (unsigned)acl->AclSize, (unsigned)acl->AceCount);
     arm();
     r = p_create_acl(acl, 8, ACL_REVISION);
-    line("RtlCreateAcl(8, ACL_REVISION): ret=%d err=%s", r, le());
+    line("RtlCreateAcl(8, ACL_REVISION): ret=%d err=%s", r, leif(r < 0));
     arm();
     r = p_create_acl(acl, (DWORD)sizeof acl_buf, ACL_REVISION);
-    line("RtlCreateAcl(1024, ACL_REVISION) again: ret=%d err=%s", r, le());
+    line("RtlCreateAcl(1024, ACL_REVISION) again: ret=%d err=%s", r, leif(r < 0));
 
     arm();
     r = p_valid_acl(acl);
-    line("RtlValidAcl: ret=%d err=%s", r, le());
+    line("RtlValidAcl: ret=%d err=%s", r, leif(r < 0));
     acl->AclRevision = 0xCC;
     arm();
     r = p_valid_acl(acl);
-    line("RtlValidAcl(a bad revision): ret=%d err=%s", r, le());
+    line("RtlValidAcl(a bad revision): ret=%d err=%s", r, leif(r < 0));
     acl->AclRevision = ACL_REVISION;
 
     memset(&rev_info, 0, sizeof rev_info);
     arm();
     r = p_query_acl(acl, &rev_info, (DWORD)sizeof rev_info, F2KT_ACL_REVISION_INFO);
-    line("RtlQueryInformationAcl(AclRevisionInformation): ret=%d err=%s; the revision %lu", r, le(), rev_info.AclRevision);
+    line("RtlQueryInformationAcl(AclRevisionInformation): ret=%d err=%s; the revision %lu", r, leif(r < 0), rev_info.AclRevision);
     memset(&size_info, 0, sizeof size_info);
     arm();
     r = p_query_acl(acl, &size_info, (DWORD)sizeof size_info, F2KT_ACL_SIZE_INFO);
-    line("RtlQueryInformationAcl(AclSizeInformation): ret=%d err=%s; AceCount %lu, in use %lu, free %lu", r, le(),
+    line("RtlQueryInformationAcl(AclSizeInformation): ret=%d err=%s; AceCount %lu, in use %lu, free %lu", r, leif(r < 0),
          size_info.AceCount, size_info.AclBytesInUse, size_info.AclBytesFree);
     arm();
     r = p_query_acl(acl, &size_info, 4, F2KT_ACL_SIZE_INFO);
-    line("RtlQueryInformationAcl(a 4-byte buffer): ret=%d err=%s", r, le());
+    line("RtlQueryInformationAcl(a 4-byte buffer): ret=%d err=%s", r, leif(r < 0));
     arm();
     r = p_query_acl(acl, &rev_info, (DWORD)sizeof rev_info, 0xFFFF);
-    line("RtlQueryInformationAcl(an unknown class): ret=%d err=%s", r, le());
+    line("RtlQueryInformationAcl(an unknown class): ret=%d err=%s", r, leif(r < 0));
 
     rev_info.AclRevision = ACL_REVISION;
     arm();
     r = p_set_acl(acl, &rev_info, (DWORD)sizeof rev_info, F2KT_ACL_REVISION_INFO);
-    line("RtlSetInformationAcl(AclRevisionInformation, ACL_REVISION): ret=%d err=%s", r, le());
+    line("RtlSetInformationAcl(AclRevisionInformation, ACL_REVISION): ret=%d err=%s", r, leif(r < 0));
     memset(&rev_info, 0, sizeof rev_info);
     arm();
     r = p_query_acl(acl, &rev_info, (DWORD)sizeof rev_info, F2KT_ACL_REVISION_INFO);
-    line("RtlQueryInformationAcl(read back): ret=%d err=%s; the revision %lu", r, le(), rev_info.AclRevision);
+    line("RtlQueryInformationAcl(read back): ret=%d err=%s; the revision %lu", r, leif(r < 0), rev_info.AclRevision);
     rev_info.AclRevision = 0xCC;
     arm();
     r = p_set_acl(acl, &rev_info, (DWORD)sizeof rev_info, F2KT_ACL_REVISION_INFO);
-    line("RtlSetInformationAcl(a bad revision): ret=%d err=%s", r, le());
+    line("RtlSetInformationAcl(a bad revision): ret=%d err=%s", r, leif(r < 0));
     memset(&size_info, 0, sizeof size_info);
     arm();
     r = p_set_acl(acl, &size_info, (DWORD)sizeof size_info, F2KT_ACL_SIZE_INFO);
-    line("RtlSetInformationAcl(AclSizeInformation, read-only): ret=%d err=%s", r, le());
+    line("RtlSetInformationAcl(AclSizeInformation, read-only): ret=%d err=%s", r, leif(r < 0));
 
     /* One ACE built by hand, added with RtlAddAce. */
     ssize = sid_size(&sid_everyone);
@@ -1035,14 +1035,14 @@ static void sec_rtlacl(void)
     memcpy(&ace->SidStart, &sid_everyone, ssize);
     arm();
     r = p_add_ace(acl, ACL_REVISION, 0, ace_buf, ace->Header.AceSize);
-    line("RtlAddAce(ACL_REVISION, index 0, one allowed ACE): ret=%d err=%s; AceCount %u, AclSize %u", r, le(),
+    line("RtlAddAce(ACL_REVISION, index 0, one allowed ACE): ret=%d err=%s; AceCount %u, AclSize %u", r, leif(r < 0),
          (unsigned)acl->AceCount, (unsigned)acl->AclSize);
     arm();
     r = p_add_ace(acl, ACL_REVISION, 0, ace_buf, ace->Header.AceSize);
-    line("RtlAddAce(again at index 0): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlAddAce(again at index 0): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
     arm();
     r = p_add_ace(acl, ACL_REVISION, 99, ace_buf, ace->Header.AceSize);
-    line("RtlAddAce(index 99, past the end): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlAddAce(index 99, past the end): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
 
     for (index = 0; index < 3; index++) {
         p = NULL;
@@ -1050,30 +1050,30 @@ static void sec_rtlacl(void)
         r = p_get_ace(acl, index, &p);
         if (r && p != NULL) {
             ACE_HEADER *h = (ACE_HEADER *)p;
-            line("RtlGetAce(%lu): ret=%d err=%s; type %u, flags 0x%X, size %u, mask 0x%08lX, sid %s", index, r, le(),
+            line("RtlGetAce(%lu): ret=%d err=%s; type %u, flags 0x%X, size %u, mask 0x%08lX, sid %s", index, r, leif(r < 0),
                  (unsigned)h->AceType, (unsigned)h->AceFlags, (unsigned)h->AceSize,
                  (unsigned long)*(DWORD *)((BYTE *)p + 4), sid_text((BYTE *)p + 8));
         } else {
-            line("RtlGetAce(%lu): ret=%d err=%s", index, r, le());
+            line("RtlGetAce(%lu): ret=%d err=%s", index, r, leif(r < 0));
         }
     }
 
     p = NULL;
     arm();
     r = p_first_free(acl, &p);
-    line("RtlFirstFreeAce: ret=%d err=%s; the ACE %s, %ld bytes into the ACL", r, le(),
+    line("RtlFirstFreeAce: ret=%d err=%s; the ACE %s, %ld bytes into the ACL", r, leif(r < 0),
          p != NULL ? "set" : "NULL", p != NULL ? (long)((BYTE *)p - (BYTE *)acl) : -1L);
 
     arm();
     r = p_delete_ace(acl, 0);
-    line("RtlDeleteAce(0): ret=%d err=%s; AceCount %u, AclSize %u", r, le(), (unsigned)acl->AceCount,
+    line("RtlDeleteAce(0): ret=%d err=%s; AceCount %u, AclSize %u", r, leif(r < 0), (unsigned)acl->AceCount,
          (unsigned)acl->AclSize);
     arm();
     r = p_delete_ace(acl, 99);
-    line("RtlDeleteAce(99, past the end): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlDeleteAce(99, past the end): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
     arm();
     r = p_valid_acl(acl);
-    line("RtlValidAcl after the deletes: ret=%d err=%s", r, le());
+    line("RtlValidAcl after the deletes: ret=%d err=%s", r, leif(r < 0));
 }
 
 /* --- rtlace -------------------------------------------------------------- */
@@ -1103,44 +1103,44 @@ static void sec_rtlace(void)
 
     arm();
     r = p_add_allowed(acl, ACL_REVISION, 0x000F01FF, (PSID)&sid_everyone);
-    line("RtlAddAccessAllowedAce(Everyone, 0x000F01FF): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlAddAccessAllowedAce(Everyone, 0x000F01FF): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
     arm();
     r = p_add_allowed_ex(acl, ACL_REVISION, 0, 0x00000008, (PSID)&sid_everyone);
-    line("RtlAddAccessAllowedAceEx(Everyone, 8): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlAddAccessAllowedAceEx(Everyone, 8): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
     arm();
     r = p_add_allowed_obj(acl, ACL_REVISION, 0, 0x00000010, NULL, NULL, (PSID)&sid_everyone);
-    line("RtlAddAccessAllowedObjectAce(Everyone, 0x10, no GUIDs): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddAccessAllowedObjectAce(Everyone, 0x10, no GUIDs): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
     arm();
     r = p_add_allowed_obj(acl, ACL_REVISION, 0, 0x00000020, &guid, NULL, (PSID)&sid_system);
-    line("RtlAddAccessAllowedObjectAce(SYSTEM, 0x20, one GUID): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddAccessAllowedObjectAce(SYSTEM, 0x20, one GUID): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
     arm();
     r = p_add_denied(acl, ACL_REVISION, 0x00000001, (PSID)&sid_everyone);
-    line("RtlAddAccessDeniedAce(Everyone, 1): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlAddAccessDeniedAce(Everyone, 1): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
     arm();
     r = p_add_denied_ex(acl, ACL_REVISION, 0, 0x00000002, (PSID)&sid_everyone);
-    line("RtlAddAccessDeniedAceEx(Everyone, 2): ret=%d err=%s; AceCount %u", r, le(), (unsigned)acl->AceCount);
+    line("RtlAddAccessDeniedAceEx(Everyone, 2): ret=%d err=%s; AceCount %u", r, leif(r < 0), (unsigned)acl->AceCount);
     arm();
     r = p_add_denied_obj(acl, ACL_REVISION, 0, 0x00000004, NULL, NULL, (PSID)&sid_everyone);
-    line("RtlAddAccessDeniedObjectAce(Everyone, 4, no GUIDs): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddAccessDeniedObjectAce(Everyone, 4, no GUIDs): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
     arm();
     r = p_add_audit(acl, ACL_REVISION, 0x00000040, (PSID)&sid_everyone, TRUE, TRUE);
-    line("RtlAddAuditAccessAce(Everyone, 0x40, success and failure): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddAuditAccessAce(Everyone, 0x40, success and failure): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
     arm();
     r = p_add_audit_ex(acl, ACL_REVISION, 0, 0x00000080, (PSID)&sid_everyone, TRUE, FALSE);
-    line("RtlAddAuditAccessAceEx(Everyone, 0x80, success only): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddAuditAccessAceEx(Everyone, 0x80, success only): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
     arm();
     r = p_add_audit_obj(acl, ACL_REVISION, 0, 0x00000100, NULL, NULL, (PSID)&sid_everyone, TRUE, TRUE);
-    line("RtlAddAuditAccessObjectAce(Everyone, 0x100, no GUIDs): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddAuditAccessObjectAce(Everyone, 0x100, no GUIDs): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
     arm();
     r = p_add_compound(acl, ACL_REVISION, F2KT_ACE_ALLOWED_COMPOUND, 0x00000200, (PSID)&sid_system,
                        (PSID)&sid_everyone);
-    line("RtlAddCompoundAce(compound, 0x200, SYSTEM and Everyone): ret=%d err=%s; AceCount %u", r, le(),
+    line("RtlAddCompoundAce(compound, 0x200, SYSTEM and Everyone): ret=%d err=%s; AceCount %u", r, leif(r < 0),
          (unsigned)acl->AceCount);
 
     walk_aces("the ACEs as added", (const BYTE *)acl);
@@ -1167,14 +1167,14 @@ static void sec_rtlluid(void)
 
     arm();
     r = p_equal_luid(&a, &a);
-    line("RtlEqualLuid(19, 19): ret=%d err=%s", r, le());
+    line("RtlEqualLuid(19, 19): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_equal_luid(&a, &b);
-    line("RtlEqualLuid(19, 20): ret=%d err=%s", r, le());
+    line("RtlEqualLuid(19, 20): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     p_copy_luid(&c, &a);
-    line("RtlCopyLuid(19): low=%lu high=%ld err=%s", c.LowPart, c.HighPart, le());
+    line("RtlCopyLuid(19): low=%lu high=%ld err=%s", c.LowPart, c.HighPart, leif(0));
 
     src[0].Luid = a;
     src[0].Attributes = 3;
@@ -1184,12 +1184,12 @@ static void sec_rtlluid(void)
     arm();
     p_copy_luid_attr(2, src, dst);
     line("RtlCopyLuidAndAttributesArray(2): dst0 low=%lu attr=%lu, dst1 low=%lu attr=%lu err=%s", dst[0].Luid.LowPart,
-         dst[0].Attributes, dst[1].Luid.LowPart, dst[1].Attributes, le());
+         dst[0].Attributes, dst[1].Luid.LowPart, dst[1].Attributes, leif(0));
     memset(dst, 0, sizeof dst);
     arm();
     p_copy_luid_attr(1, src, dst);
     line("RtlCopyLuidAndAttributesArray(1): dst0 low=%lu attr=%lu err=%s", dst[0].Luid.LowPart, dst[0].Attributes,
-         le());
+         leif(0));
 }
 
 /* --- rtlcheck ------------------------------------------------------------ */
@@ -1211,7 +1211,7 @@ static void sec_rtlcheck(void)
 
     arm();
     r = OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
-    line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=%d err=%s, %s", r, le(),
+    line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=%d err=%s, %s", r, leif(r == NULL),
          r && token != NULL ? "a handle" : "no handle");
     if (!r || token == NULL) {
         return;
@@ -1219,19 +1219,19 @@ static void sec_rtlcheck(void)
 
     arm();
     r = p_all_granted(0x000F01FF, 0x00000001);
-    line("RtlAreAllAccessesGranted(0x000F01FF, 0x1): ret=%d err=%s", r, le());
+    line("RtlAreAllAccessesGranted(0x000F01FF, 0x1): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_all_granted(0x00000001, 0x000F01FF);
-    line("RtlAreAllAccessesGranted(0x1, 0x000F01FF): ret=%d err=%s", r, le());
+    line("RtlAreAllAccessesGranted(0x1, 0x000F01FF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_all_granted(0x000F01FF, 0x000F01FF);
-    line("RtlAreAllAccessesGranted(0x000F01FF, 0x000F01FF): ret=%d err=%s", r, le());
+    line("RtlAreAllAccessesGranted(0x000F01FF, 0x000F01FF): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_any_granted(0x00000001, 0x00000002);
-    line("RtlAreAnyAccessesGranted(0x1, 0x2): ret=%d err=%s", r, le());
+    line("RtlAreAnyAccessesGranted(0x1, 0x2): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = p_any_granted(0x00000004, 0x00000002);
-    line("RtlAreAnyAccessesGranted(0x4, 0x2): ret=%d err=%s", r, le());
+    line("RtlAreAnyAccessesGranted(0x4, 0x2): ret=%d err=%s", r, leif(r == 0));
 
     privs.PrivilegeCount = 0;
     privs.Control = PRIVILEGE_SET_ALL_NECESSARY;
@@ -1240,7 +1240,7 @@ static void sec_rtlcheck(void)
     arm();
     st = p_new_granted(0, &privs, &priv_len, token, &mapping, &remaining);
     line("RtlNewSecurityGrantedAccess(desired 0, the process token): status=0x%08lX err=%s; PrivilegesLength %lu, remaining %s",
-         (unsigned long)st, le(), priv_len, le_of(remaining));
+         (unsigned long)st, leif(st < 0), priv_len, leif_of(remaining, remaining != F2KT_UNTOUCHED));
     priv_len = (ULONG)sizeof privs;
     remaining = F2KT_UNTOUCHED;
     GUARD(st = p_new_granted(0, NULL, &priv_len, token, &mapping, &remaining));
@@ -1248,12 +1248,12 @@ static void sec_rtlcheck(void)
         line("RtlNewSecurityGrantedAccess(desired 0, no privileges buffer): faulted 0x%08lX", g_code);
     } else {
         line("RtlNewSecurityGrantedAccess(desired 0, no privileges buffer): status=0x%08lX err=%s; remaining %s",
-             (unsigned long)st, le_of(g_err), le_of(remaining));
+             (unsigned long)st, leif_of(g_err, st < 0), leif_of(remaining, remaining != F2KT_UNTOUCHED));
     }
 
     arm();
     r = CloseHandle(token);
-    line("CloseHandle(the token): ret=%d err=%s", r, le());
+    line("CloseHandle(the token): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- rtlobj -------------------------------------------------------------- */
@@ -1292,7 +1292,7 @@ static void sec_rtlobj(void)
 
     arm();
     r = OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token);
-    line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=%d err=%s, %s", r, le(),
+    line("OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=%d err=%s, %s", r, leif(r == NULL),
          r && token != NULL ? "a handle" : "no handle");
     if (!r || token == NULL) {
         return;
@@ -1303,7 +1303,7 @@ static void sec_rtlobj(void)
         line("RtlNewSecurityObject(no parent, the creator SD): faulted 0x%08lX", g_code);
     } else {
         line("RtlNewSecurityObject(no parent, the creator SD): status=0x%08lX err=%s; the new SD %s",
-             (unsigned long)st, le_of(g_err), newsd != NULL ? "set" : "NULL");
+             (unsigned long)st, leif_of(g_err, st < 0), newsd != NULL ? "set" : "NULL");
         if (newsd != NULL) {
             show_sd_shape("  it", (const BYTE *)newsd);
         }
@@ -1314,7 +1314,7 @@ static void sec_rtlobj(void)
         line("RtlNewSecurityObjectEx(no parent, one GUID, flags 0): faulted 0x%08lX", g_code);
     } else {
         line("RtlNewSecurityObjectEx(no parent, one GUID, flags 0): status=0x%08lX err=%s; the new SD %s",
-             (unsigned long)st, le_of(g_err), newsd_ex != NULL ? "set" : "NULL");
+             (unsigned long)st, leif_of(g_err, st < 0), newsd_ex != NULL ? "set" : "NULL");
         if (newsd_ex != NULL) {
             show_sd_shape("  it", (const BYTE *)newsd_ex);
         }
@@ -1325,7 +1325,7 @@ static void sec_rtlobj(void)
         line("RtlNewInstanceSecurityObject(creator changed, no parent): faulted 0x%08lX", g_code);
     } else {
         line("RtlNewInstanceSecurityObject(creator changed, no parent): status=0x%08lX err=%s; the new SD %s",
-             (unsigned long)st, le_of(g_err), newsd_inst != NULL ? "set" : "NULL");
+             (unsigned long)st, leif_of(g_err, st < 0), newsd_inst != NULL ? "set" : "NULL");
         if (newsd_inst != NULL) {
             show_sd_shape("  it", (const BYTE *)newsd_inst);
         }
@@ -1336,7 +1336,7 @@ static void sec_rtlobj(void)
         line("RtlCreateUserSecurityObject(no ACEs, owner admins, group Everyone): faulted 0x%08lX", g_code);
     } else {
         line("RtlCreateUserSecurityObject(no ACEs, owner admins, group Everyone): status=0x%08lX err=%s; the new SD %s",
-             (unsigned long)st, le_of(g_err), newsd_user != NULL ? "set" : "NULL");
+             (unsigned long)st, leif_of(g_err, st < 0), newsd_user != NULL ? "set" : "NULL");
         if (newsd_user != NULL) {
             show_sd_shape("  it", (const BYTE *)newsd_user);
         }
@@ -1348,7 +1348,7 @@ static void sec_rtlobj(void)
             line("RtlDeleteSecurityObject(the SD RtlNewSecurityObject allocated): faulted 0x%08lX", g_code);
         } else {
             line("RtlDeleteSecurityObject(the SD RtlNewSecurityObject allocated): status=0x%08lX err=%s",
-                 (unsigned long)st, le_of(g_err));
+                 (unsigned long)st, leif_of(g_err, st < 0));
         }
         newsd = NULL;
     }
@@ -1361,7 +1361,7 @@ static void sec_rtlobj(void)
         line("RtlConvertToAutoInheritSecurityObject(no parent, the hand-built SD): faulted 0x%08lX", g_code);
     } else {
         line("RtlConvertToAutoInheritSecurityObject(no parent, the hand-built SD): status=0x%08lX err=%s; the new SD %s",
-             (unsigned long)st, le_of(g_err), newsd_auto != NULL ? "set" : "NULL");
+             (unsigned long)st, leif_of(g_err, st < 0), newsd_auto != NULL ? "set" : "NULL");
         if (newsd_auto != NULL) {
             show_sd_shape("  it", (const BYTE *)newsd_auto);
         }
@@ -1372,7 +1372,7 @@ static void sec_rtlobj(void)
         line("RtlCreateAndSetSD(no ACEs, owner admins, group Everyone): faulted 0x%08lX", g_code);
     } else {
         line("RtlCreateAndSetSD(no ACEs, owner admins, group Everyone): status=0x%08lX err=%s; the new SD %s",
-             (unsigned long)st, le_of(g_err), newsd_set != NULL ? "set" : "NULL");
+             (unsigned long)st, leif_of(g_err, st < 0), newsd_set != NULL ? "set" : "NULL");
         if (newsd_set != NULL) {
             show_sd_shape("  it", (const BYTE *)newsd_set);
         }
@@ -1382,7 +1382,7 @@ static void sec_rtlobj(void)
     memset(acl_buf, 0, sizeof acl_buf);
     arm();
     r = p_default_np_acl((PACL)acl_buf);
-    line("RtlDefaultNpAcl(a 1 KiB buffer): ret=%d err=%s; revision %u, size %u, AceCount %u", r, le(),
+    line("RtlDefaultNpAcl(a 1 KiB buffer): ret=%d err=%s; revision %u, size %u, AceCount %u", r, leif(r < 0),
          (unsigned)((PACL)acl_buf)->AclRevision, (unsigned)((PACL)acl_buf)->AclSize, (unsigned)((PACL)acl_buf)->AceCount);
 
     /* The object handle calls, on a temp file. */
@@ -1390,7 +1390,7 @@ static void sec_rtlobj(void)
     h = CreateFileA(name_a, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS,
                     FILE_ATTRIBUTE_NORMAL, NULL);
     line("CreateFileA(%s, CREATE_ALWAYS): %s err=%s", name_a,
-         h != INVALID_HANDLE_VALUE && h != NULL ? "a handle" : "NULL", le());
+         h != INVALID_HANDLE_VALUE && h != NULL ? "a handle" : "NULL", leif(h == INVALID_HANDLE_VALUE));
     if (h != INVALID_HANDLE_VALUE && h != NULL) {
         need = F2KT_UNTOUCHED;
         GUARD(st = p_query_sec_obj(h, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION
@@ -1400,7 +1400,7 @@ static void sec_rtlobj(void)
             line("RtlQuerySecurityObject(the file handle, no buffer): faulted 0x%08lX", g_code);
         } else {
             line("RtlQuerySecurityObject(the file handle, no buffer): status=0x%08lX err=%s; the size needed %s",
-                 (unsigned long)st, le_of(g_err), le_of(need));
+                 (unsigned long)st, leif_of(g_err, st < 0), leif_of(need, need != F2KT_UNTOUCHED));
         }
         if (need != F2KT_UNTOUCHED && need >= 20 && need <= sizeof out_buf) {
             memset(out_buf, 0, sizeof out_buf);
@@ -1409,7 +1409,7 @@ static void sec_rtlobj(void)
             st = p_query_sec_obj(h, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION
                                           | DACL_SECURITY_INFORMATION,
                                  (PSECURITY_DESCRIPTOR)out_buf, len, &need);
-            line("RtlQuerySecurityObject(the size asked for): status=0x%08lX err=%s", (unsigned long)st, le());
+            line("RtlQuerySecurityObject(the size asked for): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
             if (st >= 0) {
                 show_sd_shape("  the file's SD", (const BYTE *)out_buf);
             }
@@ -1419,40 +1419,40 @@ static void sec_rtlobj(void)
         hand_self_rel_sd((BYTE *)rel_buf, sizeof rel_buf, &sid_everyone, aclspace, acl_size(aclspace));
         arm();
         st = p_set_sec_obj(DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)rel_buf, h, &mapping, token);
-        line("RtlSetSecurityObject(the file handle, DACL): status=0x%08lX err=%s", (unsigned long)st, le());
+        line("RtlSetSecurityObject(the file handle, DACL): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
         memset(out_buf, 0, sizeof out_buf);
         len = (ULONG)sizeof out_buf;
         arm();
         st = p_query_sec_obj(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, len, &need);
-        line("RtlQuerySecurityObject(the DACL read back): status=0x%08lX err=%s", (unsigned long)st, le());
+        line("RtlQuerySecurityObject(the DACL read back): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
         if (st >= 0) {
             show_sd_shape("  the file's SD now", (const BYTE *)out_buf);
         }
 
         arm();
         st = p_set_sec_obj_ex(DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)rel_buf, h, 0, &mapping, token);
-        line("RtlSetSecurityObjectEx(the file handle, DACL, flags 0): status=0x%08lX err=%s", (unsigned long)st, le());
+        line("RtlSetSecurityObjectEx(the file handle, DACL, flags 0): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
         memset(out_buf, 0, sizeof out_buf);
         len = (ULONG)sizeof out_buf;
         arm();
         st = p_query_sec_obj(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, len, &need);
-        line("RtlQuerySecurityObject(read back again): status=0x%08lX err=%s", (unsigned long)st, le());
+        line("RtlQuerySecurityObject(read back again): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
 
         arm();
         r = CloseHandle(h);
-        line("CloseHandle(the file): ret=%d err=%s", r, le());
+        line("CloseHandle(the file): ret=%d err=%s", r, leif(r == 0));
         arm();
         st = p_query_sec_obj(h, DACL_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)out_buf, (ULONG)sizeof out_buf,
                              &len);
-        line("RtlQuerySecurityObject(a closed handle): status=0x%08lX err=%s", (unsigned long)st, le());
+        line("RtlQuerySecurityObject(a closed handle): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
     }
     arm();
     r = DeleteFileA(name_a);
-    line("DeleteFileA(%s): ret=%d err=%s", name_a, r, le());
+    line("DeleteFileA(%s): ret=%d err=%s", name_a, r, leif(r == 0));
 
     arm();
     r = CloseHandle(token);
-    line("CloseHandle(the token): ret=%d err=%s", r, le());
+    line("CloseHandle(the token): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- rtlself ------------------------------------------------------------- */
@@ -1468,13 +1468,13 @@ static void sec_rtlself(void)
      * identification 1, impersonation 2, delegation 3. */
     arm();
     st = p_impersonate_self(2);
-    line("RtlImpersonateSelf(SecurityImpersonation): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("RtlImpersonateSelf(SecurityImpersonation): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
     arm();
     st = p_impersonate_self(0);
-    line("RtlImpersonateSelf(SecurityAnonymous): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("RtlImpersonateSelf(SecurityAnonymous): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
     arm();
     st = p_impersonate_self(3);
-    line("RtlImpersonateSelf(SecurityDelegation): status=0x%08lX err=%s", (unsigned long)st, le());
+    line("RtlImpersonateSelf(SecurityDelegation): status=0x%08lX err=%s", (unsigned long)st, leif(st < 0));
 }
 
 /* --- main ---------------------------------------------------------------- */

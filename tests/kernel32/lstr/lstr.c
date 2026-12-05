@@ -220,7 +220,7 @@ static void len_a(const char *what, const char *s)
 
     arm();
     n = lstrlenA(s);
-    line("lstrlenA(%s): ret=%d err=%s", what, n, le());
+    line("lstrlenA(%s): ret=%d err=%s", what, n, leif(n == 0));
 }
 
 static void len_w(const char *what, const WCHAR *s)
@@ -229,7 +229,7 @@ static void len_w(const char *what, const WCHAR *s)
 
     arm();
     n = lstrlenW(s);
-    line("lstrlenW(%s): ret=%d err=%s", what, n, le());
+    line("lstrlenW(%s): ret=%d err=%s", what, n, leif(n == 0));
 }
 
 /* lstrlenA/W return the length in characters, without the NUL; NULL
@@ -280,7 +280,7 @@ static void cpy_a(const char *what, char *dest, const char *src, const char *sho
 
     arm();
     r = lstrcpyA(dest, src);
-    e = le();
+    e = leif(r == NULL);
     if (show != NULL) {
         line("lstrcpyA(%s): ret=%s err=%s dest [%s]", what, rel(r, dest), e, vis_a(show, nshow));
     } else {
@@ -295,7 +295,7 @@ static void cpy_w(const char *what, WCHAR *dest, const WCHAR *src, const WCHAR *
 
     arm();
     r = lstrcpyW(dest, src);
-    e = le();
+    e = leif(r == NULL);
     if (show != NULL) {
         line("lstrcpyW(%s): ret=%s err=%s dest [%s]", what, rel(r, dest), e, vis_w(show, nshow));
     } else {
@@ -360,7 +360,7 @@ static void cpyn_a(const char *what, char *dest, const char *src, int count, con
 
     arm();
     r = lstrcpynA(dest, src, count);
-    e = le();
+    e = leif(r == NULL);
     if (show != NULL) {
         line("lstrcpynA(%s, %d): ret=%s err=%s dest [%s]", what, count, rel(r, dest), e,
              vis_a(show, nshow));
@@ -376,7 +376,7 @@ static void cpyn_w(const char *what, WCHAR *dest, const WCHAR *src, int count, c
 
     arm();
     r = lstrcpynW(dest, src, count);
-    e = le();
+    e = leif(r == NULL);
     if (show != NULL) {
         line("lstrcpynW(%s, %d): ret=%s err=%s dest [%s]", what, count, rel(r, dest), e,
              vis_w(show, nshow));
@@ -444,7 +444,7 @@ static void cat_a(const char *what, char *dest, const char *src, const char *sho
 
     arm();
     r = lstrcatA(dest, src);
-    e = le();
+    e = leif(r == NULL);
     if (show != NULL) {
         line("lstrcatA(%s): ret=%s err=%s dest [%s]", what, rel(r, dest), e, vis_a(show, nshow));
     } else {
@@ -459,7 +459,7 @@ static void cat_w(const char *what, WCHAR *dest, const WCHAR *src, const WCHAR *
 
     arm();
     r = lstrcatW(dest, src);
-    e = le();
+    e = leif(r == NULL);
     if (show != NULL) {
         line("lstrcatW(%s): ret=%s err=%s dest [%s]", what, rel(r, dest), e, vis_w(show, nshow));
     } else {

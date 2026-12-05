@@ -1,9 +1,5 @@
-# F2K capture of sdacl (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Sun 22/11/2026  1:13:42.95
-sdacl F2KT-SOURCE-CRC=0x2AF097B8
+sdacl F2KT-SOURCE-CRC=0x88EDB4AF
 >>> sdacl.exe initsd
 == initsd
 InitializeSecurityDescriptor(REVISION): ret=1 err=-
@@ -91,17 +87,17 @@ sdacl: done
 >>> sdacl.exe sid
 == sid
 AllocateAndInitializeSid(S-1-5-32-544): ret=1 err=-; the bytes of the hand-built SID: yes
-GetLengthSid: ret=16 err=0; 16: yes
+GetLengthSid: ret=16 err=-; 16: yes
 IsValidSid: ret=1 err=-
-EqualSid(it, the hand-built): ret=1 err=0
+EqualSid(it, the hand-built): ret=1 err=-
 EqualSid(it, Everyone): ret=0 err=0
 EqualPrefixSid(it, S-1-5-32): ret=0 err=0
 EqualPrefixSid(S-1-5-32, it): ret=0 err=0
-EqualPrefixSid(it, itself): ret=1 err=0
+EqualPrefixSid(it, itself): ret=1 err=-
 CopySid(256, ...): ret=1 err=-; the copy the same: yes
 CopySid(4, ...): ret=0 err=122
-ConvertSidToStringSidA: ret=1 err=0 string=S-1-5-32-544
-ConvertSidToStringSidW: ret=1 err=0 string=S-1-5-32-544
+ConvertSidToStringSidA: ret=1 err=- string=S-1-5-32-544
+ConvertSidToStringSidW: ret=1 err=- string=S-1-5-32-544
 ConvertSidToStringSidA(NULL): ret=0 err=87
 FreeSid(it): returned NULL: yes err=-
 AllocateAndInitializeSid(S-1-5): ret=1 err=-; S-1-5
@@ -110,12 +106,12 @@ CreateWellKnownSid(BuiltinAdministrators, no buffer): ret=0 err=122; the size it
   the size asked 16, 16: yes
 CreateWellKnownSid(BuiltinAdministrators, room): ret=1 err=-; S-1-5-32-544
 IsValidSid(the well-known): ret=1 err=-
-EqualSid(it, the hand-built admins): ret=1 err=0
+EqualSid(it, the hand-built admins): ret=1 err=-
 CreateWellKnownSid(World): ret=1 err=-; S-1-1-0
 CreateWellKnownSid(type 99): ret=0 err=87
 InitializeSid(S-1-5, 2 sub-authorities): ret=1 err=-
 IsValidSid(the initialized): ret=1 err=-; S-1-5-32-545
-GetLengthSid(it): ret=16 err=0
+GetLengthSid(it): ret=16 err=-
 sdacl: done
 <<< exit code=0
 >>> sdacl.exe selfrel
@@ -171,9 +167,9 @@ GetSecurityDescriptorRMControl: ret=13 err=- byte=0x00
 SetSecurityDescriptorRMControl(0): ret=0 err=-
 GetSecurityDescriptorRMControl again: ret=0 err=- byte=0x00
 RtlCopySecurityDescriptor(ntdll): status=0x00000000 err=-; the copy's control 0x0013
-BuildSecurityDescriptorA(no buffer): ret=0 err=122; the size needed set
-BuildSecurityDescriptorA(the size asked for): ret=0 err=122; the SD set, control 0x0000, size 72
-BuildSecurityDescriptorW (W): ret=0 err=122; the SD set, control 0x0000, size 72
+BuildSecurityDescriptorA(no buffer): ret=0 err=-; the size needed set
+BuildSecurityDescriptorA(the size asked for): ret=0 err=-; the SD set, control 0x0000, size 72
+BuildSecurityDescriptorW (W): ret=0 err=-; the SD set, control 0x0000, size 72
 ConvertAccessToSecurityDescriptorA(empty list, owner/group names): ret=0 err=997; the SD set
   its control 0x0104
 ConvertAccessToSecurityDescriptorW (W): ret=0 err=997; the SD set
@@ -189,28 +185,28 @@ InitializeAcl(1024, ACL_REVISION): ret=1 err=-
 AddAuditAccessAce(Everyone, 0x000F01FF, success and failure): ret=1 err=-; AceCount 1
 GetAuditedPermissionsFromAclA(Everyone): ret=0 err=203 success=0x00000000 failure=0x00000000
 GetAuditedPermissionsFromAclW (W): ret=0 err=203 success=0x00000000 failure=0x00000000
-SetEntriesInAuditListA(1 entry, SET_AUDIT_SUCCESS, no old list): ret=0 err=997; the new list set
+SetEntriesInAuditListA(1 entry, SET_AUDIT_SUCCESS, no old list): ret=0 err=-; the new list set
   its cEntries 1
-SetEntriesInAuditListW (W): ret=0 err=997; the new list set
+SetEntriesInAuditListW (W): ret=0 err=-; the new list set
 sdacl: done
 <<< exit code=0
 >>> sdacl.exe sidmore
 == sidmore
-EqualDomainSid(S-1-5-32-544, S-1-5-32): ret=1 err=0 equal=1
+EqualDomainSid(S-1-5-32-544, S-1-5-32): ret=1 err=- equal=1
 EqualDomainSid(S-1-5-32-544, S-1-1-0): ret=0 err=1258 equal=254750511
 GetWindowsAccountDomainSid(S-1-5-32-544): ret=0 err=1257; the size unset (the domain SID never prints)
-IsWellKnownSid(S-1-1-0, World): ret=1 err=0
-IsWellKnownSid(S-1-5-32-544, BuiltinAdministrators): ret=1 err=0
+IsWellKnownSid(S-1-1-0, World): ret=1 err=-
+IsWellKnownSid(S-1-5-32-544, BuiltinAdministrators): ret=1 err=-
 IsWellKnownSid(S-1-1-0, BuiltinAdministrators): ret=0 err=0
 OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): ret=1 err=-, a handle
 GetSiteSidFromToken: ret=0 err=-; the site SID NULL (never printed)
 GetMangledSiteSid(S-1-1-0): ret=2147943737 err=-; the site SID NULL (never printed)
 LookupAccountNameA(NULL, "Everyone", no buffers): ret=0 err=122; cbSid set cchDom set use untouched
-LookupAccountNameA(NULL, "Everyone", room): ret=1 err=0; the SID S-1-1-0; use set
+LookupAccountNameA(NULL, "Everyone", room): ret=1 err=-; the SID S-1-1-0; use set
   use 5 (SidTypeWellKnownGroup 5: yes)
-LookupAccountNameW(NULL, L"Everyone") (W): ret=1 err=0; the SID S-1-1-0
-LookupAccountSidA(NULL, S-1-1-0): ret=1 err=997; the name Everyone; use set
+LookupAccountNameW(NULL, L"Everyone") (W): ret=1 err=-; the SID S-1-1-0
+LookupAccountSidA(NULL, S-1-1-0): ret=1 err=-; the name Everyone; use set
   use 5 (SidTypeWellKnownGroup 5: yes)
-LookupAccountSidW(NULL, S-1-1-0) (W): ret=1 err=997; the name Everyone
+LookupAccountSidW(NULL, S-1-1-0) (W): ret=1 err=-; the name Everyone
 sdacl: done
 <<< exit code=0

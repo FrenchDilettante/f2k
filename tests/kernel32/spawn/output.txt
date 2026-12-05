@@ -1,9 +1,5 @@
-# F2K capture of spawn (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:52.36
-spawn F2KT-SOURCE-CRC=0xC21CC36B
+spawn F2KT-SOURCE-CRC=0xC0D17E96
 >>> spawn.exe layout
 == layout
 parent: TEB 0x7FFDE000, PEB 0x7FFDF000, image base 0x00400000
@@ -139,7 +135,7 @@ CreateProcessA(the same path unquoted in the command line):
 kid: command line ["SCRATCH\with space\kid copy.exe"]
 kid: argc 1
 kid: argv[0] [SCRATCH\with space\kid copy.exe]
-  ret=1 err=2; the child's end: WAIT_OBJECT_0, exit code 0
+  ret=1 err=-; the child's end: WAIT_OBJECT_0, exit code 0
 CreateProcessA(the same, with SCRATCH\with.exe there):
 kid: unknown mode [space\kid]
 kid: image SCRATCH\WITH.EXE
@@ -259,7 +255,7 @@ CreateProcessW(the same path unquoted in the command line):
 kid: command line ["SCRATCH\with space\kid copy.exe"]
 kid: argc 1
 kid: argv[0] [SCRATCH\with space\kid copy.exe]
-  ret=1 err=2; the child's end: WAIT_OBJECT_0, exit code 0
+  ret=1 err=-; the child's end: WAIT_OBJECT_0, exit code 0
 CreateProcessW(the same, with SCRATCH\with.exe there):
 kid: unknown mode [space\kid]
 kid: image SCRATCH\WITH.EXE
@@ -887,7 +883,7 @@ spawn: done
 == remoteexit
 the child's end: WAIT_OBJECT_0
 threads made in it while it ran: yes
-its refusals while it exited: none
+its refusals after its end: 5
 CreateRemoteThread after its end: NULL err=5
 its exit code: 3
 spawn: done

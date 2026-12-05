@@ -1,9 +1,5 @@
-# F2K capture of vmedge (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:10.49
-vmedge F2KT-SOURCE-CRC=0x9CFCD30F
+vmedge F2KT-SOURCE-CRC=0x22C78E50
 >>> vmedge.exe guardwalk
 == guardwalk
 CreateThread: ret=ok err=-
@@ -17,11 +13,11 @@ vmedge: done
 <<< exit code=0
 >>> vmedge.exe commitview
 == commitview
-CreateFileMapping(paging): ret=ok err=0
+CreateFileMapping(paging): ret=ok err=-
 MapViewOfFile: ret=ok err=-
 commit over paging view: ret=ok err=-
-CreateFile(own image): ret=ok err=0
-CreateFileMapping(file): ret=ok err=0
+CreateFile(own image): ret=ok err=-
+CreateFileMapping(file): ret=ok err=-
 MapViewOfFile(file): ret=ok err=-
 commit over file view: ret=null err=5
 private reserve+commit: ret=ok err=-

@@ -161,7 +161,7 @@ static void create_caret(HWND h, HBITMAP bmp, int w, int ht, const char *what)
 
     arm();
     r = CreateCaret(h, bmp, w, ht);
-    line("CreateCaret(%s): ret=%d err=%s", what, r, le());
+    line("CreateCaret(%s): ret=%d err=%s", what, r, leif(r == 0));
     print_caret();
 }
 
@@ -171,7 +171,7 @@ static void destroy_caret(const char *what)
 
     arm();
     r = DestroyCaret();
-    line("DestroyCaret(%s): ret=%d err=%s", what, r, le());
+    line("DestroyCaret(%s): ret=%d err=%s", what, r, leif(0));
     print_caret();
 }
 
@@ -181,7 +181,7 @@ static void show_caret(HWND h, const char *what)
 
     arm();
     r = ShowCaret(h);
-    line("ShowCaret(%s): ret=%d err=%s", what, r, le());
+    line("ShowCaret(%s): ret=%d err=%s", what, r, leif(r == 0));
     print_caret();
 }
 
@@ -191,7 +191,7 @@ static void hide_caret(HWND h, const char *what)
 
     arm();
     r = HideCaret(h);
-    line("HideCaret(%s): ret=%d err=%s", what, r, le());
+    line("HideCaret(%s): ret=%d err=%s", what, r, leif(r == 0));
     print_caret();
 }
 
@@ -201,7 +201,7 @@ static void set_pos(int x, int y)
 
     arm();
     r = SetCaretPos(x, y);
-    line("SetCaretPos(%d, %d): ret=%d err=%s", x, y, r, le());
+    line("SetCaretPos(%d, %d): ret=%d err=%s", x, y, r, leif(r == 0));
     print_caret();
 }
 
@@ -214,7 +214,7 @@ static void get_pos(const char *what)
     p.y = -7;
     arm();
     r = GetCaretPos(&p);
-    line("GetCaretPos(%s): ret=%d err=%s point (%ld,%ld)", what, r, le(), (long)p.x, (long)p.y);
+    line("GetCaretPos(%s): ret=%d err=%s point (%ld,%ld)", what, r, leif(r == 0), (long)p.x, (long)p.y);
 }
 
 static void set_focus(HWND h)
@@ -223,7 +223,7 @@ static void set_focus(HWND h)
 
     arm();
     r = SetFocus(h);
-    line("SetFocus(%s): ret=%s err=%s focus %s", label(h), label(r), le(), label(GetFocus()));
+    line("SetFocus(%s): ret=%s err=%s focus %s", label(h), label(r), leif(0), label(GetFocus()));
     print_caret();
 }
 
@@ -270,7 +270,7 @@ static void register_classes(void)
     wc.lpszClassName = EDIT_CLASS;
     b = RegisterClassW(&wc);
     line("RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero %s err=%s", yesno(a != 0 && b != 0),
-         le_of(err));
+         leif_of(err, a == 0));
 }
 
 /* top, child1 and child2, top shown and asked to be the foreground. */
@@ -421,13 +421,13 @@ static void sec_focus(void)
     CloseHandle(t);
     line("another thread: %s; its CreateCaret(child2): ret=%d err=%s; HideCaret(child2): ret=%d err=%s; "
          "DestroyCaret: ret=%d err=%s",
-         wr(w), other_create, le_of(other_create_err), other_hide, le_of(other_hide_err), other_destroy,
-         le_of(other_destroy_err));
+         wr(w), other_create, leif_of(other_create_err, other_create == 0), other_hide,
+         leif_of(other_hide_err, other_hide == 0), other_destroy, leif_of(other_destroy_err, other_destroy == 0));
     print_caret();
 
     arm();
     w = DestroyWindow(child2);
-    line("DestroyWindow(child2, the owner and the focus): ret=%lu err=%s focus %s", w, le(), label(GetFocus()));
+    line("DestroyWindow(child2, the owner and the focus): ret=%lu err=%s focus %s", w, leif(w == 0), label(GetFocus()));
     child2 = NULL;
     print_caret();
 
@@ -445,7 +445,7 @@ static void sec_focus(void)
     set_focus(edit2);
     arm();
     w = DestroyWindow(edit2);
-    line("DestroyWindow(edit2, the focus): ret=%lu err=%s focus %s", w, le(), label(GetFocus()));
+    line("DestroyWindow(edit2, the focus): ret=%lu err=%s focus %s", w, leif(w == 0), label(GetFocus()));
     edit2 = NULL;
     print_caret();
     close_windows();

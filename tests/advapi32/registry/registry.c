@@ -513,7 +513,7 @@ static HKEY create_line(HKEY root, const char *where, const char *sub, const cha
     arm();
     r = create_ex(root, sub, &k, want_disposition ? &d : NULL);
     line("%s(%s, %s)%s: ret=%ld err=%s result=%s disposition=%s", fn("RegCreateKeyEx"), where,
-         arg(sub), label, r, le(), result_name(k),
+         arg(sub), label, r, leif(r != 0), result_name(k),
          want_disposition ? disposition_name(d) : "not asked");
     return r == ERROR_SUCCESS && k != UNSET_KEY ? k : NULL;
 }
@@ -528,7 +528,7 @@ static HKEY open_line(HKEY root, const char *where, const char *sub, REGSAM sam,
     arm();
     r = open_ex(root, sub, sam, &k);
     line("%s(%s, %s)%s: ret=%ld err=%s result=%s", fn("RegOpenKeyEx"), where, arg(sub), label, r,
-         le(), result_name(k));
+         leif(r != 0), result_name(k));
     return r == ERROR_SUCCESS && k != UNSET_KEY ? k : NULL;
 }
 
@@ -542,7 +542,7 @@ static void open_key_line(HKEY root, const char *where, const char *sub, const c
     arm();
     r = open_key(root, sub, &k);
     line("%s(%s, %s)%s: ret=%ld err=%s result=%s the same handle: %s", fn("RegOpenKey"), where,
-         arg(sub), label, r, le(), result_name(k), yesno(k == root));
+         arg(sub), label, r, leif(r != 0), result_name(k), yesno(k == root));
     if (r == ERROR_SUCCESS && k != root && k != UNSET_KEY) {
         shut(k);
     }
@@ -554,7 +554,7 @@ static void delete_line(HKEY root, const char *where, const char *sub, const cha
 
     arm();
     r = delete_key(root, sub);
-    line("%s(%s, %s)%s: ret=%ld err=%s", fn("RegDeleteKey"), where, arg(sub), label, r, le());
+    line("%s(%s, %s)%s: ret=%ld err=%s", fn("RegDeleteKey"), where, arg(sub), label, r, leif(r != 0));
 }
 
 /* RegSetValueEx of text, then the value read back. */
@@ -567,7 +567,7 @@ static void set_text_line(HKEY key, const char *name, DWORD type, const char *ch
 
     arm();
     r = set_text(key, name, type, chars, count);
-    line("%s(%s)%s: ret=%ld err=%s", fn("RegSetValueEx"), arg(name), label, r, le());
+    line("%s(%s)%s: ret=%ld err=%s", fn("RegSetValueEx"), arg(name), label, r, leif(r != 0));
     read_back(key, name);
 }
 
@@ -578,7 +578,7 @@ static void set_raw_line(HKEY key, const char *name, DWORD type, const BYTE *dat
 
     arm();
     r = set_raw(key, name, type, data, cb);
-    line("%s(%s)%s: ret=%ld err=%s", fn("RegSetValueEx"), arg(name), label, r, le());
+    line("%s(%s)%s: ret=%ld err=%s", fn("RegSetValueEx"), arg(name), label, r, leif(r != 0));
     read_back(key, name);
 }
 
@@ -596,12 +596,12 @@ static void read_back(HKEY key, const char *name)
     r = query_ex(key, name, &type, buf.b, &cb);
     if (r != ERROR_SUCCESS) {
         line("  %s(%s): ret=%ld err=%s type=%s cb=%s buffer=%s", fn("RegQueryValueEx"), arg(name), r,
-             le(), type_name(type), number(cb), buffer_after(sizeof buf.b));
+             leif(r != 0), type_name(type), number(cb), buffer_after(sizeof buf.b));
         return;
     }
     string = type == REG_SZ || type == REG_EXPAND_SZ || type == REG_MULTI_SZ;
     line("  %s(%s): ret=%ld err=%s type=%s cb=%s data=%s%s%s", fn("RegQueryValueEx"), arg(name), r,
-         le(), type_name(type), number(cb), data_of(type, cb), string ? " next=" : "",
+         leif(r != 0), type_name(type), number(cb), data_of(type, cb), string ? " next=" : "",
          string && cb + 2 <= sizeof buf.b ? hex(buf.b + cb, wide ? 2 : 1) : "");
 }
 
@@ -626,7 +626,7 @@ static void query_line(HKEY key, const char *name, const char *label, int want_t
         after = buffer_after(room);
     }
     line("%s(%s)%s: ret=%ld err=%s type=%s cb=%s %s%s", fn("RegQueryValueEx"), arg(name), label, r,
-         le(), want_type ? type_name(type) : "not asked", want_cb ? number(cb) : "not asked",
+         leif(r != 0), want_type ? type_name(type) : "not asked", want_cb ? number(cb) : "not asked",
          room == NO_DATA ? "" : (r == ERROR_SUCCESS && want_cb ? "data=" : "buffer="), after);
 }
 
@@ -639,7 +639,7 @@ static void set_default_line(HKEY key, const char *where, const char *sub, DWORD
     arm();
     r = set_default(key, sub, type, s);
     line("%s(%s, %s, %s, %s)%s: ret=%ld err=%s", fn("RegSetValue"), where, arg(sub),
-         type_name(type), arg(s), label, r, le());
+         type_name(type), arg(s), label, r, leif(r != 0));
 }
 
 /* RegQueryValue of `sub`'s default value into `room` bytes of the buffer
@@ -655,13 +655,13 @@ static void query_default_line(HKEY key, const char *where, const char *sub, LON
     r = query_default(key, sub, room != (LONG)NO_DATA, &cb);
     if (room == (LONG)NO_DATA) {
         line("%s(%s, %s)%s: ret=%ld err=%s cb=%ld no buffer", fn("RegQueryValue"), where, arg(sub),
-             label, r, le(), cb);
+             label, r, leif(r != 0), cb);
     } else if (r == ERROR_SUCCESS) {
         line("%s(%s, %s)%s: ret=%ld err=%s cb=%ld data=%s", fn("RegQueryValue"), where, arg(sub),
-             label, r, le(), cb, data_of(REG_SZ, (DWORD)cb));
+             label, r, leif(r != 0), cb, data_of(REG_SZ, (DWORD)cb));
     } else {
         line("%s(%s, %s)%s: ret=%ld err=%s cb=%ld buffer=%s", fn("RegQueryValue"), where, arg(sub),
-             label, r, le(), cb, buffer_after((DWORD)room));
+             label, r, leif(r != 0), cb, buffer_after((DWORD)room));
     }
 }
 
@@ -675,10 +675,10 @@ static LONG enum_line(HKEY key, const char *where, DWORD index, DWORD cch, const
     r = enum_key(key, index, cch);
     if (r == ERROR_SUCCESS) {
         line("%s(%s, %lu, %lu units)%s: ret=%ld err=%s name=%s", fn("RegEnumKey"), where, index,
-             cch, label, r, le(), wide ? ws(buf.w) : (const char *)buf.b);
+             cch, label, r, leif(r != 0), wide ? ws(buf.w) : (const char *)buf.b);
     } else {
         line("%s(%s, %lu, %lu units)%s: ret=%ld err=%s buffer=%s", fn("RegEnumKey"), where, index,
-             cch, label, r, le(), cch <= 16 ? text(cch) : buffer_after(cch));
+             cch, label, r, leif(r != 0), cch <= 16 ? text(cch) : buffer_after(cch));
     }
     return r;
 }
@@ -813,7 +813,7 @@ static void open_body(void)
     if (k != NULL) {
         arm();
         r = set_text(k, "v", REG_SZ, TXT("x"));
-        line("  %s(\"v\") through it: ret=%ld err=%s", fn("RegSetValueEx"), r, le());
+        line("  %s(\"v\") through it: ret=%ld err=%s", fn("RegSetValueEx"), r, leif(r != 0));
         k2 = create_line(k, "Sub (KEY_READ)", "New", ", through it", 1);
         shut(k2);
         k2 = open_line(k, "Sub (KEY_READ)", "Inner", KEY_ALL_ACCESS,
@@ -850,19 +850,19 @@ static void sec_close(void)
     }
     arm();
     r = RegCloseKey(k);
-    line("RegCloseKey, an open key: ret=%ld err=%s", r, le());
+    line("RegCloseKey, an open key: ret=%ld err=%s", r, leif(r != 0));
     arm();
     r = RegCloseKey(k);
-    line("RegCloseKey, the same handle again: ret=%ld err=%s", r, le());
+    line("RegCloseKey, the same handle again: ret=%ld err=%s", r, leif(r != 0));
     arm();
     r = RegCloseKey(NULL);
-    line("RegCloseKey(NULL): ret=%ld err=%s", r, le());
+    line("RegCloseKey(NULL): ret=%ld err=%s", r, leif(r != 0));
     arm();
     r = RegCloseKey(BOGUS_KEY);
-    line("RegCloseKey, a bogus handle: ret=%ld err=%s", r, le());
+    line("RegCloseKey, a bogus handle: ret=%ld err=%s", r, leif(r != 0));
     arm();
     r = RegCloseKey(HKEY_CURRENT_USER);
-    line("RegCloseKey(HKEY_CURRENT_USER): ret=%ld err=%s", r, le());
+    line("RegCloseKey(HKEY_CURRENT_USER): ret=%ld err=%s", r, leif(r != 0));
     for (wide = 1; wide >= 0; wide--) {
         k = open_line(HKEY_CURRENT_USER, "HKCU", TREE "\\c", KEY_READ, ", HKCU used again");
         shut(k);
@@ -1084,7 +1084,7 @@ static void delete_body(void)
     arm();
     r = set_text(h, "x", REG_SZ, TXT("x"));
     line("%s(\"x\"), through the deleted key's handle: ret=%ld err=%s", fn("RegSetValueEx"), r,
-         le());
+         leif(r != 0));
     k = create_line(h, "gone (deleted)", "child", ", through the deleted key's handle", 1);
     shut(k);
     enum_line(h, "gone (deleted)", 0, 256, ", through the deleted key's handle");
@@ -1099,7 +1099,7 @@ static void delete_body(void)
                sizeof buf.b, 1, REG_BINARY);
     arm();
     r = RegCloseKey(h);
-    line("RegCloseKey, the deleted key's handle: ret=%ld err=%s", r, le());
+    line("RegCloseKey, the deleted key's handle: ret=%ld err=%s", r, leif(r != 0));
     shut(top);
 }
 
@@ -1195,12 +1195,12 @@ static LONG enum_ex_line(HKEY key, const char *where, DWORD index, DWORD cch, in
     }
     if (r == ERROR_SUCCESS) {
         line("%s(%s, %lu, %lu units)%s: ret=%ld err=%s cch=%s name=%s%s%s%s%s time written: %s",
-             fn("RegEnumKeyEx"), where, index, cch, label, r, le(), number(n), name_text(nbuf.b, n + 1),
+             fn("RegEnumKeyEx"), where, index, cch, label, r, leif(r != 0), number(n), name_text(nbuf.b, n + 1),
              cls ? " class=" : "", cls ? name_text(cbuf.b, ncls + 1) : "", cls ? " cchClass=" : "",
              cls ? number(ncls) : "", yesno(ft.dwLowDateTime != UNSET || ft.dwHighDateTime != UNSET));
     } else {
         line("%s(%s, %lu, %lu units)%s: ret=%ld err=%s cch=%s buffer=%s", fn("RegEnumKeyEx"), where, index, cch,
-             label, r, le(), number(n), cch == 0 ? "(none)" : name_text(nbuf.b, cch < 8 ? cch : 8));
+             label, r, leif(r != 0), number(n), cch == 0 ? "(none)" : name_text(nbuf.b, cch < 8 ? cch : 8));
     }
     return r;
 }
@@ -1257,7 +1257,7 @@ static void enumex_body(void)
     } else {
         r = enum_key_ex_a(solo, 0, (char *)nbuf.b, &n, &n, NULL, NULL, NULL);
     }
-    line("%s(solo, 0), a non-NULL lpReserved: ret=%ld err=%s", fn("RegEnumKeyEx"), r, le());
+    line("%s(solo, 0), a non-NULL lpReserved: ret=%ld err=%s", fn("RegEnumKeyEx"), r, leif(r != 0));
     k = make("solo\\Alpha");
     if (k != NULL) {
         enum_ex_line(k, "Alpha", 0, 64, 0, ", a key with no subkeys");
@@ -1300,7 +1300,7 @@ static LONG enum_value_line(HKEY key, const char *where, DWORD index, DWORD cch,
         data = buffer_after(room);
     }
     line("%s(%s, %lu, %lu units, %s)%s: ret=%ld err=%s cch=%s name=%s type=%s cb=%s %s%s", fn("RegEnumValue"), where,
-         index, cch, room == NO_DATA ? "no data" : number(room), label, r, le(), number(n),
+         index, cch, room == NO_DATA ? "no data" : number(room), label, r, leif(r != 0), number(n),
          r == ERROR_SUCCESS ? name_text(nbuf.b, n + 1) : name_text(nbuf.b, cch < 8 ? cch : 8),
          want_type ? type_name(type) : "not asked", want_cb ? number(cb) : "not asked",
          room == NO_DATA ? "" : (r == ERROR_SUCCESS && want_cb ? "data=" : "buffer="), data);
@@ -1332,7 +1332,7 @@ static void info_line(HKEY key, const char *where)
     strcpy(longest_name, number(max_name));
     strcpy(longest_data, number(max_data));
     line("%s(%s): ret=%ld err=%s class=%s subkeys=%s longest subkey=%s longest class=%s values=%s "
-         "longest value name=%s longest data=%s", fn("RegQueryInfoKey"), where, r, le(),
+         "longest value name=%s longest data=%s", fn("RegQueryInfoKey"), where, r, leif(r != 0),
          r == ERROR_SUCCESS ? name_text(cbuf.b, cls + 1) : "-", number(subkeys), number(max_subkey),
          number(max_class), number(values), longest_name, longest_data);
 }
@@ -1400,7 +1400,7 @@ static void enumvalue_body(void)
     } else {
         r = enum_value_a(solo, 0, (char *)nbuf.b, &n, &n, NULL, NULL, NULL);
     }
-    line("%s(solo, 0), a non-NULL lpReserved: ret=%ld err=%s", fn("RegEnumValue"), r, le());
+    line("%s(solo, 0), a non-NULL lpReserved: ret=%ld err=%s", fn("RegEnumValue"), r, leif(r != 0));
     info_line(solo, "solo");
     k = make("sub");
     if (k != NULL) {

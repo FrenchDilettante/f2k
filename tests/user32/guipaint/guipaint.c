@@ -144,17 +144,17 @@ static void sec_invalidate(void)
     h = make_window("F2KGuipaintInvalidate");
     arm();
     r = InvalidateRect(h, NULL, TRUE);
-    line("InvalidateRect(h, NULL, TRUE): ret=%d err=%s", r, le());
+    line("InvalidateRect(h, NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE): ret=%d err=%s rc=%ld %ld %ld %ld", r, le(),
+    line("GetUpdateRect(h, &rc, FALSE): ret=%d err=%s rc=%ld %ld %ld %ld", r, leif(r == 0),
          rc.left, rc.top, rc.right, rc.bottom);
     arm();
     r = ValidateRect(h, NULL);
-    line("ValidateRect(h, NULL): ret=%d err=%s", r, le());
+    line("ValidateRect(h, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE) after ValidateRect: ret=%d err=%s", r, le());
+    line("GetUpdateRect(h, &rc, FALSE) after ValidateRect: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- subrect ------------------------------------------------------- */
@@ -173,29 +173,29 @@ static void sec_subrect(void)
     h = make_window("F2KGuipaintSubrect");
     arm();
     b = InvalidateRect(h, &r, FALSE);
-    line("InvalidateRect(h, {10 10 50 40}, FALSE): ret=%d err=%s", b, le());
+    line("InvalidateRect(h, {10 10 50 40}, FALSE): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE): ret=%d err=%s rc=%ld %ld %ld %ld", b, le(),
+    line("GetUpdateRect(h, &rc, FALSE): ret=%d err=%s rc=%ld %ld %ld %ld", b, leif(b == 0),
          rc.left, rc.top, rc.right, rc.bottom);
     arm();
     b = ValidateRect(h, &r);
-    line("ValidateRect(h, {10 10 50 40}): ret=%d err=%s", b, le());
+    line("ValidateRect(h, {10 10 50 40}): ret=%d err=%s", b, leif(b == 0));
     arm();
     b = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE) after ValidateRect: ret=%d err=%s", b, le());
+    line("GetUpdateRect(h, &rc, FALSE) after ValidateRect: ret=%d err=%s", b, leif(b == 0));
     arm();
     b = InvalidateRect(h, &r, TRUE);
-    line("InvalidateRect(h, {10 10 50 40}, TRUE): ret=%d err=%s", b, le());
+    line("InvalidateRect(h, {10 10 50 40}, TRUE): ret=%d err=%s", b, leif(b == 0));
     arm();
     hdc = BeginPaint(h, &ps);
     line("BeginPaint(h, &ps) on the erased subrect: non-NULL %s err=%s fErase=%d "
          "rcPaint=%ld %ld %ld %ld",
-         yesno(hdc != NULL), le(), ps.fErase, ps.rcPaint.left, ps.rcPaint.top,
+         yesno(hdc != NULL), leif(hdc == NULL), ps.fErase, ps.rcPaint.left, ps.rcPaint.top,
          ps.rcPaint.right, ps.rcPaint.bottom);
     arm();
     b = EndPaint(h, &ps);
-    line("EndPaint(h, &ps): ret=%d err=%s", b, le());
+    line("EndPaint(h, &ps): ret=%d err=%s", b, leif(b == 0));
 }
 
 /* --- paint --------------------------------------------------------- */
@@ -211,20 +211,20 @@ static void sec_paint(void)
     h = make_window("F2KGuipaintPaint");
     arm();
     r = ShowWindow(h, SW_SHOW);
-    line("ShowWindow(h, SW_SHOW): ret=%d err=%s", r, le());
+    line("ShowWindow(h, SW_SHOW): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = InvalidateRect(h, NULL, TRUE);
-    line("InvalidateRect(h, NULL, TRUE): ret=%d err=%s", r, le());
+    line("InvalidateRect(h, NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UpdateWindow(h);
-    line("UpdateWindow(h): ret=%d err=%s", r, le());
+    line("UpdateWindow(h): ret=%d err=%s", r, leif(r == 0));
     line("wndproc WM_PAINT: count=%d hdc non-NULL %s fErase=%d rcPaint=%ld %ld %ld %ld "
          "EndPaint ret=%d",
          paint_count, yesno(paint_hdc_nonnull), paint_ferase,
          paint_left, paint_top, paint_right, paint_bottom, paint_end_ret);
     arm();
     r = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE) after the paint: ret=%d err=%s", r, le());
+    line("GetUpdateRect(h, &rc, FALSE) after the paint: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- beginend ------------------------------------------------------ */
@@ -241,15 +241,15 @@ static void sec_beginend(void)
     h = make_window("F2KGuipaintBeginend");
     arm();
     r = InvalidateRect(h, NULL, TRUE);
-    line("InvalidateRect(h, NULL, TRUE): ret=%d err=%s", r, le());
+    line("InvalidateRect(h, NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     hdc = BeginPaint(h, &ps);
     line("BeginPaint(h, &ps): non-NULL %s err=%s fErase=%d rcPaint=%ld %ld %ld %ld",
-         yesno(hdc != NULL), le(), ps.fErase, ps.rcPaint.left, ps.rcPaint.top,
+         yesno(hdc != NULL), leif(hdc == NULL), ps.fErase, ps.rcPaint.left, ps.rcPaint.top,
          ps.rcPaint.right, ps.rcPaint.bottom);
     arm();
     r = EndPaint(h, &ps);
-    line("EndPaint(h, &ps): ret=%d err=%s", r, le());
+    line("EndPaint(h, &ps): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- errors -------------------------------------------------------- */
@@ -267,16 +267,16 @@ static void sec_errors(void)
     h = make_window("F2KGuipaintErrors");
     arm();
     hdc = BeginPaint(BOGUS_HWND, &ps);
-    line("BeginPaint(a bogus handle, &ps): NULL %s err=%s", yesno(hdc == NULL), le());
+    line("BeginPaint(a bogus handle, &ps): NULL %s err=%s", yesno(hdc == NULL), leif(hdc == NULL));
     arm();
     r = EndPaint(h, NULL);
-    line("EndPaint(h, NULL): ret=%d err=%s", r, le());
+    line("EndPaint(h, NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = InvalidateRect(BOGUS_HWND, NULL, TRUE);
-    line("InvalidateRect(a bogus handle, NULL, TRUE): ret=%d err=%s", r, le());
+    line("InvalidateRect(a bogus handle, NULL, TRUE): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetUpdateRect(BOGUS_HWND, &rc, FALSE);
-    line("GetUpdateRect(a bogus handle, &rc, FALSE): ret=%d err=%s", r, le());
+    line("GetUpdateRect(a bogus handle, &rc, FALSE): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- resize -------------------------------------------------------- */
@@ -296,37 +296,37 @@ static void sec_resize(void)
     h = make_window("F2KGuipaintResize");
     arm();
     r = ShowWindow(h, SW_SHOW);
-    line("ShowWindow(h, SW_SHOW): ret=%d err=%s", r, le());
+    line("ShowWindow(h, SW_SHOW): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = UpdateWindow(h);
-    line("UpdateWindow(h): ret=%d err=%s", r, le());
+    line("UpdateWindow(h): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE) after the show's paint: ret=%d err=%s", r, le());
+    line("GetUpdateRect(h, &rc, FALSE) after the show's paint: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetWindowPos(h, HWND_TOP, 0, 0, 400, 300, SWP_NOZORDER | SWP_NOACTIVATE);
     line("SetWindowPos(h, HWND_TOP, 0, 0, 400, 300, SWP_NOZORDER|SWP_NOACTIVATE): ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     arm();
     r = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE) after the resize: ret=%d err=%s rc=%ld %ld %ld %ld", r, le(),
+    line("GetUpdateRect(h, &rc, FALSE) after the resize: ret=%d err=%s rc=%ld %ld %ld %ld", r, leif(r == 0),
          rc.left, rc.top, rc.right, rc.bottom);
     arm();
     hdc = BeginPaint(h, &ps);
     line("BeginPaint(h, &ps) after the resize: non-NULL %s err=%s fErase=%d rcPaint=%ld %ld %ld %ld",
-         yesno(hdc != NULL), le(), ps.fErase, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right,
+         yesno(hdc != NULL), leif(hdc == NULL), ps.fErase, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right,
          ps.rcPaint.bottom);
     arm();
     r = EndPaint(h, &ps);
-    line("EndPaint(h, &ps): ret=%d err=%s", r, le());
+    line("EndPaint(h, &ps): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetWindowPos(h, HWND_TOP, 0, 0, 500, 350, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
     line("SetWindowPos(h, HWND_TOP, 0, 0, 500, 350, SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOREDRAW): "
          "ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     arm();
     r = GetUpdateRect(h, &rc, FALSE);
-    line("GetUpdateRect(h, &rc, FALSE) after the SWP_NOREDRAW resize: ret=%d err=%s", r, le());
+    line("GetUpdateRect(h, &rc, FALSE) after the SWP_NOREDRAW resize: ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

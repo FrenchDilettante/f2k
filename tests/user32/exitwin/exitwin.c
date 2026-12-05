@@ -185,7 +185,7 @@ static int exit_windows(const char *label, UINT flags, DWORD reserved, int (*che
     }
     arm();
     r = ExitWindowsEx(flags, reserved);
-    line("ExitWindowsEx(%s): ret=%d err=%s", label, r, le());
+    line("ExitWindowsEx(%s): ret=%d err=%s", label, r, leif(r == 0));
     if (r) {
         line("  it succeeded: no further call");
         return 0;

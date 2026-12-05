@@ -318,7 +318,7 @@ static void run_kid(const char *label, const char *mode, DWORD flags, int std, c
     memset(&pi, 0, sizeof pi);
     arm();
     ok = CreateProcessA(kid, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si, &pi);
-    strcpy(err, le());
+    strcpy(err, leif(ok == 0));
     SetStdHandle(STD_INPUT_HANDLE, old_in);
     SetStdHandle(STD_OUTPUT_HANDLE, old_out);
     SetStdHandle(STD_ERROR_HANDLE, old_err);
@@ -423,7 +423,7 @@ static void sec_alloc(void)
     h = open_conout(FALSE);
     arm();
     r = GetConsoleMode(h, &mode);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("the program's console after the child's FreeConsole: GetConsoleMode(CONOUT$) ret=%d err=%s", r, err);
     line("the program's mark still on it: %s", yesno(holds(h, mark)));
     if (h != INVALID_HANDLE_VALUE) {
@@ -458,7 +458,7 @@ static void send_break(PROCESS_INFORMATION *pi)
     }
     arm();
     r = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pi->dwProcessId);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("  GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, the child's id): ret=%d err=%s", r, err);
     SetEvent(go);
 }
@@ -499,7 +499,7 @@ static void show_info(const char *label, HANDLE h, const CONSOLE_SCREEN_BUFFER_I
 
     arm();
     r = GetConsoleScreenBufferInfo(h, &info);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     if (!r) {
         line("GetConsoleScreenBufferInfo(%s): ret=0 err=%s", label, err);
         return;
@@ -529,7 +529,7 @@ static void show_row(const char *label, HANDLE h, DWORD count)
     memset(buf, 0, sizeof buf);
     arm();
     r = ReadConsoleOutputCharacterA(h, buf, count < sizeof buf - 1 ? count : sizeof buf - 1, at, &n);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("ReadConsoleOutputCharacterA(%s, at 0,0, %lu): ret=%d err=%s [%s]", label, count, r, err, r ? buf : "");
 }
 
@@ -540,7 +540,7 @@ static void set_active_line(const char *label, HANDLE h)
 
     arm();
     r = set_active(h);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("SetConsoleActiveScreenBuffer(%s): ret=%d err=%s", label, r, err);
 }
 
@@ -569,7 +569,7 @@ static void sec_buffers(void)
     arm();
     buffer = create_buffer(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                            CONSOLE_TEXTMODE_BUFFER, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(buffer == NULL));
     line("CreateConsoleScreenBuffer(read and write, shared, CONSOLE_TEXTMODE_BUFFER): %s err=%s",
          buffer == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : buffer == NULL ? "NULL" : "a handle", err);
     if (buffer == INVALID_HANDLE_VALUE || buffer == NULL) {
@@ -579,28 +579,28 @@ static void sec_buffers(void)
     }
     arm();
     type = GetFileType(buffer);
-    line("GetFileType(the new buffer): %lu err=%s", type, le());
+    line("GetFileType(the new buffer): %lu err=%s", type, leif(type == FILE_TYPE_UNKNOWN));
     arm();
     r = GetConsoleMode(buffer, &mode);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("GetConsoleMode(the new buffer): ret=%d err=%s mode 0x%lX", r, err, mode);
     show_info("the new buffer", buffer, &active);
 
     arm();
     r = WriteConsoleA(buffer, text, sizeof text - 1, &done, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("WriteConsoleA(the new buffer, inactive, [%s]): ret=%d err=%s, %lu written", text, r, err, done);
     show_row("the new buffer", buffer, sizeof text - 1);
     arm();
     r = WriteFile(buffer, "!", 1, &done, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("WriteFile(the new buffer, [!]): ret=%d err=%s", r, err);
     show_row("the new buffer", buffer, sizeof text);
     line("the active buffer holds the text: %s", yesno(holds(original, text)));
 
     arm();
     bad = create_buffer(GENERIC_READ | GENERIC_WRITE, 0, NULL, 2, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(bad == NULL));
     line("CreateConsoleScreenBuffer(flags 2): %s err=%s",
          bad == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : bad == NULL ? "NULL" : "a handle", err);
     if (bad != INVALID_HANDLE_VALUE && bad != NULL) {
@@ -644,7 +644,7 @@ static void sec_buffers(void)
     set_active(original);
     arm();
     r = CloseHandle(buffer);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("CloseHandle(the new buffer, inactive): ret=%d err=%s", r, err);
     CloseHandle(original);
     end();

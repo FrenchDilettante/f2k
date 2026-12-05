@@ -145,82 +145,82 @@ static void sec_add(void)
     purge_all();
     arm();
     first = GlobalAddAtomW(name_one_w);
-    e = le();
+    e = leif(first == 0);
     line("GlobalAddAtomW(%s): %s err=%s", NAME_ONE, string_atom(first), e);
     if (first == 0) {
         return;
     }
     arm();
     a = GlobalAddAtomW(name_one_w);
-    e = le();
+    e = leif(a == 0);
     line("GlobalAddAtomW(%s), again: the same atom %s err=%s", NAME_ONE, yesno(a == first), e);
     arm();
     a = GlobalAddAtomW(name_one_upper_w);
-    e = le();
+    e = leif(a == 0);
     line("GlobalAddAtomW(%s): the same atom %s err=%s", NAME_ONE_UPPER, yesno(a == first), e);
     arm();
     a = GlobalAddAtomA(NAME_ONE_LOWER);
-    e = le();
+    e = leif(a == 0);
     line("GlobalAddAtomA(%s): the same atom %s err=%s", NAME_ONE_LOWER, yesno(a == first), e);
 
     arm();
     a = GlobalFindAtomW(name_one_w);
-    e = le();
+    e = leif(a == 0);
     line("GlobalFindAtomW(%s): the same atom %s err=%s", NAME_ONE, yesno(a == first), e);
     arm();
     a = GlobalFindAtomW(name_one_lower_w);
-    e = le();
+    e = leif(a == 0);
     line("GlobalFindAtomW(%s): the same atom %s err=%s", NAME_ONE_LOWER, yesno(a == first), e);
     arm();
     a = GlobalFindAtomA(NAME_ONE);
-    e = le();
+    e = leif(a == 0);
     line("  (A) GlobalFindAtomA(%s): the same atom %s err=%s", NAME_ONE, yesno(a == first), e);
     arm();
     a = GlobalFindAtomA(NAME_ONE_UPPER);
-    e = le();
+    e = leif(a == 0);
     line("  (A) GlobalFindAtomA(%s): the same atom %s err=%s", NAME_ONE_UPPER, yesno(a == first), e);
 
     memset(wbuf, 0, sizeof wbuf);
     arm();
     n = GlobalGetAtomNameW(first, wbuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("GlobalGetAtomNameW(the atom, 64): ret=%u [%s] err=%s", n, ws(wbuf), e);
     memset(abuf, 0, sizeof abuf);
     arm();
     n = GlobalGetAtomNameA(first, abuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("  (A) GlobalGetAtomNameA(the atom, 64): ret=%u [%s] err=%s", n, abuf, e);
 
     /* Four references: four deletions. */
     for (n = 0; n < 4; n++) {
         arm();
         a = GlobalDeleteAtom(first);
-        e = le();
+        e = leif(a == 0);
         line("GlobalDeleteAtom(the atom), reference %u of 4: ret=%s err=%s", n + 1,
              a == 0 ? "0" : (a == first ? "the atom" : "another value"), e);
     }
     arm();
     a = GlobalFindAtomW(name_one_w);
-    e = le();
+    e = leif(a == 0);
     line("GlobalFindAtomW(%s), after: ret=%s err=%s", NAME_ONE, a == 0 ? "0" : "found", e);
 
     /* Outside ASCII: e acute and E acute. */
     arm();
     first = GlobalAddAtomW(name_accent_w);
-    e = le();
+    e = leif(first == 0);
     line("GlobalAddAtomW(F2KAtomFixture<U+00E9>): %s err=%s", string_atom(first), e);
     arm();
     a = GlobalFindAtomW(name_accent_upper_w);
-    e = le();
+    e = leif(a == 0);
     line("GlobalFindAtomW(F2KAtomFixture<U+00C9>): the same atom %s err=%s", yesno(a != 0 && a == first), e);
     arm();
     a = GlobalFindAtomA("F2KAtomFixture\xC9");
-    e = le();
+    e = leif(a == 0);
     line("  (A) GlobalFindAtomA(F2KAtomFixture<C9>): the same atom %s err=%s", yesno(a != 0 && a == first), e);
     memset(abuf, 0, sizeof abuf);
     arm();
     n = GlobalGetAtomNameA(first, abuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("  (A) GlobalGetAtomNameA(the atom, 64): ret=%u [%s] err=%s", n, abuf, e);
     purge_all();
 }
@@ -250,29 +250,29 @@ static void sec_refcount(void)
     for (i = 1; i <= 4; i++) {
         arm();
         a = GlobalDeleteAtom(atom);
-        e = le();
+        e = leif(a == 0);
         line("GlobalDeleteAtom, deletion %d: ret=%s err=%s", i, a == 0 ? "0" : (a == atom ? "the atom" : "another value"),
              e);
         arm();
         a = GlobalFindAtomW(name_count_w);
-        e = le();
+        e = leif(a == 0);
         line("  GlobalFindAtomW(%s): %s err=%s", NAME_COUNT, a == 0 ? "0" : (a == atom ? "the atom" : "another atom"),
              e);
         arm();
         a = GlobalFindAtomA(NAME_COUNT);
-        e = le();
+        e = leif(a == 0);
         line("  (A) GlobalFindAtomA(%s): %s err=%s", NAME_COUNT,
              a == 0 ? "0" : (a == atom ? "the atom" : "another atom"), e);
     }
     memset(wbuf, 0, sizeof wbuf);
     arm();
     n = GlobalGetAtomNameW(atom, wbuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("GlobalGetAtomNameW(the deleted atom, 64): ret=%u err=%s", n, e);
     memset(abuf, 0, sizeof abuf);
     arm();
     n = GlobalGetAtomNameA(atom, abuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("  (A) GlobalGetAtomNameA(the deleted atom, 64): ret=%u err=%s", n, e);
     purge_all();
 }
@@ -286,7 +286,7 @@ static void add_both(const char *label, const WCHAR *wname, const char *aname)
 
     arm();
     a = GlobalAddAtomW(wname);
-    e = le();
+    e = leif(a == 0);
     if (a < 0xC000) {
         line("GlobalAddAtomW(%s): ret=%u err=%s", label, (unsigned)a, e);
     } else {
@@ -294,7 +294,7 @@ static void add_both(const char *label, const WCHAR *wname, const char *aname)
     }
     arm();
     a = GlobalAddAtomA(aname);
-    e = le();
+    e = leif(a == 0);
     if (a < 0xC000) {
         line("  (A) GlobalAddAtomA(%s): ret=%u err=%s", label, (unsigned)a, e);
     } else {
@@ -309,7 +309,7 @@ static void find_both(const char *label, const WCHAR *wname, const char *aname)
 
     arm();
     a = GlobalFindAtomW(wname);
-    e = le();
+    e = leif(a == 0);
     if (a < 0xC000) {
         line("GlobalFindAtomW(%s): ret=%u err=%s", label, (unsigned)a, e);
     } else {
@@ -317,7 +317,7 @@ static void find_both(const char *label, const WCHAR *wname, const char *aname)
     }
     arm();
     a = GlobalFindAtomA(aname);
-    e = le();
+    e = leif(a == 0);
     if (a < 0xC000) {
         line("  (A) GlobalFindAtomA(%s): ret=%u err=%s", label, (unsigned)a, e);
     } else {
@@ -335,12 +335,12 @@ static void name_both(ATOM atom, int size)
     memset(wbuf, 0, sizeof wbuf);
     arm();
     n = GlobalGetAtomNameW(atom, wbuf, size);
-    e = le();
+    e = leif(n == 0);
     line("GlobalGetAtomNameW(%u, %d): ret=%u [%s] err=%s", (unsigned)atom, size, n, ws(wbuf), e);
     memset(abuf, 0, sizeof abuf);
     arm();
     n = GlobalGetAtomNameA(atom, abuf, size);
-    e = le();
+    e = leif(n == 0);
     line("  (A) GlobalGetAtomNameA(%u, %d): ret=%u [%s] err=%s", (unsigned)atom, size, n, abuf, e);
 }
 
@@ -381,11 +381,11 @@ static void sec_integer(void)
 
     arm();
     a = GlobalDeleteAtom(123);
-    e = le();
+    e = leif(a == 0);
     line("GlobalDeleteAtom(123): ret=%u err=%s", (unsigned)a, e);
     arm();
     a = GlobalDeleteAtom(123);
-    e = le();
+    e = leif(a == 0);
     line("GlobalDeleteAtom(123), again: ret=%u err=%s", (unsigned)a, e);
     find_both("\"#123\", after the deletions", L"#123", "#123");
     purge_all();
@@ -406,20 +406,20 @@ static void sec_length(void)
     purge_all();
     arm();
     w255 = GlobalAddAtomW(long_name_w(255));
-    e = le();
+    e = leif(w255 == 0);
     line("GlobalAddAtomW(a 255-character name): %s err=%s", string_atom(w255), e);
     arm();
     a255 = GlobalAddAtomA(long_name(255));
-    e = le();
+    e = leif(a255 == 0);
     line("  (A) GlobalAddAtomA(a 255-character name): %s, the same atom %s err=%s", string_atom(a255),
          yesno(a255 != 0 && a255 == w255), e);
     arm();
     a = GlobalFindAtomW(long_name_w(255));
-    e = le();
+    e = leif(a == 0);
     line("GlobalFindAtomW(a 255-character name): the same atom %s err=%s", yesno(a != 0 && a == w255), e);
     arm();
     a = GlobalFindAtomA(long_name(255));
-    e = le();
+    e = leif(a == 0);
     line("  (A) GlobalFindAtomA(a 255-character name): the same atom %s err=%s", yesno(a != 0 && a == w255), e);
 
     for (i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++) {
@@ -428,14 +428,14 @@ static void sec_length(void)
         }
         arm();
         n = GlobalGetAtomNameW(w255, wbuf, sizes[i]);
-        e = le();
+        e = leif(n == 0);
         line("GlobalGetAtomNameW(the atom, %d): ret=%u, the name's first %u characters %s, terminated %s err=%s",
              sizes[i], n, n, yesno(n <= 255 && memcmp(wbuf, long_name_w(255), n * sizeof(WCHAR)) == 0),
              yesno(n < 300 && wbuf[n] == 0), e);
         memset(abuf, 0x7E, sizeof abuf);
         arm();
         n = GlobalGetAtomNameA(w255, abuf, sizes[i]);
-        e = le();
+        e = leif(n == 0);
         line("  (A) GlobalGetAtomNameA(the atom, %d): ret=%u, the name's first %u characters %s, terminated %s err=%s",
              sizes[i], n, n, yesno(n <= 255 && memcmp(abuf, long_name(255), n) == 0), yesno(n < 300 && abuf[n] == 0),
              e);
@@ -449,19 +449,19 @@ static void sec_length(void)
 
     arm();
     a = GlobalAddAtomW(long_name_w(256));
-    e = le();
+    e = leif(a == 0);
     line("GlobalAddAtomW(a 256-character name): %s err=%s", string_atom(a), e);
     arm();
     a = GlobalAddAtomA(long_name(256));
-    e = le();
+    e = leif(a == 0);
     line("  (A) GlobalAddAtomA(a 256-character name): %s err=%s", string_atom(a), e);
     arm();
     a = GlobalFindAtomW(long_name_w(256));
-    e = le();
+    e = leif(a == 0);
     line("GlobalFindAtomW(a 256-character name): %s err=%s", string_atom(a), e);
     arm();
     a = GlobalFindAtomA(long_name(256));
-    e = le();
+    e = leif(a == 0);
     line("  (A) GlobalFindAtomA(a 256-character name): %s err=%s", string_atom(a), e);
     purge_all();
 }
@@ -485,7 +485,7 @@ static void sec_errors(void)
 
     arm();
     a = GlobalDeleteAtom(0);
-    e = le();
+    e = leif(a == 0);
     line("GlobalDeleteAtom(0): ret=%u err=%s", (unsigned)a, e);
 
     gone = GlobalAddAtomW(name_gone_w);
@@ -494,7 +494,7 @@ static void sec_errors(void)
         GlobalDeleteAtom(gone);
         arm();
         a = GlobalDeleteAtom(gone);
-        e = le();
+        e = leif(a == 0);
         line("GlobalDeleteAtom of it once it is gone: ret=%s err=%s",
              a == 0 ? "0" : (a == gone ? "the atom" : "another value"), e);
     }
@@ -502,12 +502,12 @@ static void sec_errors(void)
     memset(wbuf, 0, sizeof wbuf);
     arm();
     n = GlobalGetAtomNameW(0, wbuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("GlobalGetAtomNameW(0, 64): ret=%u err=%s", n, e);
     memset(abuf, 0, sizeof abuf);
     arm();
     n = GlobalGetAtomNameA(0, abuf, 64);
-    e = le();
+    e = leif(n == 0);
     line("  (A) GlobalGetAtomNameA(0, 64): ret=%u err=%s", n, e);
     purge_all();
 }

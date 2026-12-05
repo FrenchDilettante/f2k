@@ -200,7 +200,7 @@ static DWORD crc32_of(const BYTE *p, DWORD n)
     return crc ^ 0xFFFFFFFFu;
 }
 
-/* n bytes as hex pairs. Rotates through a few buffers, as le() does. */
+/* n bytes as hex pairs. Rotates through a few buffers, as leif() does. */
 static const char *hexbytes(const BYTE *p, int n)
 {
     static char bufs[4][512];
@@ -381,17 +381,17 @@ static void get_bitmap(const char *label, HBITMAP hb)
     ZeroMemory(&a, sizeof a);
     arm();
     nw = GetObjectW(hb, sizeof w, &w);
-    line("GetObjectW(%s, sizeof(BITMAP)): ret=%d err=%s", label, nw, le());
+    line("GetObjectW(%s, sizeof(BITMAP)): ret=%d err=%s", label, nw, leif(nw == 0));
     if (nw > 0) {
         print_bitmap("BITMAP", &w);
     }
     arm();
     na = GetObjectA(hb, sizeof a, &a);
     line("GetObjectA(%s, sizeof(BITMAP)): ret=%d err=%s the same as GetObjectW's: %s", label, na,
-         le(), yesno(na == nw && memcmp(&a, &w, sizeof a) == 0));
+         leif(na == 0), yesno(na == nw && memcmp(&a, &w, sizeof a) == 0));
     arm();
     n0 = GetObjectW(hb, 0, NULL);
-    line("GetObjectW(%s, 0, NULL): ret=%d err=%s", label, n0, le());
+    line("GetObjectW(%s, 0, NULL): ret=%d err=%s", label, n0, leif(n0 == 0));
 }
 
 /* GetObjectW of a bitmap of the screen's format. */
@@ -403,7 +403,7 @@ static void get_bitmap_rel(const char *label, HBITMAP hb, int bpp)
     ZeroMemory(&w, sizeof w);
     arm();
     n = GetObjectW(hb, sizeof w, &w);
-    line("GetObjectW(%s, sizeof(BITMAP)): ret=%d err=%s", label, n, le());
+    line("GetObjectW(%s, sizeof(BITMAP)): ret=%d err=%s", label, n, leif(n == 0));
     if (n > 0) {
         print_bitmap_rel("BITMAP", &w, bpp);
     }
@@ -461,7 +461,7 @@ static void mono_read(const char *label, HBITMAP hb, int w, int h)
     ref = CreateCompatibleDC(NULL);
     arm();
     n = GetDIBits(ref, hb, 0, (UINT)h, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("  %s as 1 bit: GetDIBits ret=%d err=%s table %08lX %08lX", label, n, le(),
+    line("  %s as 1 bit: GetDIBits ret=%d err=%s table %08lX %08lX", label, n, leif(n == 0),
          (unsigned long)color_of(&b.c[0]), (unsigned long)color_of(&b.c[1]));
     for (y = 0; y < h && y < 64; y++) {
         line("  %s row %d: %s", label, y, hexbytes(buf + (h - 1 - y) * 4, (w + 7) / 8));
@@ -505,38 +505,38 @@ static void sec_compat(void)
     bpp = screen_bpp();
     arm();
     mem = CreateCompatibleDC(NULL);
-    line("CreateCompatibleDC(NULL): non-NULL %s err=%s", yesno(mem != NULL), le());
+    line("CreateCompatibleDC(NULL): non-NULL %s err=%s", yesno(mem != NULL), leif(mem == NULL));
     if (mem == NULL) {
         return;
     }
     arm();
     type = GetObjectType(mem);
-    line("GetObjectType(mem): ret=%lu err=%s", (unsigned long)type, le());
+    line("GetObjectType(mem): ret=%lu err=%s", (unsigned long)type, leif(type == 0));
     n = GetDeviceCaps(mem, BITSPIXEL) * GetDeviceCaps(mem, PLANES);
     line("GetDeviceCaps(mem, BITSPIXEL) * GetDeviceCaps(mem, PLANES): the screen's %s", yesno(n == bpp));
     arm();
     cur = GetCurrentObject(mem, OBJ_BITMAP);
-    line("GetCurrentObject(mem, OBJ_BITMAP): non-NULL %s err=%s", yesno(cur != NULL), le());
+    line("GetCurrentObject(mem, OBJ_BITMAP): non-NULL %s err=%s", yesno(cur != NULL), leif(cur == NULL));
     get_bitmap("the default bitmap", (HBITMAP)cur);
 
     screen = GetDC(NULL);
     arm();
     mem2 = CreateCompatibleDC(screen);
-    line("CreateCompatibleDC(screen DC): non-NULL %s err=%s", yesno(mem2 != NULL), le());
+    line("CreateCompatibleDC(screen DC): non-NULL %s err=%s", yesno(mem2 != NULL), leif(mem2 == NULL));
     cur2 = GetCurrentObject(mem2, OBJ_BITMAP);
     line("its default bitmap the same as the first's: %s", yesno(cur2 == cur));
 
     arm();
     b = CreateCompatibleBitmap(screen, 16, 8);
-    line("CreateCompatibleBitmap(screen DC, 16, 8): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateCompatibleBitmap(screen DC, 16, 8): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         get_bitmap_rel("it", b, bpp);
         arm();
         prev = SelectObject(mem2, b);
-        line("SelectObject(mem2, it): previous the default bitmap %s err=%s", yesno(prev == cur), le());
+        line("SelectObject(mem2, it): previous the default bitmap %s err=%s", yesno(prev == cur), leif(prev == NULL));
         arm();
         again = SelectObject(mem, b);
-        line("SelectObject(mem, it) while mem2 holds it: NULL %s err=%s", yesno(again == NULL), le());
+        line("SelectObject(mem, it) while mem2 holds it: NULL %s err=%s", yesno(again == NULL), leif(again == NULL));
         if (again != NULL) {
             SelectObject(mem, again);
         }
@@ -546,7 +546,7 @@ static void sec_compat(void)
 
     arm();
     b = CreateCompatibleBitmap(mem, 16, 8);
-    line("CreateCompatibleBitmap(mem, 16, 8): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateCompatibleBitmap(mem, 16, 8): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         get_bitmap("it", b);
         DeleteObject(b);
@@ -555,7 +555,7 @@ static void sec_compat(void)
     arm();
     b = CreateCompatibleBitmap(screen, 0, 0);
     line("CreateCompatibleBitmap(screen DC, 0, 0): non-NULL %s err=%s the default bitmap %s",
-         yesno(b != NULL), le(), yesno(b == (HBITMAP)cur));
+         yesno(b != NULL), leif(b == NULL), yesno(b == (HBITMAP)cur));
     if (b != NULL) {
         get_bitmap("it", b);
         if (b != (HBITMAP)cur) {
@@ -570,12 +570,12 @@ static void sec_compat(void)
     line("mem holds a 4x2 32-bit DIB section: %s", yesno(dib != NULL && prev != NULL));
     arm();
     b = CreateCompatibleBitmap(mem, 5, 3);
-    line("CreateCompatibleBitmap(mem, 5, 3): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateCompatibleBitmap(mem, 5, 3): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         ZeroMemory(&ds, sizeof ds);
         arm();
         n = GetObjectW(b, sizeof ds, &ds);
-        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
         if (n == (int)sizeof ds) {
             print_ds(&ds, NULL);
         } else if (n > 0) {
@@ -588,18 +588,18 @@ static void sec_compat(void)
 
     arm();
     r = DeleteDC(mem2);
-    line("DeleteDC(mem2): ret=%d err=%s", r, le());
+    line("DeleteDC(mem2): ret=%d err=%s", r, leif(r == 0));
     ReleaseDC(NULL, screen);
     arm();
     r = DeleteDC(mem);
-    line("DeleteDC(mem): ret=%d err=%s", r, le());
+    line("DeleteDC(mem): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- create -------------------------------------------------------- */
 
 static void created(const char *what, HBITMAP b)
 {
-    line("%s: non-NULL %s err=%s", what, yesno(b != NULL), le());
+    line("%s: non-NULL %s err=%s", what, yesno(b != NULL), leif(b == NULL));
     if (b != NULL) {
         get_bitmap("it", b);
         DeleteObject(b);
@@ -639,7 +639,7 @@ static void sec_create(void)
     arm();
     b = CreateBitmap(0, 0, 1, 1, NULL);
     line("CreateBitmap(0, 0, 1, 1, NULL): non-NULL %s err=%s a memory DC's default bitmap %s",
-         yesno(b != NULL), le(), yesno(b == (HBITMAP)cur));
+         yesno(b != NULL), leif(b == NULL), yesno(b == (HBITMAP)cur));
     if (b != NULL) {
         get_bitmap("it", b);
         if (b != (HBITMAP)cur) {
@@ -650,7 +650,7 @@ static void sec_create(void)
 
     arm();
     b = CreateBitmap(8, 2, 1, 1, mono_bits);
-    line("CreateBitmap(8, 2, 1, 1, bits A5 00 3C 00): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("CreateBitmap(8, 2, 1, 1, bits A5 00 3C 00): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
     if (b == NULL) {
         return;
     }
@@ -659,11 +659,11 @@ static void sec_create(void)
     ZeroMemory(&ds, sizeof ds);
     arm();
     n = GetObjectW(b, sizeof ds, &ds);
-    line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+    line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
     ZeroMemory(&bm, sizeof bm);
     arm();
     n = GetObjectW(b, sizeof bm - 4, &bm);
-    line("GetObjectW(it, sizeof(BITMAP) - 4): ret=%d err=%s bmWidth=%ld", n, le(), (long)bm.bmWidth);
+    line("GetObjectW(it, sizeof(BITMAP) - 4): ret=%d err=%s bmWidth=%ld", n, leif(n == 0), (long)bm.bmWidth);
     DeleteObject(b);
 }
 
@@ -690,7 +690,7 @@ static void dib_32(LONG height)
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS, &p, NULL, 0);
     line("CreateDIBSection(NULL, 4x%ld, 32 bits, DIB_RGB_COLORS): non-NULL %s bits non-NULL %s err=%s",
-         (long)height, yesno(h != NULL), yesno(p != NULL), le());
+         (long)height, yesno(h != NULL), yesno(p != NULL), leif(h == NULL));
     if (h == NULL || p == NULL) {
         if (h != NULL) {
             DeleteObject(h);
@@ -701,12 +701,12 @@ static void dib_32(LONG height)
     ZeroMemory(&ds, sizeof ds);
     arm();
     n = GetObjectW(h, sizeof ds, &ds);
-    line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+    line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
     print_ds(&ds, p);
     ZeroMemory(&bm, sizeof bm);
     arm();
     n = GetObjectW(h, sizeof bm, &bm);
-    line("GetObjectW(it, sizeof(BITMAP)): ret=%d err=%s bmBits the bits pointer: %s", n, le(),
+    line("GetObjectW(it, sizeof(BITMAP)): ret=%d err=%s bmBits the bits pointer: %s", n, leif(n == 0),
          yesno(bm.bmBits == p));
 
     /* Memory row y, column x: 0x00100000 * (y + 1) + 0x00000100 * (x + 1). */
@@ -720,16 +720,16 @@ static void dib_32(LONG height)
     old = SelectObject(mem, h);
     arm();
     c = GetPixel(mem, 0, 0);
-    line("GetPixel(0, 0): 0x%08lX err=%s", (unsigned long)c, le());
+    line("GetPixel(0, 0): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
     arm();
     c = GetPixel(mem, 3, 2);
-    line("GetPixel(3, 2): 0x%08lX err=%s", (unsigned long)c, le());
+    line("GetPixel(3, 2): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
     arm();
     c = GetPixel(mem, 4, 0);
-    line("GetPixel(4, 0): 0x%08lX err=%s", (unsigned long)c, le());
+    line("GetPixel(4, 0): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
     arm();
     r = PatBlt(mem, 0, 0, 2, 1, BLACKNESS);
-    line("PatBlt(0, 0, 2, 1, BLACKNESS): ret=%d err=%s", r, le());
+    line("PatBlt(0, 0, 2, 1, BLACKNESS): ret=%d err=%s", r, leif(r == 0));
     GdiFlush();
     for (y = 0; y < 3; y++) {
         line("  memory row %d: %s", y, hexdwords(bits + y * 4, 4));
@@ -738,7 +738,7 @@ static void dib_32(LONG height)
     DeleteDC(mem);
     arm();
     r = DeleteObject(h);
-    line("DeleteObject(it): ret=%d err=%s", r, le());
+    line("DeleteObject(it): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* A palettized DIB section: its memory rows after PatBlt in two brushes. */
@@ -768,7 +768,7 @@ static void dib_indexed(WORD bpp, const DWORD *table, int colors, const BYTE *in
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS, &p, NULL, 0);
     line("CreateDIBSection: non-NULL %s bits non-NULL %s err=%s", yesno(h != NULL), yesno(p != NULL),
-         le());
+         leif(h == NULL));
     if (h == NULL || p == NULL) {
         if (h != NULL) {
             DeleteObject(h);
@@ -779,7 +779,7 @@ static void dib_indexed(WORD bpp, const DWORD *table, int colors, const BYTE *in
     ZeroMemory(&ds, sizeof ds);
     arm();
     n = GetObjectW(h, sizeof ds, &ds);
-    line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+    line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
     print_ds(&ds, p);
     memcpy(bits, init, (size_t)(2 * stride));
     line("memory written: %s / %s", hexbytes(bits, stride), hexbytes(bits + stride, stride));
@@ -787,17 +787,17 @@ static void dib_indexed(WORD bpp, const DWORD *table, int colors, const BYTE *in
     old = SelectObject(mem, h);
     arm();
     c = GetPixel(mem, 0, 0);
-    line("GetPixel(0, 0): 0x%08lX err=%s", (unsigned long)c, le());
+    line("GetPixel(0, 0): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
     arm();
     c = GetPixel(mem, 1, 1);
-    line("GetPixel(1, 1): 0x%08lX err=%s", (unsigned long)c, le());
+    line("GetPixel(1, 1): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
 
     brush = CreateSolidBrush(first);
     oldb = SelectObject(mem, brush);
     arm();
     r = PatBlt(mem, 0, 0, w / 2, 1, PATCOPY);
     line("PatBlt(0, 0, %d, 1, PATCOPY) in 0x%06lX: ret=%d err=%s", w / 2, (unsigned long)first, r,
-         le());
+         leif(r == 0));
     SelectObject(mem, oldb);
     DeleteObject(brush);
     brush = CreateSolidBrush(second);
@@ -805,7 +805,7 @@ static void dib_indexed(WORD bpp, const DWORD *table, int colors, const BYTE *in
     arm();
     r = PatBlt(mem, w / 2, 1, w / 2, 1, PATCOPY);
     line("PatBlt(%d, 1, %d, 1, PATCOPY) in 0x%06lX: ret=%d err=%s", w / 2, w / 2,
-         (unsigned long)second, r, le());
+         (unsigned long)second, r, leif(r == 0));
     SelectObject(mem, oldb);
     DeleteObject(brush);
     GdiFlush();
@@ -847,12 +847,12 @@ static void sec_dibsect(void)
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS, &p, NULL, 0);
     line("CreateDIBSection: non-NULL %s bits non-NULL %s err=%s", yesno(h != NULL), yesno(p != NULL),
-         le());
+         leif(h == NULL));
     if (h != NULL && p != NULL) {
         ZeroMemory(&ds, sizeof ds);
         arm();
         n = GetObjectW(h, sizeof ds, &ds);
-        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
         print_ds(&ds, p);
         bytes = (BYTE *)p;
         for (n = 0; n < 24; n++) {
@@ -863,10 +863,10 @@ static void sec_dibsect(void)
         old = SelectObject(mem, h);
         arm();
         c = GetPixel(mem, 0, 0);
-        line("GetPixel(0, 0): 0x%08lX err=%s", (unsigned long)c, le());
+        line("GetPixel(0, 0): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
         arm();
         c = GetPixel(mem, 2, 1);
-        line("GetPixel(2, 1): 0x%08lX err=%s", (unsigned long)c, le());
+        line("GetPixel(2, 1): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
         SelectObject(mem, old);
         DeleteDC(mem);
     }
@@ -885,12 +885,12 @@ static void sec_dibsect(void)
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS, &p, NULL, 0);
     line("CreateDIBSection: non-NULL %s bits non-NULL %s err=%s", yesno(h != NULL), yesno(p != NULL),
-         le());
+         leif(h == NULL));
     if (h != NULL && p != NULL) {
         ZeroMemory(&ds, sizeof ds);
         arm();
         n = GetObjectW(h, sizeof ds, &ds);
-        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
         print_ds(&ds, p);
         mem = CreateCompatibleDC(NULL);
         old = SelectObject(mem, h);
@@ -898,21 +898,21 @@ static void sec_dibsect(void)
         oldb = SelectObject(mem, brush);
         arm();
         r = PatBlt(mem, 0, 0, 1, 1, PATCOPY);
-        line("PatBlt(0, 0, 1, 1, PATCOPY) in red: ret=%d err=%s", r, le());
+        line("PatBlt(0, 0, 1, 1, PATCOPY) in red: ret=%d err=%s", r, leif(r == 0));
         SelectObject(mem, oldb);
         DeleteObject(brush);
         brush = CreateSolidBrush(RGB(0x80, 0x80, 0x80));
         oldb = SelectObject(mem, brush);
         arm();
         r = PatBlt(mem, 1, 0, 1, 1, PATCOPY);
-        line("PatBlt(1, 0, 1, 1, PATCOPY) in 0x808080: ret=%d err=%s", r, le());
+        line("PatBlt(1, 0, 1, 1, PATCOPY) in 0x808080: ret=%d err=%s", r, leif(r == 0));
         SelectObject(mem, oldb);
         DeleteObject(brush);
         GdiFlush();
         line("  memory: %s", hexbytes((BYTE *)p, 4));
         arm();
         c = GetPixel(mem, 1, 0);
-        line("GetPixel(1, 0): 0x%08lX err=%s", (unsigned long)c, le());
+        line("GetPixel(1, 0): 0x%08lX err=%s", (unsigned long)c, leif(c == CLR_INVALID));
         SelectObject(mem, old);
         DeleteDC(mem);
     }
@@ -925,7 +925,7 @@ static void sec_dibsect(void)
     p = NULL;
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS, &p, NULL, 0);
-    line("CreateDIBSection(biBitCount 0): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateDIBSection(biBitCount 0): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DeleteObject(h);
     }
@@ -933,7 +933,7 @@ static void sec_dibsect(void)
     p = NULL;
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, 7, &p, NULL, 0);
-    line("CreateDIBSection(usage 7): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateDIBSection(usage 7): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DeleteObject(h);
     }
@@ -941,7 +941,7 @@ static void sec_dibsect(void)
     p = NULL;
     arm();
     h = CreateDIBSection(NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS, &p, NULL, 0);
-    line("CreateDIBSection(biWidth 0): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateDIBSection(biWidth 0): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DeleteObject(h);
     }
@@ -1001,7 +1001,7 @@ static void sec_blit(void)
         arm();
         r = BitBlt(dst.dc, 0, 0, 6, 1, src.dc, 0, 0, rops[i].rop);
         GdiFlush();
-        line("BitBlt(dst, 0, 0, 6, 1, src, 0, 0, %s): ret=%d err=%s -> %s", rops[i].name, r, le(),
+        line("BitBlt(dst, 0, 0, 6, 1, src, 0, 0, %s): ret=%d err=%s -> %s", rops[i].name, r, leif(r == 0),
              hexdwords(dst.bits, 6));
     }
 
@@ -1009,43 +1009,43 @@ static void sec_blit(void)
     arm();
     r = BitBlt(dst.dc, 1, 0, 3, 1, src.dc, 2, 0, SRCCOPY);
     GdiFlush();
-    line("BitBlt(dst, 1, 0, 3, 1, src, 2, 0, SRCCOPY): ret=%d err=%s -> %s", r, le(),
+    line("BitBlt(dst, 1, 0, 3, 1, src, 2, 0, SRCCOPY): ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 6));
     canvas_set(&dst, blit_d);
     arm();
     r = BitBlt(dst.dc, 1, 0, 5, 1, dst.dc, 0, 0, SRCCOPY);
     GdiFlush();
-    line("BitBlt(dst, 1, 0, 5, 1, dst, 0, 0, SRCCOPY), overlapping: ret=%d err=%s -> %s", r, le(),
+    line("BitBlt(dst, 1, 0, 5, 1, dst, 0, 0, SRCCOPY), overlapping: ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 6));
     canvas_set(&dst, blit_d);
     arm();
     r = BitBlt(dst.dc, 0, 0, 5, 1, dst.dc, 1, 0, SRCCOPY);
     GdiFlush();
-    line("BitBlt(dst, 0, 0, 5, 1, dst, 1, 0, SRCCOPY), overlapping: ret=%d err=%s -> %s", r, le(),
+    line("BitBlt(dst, 0, 0, 5, 1, dst, 1, 0, SRCCOPY), overlapping: ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 6));
     canvas_set(&dst, blit_d);
     arm();
     r = BitBlt(dst.dc, 4, 0, 6, 1, src.dc, 0, 0, SRCCOPY);
     GdiFlush();
-    line("BitBlt(dst, 4, 0, 6, 1, src, 0, 0, SRCCOPY), past the edge: ret=%d err=%s -> %s", r, le(),
+    line("BitBlt(dst, 4, 0, 6, 1, src, 0, 0, SRCCOPY), past the edge: ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 6));
     canvas_set(&dst, blit_d);
     arm();
     r = BitBlt(dst.dc, 0, 0, 6, 1, src.dc, -2, 0, SRCCOPY);
     GdiFlush();
     line("BitBlt(dst, 0, 0, 6, 1, src, -2, 0, SRCCOPY), left of the source: ret=%d err=%s -> %s", r,
-         le(), hexdwords(dst.bits, 6));
+         leif(r == 0), hexdwords(dst.bits, 6));
     canvas_set(&dst, blit_d);
     arm();
     r = BitBlt(dst.dc, 0, 0, 6, 1, NULL, 0, 0, SRCCOPY);
     GdiFlush();
-    line("BitBlt(dst, 0, 0, 6, 1, NULL, 0, 0, SRCCOPY): ret=%d err=%s -> %s", r, le(),
+    line("BitBlt(dst, 0, 0, 6, 1, NULL, 0, 0, SRCCOPY): ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 6));
     canvas_set(&dst, blit_d);
     arm();
     r = BitBlt(dst.dc, 0, 0, 6, 1, NULL, 0, 0, PATCOPY);
     GdiFlush();
-    line("BitBlt(dst, 0, 0, 6, 1, NULL, 0, 0, PATCOPY): ret=%d err=%s -> %s", r, le(),
+    line("BitBlt(dst, 0, 0, 6, 1, NULL, 0, 0, PATCOPY): ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 6));
 
     SelectObject(dst.dc, oldb);
@@ -1086,14 +1086,14 @@ static void sec_mono(void)
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     r = BitBlt(dst.dc, 0, 0, 8, 2, mdc, 0, 0, SRCCOPY);
-    line("BitBlt SRCCOPY, the destination's text red, background blue: ret=%d err=%s", r, le());
+    line("BitBlt SRCCOPY, the destination's text red, background blue: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
     SetTextColor(dst.dc, RGB(0, 0, 0));
     SetBkColor(dst.dc, RGB(255, 255, 255));
     canvas_fill(&dst, 0x000000FF);
     arm();
     r = BitBlt(dst.dc, 0, 0, 8, 2, mdc, 0, 0, SRCCOPY);
-    line("BitBlt SRCCOPY, the destination's text black, background white: ret=%d err=%s", r, le());
+    line("BitBlt SRCCOPY, the destination's text black, background white: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
     SetTextColor(dst.dc, RGB(255, 0, 0));
     SetBkColor(dst.dc, RGB(255, 255, 255));
@@ -1101,7 +1101,7 @@ static void sec_mono(void)
     arm();
     r = BitBlt(dst.dc, 0, 0, 8, 2, mdc, 0, 0, SRCAND);
     line("BitBlt SRCAND over green, the destination's text red, background white: ret=%d err=%s", r,
-         le());
+         leif(r == 0));
     letter_rows(&dst);
     SelectObject(mdc, oldm);
     DeleteObject(mono);
@@ -1120,14 +1120,14 @@ static void sec_mono(void)
     SetBkColor(src.dc, RGB(0, 255, 0));
     arm();
     r = BitBlt(mdc2, 0, 0, 8, 1, src.dc, 0, 0, SRCCOPY);
-    line("BitBlt SRCCOPY, the source's background green: ret=%d err=%s", r, le());
+    line("BitBlt SRCCOPY, the source's background green: ret=%d err=%s", r, leif(r == 0));
     SelectObject(mdc2, oldm2);
     mono_read("the monochrome bitmap", monob, 8, 1);
     oldm2 = SelectObject(mdc2, monob);
     SetBkColor(src.dc, RGB(255, 255, 255));
     arm();
     r = BitBlt(mdc2, 0, 0, 8, 1, src.dc, 0, 0, SRCCOPY);
-    line("BitBlt SRCCOPY, the source's background white: ret=%d err=%s", r, le());
+    line("BitBlt SRCCOPY, the source's background white: ret=%d err=%s", r, leif(r == 0));
     SelectObject(mdc2, oldm2);
     mono_read("the monochrome bitmap", monob, 8, 1);
     canvas_close(&src);
@@ -1140,7 +1140,7 @@ static void sec_mono(void)
     SetBkColor(mdc2, RGB(0, 0, 255));
     arm();
     r = BitBlt(mdc2, 0, 0, 8, 1, mdc, 0, 0, SRCCOPY);
-    line("BitBlt SRCCOPY: ret=%d err=%s", r, le());
+    line("BitBlt SRCCOPY: ret=%d err=%s", r, leif(r == 0));
     SelectObject(mdc2, oldm2);
     mono_read("the destination", monob, 8, 1);
     SelectObject(mdc, oldm);
@@ -1170,7 +1170,7 @@ static void sec_mono(void)
     SetBkColor(dst.dc, RGB(255, 255, 255));
     arm();
     r = BitBlt(dst.dc, 0, 0, 8, 1, sdc, 0, 0, SRCCOPY);
-    line("BitBlt SRCCOPY: ret=%d err=%s", r, le());
+    line("BitBlt SRCCOPY: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&dst);
     SelectObject(sdc, olds);
     DeleteDC(sdc);
@@ -1215,14 +1215,14 @@ static void sec_stretch(void)
     }
     arm();
     got = GetStretchBltMode(dst.dc);
-    line("GetStretchBltMode(a new DC): ret=%d err=%s", got, le());
+    line("GetStretchBltMode(a new DC): ret=%d err=%s", got, leif(got == 0));
     for (i = 0; modes[i].name != NULL; i++) {
         arm();
         prev = SetStretchBltMode(dst.dc, modes[i].mode);
-        line("SetStretchBltMode(dst, %s): previous=%d err=%s", modes[i].name, prev, le());
+        line("SetStretchBltMode(dst, %s): previous=%d err=%s", modes[i].name, prev, leif(prev == 0));
         arm();
         got = GetStretchBltMode(dst.dc);
-        line("GetStretchBltMode(dst): ret=%d err=%s", got, le());
+        line("GetStretchBltMode(dst): ret=%d err=%s", got, leif(got == 0));
     }
 
     if (!canvas_open(&src, 8, 2)) {
@@ -1238,7 +1238,7 @@ static void sec_stretch(void)
         arm();
         r = StretchBlt(dst.dc, 0, 0, 4, 1, src.dc, 0, 0, 8, 2, SRCCOPY);
         GdiFlush();
-        line("StretchBlt under %s: ret=%d err=%s -> %s", modes[i].name, r, le(), hexdwords(dst.bits, 4));
+        line("StretchBlt under %s: ret=%d err=%s -> %s", modes[i].name, r, leif(r == 0), hexdwords(dst.bits, 4));
     }
 
     line("-- monochrome 8x1 (B4) to 4x1");
@@ -1253,7 +1253,7 @@ static void sec_stretch(void)
         PatBlt(dc4, 0, 0, 4, 1, BLACKNESS);
         arm();
         r = StretchBlt(dc4, 0, 0, 4, 1, dc8, 0, 0, 8, 1, SRCCOPY);
-        line("StretchBlt under %s: ret=%d err=%s", modes[i].name, r, le());
+        line("StretchBlt under %s: ret=%d err=%s", modes[i].name, r, leif(r == 0));
         SelectObject(dc4, old4);
         mono_read("the 4x1", b4, 4, 1);
     }
@@ -1276,7 +1276,7 @@ static void sec_stretch(void)
             SetStretchBltMode(big.dc, COLORONCOLOR);
             arm();
             r = StretchBlt(big.dc, 0, 0, 7, 5, small.dc, 0, 0, 3, 2, SRCCOPY);
-            line("StretchBlt(big, 0, 0, 7, 5, small, 0, 0, 3, 2, SRCCOPY): ret=%d err=%s", r, le());
+            line("StretchBlt(big, 0, 0, 7, 5, small, 0, 0, 3, 2, SRCCOPY): ret=%d err=%s", r, leif(r == 0));
             hex_rows(&big, "big");
             canvas_close(&big);
         }
@@ -1289,13 +1289,13 @@ static void sec_stretch(void)
     arm();
     r = StretchBlt(dst.dc, 3, 0, -4, 1, src.dc, 0, 0, 4, 1, SRCCOPY);
     GdiFlush();
-    line("StretchBlt(dst, 3, 0, -4, 1, src, 0, 0, 4, 1, SRCCOPY): ret=%d err=%s -> %s", r, le(),
+    line("StretchBlt(dst, 3, 0, -4, 1, src, 0, 0, 4, 1, SRCCOPY): ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 4));
     canvas_fill(&dst, 0x00777777);
     arm();
     r = StretchBlt(dst.dc, 0, 0, 4, 1, src.dc, 3, 0, -4, 1, SRCCOPY);
     GdiFlush();
-    line("StretchBlt(dst, 0, 0, 4, 1, src, 3, 0, -4, 1, SRCCOPY): ret=%d err=%s -> %s", r, le(),
+    line("StretchBlt(dst, 0, 0, 4, 1, src, 3, 0, -4, 1, SRCCOPY): ret=%d err=%s -> %s", r, leif(r == 0),
          hexdwords(dst.bits, 4));
     canvas_close(&src);
     canvas_close(&dst);
@@ -1316,7 +1316,7 @@ static void query_header(HDC ref, WORD bpp)
     arm();
     n = GetDIBits(ref, hb, 0, 3, NULL, (BITMAPINFO *)&b, DIB_RGB_COLORS);
     line("GetDIBits(a 5x3 %u-bit bitmap, 0, 3, NULL, biBitCount 0): ret=%d err=%s", (unsigned)bpp, n,
-         le());
+         leif(n == 0));
     line("  biWidth=%ld biHeight=%ld biPlanes=%u biBitCount=%u biCompression=%lu biSizeImage=%lu"
          " biClrUsed=%lu biClrImportant=%lu", (long)b.h.biWidth, (long)b.h.biHeight,
          (unsigned)b.h.biPlanes, (unsigned)b.h.biBitCount, (unsigned long)b.h.biCompression,
@@ -1337,7 +1337,7 @@ static void print_read32(HBITMAP hb, const char *what)
 
     arm();
     n = read32(hb, 4, 2, px);
-    line("GetDIBits(%s, 32 bits, top-down): ret=%d err=%s -> %s / %s", what, n, le(),
+    line("GetDIBits(%s, 32 bits, top-down): ret=%d err=%s -> %s / %s", what, n, leif(n == 0),
          hexdwords(px, 4), hexdwords(px + 4, 4));
 }
 
@@ -1355,7 +1355,7 @@ static void read_as(HDC ref, HBITMAP hb, WORD bpp)
     n = GetDIBits(ref, hb, 0, 2, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
     stride = (4 * bpp + 31) / 32 * 4;
     line("GetDIBits(%u bits, bottom-up): ret=%d err=%s biSizeImage=%lu biClrUsed=%lu", (unsigned)bpp,
-         n, le(), (unsigned long)b.h.biSizeImage, (unsigned long)b.h.biClrUsed);
+         n, leif(n == 0), (unsigned long)b.h.biSizeImage, (unsigned long)b.h.biClrUsed);
     colors = bpp <= 8 ? 1 << bpp : 0;
     if (colors == 256) {
         line("  table: CRC-32 %08lX, entries 0-3 %08lX %08lX %08lX %08lX",
@@ -1411,13 +1411,13 @@ static void sec_dibits(void)
     arm();
     n = SetDIBits(ref, ddb, 0, 2, src24, (BITMAPINFO *)&b, DIB_RGB_COLORS);
     line("SetDIBits(24 bits, top-down: red green blue white / black gray silver maroon): ret=%d err=%s",
-         n, le());
+         n, leif(n == 0));
     print_read32(ddb, "it");
     header(&b, 4, 2, 32);
     ZeroMemory(buf, sizeof buf);
     arm();
     n = GetDIBits(ref, ddb, 0, 2, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("GetDIBits(it, 32 bits, bottom-up): ret=%d err=%s -> stored %s / %s", n, le(),
+    line("GetDIBits(it, 32 bits, bottom-up): ret=%d err=%s -> stored %s / %s", n, leif(n == 0),
          hexdwords(buf, 4), hexdwords(buf + 4, 4));
 
     header(&b, 4, 2, 8);
@@ -1429,31 +1429,31 @@ static void sec_dibits(void)
     arm();
     n = SetDIBits(ref, ddb, 0, 2, src8, (BITMAPINFO *)&b, DIB_RGB_COLORS);
     line("SetDIBits(8 bits, bottom-up, table navy olive teal purple, stored 00 01 02 03 / 03 03 00 00):"
-         " ret=%d err=%s", n, le());
+         " ret=%d err=%s", n, leif(n == 0));
     print_read32(ddb, "it");
 
     header(&b, 4, 2, 32);
     arm();
     n = SetDIBits(ref, ddb, 1, 1, one_row, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("SetDIBits(32 bits, bottom-up, height 2, scan 1, 1 line of 00ABCDEF): ret=%d err=%s", n, le());
+    line("SetDIBits(32 bits, bottom-up, height 2, scan 1, 1 line of 00ABCDEF): ret=%d err=%s", n, leif(n == 0));
     print_read32(ddb, "it");
     header(&b, 4, 2, 32);
     ZeroMemory(buf, sizeof buf);
     arm();
     n = GetDIBits(ref, ddb, 1, 1, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("GetDIBits(it, 32 bits, bottom-up, height 2, scan 1, 1 line): ret=%d err=%s -> %s", n, le(),
+    line("GetDIBits(it, 32 bits, bottom-up, height 2, scan 1, 1 line): ret=%d err=%s -> %s", n, leif(n == 0),
          hexdwords(buf, 4));
     header(&b, 4, 2, 32);
     ZeroMemory(buf, sizeof buf);
     arm();
     n = GetDIBits(ref, ddb, 0, 5, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("GetDIBits(it, 32 bits, bottom-up, height 2, scan 0, 5 lines): ret=%d err=%s", n, le());
+    line("GetDIBits(it, 32 bits, bottom-up, height 2, scan 0, 5 lines): ret=%d err=%s", n, leif(n == 0));
 
     header(&b, 4, -2, 32);
     arm();
     n = SetDIBits(ref, ddb, 0, 2, vga8, (BITMAPINFO *)&b, DIB_RGB_COLORS);
     line("SetDIBits(32 bits, top-down: %s / %s): ret=%d err=%s", hexdwords(vga8, 4),
-         hexdwords(vga8 + 4, 4), n, le());
+         hexdwords(vga8 + 4, 4), n, leif(n == 0));
     read_as(ref, ddb, 24);
     read_as(ref, ddb, 16);
     read_as(ref, ddb, 8);
@@ -1465,25 +1465,25 @@ static void sec_dibits(void)
     header(&b, 8, 1, 32);
     arm();
     n = SetDIBits(ref, mono, 0, 1, to_mono, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("SetDIBits(32 bits): ret=%d err=%s", n, le());
+    line("SetDIBits(32 bits): ret=%d err=%s", n, leif(n == 0));
     mono_read("it", mono, 8, 1);
 
     line("-- refused");
     header(&b, 4, 2, 32);
     arm();
     n = GetDIBits(ref, NULL, 0, 2, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("GetDIBits(ref, NULL, ...): ret=%d err=%s", n, le());
+    line("GetDIBits(ref, NULL, ...): ret=%d err=%s", n, leif(n == 0));
     header(&b, 4, 2, 32);
     arm();
     n = SetDIBits(ref, ddb, 0, 0, vga8, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("SetDIBits(ref, it, 0, 0 lines, ...): ret=%d err=%s", n, le());
+    line("SetDIBits(ref, it, 0, 0 lines, ...): ret=%d err=%s", n, leif(n == 0));
     mem = CreateCompatibleDC(NULL);
     old = SelectObject(mem, mono);
     header(&b, 8, 1, 1);
     ZeroMemory(buf, sizeof buf);
     arm();
     n = GetDIBits(ref, mono, 0, 1, buf, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("GetDIBits of the monochrome bitmap while a DC holds it: ret=%d err=%s -> %s", n, le(),
+    line("GetDIBits of the monochrome bitmap while a DC holds it: ret=%d err=%s -> %s", n, leif(n == 0),
          hexbytes((BYTE *)buf, 1));
     SelectObject(mem, old);
     DeleteDC(mem);
@@ -1524,23 +1524,23 @@ static void sec_todevice(void)
     canvas_fill(&dst, 0);
     arm();
     n = SetDIBitsToDevice(dst.dc, 0, 0, 5, 4, 0, 0, 0, 4, up, (BITMAPINFO *)&bu, DIB_RGB_COLORS);
-    line("SetDIBitsToDevice(dst, 0, 0, 5, 4, 0, 0, 0, 4, bottom-up): ret=%d err=%s", n, le());
+    line("SetDIBitsToDevice(dst, 0, 0, 5, 4, 0, 0, 0, 4, bottom-up): ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0);
     arm();
     n = SetDIBitsToDevice(dst.dc, 2, 1, 3, 2, 1, 1, 0, 4, up, (BITMAPINFO *)&bu, DIB_RGB_COLORS);
-    line("SetDIBitsToDevice(dst, 2, 1, 3, 2, 1, 1, 0, 4, bottom-up): ret=%d err=%s", n, le());
+    line("SetDIBitsToDevice(dst, 2, 1, 3, 2, 1, 1, 0, 4, bottom-up): ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0);
     arm();
     n = SetDIBitsToDevice(dst.dc, 0, 0, 5, 4, 0, 0, 1, 2, up + 5, (BITMAPINFO *)&bu, DIB_RGB_COLORS);
     line("SetDIBitsToDevice(dst, 0, 0, 5, 4, 0, 0, 1, 2, stored rows 1-2 of the bottom-up DIB):"
-         " ret=%d err=%s", n, le());
+         " ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0);
     arm();
     n = SetDIBitsToDevice(dst.dc, 0, 0, 5, 4, 0, 0, 0, 4, down, (BITMAPINFO *)&td, DIB_RGB_COLORS);
-    line("SetDIBitsToDevice(dst, 0, 0, 5, 4, 0, 0, 0, 4, top-down): ret=%d err=%s", n, le());
+    line("SetDIBitsToDevice(dst, 0, 0, 5, 4, 0, 0, 0, 4, top-down): ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
 
     SetStretchBltMode(dst.dc, COLORONCOLOR);
@@ -1548,29 +1548,29 @@ static void sec_todevice(void)
     arm();
     n = StretchDIBits(dst.dc, 0, 0, 8, 6, 0, 0, 5, 4, up, (BITMAPINFO *)&bu, DIB_RGB_COLORS, SRCCOPY);
     line("StretchDIBits(dst, 0, 0, 8, 6, 0, 0, 5, 4, bottom-up, SRCCOPY) under COLORONCOLOR:"
-         " ret=%d err=%s", n, le());
+         " ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0);
     arm();
     n = StretchDIBits(dst.dc, 1, 1, 3, 2, 1, 1, 3, 2, up, (BITMAPINFO *)&bu, DIB_RGB_COLORS, SRCCOPY);
-    line("StretchDIBits(dst, 1, 1, 3, 2, 1, 1, 3, 2, bottom-up, SRCCOPY): ret=%d err=%s", n, le());
+    line("StretchDIBits(dst, 1, 1, 3, 2, 1, 1, 3, 2, bottom-up, SRCCOPY): ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0);
     arm();
     n = StretchDIBits(dst.dc, 4, 0, -5, 4, 0, 0, 5, 4, up, (BITMAPINFO *)&bu, DIB_RGB_COLORS, SRCCOPY);
-    line("StretchDIBits(dst, 4, 0, -5, 4, 0, 0, 5, 4, bottom-up, SRCCOPY): ret=%d err=%s", n, le());
+    line("StretchDIBits(dst, 4, 0, -5, 4, 0, 0, 5, 4, bottom-up, SRCCOPY): ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0);
     arm();
     n = StretchDIBits(dst.dc, 0, 0, 5, 4, 0, 0, 5, 4, down, (BITMAPINFO *)&td, DIB_RGB_COLORS, SRCCOPY);
-    line("StretchDIBits(dst, 0, 0, 5, 4, 0, 0, 5, 4, top-down, SRCCOPY): ret=%d err=%s", n, le());
+    line("StretchDIBits(dst, 0, 0, 5, 4, 0, 0, 5, 4, top-down, SRCCOPY): ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
     canvas_fill(&dst, 0x00FFFFFF);
     arm();
     n = StretchDIBits(dst.dc, 0, 0, 5, 4, 0, 0, 5, 4, up, (BITMAPINFO *)&bu, DIB_RGB_COLORS,
                       SRCINVERT);
     line("StretchDIBits(dst, 0, 0, 5, 4, 0, 0, 5, 4, bottom-up, SRCINVERT) over 00FFFFFF:"
-         " ret=%d err=%s", n, le());
+         " ret=%d err=%s", n, leif(n == 0));
     hex_rows(&dst, "dst");
 
     header(&b1, 8, 2, 1);
@@ -1583,7 +1583,7 @@ static void sec_todevice(void)
     n = StretchDIBits(dst.dc, 0, 0, 8, 2, 0, 0, 8, 2, mono_bits, (BITMAPINFO *)&b1, DIB_RGB_COLORS,
                       SRCCOPY);
     line("StretchDIBits(dst, 0, 0, 8, 2, 0, 0, 8, 2, 1 bit bottom-up, stored 0F / A5, table red blue,"
-         " SRCCOPY), the DC's text green, background white: ret=%d err=%s", n, le());
+         " SRCCOPY), the DC's text green, background white: ret=%d err=%s", n, leif(n == 0));
     letter_rows(&dst);
     canvas_close(&dst);
 }
@@ -1611,7 +1611,7 @@ static void sec_createdib(void)
 
     arm();
     h = CreateDIBitmap(screen, &b.h, CBM_INIT, pix, (BITMAPINFO *)&b, DIB_RGB_COLORS);
-    line("CreateDIBitmap(screen DC, CBM_INIT): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateDIBitmap(screen DC, CBM_INIT): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         get_bitmap_rel("it", h, bpp);
         n = read32(h, 4, 2, px);
@@ -1622,7 +1622,7 @@ static void sec_createdib(void)
 
     arm();
     h = CreateDIBitmap(screen, &b.h, 0, NULL, NULL, 0);
-    line("CreateDIBitmap(screen DC, 0, NULL, NULL, 0): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateDIBitmap(screen DC, 0, NULL, NULL, 0): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         get_bitmap_rel("it", h, bpp);
         DeleteObject(h);
@@ -1631,7 +1631,7 @@ static void sec_createdib(void)
     arm();
     h = CreateDIBitmap(ref, &b.h, CBM_INIT, pix, (BITMAPINFO *)&b, DIB_RGB_COLORS);
     line("CreateDIBitmap(a memory DC holding its default bitmap, CBM_INIT): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         get_bitmap("it", h);
         mono_read("it", h, 4, 2);
@@ -1644,7 +1644,7 @@ static void sec_createdib(void)
     arm();
     h = CreateDIBitmap(screen, &b1.h, CBM_INIT, mono_bits, (BITMAPINFO *)&b1, DIB_RGB_COLORS);
     line("CreateDIBitmap(screen DC, CBM_INIT, 8x2 1 bit bottom-up, stored A5 / 0F, table black white):"
-         " non-NULL %s err=%s", yesno(h != NULL), le());
+         " non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         ZeroMemory(&bm, sizeof bm);
         GetObjectW(h, sizeof bm, &bm);
@@ -1659,7 +1659,7 @@ static void sec_createdib(void)
     arm();
     h = CreateDIBitmap(screen, &b1.h, CBM_INIT, mono_bits, (BITMAPINFO *)&b1, DIB_RGB_COLORS);
     line("CreateDIBitmap(screen DC, CBM_INIT, the same, table red blue): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         ZeroMemory(&bm, sizeof bm);
         GetObjectW(h, sizeof bm, &bm);
@@ -1671,7 +1671,7 @@ static void sec_createdib(void)
 
     arm();
     h = CreateDIBitmap(ref, &b.h, CBM_INIT, pix, (BITMAPINFO *)&b, 7);
-    line("CreateDIBitmap(usage 7): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateDIBitmap(usage 7): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DeleteObject(h);
     }
@@ -1706,7 +1706,7 @@ static void sec_pattern(void)
     line("-- an 8x8 monochrome pattern, rows E0 E0 E0 00 00 00 00 01");
     arm();
     brush = CreatePatternBrush(pat);
-    line("CreatePatternBrush(it): non-NULL %s err=%s", yesno(brush != NULL), le());
+    line("CreatePatternBrush(it): non-NULL %s err=%s", yesno(brush != NULL), leif(brush == NULL));
     if (brush == NULL) {
         DeleteObject(pat);
         canvas_close(&c);
@@ -1714,12 +1714,12 @@ static void sec_pattern(void)
     }
     arm();
     type = GetObjectType(brush);
-    line("GetObjectType(the brush): ret=%lu err=%s", (unsigned long)type, le());
+    line("GetObjectType(the brush): ret=%lu err=%s", (unsigned long)type, leif(type == 0));
     ZeroMemory(&lb, sizeof lb);
     arm();
     n = GetObjectW(brush, sizeof lb, &lb);
     line("GetObjectW(the brush, sizeof(LOGBRUSH)): ret=%d err=%s lbStyle=%u lbColor=0x%06lX"
-         " lbHatch the bitmap: %s", n, le(), lb.lbStyle, (unsigned long)lb.lbColor,
+         " lbHatch the bitmap: %s", n, leif(n == 0), lb.lbStyle, (unsigned long)lb.lbColor,
          yesno((DWORD)lb.lbHatch == (DWORD)pat));
     oldb = SelectObject(c.dc, brush);
     SetTextColor(c.dc, RGB(255, 0, 0));
@@ -1727,31 +1727,31 @@ static void sec_pattern(void)
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PatBlt(c.dc, 0, 0, 16, 8, PATCOPY);
-    line("PatBlt(0, 0, 16, 8, PATCOPY), text red, background blue: ret=%d err=%s", r, le());
+    line("PatBlt(0, 0, 16, 8, PATCOPY), text red, background blue: ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     arm();
     r = SetBrushOrgEx(c.dc, 3, 2, &pt);
-    line("SetBrushOrgEx(3, 2): ret=%d err=%s previous=%ld,%ld", r, le(), (long)pt.x, (long)pt.y);
+    line("SetBrushOrgEx(3, 2): ret=%d err=%s previous=%ld,%ld", r, leif(r == 0), (long)pt.x, (long)pt.y);
     pt.x = pt.y = -1;
     arm();
     r = GetBrushOrgEx(c.dc, &pt);
-    line("GetBrushOrgEx: ret=%d err=%s origin=%ld,%ld", r, le(), (long)pt.x, (long)pt.y);
+    line("GetBrushOrgEx: ret=%d err=%s origin=%ld,%ld", r, leif(r == 0), (long)pt.x, (long)pt.y);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PatBlt(c.dc, 0, 0, 16, 8, PATCOPY);
-    line("PatBlt(0, 0, 16, 8, PATCOPY): ret=%d err=%s", r, le());
+    line("PatBlt(0, 0, 16, 8, PATCOPY): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     arm();
     r = SetBrushOrgEx(c.dc, 9, -1, &pt);
-    line("SetBrushOrgEx(9, -1): ret=%d err=%s previous=%ld,%ld", r, le(), (long)pt.x, (long)pt.y);
+    line("SetBrushOrgEx(9, -1): ret=%d err=%s previous=%ld,%ld", r, leif(r == 0), (long)pt.x, (long)pt.y);
     pt.x = pt.y = -1;
     arm();
     r = GetBrushOrgEx(c.dc, &pt);
-    line("GetBrushOrgEx: ret=%d err=%s origin=%ld,%ld", r, le(), (long)pt.x, (long)pt.y);
+    line("GetBrushOrgEx: ret=%d err=%s origin=%ld,%ld", r, leif(r == 0), (long)pt.x, (long)pt.y);
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PatBlt(c.dc, 0, 0, 16, 8, PATCOPY);
-    line("PatBlt(0, 0, 16, 8, PATCOPY): ret=%d err=%s", r, le());
+    line("PatBlt(0, 0, 16, 8, PATCOPY): ret=%d err=%s", r, leif(r == 0));
     letter_rows(&c);
     SetBrushOrgEx(c.dc, 0, 0, NULL);
     canvas_fill(&c, 0x00FFFFFF);
@@ -1760,13 +1760,13 @@ static void sec_pattern(void)
     memcpy(before, c.bits, sizeof before);
     arm();
     r = DeleteObject(pat);
-    line("DeleteObject(the bitmap) with the brush alive: ret=%d err=%s", r, le());
+    line("DeleteObject(the bitmap) with the brush alive: ret=%d err=%s", r, leif(r == 0));
     canvas_fill(&c, 0x00FFFFFF);
     arm();
     r = PatBlt(c.dc, 0, 0, 16, 8, PATCOPY);
     GdiFlush();
     line("PatBlt at the origin 0,0 again: ret=%d err=%s the same pixels as before the deletion: %s", r,
-         le(), yesno(memcmp(before, c.bits, sizeof before) == 0));
+         leif(r == 0), yesno(memcmp(before, c.bits, sizeof before) == 0));
     SelectObject(c.dc, oldb);
     DeleteObject(brush);
 
@@ -1779,14 +1779,14 @@ static void sec_pattern(void)
     pat = CreateBitmap(8, 8, 1, 32, quad);
     arm();
     brush = CreatePatternBrush(pat);
-    line("CreatePatternBrush(it): non-NULL %s err=%s", yesno(brush != NULL), le());
+    line("CreatePatternBrush(it): non-NULL %s err=%s", yesno(brush != NULL), leif(brush == NULL));
     if (brush != NULL) {
         oldb = SelectObject(c.dc, brush);
         SetBrushOrgEx(c.dc, 2, 0, NULL);
         canvas_fill(&c, 0);
         arm();
         r = PatBlt(c.dc, 0, 0, 16, 8, PATCOPY);
-        line("PatBlt(0, 0, 16, 8, PATCOPY) at the origin 2,0: ret=%d err=%s", r, le());
+        line("PatBlt(0, 0, 16, 8, PATCOPY) at the origin 2,0: ret=%d err=%s", r, leif(r == 0));
         letter_rows(&c);
         SelectObject(c.dc, oldb);
         DeleteObject(brush);
@@ -1795,7 +1795,7 @@ static void sec_pattern(void)
 
     arm();
     brush = CreatePatternBrush(NULL);
-    line("CreatePatternBrush(NULL): non-NULL %s err=%s", yesno(brush != NULL), le());
+    line("CreatePatternBrush(NULL): non-NULL %s err=%s", yesno(brush != NULL), leif(brush == NULL));
     if (brush != NULL) {
         DeleteObject(brush);
     }
@@ -1810,7 +1810,7 @@ static void type_of(const char *what, HGDIOBJ h)
 
     arm();
     t = GetObjectType(h);
-    line("GetObjectType(%s): ret=%lu err=%s", what, (unsigned long)t, le());
+    line("GetObjectType(%s): ret=%lu err=%s", what, (unsigned long)t, leif(t == 0));
 }
 
 static void sec_objtype(void)
@@ -1892,7 +1892,7 @@ static void obm(const char *name, int id, int bpp)
 
     arm();
     w = LoadBitmapW(NULL, MAKEINTRESOURCEW(id));
-    line("LoadBitmapW(NULL, %s): non-NULL %s err=%s", name, yesno(w != NULL), le());
+    line("LoadBitmapW(NULL, %s): non-NULL %s err=%s", name, yesno(w != NULL), leif(w == NULL));
     if (w == NULL) {
         return;
     }
@@ -1905,10 +1905,10 @@ static void obm(const char *name, int id, int bpp)
     arm();
     w2 = LoadBitmapW(NULL, MAKEINTRESOURCEW(id));
     line("LoadBitmapW(NULL, %s) again: non-NULL %s err=%s the same handle: %s", name, yesno(w2 != NULL),
-         le(), yesno(w2 == w));
+         leif(w2 == NULL), yesno(w2 == w));
     arm();
     a = LoadBitmapA(NULL, MAKEINTRESOURCEA(id));
-    line("LoadBitmapA(NULL, %s): non-NULL %s err=%s", name, yesno(a != NULL), le());
+    line("LoadBitmapA(NULL, %s): non-NULL %s err=%s", name, yesno(a != NULL), leif(a == NULL));
     if (a != NULL) {
         ZeroMemory(&ba, sizeof ba);
         GetObjectW(a, sizeof ba, &ba);
@@ -1917,7 +1917,7 @@ static void obm(const char *name, int id, int bpp)
     arm();
     img = (HBITMAP)LoadImageW(NULL, MAKEINTRESOURCEW(id), IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR);
     line("LoadImageW(NULL, %s, IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR): non-NULL %s err=%s", name,
-         yesno(img != NULL), le());
+         yesno(img != NULL), leif(img == NULL));
     if (img != NULL) {
         ZeroMemory(&bi, sizeof bi);
         GetObjectW(img, sizeof bi, &bi);
@@ -1968,7 +1968,7 @@ static void sec_load(void)
          " (x + 2 * y) mod 16");
     arm();
     h = LoadBitmapW(inst, MAKEINTRESOURCEW(OWN_BITMAP));
-    line("LoadBitmapW(inst, 300): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("LoadBitmapW(inst, 300): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         get_bitmap_rel("it", h, bpp);
         line("  its pixels the file's (GetDIBits, 32 bits): %s", yesno(as_own_bitmap(h)));
@@ -1976,21 +1976,21 @@ static void sec_load(void)
     }
     arm();
     h = LoadBitmapW(inst, L"F2KBMP");
-    line("LoadBitmapW(inst, L\"F2KBMP\"): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("LoadBitmapW(inst, L\"F2KBMP\"): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         line("  its pixels the file's: %s", yesno(as_own_bitmap(h)));
         DeleteObject(h);
     }
     arm();
     h = LoadBitmapA(inst, "F2KBMP");
-    line("LoadBitmapA(inst, \"F2KBMP\"): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("LoadBitmapA(inst, \"F2KBMP\"): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         line("  its pixels the file's: %s", yesno(as_own_bitmap(h)));
         DeleteObject(h);
     }
     arm();
     h = LoadBitmapW(inst, MAKEINTRESOURCEW(MISSING_BITMAP));
-    line("LoadBitmapW(inst, 399), which the program lacks: non-NULL %s err=%s", yesno(h != NULL), le());
+    line("LoadBitmapW(inst, 399), which the program lacks: non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DeleteObject(h);
     }
@@ -1999,12 +1999,12 @@ static void sec_load(void)
     h = (HBITMAP)LoadImageW(inst, MAKEINTRESOURCEW(OWN_BITMAP), IMAGE_BITMAP, 0, 0,
                             LR_CREATEDIBSECTION);
     line("LoadImageW(inst, 300, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     ZeroMemory(&ds, sizeof ds);
     if (h != NULL) {
         arm();
         n = GetObjectW(h, sizeof ds, &ds);
-        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
         print_ds(&ds, NULL);
         stored_rows(&ds);
         line("  its pixels the file's: %s", yesno(as_own_bitmap(h)));
@@ -2012,7 +2012,7 @@ static void sec_load(void)
     arm();
     h2 = (HBITMAP)LoadImageA(inst, "F2KBMP", IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
     line("LoadImageA(inst, \"F2KBMP\", IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL %s err=%s",
-         yesno(h2 != NULL), le());
+         yesno(h2 != NULL), leif(h2 == NULL));
     if (h2 != NULL) {
         ZeroMemory(&ds2, sizeof ds2);
         GetObjectW(h2, sizeof ds2, &ds2);
@@ -2029,16 +2029,16 @@ static void sec_load(void)
     h = (HBITMAP)LoadImageW(inst, MAKEINTRESOURCEW(OWN_BITMAP), IMAGE_BITMAP, 16, 8,
                             LR_CREATEDIBSECTION);
     line("LoadImageW(inst, 300, IMAGE_BITMAP, 16, 8, LR_CREATEDIBSECTION): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         ZeroMemory(&ds, sizeof ds);
         arm();
         n = GetObjectW(h, sizeof ds, &ds);
-        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, le());
+        line("GetObjectW(it, sizeof(DIBSECTION)): ret=%d err=%s", n, leif(n == 0));
         print_ds(&ds, NULL);
         arm();
         n = read32(h, 16, 8, px);
-        line("GetDIBits(it, 32 bits, top-down): ret=%d err=%s", n, le());
+        line("GetDIBits(it, 32 bits, top-down): ret=%d err=%s", n, leif(n == 0));
         for (y = 0; y < 8; y++) {
             line("  row %d: %s", y, hexdwords(px + y * 16, 16));
         }
@@ -2048,7 +2048,7 @@ static void sec_load(void)
     arm();
     h = (HBITMAP)LoadImageW(inst, MAKEINTRESOURCEW(OWN_BITMAP), IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR);
     line("LoadImageW(inst, 300, IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         get_bitmap_rel("it", h, bpp);
         line("  its pixels the file's: %s", yesno(as_own_bitmap(h)));
@@ -2058,7 +2058,7 @@ static void sec_load(void)
     arm();
     h = (HBITMAP)LoadImageW(inst, MAKEINTRESOURCEW(OWN_BITMAP), IMAGE_BITMAP, 0, 0, LR_MONOCHROME);
     line("LoadImageW(inst, 300, IMAGE_BITMAP, 0, 0, LR_MONOCHROME): non-NULL %s err=%s",
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         get_bitmap("it", h);
         mono_read("it", h, 8, 8);
@@ -2069,7 +2069,7 @@ static void sec_load(void)
     h = (HBITMAP)LoadImageW(inst, MAKEINTRESOURCEW(MISSING_BITMAP), IMAGE_BITMAP, 0, 0,
                             LR_CREATEDIBSECTION);
     line("LoadImageW(inst, 399, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION), which the program lacks:"
-         " non-NULL %s err=%s", yesno(h != NULL), le());
+         " non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         DeleteObject(h);
     }
@@ -2133,7 +2133,7 @@ static void obm_rows(const char *name, int id)
 
     arm();
     w = LoadBitmapW(NULL, MAKEINTRESOURCEW(id));
-    line("LoadBitmapW(NULL, %s): non-NULL %s err=%s", name, yesno(w != NULL), le());
+    line("LoadBitmapW(NULL, %s): non-NULL %s err=%s", name, yesno(w != NULL), leif(w == NULL));
     if (w == NULL) {
         return;
     }
@@ -2148,7 +2148,7 @@ static void obm_rows(const char *name, int id)
     stride = (bm.bmWidth * 3 + 3) & ~3;
     arm();
     n = read24(w, bm.bmWidth, bm.bmHeight, obm_bits);
-    line("  GetDIBits(24 bits, top-down): ret=%d err=%s", n, le());
+    line("  GetDIBits(24 bits, top-down): ret=%d err=%s", n, leif(n == 0));
     for (y = 0; y < bm.bmHeight; y++) {
         for (x = 0; x < bm.bmWidth; x++) {
             p = obm_bits + y * stride + x * 3;
@@ -2239,7 +2239,7 @@ static void sec_stockobj(void)
         arm();
         n = GetObjectW(h, sizeof lfw, &lfw);
         line("%s: ret=%d err=%s h=%ld w=%ld esc=%ld or=%ld wt=%ld ius=%u%u%u cs=%u op=%u cp=%u"
-             " q=%u pf=0x%02X face=%s", stock_fonts[i].name, n, le(), (long)lfw.lfHeight,
+             " q=%u pf=0x%02X face=%s", stock_fonts[i].name, n, leif(n == 0), (long)lfw.lfHeight,
              (long)lfw.lfWidth, (long)lfw.lfEscapement, (long)lfw.lfOrientation,
              (long)lfw.lfWeight, lfw.lfItalic, lfw.lfUnderline, lfw.lfStrikeOut, lfw.lfCharSet,
              lfw.lfOutPrecision, lfw.lfClipPrecision, lfw.lfQuality, lfw.lfPitchAndFamily,
@@ -2257,7 +2257,7 @@ static void sec_stockobj(void)
         arm();
         n = GetObjectW(h, sizeof lp, &lp);
         line("%s: ret=%d err=%s style=%u width=%ld,%ld color=0x%08lX; 0, NULL: %d",
-             stock_pens[i].name, n, le(), lp.lopnStyle, (long)lp.lopnWidth.x,
+             stock_pens[i].name, n, leif(n == 0), lp.lopnStyle, (long)lp.lopnWidth.x,
              (long)lp.lopnWidth.y, (unsigned long)lp.lopnColor, null_size(h));
     }
     for (i = 0; i < sizeof stock_brushes / sizeof stock_brushes[0]; i++) {
@@ -2266,14 +2266,14 @@ static void sec_stockobj(void)
         arm();
         n = GetObjectA(h, sizeof lb, &lb);
         line("%s: ret=%d err=%s style=%u color=0x%08lX hatch=%ld; 0, NULL: %d",
-             stock_brushes[i].name, n, le(), lb.lbStyle, (unsigned long)lb.lbColor,
+             stock_brushes[i].name, n, leif(n == 0), lb.lbStyle, (unsigned long)lb.lbColor,
              (long)lb.lbHatch, null_size(h));
     }
     h = GetStockObject(DEFAULT_PALETTE);
     entries = 0xCCCC;
     arm();
     n = GetObjectW(h, sizeof entries, &entries);
-    line("DEFAULT_PALETTE: ret=%d err=%s entries=%u; 0, NULL: %d", n, le(), entries,
+    line("DEFAULT_PALETTE: ret=%d err=%s entries=%u; 0, NULL: %d", n, leif(n == 0), entries,
          null_size(h));
 
     line("-- short and long buffers");
@@ -2281,46 +2281,46 @@ static void sec_stockobj(void)
     arm();
     n = GetObjectW(GetStockObject(SYSTEM_FONT), 6, buf);
     line("GetObjectW(SYSTEM_FONT, 6): ret=%d err=%s bytes %02X %02X %02X %02X %02X %02X %02X",
-         n, le(), buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6]);
+         n, leif(n == 0), buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6]);
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetObjectA(GetStockObject(DEFAULT_GUI_FONT), 30, buf);
-    line("GetObjectA(DEFAULT_GUI_FONT, 30): ret=%d err=%s byte 30 untouched: %s", n, le(),
+    line("GetObjectA(DEFAULT_GUI_FONT, 30): ret=%d err=%s byte 30 untouched: %s", n, leif(n == 0),
          yesno(buf[30] == 0xCC));
     arm();
     n = GetObjectW(GetStockObject(ANSI_VAR_FONT), sizeof buf, buf);
-    line("GetObjectW(ANSI_VAR_FONT, 256): ret=%d err=%s", n, le());
+    line("GetObjectW(ANSI_VAR_FONT, 256): ret=%d err=%s", n, leif(n == 0));
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetObjectW(GetStockObject(BLACK_PEN), sizeof(LOGPEN) - 1, buf);
-    line("GetObjectW(BLACK_PEN, sizeof(LOGPEN) - 1): ret=%d err=%s untouched: %s", n, le(),
+    line("GetObjectW(BLACK_PEN, sizeof(LOGPEN) - 1): ret=%d err=%s untouched: %s", n, leif(n == 0),
          yesno(buf[0] == 0xCC));
     arm();
     n = GetObjectW(GetStockObject(WHITE_PEN), sizeof buf, buf);
-    line("GetObjectW(WHITE_PEN, 256): ret=%d err=%s", n, le());
+    line("GetObjectW(WHITE_PEN, 256): ret=%d err=%s", n, leif(n == 0));
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetObjectW(GetStockObject(WHITE_BRUSH), sizeof(LOGBRUSH) - 1, buf);
-    line("GetObjectW(WHITE_BRUSH, sizeof(LOGBRUSH) - 1): ret=%d err=%s untouched: %s", n, le(),
+    line("GetObjectW(WHITE_BRUSH, sizeof(LOGBRUSH) - 1): ret=%d err=%s untouched: %s", n, leif(n == 0),
          yesno(buf[0] == 0xCC));
     arm();
     n = GetObjectW(GetStockObject(GRAY_BRUSH), sizeof buf, buf);
-    line("GetObjectW(GRAY_BRUSH, 256): ret=%d err=%s", n, le());
+    line("GetObjectW(GRAY_BRUSH, 256): ret=%d err=%s", n, leif(n == 0));
     h = CreateSolidBrush(RGB(0x12, 0x34, 0x56));
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetObjectW(h, sizeof(LOGBRUSH) - 1, buf);
     line("GetObjectW(CreateSolidBrush's, sizeof(LOGBRUSH) - 1): ret=%d err=%s untouched: %s", n,
-         le(), yesno(buf[0] == 0xCC));
+         leif(n == 0), yesno(buf[0] == 0xCC));
     DeleteObject(h);
     memset(buf, 0xCC, sizeof buf);
     arm();
     n = GetObjectW(GetStockObject(DEFAULT_PALETTE), 1, buf);
-    line("GetObjectW(DEFAULT_PALETTE, 1): ret=%d err=%s untouched: %s", n, le(),
+    line("GetObjectW(DEFAULT_PALETTE, 1): ret=%d err=%s untouched: %s", n, leif(n == 0),
          yesno(buf[0] == 0xCC));
     arm();
     n = GetObjectW(GetStockObject(SYSTEM_FONT), -1, big);
-    line("GetObjectW(SYSTEM_FONT, -1): ret=%d err=%s", n, le());
+    line("GetObjectW(SYSTEM_FONT, -1): ret=%d err=%s", n, leif(n == 0));
 }
 
 /* --- obmclose ---------------------------------------------------- */
@@ -2342,7 +2342,7 @@ static void sec_obmclose(void)
     line("the screen keeps 8 bits a channel (24 or 32 bits a pixel): %s", yesno(bpp >= 24));
     arm();
     w = LoadBitmapW(NULL, MAKEINTRESOURCEW(OBM_CLOSE));
-    e = le();
+    e = leif(w == NULL);
     line("LoadBitmapW(NULL, OBM_CLOSE): non-NULL %s err=%s", yesno(w != NULL), e);
     if (w == NULL) {
         return;
@@ -2358,7 +2358,7 @@ static void sec_obmclose(void)
     stride = (bm.bmWidth * 3 + 3) & ~3;
     arm();
     n = read24(w, bm.bmWidth, bm.bmHeight, obm_bits);
-    e = le();
+    e = leif(n == 0);
     line("  GetDIBits(24 bits, top-down): ret=%d err=%s", n, e);
     for (y = 0; y < bm.bmHeight; y++) {
         at = 0;
@@ -2376,7 +2376,7 @@ static void sec_obmclose(void)
     arm();
     d = (HBITMAP)LoadImageW(NULL, MAKEINTRESOURCEW(OBM_CLOSE), IMAGE_BITMAP, 0, 0,
                             LR_CREATEDIBSECTION);
-    e = le();
+    e = leif(d == NULL);
     line("LoadImageW(NULL, OBM_CLOSE, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL %s err=%s",
          yesno(d != NULL), e);
     if (d != NULL) {

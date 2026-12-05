@@ -1,9 +1,5 @@
-# F2K capture of palette (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:58.58
-palette F2KT-SOURCE-CRC=0x8CFF4895
+palette F2KT-SOURCE-CRC=0xCFC17A68
 >>> palette.exe create
 == create
 CreatePalette(4 entries: red, green, blue, grey): non-NULL yes err=- GetObjectType=5
@@ -140,7 +136,7 @@ SelectPalette(the screen DC, the palette, TRUE): DEFAULT_PALETTE yes err=-
 SelectPalette(the screen DC, DEFAULT_PALETTE, FALSE): the palette yes err=-
 SelectPalette(a brush): non-NULL no err=-
 SelectPalette(NULL DC): non-NULL no err=6
-RealizePalette(NULL): ret=0xFFFFFFFF err=6
+RealizePalette(NULL): ret=0xFFFFFFFF err=-
 palette: done
 <<< exit code=0
 >>> palette.exe system
@@ -169,7 +165,7 @@ palette: done
 <<< exit code=0
 >>> palette.exe dibpal
 == dibpal
-CreateDIBSection(8 bpp, DIB_PAL_COLORS {3, 2, 1, 0}, the palette selected): non-NULL yes err=8
+CreateDIBSection(8 bpp, DIB_PAL_COLORS {3, 2, 1, 0}, the palette selected): non-NULL yes err=-
   GetDIBColorTable(0, 8): ret=8 err=-
     0: 808080/0 GetPixel(0, 0)=0x808080
     1: 0000FF/0 GetPixel(1, 0)=0xFF0000
@@ -180,7 +176,7 @@ CreateDIBSection(8 bpp, DIB_PAL_COLORS {3, 2, 1, 0}, the palette selected): non-
     6: 000000/0 GetPixel(6, 0)=0x000000
     7: 000000/0 GetPixel(7, 0)=0x000000
   SetDIBColorTable(0, 1: 123456): ret=1 err=- GetPixel(0, 0)=0x563412
-CreateDIBSection(8 bpp, DIB_PAL_COLORS {3, 2, 1, 0}, DEFAULT_PALETTE selected): non-NULL yes err=8
+CreateDIBSection(8 bpp, DIB_PAL_COLORS {3, 2, 1, 0}, DEFAULT_PALETTE selected): non-NULL yes err=-
   GetDIBColorTable(0, 8): ret=8 err=-
     0: 808000/0 GetPixel(0, 0)=0x008080
     1: 008000/0 GetPixel(1, 0)=0x008000

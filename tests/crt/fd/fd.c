@@ -274,7 +274,7 @@ static void sec_osfhandle(void)
     line("_close(fd): %d errno %d", r, errno);
     arm();
     type = GetFileType(h);
-    line("GetFileType(the handle after _close): %lu err=%s", type, le());
+    line("GetFileType(the handle after _close): %lu err=%s", type, leif(type == FILE_TYPE_UNKNOWN));
     errno = 0;
     oh = _get_osfhandle(fd);
     line("_get_osfhandle(fd) after _close: %ld errno %d", oh, errno);
@@ -872,11 +872,11 @@ static void sec_getch(void)
     }
     arm();
     r = FlushConsoleInputBuffer(in);
-    line("FlushConsoleInputBuffer: ret=%d err=%s", r, le());
+    line("FlushConsoleInputBuffer: ret=%d err=%s", r, leif(r == 0));
     n = queue_keys(rec);
     arm();
     r = WriteConsoleInputW(in, rec, (DWORD)n, &written);
-    line("WriteConsoleInputW(%d key events): ret=%d written=%lu err=%s", n, r, written, le());
+    line("WriteConsoleInputW(%d key events): ret=%d written=%lu err=%s", n, r, written, leif(r == 0));
 
     /* Never _getch without a key waiting: on the real machine it would
        wait for the keyboard. */

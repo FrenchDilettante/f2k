@@ -335,11 +335,11 @@ static void sec_args(void)
     arm();
     n = GetModuleFileNameA(NULL, path, sizeof path);
     line("GetModuleFileNameA: name %s, length matches: %s, absolute: %s, err=%s",
-         basename_upper(path, base, sizeof base), yesno(n == strlen(path)), yesno(is_absolute(path)), le());
+         basename_upper(path, base, sizeof base), yesno(n == strlen(path)), yesno(is_absolute(path)), leif(n == 0));
     wpath[0] = 0;
     arm();
     n = GetModuleFileNameW(NULL, wpath, sizeof wpath / sizeof wpath[0]);
-    p1 = le();
+    p1 = leif(n == 0);
     narrow_w(wpath, narrow, sizeof narrow);
     line("GetModuleFileNameW: name %s, length matches: %s, absolute: %s, err=%s",
          basename_upper(narrow, base, sizeof base), yesno(n == wcslen(wpath)), yesno(is_absolute(narrow)), p1);
@@ -349,14 +349,14 @@ static void sec_args(void)
     arm();
     n = GetModuleFileNameA(NULL, small, 4);
     line("GetModuleFileNameA into 4 bytes: ret=%lu terminated at 3: %s err=%s",
-         n, yesno(small[3] == 0), le());
+         n, yesno(small[3] == 0), leif(n == 0));
     for (i = 0; i < 8; i++) {
         wsmall[i] = L'x';
     }
     arm();
     n = GetModuleFileNameW(NULL, wsmall, 4);
     line("GetModuleFileNameW into 4 characters: ret=%lu terminated at 3: %s err=%s",
-         n, yesno(wsmall[3] == 0), le());
+         n, yesno(wsmall[3] == 0), leif(n == 0));
 
     memset(&sa, 0xCC, sizeof sa);
     memset(&sw, 0xCC, sizeof sw);
@@ -396,12 +396,12 @@ static void sec_version(void)
     r = GetVersionExA(&vi);
     line("GetVersionExA: ret=%d %lu.%lu build %lu platform %lu csd [%s] err=%s",
          r, vi.dwMajorVersion, vi.dwMinorVersion, vi.dwBuildNumber, vi.dwPlatformId,
-         vi.szCSDVersion, le());
+         vi.szCSDVersion, leif(r == 0));
     memset(&wi, 0, sizeof wi);
     wi.dwOSVersionInfoSize = sizeof wi;
     arm();
     r = GetVersionExW(&wi);
-    p1 = le();
+    p1 = leif(r == 0);
     line("GetVersionExW: ret=%d %lu.%lu build %lu platform %lu csd [%s] err=%s",
          r, wi.dwMajorVersion, wi.dwMinorVersion, wi.dwBuildNumber, wi.dwPlatformId,
          ws(wi.szCSDVersion), p1);
@@ -409,11 +409,11 @@ static void sec_version(void)
     vi.dwOSVersionInfoSize = 10;
     arm();
     r = GetVersionExA(&vi);
-    line("GetVersionExA with a bad size: ret=%d err=%s", r, le());
+    line("GetVersionExA with a bad size: ret=%d err=%s", r, leif(r == 0));
     wi.dwOSVersionInfoSize = 10;
     arm();
     r = GetVersionExW(&wi);
-    line("GetVersionExW with a bad size: ret=%d err=%s", r, le());
+    line("GetVersionExW with a bad size: ret=%d err=%s", r, leif(r == 0));
 
     memset(&xa, 0, sizeof xa);
     xa.base.dwOSVersionInfoSize = sizeof xa;
@@ -421,12 +421,12 @@ static void sec_version(void)
     r = GetVersionExA(&xa.base);
     line("GetVersionExA, the EX size: ret=%d %lu.%lu build %lu platform %lu csd [%s] service pack %u.%u err=%s",
          r, xa.base.dwMajorVersion, xa.base.dwMinorVersion, xa.base.dwBuildNumber, xa.base.dwPlatformId,
-         xa.base.szCSDVersion, (unsigned)xa.wServicePackMajor, (unsigned)xa.wServicePackMinor, le());
+         xa.base.szCSDVersion, (unsigned)xa.wServicePackMajor, (unsigned)xa.wServicePackMinor, leif(r == 0));
     memset(&xw, 0, sizeof xw);
     xw.base.dwOSVersionInfoSize = sizeof xw;
     arm();
     r = GetVersionExW(&xw.base);
-    p1 = le();
+    p1 = leif(r == 0);
     line("GetVersionExW, the EX size: ret=%d %lu.%lu build %lu platform %lu csd [%s] service pack %u.%u err=%s",
          r, xw.base.dwMajorVersion, xw.base.dwMinorVersion, xw.base.dwBuildNumber, xw.base.dwPlatformId,
          ws(xw.base.szCSDVersion), (unsigned)xw.wServicePackMajor, (unsigned)xw.wServicePackMinor, p1);
@@ -469,22 +469,22 @@ static void module_lengths(HMODULE k32)
 
     arm();
     h = GetModuleHandleA(kernel32_path(260));
-    line("GetModuleHandleA, a 260-character path: ret null %s err=%s", yesno(h == NULL), le());
+    line("GetModuleHandleA, a 260-character path: ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = GetModuleHandleW(kernel32_path_w(260));
-    line("GetModuleHandleW, a 260-character path: ret null %s err=%s", yesno(h == NULL), le());
+    line("GetModuleHandleW, a 260-character path: ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = GetModuleHandleA(kernel32_path(261));
-    line("GetModuleHandleA, a 261-character path: ret null %s err=%s", yesno(h == NULL), le());
+    line("GetModuleHandleA, a 261-character path: ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = GetModuleHandleW(kernel32_path_w(261));
-    line("GetModuleHandleW, a 261-character path: ret null %s err=%s", yesno(h == NULL), le());
+    line("GetModuleHandleW, a 261-character path: ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = LoadLibraryA(kernel32_path(261));
-    line("LoadLibraryA, a 261-character path: ret null %s err=%s", yesno(h == NULL), le());
+    line("LoadLibraryA, a 261-character path: ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = LoadLibraryW(kernel32_path_w(261));
-    line("LoadLibraryW, a 261-character path: ret null %s err=%s", yesno(h == NULL), le());
+    line("LoadLibraryW, a 261-character path: ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     if (h != NULL) {
         FreeLibrary(h);
     }
@@ -492,7 +492,7 @@ static void module_lengths(HMODULE k32)
     memcpy(export_name, "GetTickCount", 12);
     arm();
     fp = GetProcAddress(k32, export_name);
-    line("GetProcAddress, a 300-character name: ret null %s err=%s", yesno(fp == NULL), le());
+    line("GetProcAddress, a 300-character name: ret null %s err=%s", yesno(fp == NULL), leif(fp == NULL));
 }
 
 static void sec_module(void)
@@ -508,7 +508,7 @@ static void sec_module(void)
     IMAGE_DOS_HEADER *dos;
     IMAGE_NT_HEADERS *nt;
     const char *p1;
-    DWORD t0, t1;
+    DWORD t0, t1, n;
     BOOL r;
 
     self = GetModuleHandleA(NULL);
@@ -530,19 +530,19 @@ static void sec_module(void)
     line("GetModuleHandleW(KERNEL32) same module: %s", yesno(GetModuleHandleW(L"KERNEL32") == k32));
     arm();
     h = GetModuleHandleA("nosuch.dll");
-    line("GetModuleHandleA(nosuch.dll): ret null %s err=%s", yesno(h == NULL), le());
+    line("GetModuleHandleA(nosuch.dll): ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = GetModuleHandleW(L"nosuch.dll");
-    line("GetModuleHandleW(nosuch.dll): ret null %s err=%s", yesno(h == NULL), le());
+    line("GetModuleHandleW(nosuch.dll): ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
 
     arm();
     path[0] = 0;
-    GetModuleFileNameA(k32, path, sizeof path);
-    line("GetModuleFileNameA(kernel32): %s err=%s", basename_upper(path, base, sizeof base), le());
+    n = GetModuleFileNameA(k32, path, sizeof path);
+    line("GetModuleFileNameA(kernel32): %s err=%s", basename_upper(path, base, sizeof base), leif(n == 0));
     arm();
     wpath[0] = 0;
-    GetModuleFileNameW(k32, wpath, sizeof wpath / sizeof wpath[0]);
-    p1 = le();
+    n = GetModuleFileNameW(k32, wpath, sizeof wpath / sizeof wpath[0]);
+    p1 = leif(n == 0);
     line("GetModuleFileNameW(kernel32): %s err=%s", basename_upper(narrow_w(wpath, narrow, sizeof narrow), base,
          sizeof base), p1);
 
@@ -553,7 +553,7 @@ static void sec_module(void)
 
     arm();
     fp = GetProcAddress(k32, "GetTickCount");
-    line("GetProcAddress(GetTickCount): found %s err=%s", yesno(fp != NULL), le());
+    line("GetProcAddress(GetTickCount): found %s err=%s", yesno(fp != NULL), leif(fp == NULL));
     if (fp != NULL) {
         t0 = GetTickCount();
         t1 = ((DWORD (WINAPI *)(void))fp)();
@@ -561,29 +561,29 @@ static void sec_module(void)
     }
     arm();
     fp = GetProcAddress(k32, "NoSuchExport");
-    line("GetProcAddress(NoSuchExport): ret null %s err=%s", yesno(fp == NULL), le());
+    line("GetProcAddress(NoSuchExport): ret null %s err=%s", yesno(fp == NULL), leif(fp == NULL));
     arm();
     fp = GetProcAddress(k32, "gettickcount");
-    line("GetProcAddress is case-sensitive: %s err=%s", yesno(fp == NULL), le());
+    line("GetProcAddress is case-sensitive: %s err=%s", yesno(fp == NULL), leif(fp == NULL));
 
     arm();
     h = LoadLibraryA("kernel32.dll");
-    line("LoadLibraryA(kernel32.dll): same module %s err=%s", yesno(h == k32), le());
+    line("LoadLibraryA(kernel32.dll): same module %s err=%s", yesno(h == k32), leif(h == NULL));
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary: ret=%d err=%s", r, le());
+    line("FreeLibrary: ret=%d err=%s", r, leif(r == 0));
     arm();
     h = LoadLibraryW(L"kernel32.dll");
-    line("LoadLibraryW(kernel32.dll): same module %s err=%s", yesno(h == k32), le());
+    line("LoadLibraryW(kernel32.dll): same module %s err=%s", yesno(h == k32), leif(h == NULL));
     arm();
     r = FreeLibrary(h);
-    line("FreeLibrary (W): ret=%d err=%s", r, le());
+    line("FreeLibrary (W): ret=%d err=%s", r, leif(r == 0));
     arm();
     h = LoadLibraryA("nosuch.dll");
-    line("LoadLibraryA(nosuch.dll): ret null %s err=%s", yesno(h == NULL), le());
+    line("LoadLibraryA(nosuch.dll): ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
     arm();
     h = LoadLibraryW(L"nosuch.dll");
-    line("LoadLibraryW(nosuch.dll): ret null %s err=%s", yesno(h == NULL), le());
+    line("LoadLibraryW(nosuch.dll): ret null %s err=%s", yesno(h == NULL), leif(h == NULL));
 
     module_lengths(k32);
 }
@@ -650,7 +650,7 @@ static void message(DWORD code, int wide)
                            MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), buf, sizeof buf, NULL);
     }
     if (n == 0) {
-        line("FormatMessage%s(%lu): ret=0 err=%s", aw, code, le());
+        line("FormatMessage%s(%lu): ret=0 err=%s", aw, code, leif(n == 0));
         return;
     }
     if (wide) {
@@ -719,11 +719,11 @@ static void message_allocated(DWORD code, DWORD least)
                        NULL, code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPSTR)&block, least, NULL);
     if (n == 0) {
         line("FormatMessageA(%lu) allocated, at least %lu: ret=0 block null %s err=%s", code, least,
-             yesno(block == NULL), le());
+             yesno(block == NULL), leif(n == 0));
         return;
     }
     line("FormatMessageA(%lu) allocated, at least %lu: ret=%lu [%s] LocalSize at least %s err=%s", code, least, n,
-         shown(block), yesno(LocalSize(block) >= (least > n + 1 ? least : n + 1)), le());
+         shown(block), yesno(LocalSize(block) >= (least > n + 1 ? least : n + 1)), leif(n == 0));
     line("LocalFree of the block: %s", yesno(LocalFree(block) == NULL));
 }
 
@@ -737,7 +737,7 @@ static void message_allocated_w(DWORD code, DWORD least)
     arm();
     n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                        NULL, code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPWSTR)&block, least, NULL);
-    p1 = le();
+    p1 = leif(n == 0);
     if (n == 0) {
         line("FormatMessageW(%lu) allocated, at least %lu: ret=0 block null %s err=%s", code, least,
              yesno(block == NULL), p1);
@@ -757,7 +757,7 @@ static void message_width(DWORD code, DWORD width)
     arm();
     n = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS | width, NULL, code,
                        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), buf, sizeof buf, NULL);
-    line("FormatMessageA(%lu) width %lu: ret=%lu [%s] err=%s", code, width, n, n != 0 ? shown(buf) : "", le());
+    line("FormatMessageA(%lu) width %lu: ret=%lu [%s] err=%s", code, width, n, n != 0 ? shown(buf) : "", leif(n == 0));
 }
 
 /* The same through FormatMessageW. */
@@ -770,7 +770,7 @@ static void message_width_w(DWORD code, DWORD width)
     arm();
     n = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS | width, NULL, code,
                        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), buf, sizeof buf / sizeof buf[0], NULL);
-    p1 = le();
+    p1 = leif(n == 0);
     line("FormatMessageW(%lu) width %lu: ret=%lu [%s] err=%s", code, width, n, n != 0 ? shown_w(buf) : "", p1);
 }
 
@@ -788,13 +788,13 @@ static void sec_lasterror(void)
 
     arm();
     r = CloseHandle((HANDLE)0x1234);
-    line("CloseHandle(bogus): ret=%d err=%s", r, le());
+    line("CloseHandle(bogus): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(NULL);
-    line("CloseHandle(NULL): ret=%d err=%s", r, le());
+    line("CloseHandle(NULL): ret=%d err=%s", r, leif(r == 0));
     arm();
     h = GetStdHandle(42);
-    line("GetStdHandle(42): ret INVALID_HANDLE_VALUE %s err=%s", yesno(h == INVALID_HANDLE_VALUE), le());
+    line("GetStdHandle(42): ret INVALID_HANDLE_VALUE %s err=%s", yesno(h == INVALID_HANDLE_VALUE), leif(h == INVALID_HANDLE_VALUE));
 
     message(2, 0);
     message(2, 1);
@@ -898,17 +898,17 @@ static void env_lengths(void)
     big[32767] = 0;
     arm();
     r = SetEnvironmentVariableA("F2KLONG", big);
-    line("SetEnvironmentVariableA, a 32767-character value: ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableA, a 32767-character value: ret=%d err=%s", r, leif(r == 0));
     big[32766] = 0;
     arm();
     r = SetEnvironmentVariableA("F2KLONG", big);
-    line("SetEnvironmentVariableA, a 32766-character value: ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableA, a 32766-character value: ret=%d err=%s", r, leif(r == 0));
     arm();
     n = GetEnvironmentVariableA("F2KLONG", NULL, 0);
-    line("its size query: ret=%lu err=%s", n, le());
+    line("its size query: ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(L"F2KLONG", NULL, 0);
-    line("its size query (W): ret=%lu err=%s", n, le());
+    line("its size query (W): ret=%lu err=%s", n, leif(n == 0));
     SetEnvironmentVariableA("F2KLONG", NULL);
 
     big[300] = 0;
@@ -918,13 +918,13 @@ static void env_lengths(void)
     wbig[300] = 0;
     arm();
     r = SetEnvironmentVariableA(big, "long name");
-    line("SetEnvironmentVariableA, a 300-character name: ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableA, a 300-character name: ret=%d err=%s", r, leif(r == 0));
     arm();
     n = GetEnvironmentVariableA(big, NULL, 0);
-    line("its size query: ret=%lu err=%s", n, le());
+    line("its size query: ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(wbig, NULL, 0);
-    line("its size query (W): ret=%lu err=%s", n, le());
+    line("its size query (W): ret=%lu err=%s", n, leif(n == 0));
     SetEnvironmentVariableA(big, NULL);
 }
 
@@ -942,34 +942,34 @@ static void sec_env(void)
     wbuf[0] = 0;
     arm();
     r = SetEnvironmentVariableA("F2KTEST", "first");
-    line("SetEnvironmentVariableA: ret=%d err=%s", r, le());
+    line("SetEnvironmentVariableA: ret=%d err=%s", r, leif(r == 0));
     arm();
     n = GetEnvironmentVariableA("F2KTEST", NULL, 0);
-    line("size query: ret=%lu err=%s", n, le());
+    line("size query: ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(L"F2KTEST", NULL, 0);
-    line("size query (W): ret=%lu err=%s", n, le());
+    line("size query (W): ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetEnvironmentVariableA("F2KTEST", buf, sizeof buf);
-    line("get: ret=%lu [%s] err=%s", n, buf, le());
+    line("get: ret=%lu [%s] err=%s", n, buf, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(L"F2KTEST", wbuf, sizeof wbuf / sizeof wbuf[0]);
-    p1 = le();
+    p1 = leif(n == 0);
     line("get (W): ret=%lu [%s] err=%s", n, ws(wbuf), p1);
     arm();
     n = GetEnvironmentVariableA("F2KTEST", buf, 3);
-    line("get into 3 bytes: ret=%lu err=%s", n, le());
+    line("get into 3 bytes: ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(L"F2KTEST", wbuf, 3);
-    line("get into 3 characters (W): ret=%lu err=%s", n, le());
+    line("get into 3 characters (W): ret=%lu err=%s", n, leif(n == 0));
 
     SetEnvironmentVariableA("F2KTEST", "second value");
     arm();
     n = GetEnvironmentVariableA("f2ktest", buf, sizeof buf);
-    line("get by lower-case name: ret=%lu [%s] err=%s", n, buf, le());
+    line("get by lower-case name: ret=%lu [%s] err=%s", n, buf, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(L"f2ktest", wbuf, sizeof wbuf / sizeof wbuf[0]);
-    p1 = le();
+    p1 = leif(n == 0);
     line("get by lower-case name (W): ret=%lu [%s] err=%s", n, ws(wbuf), p1);
 
     block = GetEnvironmentStrings();
@@ -977,7 +977,7 @@ static void sec_env(void)
     if (block != NULL) {
         arm();
         r = FreeEnvironmentStringsA(block);
-        line("FreeEnvironmentStringsA: ret=%d err=%s", r, le());
+        line("FreeEnvironmentStringsA: ret=%d err=%s", r, leif(r == 0));
     }
     block = GetEnvironmentStringsA();
     line("GetEnvironmentStringsA: has the entry %s",
@@ -985,7 +985,7 @@ static void sec_env(void)
     if (block != NULL) {
         arm();
         r = FreeEnvironmentStringsA(block);
-        line("FreeEnvironmentStringsA (GetEnvironmentStringsA's block): ret=%d err=%s", r, le());
+        line("FreeEnvironmentStringsA (GetEnvironmentStringsA's block): ret=%d err=%s", r, leif(r == 0));
     }
     wblock = GetEnvironmentStringsW();
     line("GetEnvironmentStringsW: has the entry %s",
@@ -996,13 +996,13 @@ static void sec_env(void)
 
     arm();
     r = SetEnvironmentVariableA("F2KTEST", NULL);
-    line("delete: ret=%d err=%s", r, le());
+    line("delete: ret=%d err=%s", r, leif(r == 0));
     arm();
     n = GetEnvironmentVariableA("F2KTEST", buf, sizeof buf);
-    line("get after delete: ret=%lu err=%s", n, le());
+    line("get after delete: ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetEnvironmentVariableW(L"F2KTEST", wbuf, sizeof wbuf / sizeof wbuf[0]);
-    line("get after delete (W): ret=%lu err=%s", n, le());
+    line("get after delete (W): ret=%lu err=%s", n, leif(n == 0));
 
     g = getenv("F2KTEST");
     line("CRT getenv sees the OS-level variable: %s", yesno(g != NULL));
@@ -1016,17 +1016,17 @@ static void sec_env(void)
 
     arm();
     n = ExpandEnvironmentStringsA("[%F2KCRT%] [%F2KNOSUCH%]", buf, sizeof buf);
-    line("ExpandEnvironmentStringsA: ret=%lu [%s] err=%s", n, buf, le());
+    line("ExpandEnvironmentStringsA: ret=%lu [%s] err=%s", n, buf, leif(n == 0));
     arm();
     n = ExpandEnvironmentStringsW(L"[%F2KCRT%] [%F2KNOSUCH%]", wbuf, sizeof wbuf / sizeof wbuf[0]);
-    p1 = le();
+    p1 = leif(n == 0);
     line("ExpandEnvironmentStringsW: ret=%lu [%s] err=%s", n, ws(wbuf), p1);
     arm();
     n = ExpandEnvironmentStringsA("[%F2KNOSUCH%F2KCRT%] [%%] [100%]", buf, sizeof buf);
-    line("ExpandEnvironmentStringsA, an unset reference before a set one: ret=%lu [%s] err=%s", n, buf, le());
+    line("ExpandEnvironmentStringsA, an unset reference before a set one: ret=%lu [%s] err=%s", n, buf, leif(n == 0));
     arm();
     n = ExpandEnvironmentStringsW(L"[%F2KNOSUCH%F2KCRT%] [%%] [100%]", wbuf, sizeof wbuf / sizeof wbuf[0]);
-    p1 = le();
+    p1 = leif(n == 0);
     line("ExpandEnvironmentStringsW, an unset reference before a set one: ret=%lu [%s] err=%s", n, ws(wbuf), p1);
 
     SetEnvironmentVariableA("F2KORDERB", "b");
@@ -1055,7 +1055,7 @@ static void env_result(const char *call, DWORD r, DWORD e, DWORD code)
     if (code != 0) {
         line("%s: faulted 0x%08lX", call, code);
     } else {
-        line("%s: ret=%lu err=%s", call, r, le_of(e));
+        line("%s: ret=%lu err=%s", call, r, leif_of(e, e != F2KT_UNTOUCHED));
     }
 }
 
@@ -1110,7 +1110,7 @@ static void cpinfo(UINT cp, const char *name)
     arm();
     r = GetCPInfo(cp, &ci);
     line("GetCPInfo(%s): ret=%d max %u default %02X %02X lead %02X %02X err=%s", name, r,
-         ci.MaxCharSize, ci.DefaultChar[0], ci.DefaultChar[1], ci.LeadByte[0], ci.LeadByte[1], le());
+         ci.MaxCharSize, ci.DefaultChar[0], ci.DefaultChar[1], ci.LeadByte[0], ci.LeadByte[1], leif(r == 0));
 }
 
 static void mb_table(UINT cp, const char *label)
@@ -1124,7 +1124,7 @@ static void mb_table(UINT cp, const char *label)
     }
     arm();
     n = MultiByteToWideChar(cp, 0, (const char *)in, 128, w, 128);
-    line("%s: ret=%d err=%s", label, n, le());
+    line("%s: ret=%d err=%s", label, n, leif(n == 0));
     if (n == 128) {
         for (i = 0; i < 128; i += 16) {
             row_w(label, 0x80 + i, &w[i], 16);
@@ -1183,23 +1183,23 @@ static void sec_locale(void)
 
     arm();
     n = MultiByteToWideChar(1252, 0, "abc", -1, NULL, 0);
-    line("MultiByteToWideChar size query (-1): ret=%d err=%s", n, le());
+    line("MultiByteToWideChar size query (-1): ret=%d err=%s", n, leif(n == 0));
     arm();
     n = MultiByteToWideChar(1252, 0, "abc", -1, w, 2);
-    line("MultiByteToWideChar into 2: ret=%d err=%s", n, le());
+    line("MultiByteToWideChar into 2: ret=%d err=%s", n, leif(n == 0));
     arm();
     n = MultiByteToWideChar(1252, 0x80, "abc", -1, w, 8);
-    line("MultiByteToWideChar bad flags: ret=%d err=%s", n, le());
+    line("MultiByteToWideChar bad flags: ret=%d err=%s", n, leif(n == 0));
     arm();
     n = MultiByteToWideChar(12345, 0, "abc", -1, w, 8);
-    line("MultiByteToWideChar bad code page: ret=%d err=%s", n, le());
+    line("MultiByteToWideChar bad code page: ret=%d err=%s", n, leif(n == 0));
     arm();
     n = MultiByteToWideChar(CP_UTF8, 0, "\xC3\xA9\xE2\x82\xAC", -1, w, 8);
-    line("UTF-8 decode: ret=%d %04X %04X %04X err=%s", n, w[0], w[1], w[2], le());
+    line("UTF-8 decode: ret=%d %04X %04X %04X err=%s", n, w[0], w[1], w[2], leif(n == 0));
     arm();
     n = MultiByteToWideChar(CP_UTF8, 0, "a\xC3(b", -1, w, 8);
     line("UTF-8 decode of a broken sequence: ret=%d %04X %04X %04X %04X err=%s",
-         n, w[0], w[1], w[2], w[3], le());
+         n, w[0], w[1], w[2], w[3], leif(n == 0));
 
     w[0] = 0x20AC;
     w[1] = 0x0100;
@@ -1210,36 +1210,36 @@ static void sec_locale(void)
     arm();
     n = WideCharToMultiByte(1252, 0, w, -1, (char *)out, sizeof out, NULL, &used);
     line("W->1252 with lpUsedDefaultChar: ret=%d %02X %02X %02X %02X used=%d err=%s",
-         n, out[0], out[1], out[2], out[3], used, le());
+         n, out[0], out[1], out[2], out[3], used, leif(n == 0));
     used = 7;
     arm();
     n = WideCharToMultiByte(1252, 0, w, -1, (char *)out, sizeof out, "#", &used);
     line("W->1252 with default '#': ret=%d %02X %02X %02X %02X used=%d err=%s",
-         n, out[0], out[1], out[2], out[3], used, le());
+         n, out[0], out[1], out[2], out[3], used, leif(n == 0));
     arm();
     n = WideCharToMultiByte(437, 0, w, -1, (char *)out, sizeof out, NULL, NULL);
-    line("W->437: ret=%d %02X %02X %02X %02X err=%s", n, out[0], out[1], out[2], out[3], le());
+    line("W->437: ret=%d %02X %02X %02X %02X err=%s", n, out[0], out[1], out[2], out[3], leif(n == 0));
     arm();
     n = WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)out, sizeof out, NULL, NULL);
     line("W->UTF-8: ret=%d %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X err=%s", n,
-         out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7], out[8], out[9], le());
+         out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7], out[8], out[9], leif(n == 0));
     arm();
     n = WideCharToMultiByte(1252, 0, w, -1, NULL, 0, NULL, NULL);
-    line("W->1252 size query: ret=%d err=%s", n, le());
+    line("W->1252 size query: ret=%d err=%s", n, leif(n == 0));
     arm();
     n = WideCharToMultiByte(1252, 0, w, -1, (char *)out, 2, NULL, NULL);
-    line("W->1252 into 2: ret=%d err=%s", n, le());
+    line("W->1252 into 2: ret=%d err=%s", n, leif(n == 0));
     used = 7;
     arm();
     n = WideCharToMultiByte(1252, WC_NO_BEST_FIT_CHARS, w, -1, (char *)out, sizeof out, NULL, &used);
     line("W->1252 with WC_NO_BEST_FIT_CHARS: ret=%d %02X %02X %02X %02X used=%d err=%s",
-         n, out[0], out[1], out[2], out[3], used, le());
+         n, out[0], out[1], out[2], out[3], used, leif(n == 0));
     arm();
     n = WideCharToMultiByte(1252, 0, w, -1, (char *)out, -1, NULL, NULL);
-    line("W->1252 into -1: ret=%d err=%s", n, le());
+    line("W->1252 into -1: ret=%d err=%s", n, leif(n == 0));
     arm();
     n = WideCharToMultiByte(CP_UTF8, WC_NO_BEST_FIT_CHARS, w, -1, (char *)out, sizeof out, NULL, NULL);
-    line("W->UTF-8 with WC_NO_BEST_FIT_CHARS: ret=%d err=%s", n, le());
+    line("W->UTF-8 with WC_NO_BEST_FIT_CHARS: ret=%d err=%s", n, leif(n == 0));
 
     in[0] = 0x01;
     in[1] = 0x0D;
@@ -1247,17 +1247,17 @@ static void sec_locale(void)
     in[3] = 0x7F;
     arm();
     n = MultiByteToWideChar(437, MB_USEGLYPHCHARS, (const char *)in, 4, w, 4);
-    line("437->W with MB_USEGLYPHCHARS: ret=%d %04X %04X %04X %04X err=%s", n, w[0], w[1], w[2], w[3], le());
+    line("437->W with MB_USEGLYPHCHARS: ret=%d %04X %04X %04X %04X err=%s", n, w[0], w[1], w[2], w[3], leif(n == 0));
     arm();
     n = MultiByteToWideChar(1252, MB_USEGLYPHCHARS, (const char *)in, 4, w, 4);
-    line("1252->W with MB_USEGLYPHCHARS: ret=%d %04X %04X %04X %04X err=%s", n, w[0], w[1], w[2], w[3], le());
+    line("1252->W with MB_USEGLYPHCHARS: ret=%d %04X %04X %04X %04X err=%s", n, w[0], w[1], w[2], w[3], leif(n == 0));
 
     for (i = 0; i < 224; i++) {
         in[i] = (BYTE)(0x20 + i);
     }
     arm();
     n = LCMapStringA(LOCALE_SYSTEM_DEFAULT, LCMAP_UPPERCASE, (const char *)in, 224, (char *)out, 224);
-    line("LCMapStringA upper: ret=%d err=%s", n, le());
+    line("LCMapStringA upper: ret=%d err=%s", n, leif(n == 0));
     if (n == 224) {
         for (i = 0; i < 224; i += 16) {
             row_b("upper", 0x20 + i, &out[i], 16);
@@ -1265,7 +1265,7 @@ static void sec_locale(void)
     }
     arm();
     n = LCMapStringA(LOCALE_SYSTEM_DEFAULT, LCMAP_LOWERCASE, (const char *)in, 224, (char *)out, 224);
-    line("LCMapStringA lower: ret=%d err=%s", n, le());
+    line("LCMapStringA lower: ret=%d err=%s", n, leif(n == 0));
     if (n == 224) {
         for (i = 0; i < 224; i += 16) {
             row_b("lower", 0x20 + i, &out[i], 16);
@@ -1276,7 +1276,7 @@ static void sec_locale(void)
     }
     arm();
     n = LCMapStringW(LOCALE_SYSTEM_DEFAULT, LCMAP_UPPERCASE, w, 256, (WCHAR *)types, 256);
-    line("LCMapStringW upper over U+0000..U+00FF: ret=%d err=%s", n, le());
+    line("LCMapStringW upper over U+0000..U+00FF: ret=%d err=%s", n, leif(n == 0));
     if (n == 256) {
         for (i = 0xC0; i < 0x100; i += 16) {
             row_w("upperW", i, (WCHAR *)&types[i], 16);
@@ -1288,7 +1288,7 @@ static void sec_locale(void)
     }
     arm();
     r = GetStringTypeA(LOCALE_SYSTEM_DEFAULT, CT_CTYPE1, (const char *)in, 256, types);
-    line("GetStringTypeA CT_CTYPE1: ret=%d err=%s", r, le());
+    line("GetStringTypeA CT_CTYPE1: ret=%d err=%s", r, leif(r == 0));
     if (r) {
         for (i = 0; i < 256; i += 16) {
             row_w("ctype1", i, (WCHAR *)&types[i], 16);
@@ -1296,7 +1296,7 @@ static void sec_locale(void)
     }
     arm();
     r = GetStringTypeW(CT_CTYPE1, w, 256, types);
-    line("GetStringTypeW CT_CTYPE1 over U+0080..U+00FF: ret=%d err=%s", r, le());
+    line("GetStringTypeW CT_CTYPE1 over U+0080..U+00FF: ret=%d err=%s", r, leif(r == 0));
     if (r) {
         for (i = 0x80; i < 0x100; i += 16) {
             row_w("ctype1W", i, (WCHAR *)&types[i], 16);
@@ -1305,10 +1305,10 @@ static void sec_locale(void)
     types[0] = 0xCCCC;
     arm();
     r = GetStringTypeW(CT_CTYPE1, w, 0, types);
-    line("GetStringTypeW, a zero count: ret=%d untouched %s err=%s", r, yesno(types[0] == 0xCCCC), le());
+    line("GetStringTypeW, a zero count: ret=%d untouched %s err=%s", r, yesno(types[0] == 0xCCCC), leif(r == 0));
     arm();
     r = GetStringTypeA(LOCALE_SYSTEM_DEFAULT, CT_CTYPE1, (const char *)in, 0, types);
-    line("GetStringTypeA, a zero count: ret=%d err=%s", r, le());
+    line("GetStringTypeA, a zero count: ret=%d err=%s", r, leif(r == 0));
 
     line("CompareStringA apple/Banana: %d",
          CompareStringA(LOCALE_SYSTEM_DEFAULT, 0, "apple", -1, "Banana", -1));
@@ -1331,12 +1331,12 @@ static void sec_locale(void)
     saw_0409 = 0;
     arm();
     r = EnumSystemLocalesA(locale_seen_a, LCID_SUPPORTED);
-    p1 = le();
+    p1 = leif(r == 0);
     line("EnumSystemLocalesA(LCID_SUPPORTED): ret=%d err=%s, 00000409 among them: %s", r, p1, yesno(saw_0409));
     saw_0409 = 0;
     arm();
     r = EnumSystemLocalesW(locale_seen_w, LCID_SUPPORTED);
-    p1 = le();
+    p1 = leif(r == 0);
     line("EnumSystemLocalesW(LCID_SUPPORTED): ret=%d err=%s, 00000409 among them: %s", r, p1, yesno(saw_0409));
     n = GetLocaleInfoA(LOCALE_USER_DEFAULT, LOCALE_SENGLANGUAGE, buf, sizeof buf);
     line("LOCALE_SENGLANGUAGE: ret=%d [%s]", n, n ? buf : "");
@@ -1347,20 +1347,20 @@ static void sec_locale(void)
     number = 0xCCCCCCCC;
     arm();
     n = GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, (WCHAR *)&number, 2);
-    line("LOCALE_IDEFAULTANSICODEPAGE as a number (W): ret=%d %lu err=%s", n, number, le());
+    line("LOCALE_IDEFAULTANSICODEPAGE as a number (W): ret=%d %lu err=%s", n, number, leif(n == 0));
     number = 0xCCCCCCCC;
     arm();
     n = GetLocaleInfoA(LOCALE_USER_DEFAULT, LOCALE_ILANGUAGE | LOCALE_RETURN_NUMBER, (char *)&number, 4);
-    line("LOCALE_ILANGUAGE as a number (A): ret=%d 0x%lX err=%s", n, number, le());
+    line("LOCALE_ILANGUAGE as a number (A): ret=%d 0x%lX err=%s", n, number, leif(n == 0));
     arm();
     n = GetLocaleInfoA(LOCALE_USER_DEFAULT, LOCALE_ILANGUAGE | LOCALE_RETURN_NUMBER, NULL, 0);
-    line("LOCALE_ILANGUAGE as a number, size query (A): ret=%d err=%s", n, le());
+    line("LOCALE_ILANGUAGE as a number, size query (A): ret=%d err=%s", n, leif(n == 0));
     arm();
     n = GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, (WCHAR *)&number, 1);
-    line("LOCALE_IDEFAULTANSICODEPAGE as a number into 1 (W): ret=%d err=%s", n, le());
+    line("LOCALE_IDEFAULTANSICODEPAGE as a number into 1 (W): ret=%d err=%s", n, leif(n == 0));
     arm();
     n = GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_SDECIMAL | LOCALE_RETURN_NUMBER, (WCHAR *)&number, 2);
-    line("LOCALE_SDECIMAL as a number (W): ret=%d err=%s", n, le());
+    line("LOCALE_SDECIMAL as a number (W): ret=%d err=%s", n, leif(n == 0));
 
     line("C locale: toupper(E9) %02X isalpha(E9) %d", toupper(0xE9), isalpha(0xE9) != 0);
     loc = setlocale(LC_ALL, "");
@@ -1675,7 +1675,7 @@ static void windir_into(const char *label, UINT size)
     memset(buf, '#', sizeof buf);
     arm();
     n = GetWindowsDirectoryA(buf, size);
-    p1 = le();
+    p1 = leif(n == 0);
     if (n != 0 && n < size) {
         line("GetWindowsDirectoryA into %s: ret=%u [%s] err=%s", label, n, buf, p1);
     } else {
@@ -1686,7 +1686,7 @@ static void windir_into(const char *label, UINT size)
     }
     arm();
     n = GetWindowsDirectoryW(wbuf, size);
-    p1 = le();
+    p1 = leif(n == 0);
     if (n != 0 && n < size) {
         line("GetWindowsDirectoryW into %s: ret=%u [%s] err=%s", label, n, ws(wbuf), p1);
     } else {
@@ -1724,7 +1724,7 @@ static void compare_times(const char *what, DWORD hi1, DWORD lo1, DWORD hi2, DWO
     b.dwLowDateTime = lo2;
     arm();
     r = CompareFileTime(&a, &b);
-    line("CompareFileTime(%08lX:%08lX, %08lX:%08lX) %s: %ld err=%s", hi1, lo1, hi2, lo2, what, r, le());
+    line("CompareFileTime(%08lX:%08lX, %08lX:%08lX) %s: %ld err=%s", hi1, lo1, hi2, lo2, what, r, leif(r == -1));
 }
 
 static void sec_filetime(void)
@@ -1747,7 +1747,7 @@ static void sec_filetime(void)
     a.dwLowDateTime = 7;
     arm();
     r = CompareFileTime(&a, &a);
-    line("CompareFileTime(one FILETIME twice): %ld err=%s", r, le());
+    line("CompareFileTime(one FILETIME twice): %ld err=%s", r, leif(r == -1));
 }
 
 /* --- lstrcmp ------------------------------------------------------- */
@@ -1836,7 +1836,7 @@ static void sec_lstrcmp(void)
         for (which = 0; which < 4; which++) {
             arm();
             r = compare_strings(which, p, &faulted);
-            p1 = le();
+            p1 = leif(0);
             if (faulted) {
                 line("%s(%s): faulted", names[which], p->label);
             } else {
@@ -1856,7 +1856,7 @@ static void set_thread_locale(const char *label, LCID lcid)
 
     arm();
     r = SetThreadLocale(lcid);
-    p1 = le();
+    p1 = leif(r == 0);
     line("SetThreadLocale(%s): ret=%d err=%s, GetThreadLocale now 0x%04lX", label, r, p1, GetThreadLocale());
 }
 
@@ -1867,7 +1867,7 @@ static void sec_threadlocale(void)
 
     arm();
     initial = GetThreadLocale();
-    p1 = le();
+    p1 = leif(initial == 0);
     line("GetThreadLocale: 0x%04lX err=%s", initial, p1);
     line("GetUserDefaultLCID: 0x%04lX", GetUserDefaultLCID());
     set_thread_locale("0x040C, French", 0x040C);
@@ -1891,7 +1891,7 @@ static void set_local_time(const char *label, const SYSTEMTIME *st)
 
     arm();
     r = SetLocalTime(st);
-    p1 = le();
+    p1 = leif(r == 0);
     line("SetLocalTime(%s): ret=%d err=%s", label, r, p1);
 }
 
@@ -2024,7 +2024,7 @@ static void debug_string(int wide, const char *label, const char *text, const WC
     } __except (debugstr_filter(GetExceptionCode())) {
         returned = 0;
     }
-    e = le();
+    e = leif(0);
     if (debugstr_calls != 0) {
         line("%s(%s): returned %s, the program's filter called %d time(s), code 0x%08lX err=%s",
              wide ? "OutputDebugStringW" : "OutputDebugStringA", label, yesno(returned), debugstr_calls,
@@ -2070,10 +2070,10 @@ static void sec_debugstr(void)
     debug_string(1, "NULL", NULL, NULL);
     SetLastError(1234);
     debug_string_a("f2k runtime: after SetLastError(1234)\n");
-    line("OutputDebugStringA after SetLastError(1234): err=%s", le());
+    line("OutputDebugStringA after SetLastError(1234): err=%s", leif(0));
     SetLastError(1234);
     debug_string_w(L"f2k runtime: after SetLastError(1234)\n");
-    line("OutputDebugStringW after SetLastError(1234): err=%s", le());
+    line("OutputDebugStringW after SetLastError(1234): err=%s", leif(0));
 }
 
 /* --- verify -------------------------------------------------------- */
@@ -2121,7 +2121,7 @@ static void show_mask(const char *label, unsigned __int64 start, DWORD type, BYT
 
     arm();
     m = ver_mask(start, type, condition);
-    e = le();
+    e = leif(0);
     line("VerSetConditionMask(%s): %s err=%s", label, mask_hex(m), e);
 }
 
@@ -2147,7 +2147,7 @@ static void verify(const char *label, DWORD types, unsigned __int64 mask, DWORD 
     xw.wServicePackMinor = sp_minor;
     arm();
     r = verify_w(&xw, types, mask);
-    e = le();
+    e = leif(r == 0);
     line("VerifyVersionInfoW(%s): ret=%d err=%s", label, r, e);
     if (verify_a == NULL) {
         return;
@@ -2162,7 +2162,7 @@ static void verify(const char *label, DWORD types, unsigned __int64 mask, DWORD 
     xa.wServicePackMinor = sp_minor;
     arm();
     r = verify_a(&xa, types, mask);
-    e = le();
+    e = leif(r == 0);
     line("  (A) VerifyVersionInfoA: ret=%d err=%s", r, e);
 }
 
@@ -2277,20 +2277,20 @@ static void sec_console(void)
     line("GetConsoleCP %u GetConsoleOutputCP %u", GetConsoleCP(), GetConsoleOutputCP());
     arm();
     r = GetConsoleMode(out, &mode);
-    line("GetConsoleMode(out): ret=%d err=%s", r, le());
+    line("GetConsoleMode(out): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = WriteFile(out, "console: WriteFile\r\n", 20, &written, NULL);
-    line("WriteFile: ret=%d written=%lu err=%s", r, written, le());
+    line("WriteFile: ret=%d written=%lu err=%s", r, written, leif(r == 0));
     arm();
     r = WriteConsoleA(out, "console: WriteConsoleA\r\n", 24, &written, NULL);
-    line("WriteConsoleA: ret=%d written=%lu err=%s", r, written, le());
+    line("WriteConsoleA: ret=%d written=%lu err=%s", r, written, leif(r == 0));
     arm();
     r = WriteConsoleW(out, L"console: WriteConsoleW\r\n", 24, &written, NULL);
-    line("WriteConsoleW: ret=%d written=%lu err=%s", r, written, le());
+    line("WriteConsoleW: ret=%d written=%lu err=%s", r, written, leif(r == 0));
     arm();
     r = WriteFile(err, "console: WriteFile to stderr\r\n", 30, &written, NULL);
-    line("WriteFile(stderr): ret=%d written=%lu err=%s", r, written, le());
+    line("WriteFile(stderr): ret=%d written=%lu err=%s", r, written, leif(r == 0));
 
     printf("console: printf %d %s\n", 42, "text");
     fflush(stdout);

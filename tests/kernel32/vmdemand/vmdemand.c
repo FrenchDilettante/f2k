@@ -128,7 +128,7 @@ static void try_alloc(const char *label, void *addr, DWORD size, DWORD type, DWO
 
     arm();
     p = VirtualAlloc(addr, size, type, protect);
-    e = le();
+    e = leif(p == NULL);
     line("VirtualAlloc(%s): %s err=%s", label, p == NULL ? "NULL" : p == addr ? "the address" : "another address", e);
 }
 
@@ -154,7 +154,7 @@ static void try_protect(const char *label, void *v, DWORD size, DWORD protect)
 
     arm();
     r = VirtualProtect(v, size, protect, &old);
-    e = le();
+    e = leif(r == 0);
     if (r) {
         line("VirtualProtect(%s, 0x%lX): ret=1 old 0x%lX err=%s", label, protect, old, e);
     } else {
@@ -221,7 +221,7 @@ static void sec_commitlimit(void)
         st = g_nqsi(F2KT_SYSTEM_PERFORMANCE_INFORMATION, buf, sizeof buf, &retlen);
         spi = (f2kt_system_performance_information *)buf;
         line("NtQuerySystemInformation(performance): status=0x%08lX err=%s retlen>=128: %s", (unsigned long)st,
-             le(), yesno(retlen >= 128));
+             leif(st < 0), yesno(retlen >= 128));
         line("committed <= limit: %s", yesno(spi->CommittedPages <= spi->CommitLimit));
         line("peak >= committed: %s", yesno(spi->PeakCommitment >= spi->CommittedPages));
         line("limit in pages == dwTotalPageFile/pages: %s", yesno((spi->CommitLimit << 12) == gms.dwTotalPageFile));
@@ -260,7 +260,7 @@ static void sec_commitlimit(void)
     }
     arm();
     p = VirtualAlloc(NULL, F2KT_CHUNK, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    line("after freeing every chunk, one more commits: %s err=%s", yesno(p != NULL), le());
+    line("after freeing every chunk, one more commits: %s err=%s", yesno(p != NULL), leif(p == NULL));
     if (p != NULL) {
         VirtualFree(p, 0, MEM_RELEASE);
     }
@@ -279,12 +279,13 @@ static void sec_reservelarge(void)
     MEMORY_BASIC_INFORMATION mbi;
     BYTE *r, *head, *tail, *mid;
     DWORD sum_head, sum_tail;
+    BOOL vf;
     ULONG retlen;
     LONG st;
 
     arm();
     r = (BYTE *)VirtualAlloc(NULL, F2KT_BIG, MEM_RESERVE, PAGE_READWRITE);
-    line("reserve 1 GiB: %s err=%s", r == NULL ? "NULL" : "ok", le());
+    line("reserve 1 GiB: %s err=%s", r == NULL ? "NULL" : "ok", leif(r == NULL));
     if (r == NULL) {
         return;
     }
@@ -323,11 +324,12 @@ static void sec_reservelarge(void)
     }
     arm();
     tail = (BYTE *)VirtualAlloc(mid + 0x400000, F2KT_PAGE * 16, MEM_COMMIT, PAGE_READWRITE);
-    line("an interior commit: %s err=%s", tail == NULL ? "NULL" : "ok", le());
+    line("an interior commit: %s err=%s", tail == NULL ? "NULL" : "ok", leif(tail == NULL));
     state_of("then", mid + 0x400000);
 
     arm();
-    line("release the 1 GiB: ret=%d err=%s", VirtualFree(r, 0, MEM_RELEASE), le());
+    vf = VirtualFree(r, 0, MEM_RELEASE);
+    line("release the 1 GiB: ret=%d err=%s", vf, leif(vf == 0));
     if (VirtualQuery(r, &mbi, sizeof mbi) != 0) {
         line("after release: state 0x10000: %s", yesno(mbi.State == MEM_FREE));
     }
@@ -339,6 +341,7 @@ static void sec_resetcommit(void)
 {
     BYTE *p, *r;
     HANDLE h;
+    BOOL vf;
     BYTE *v;
     volatile DWORD *dword_at;
 
@@ -360,12 +363,13 @@ static void sec_resetcommit(void)
     VirtualFree(r, 0, MEM_RELEASE);
 
     arm();
-    line("decommit half: ret=%d err=%s", VirtualFree(p, 0x200000, MEM_DECOMMIT), le());
+    vf = VirtualFree(p, 0x200000, MEM_DECOMMIT);
+    line("decommit half: ret=%d err=%s", vf, leif(vf == 0));
     state_of("the decommitted half", p);
     state_of("the kept half", p + 0x200000);
     arm();
     p = (BYTE *)VirtualAlloc(p, 0x200000, MEM_COMMIT, PAGE_READWRITE);
-    line("recommit the half: %s err=%s", p == NULL ? "NULL" : "ok", le());
+    line("recommit the half: %s err=%s", p == NULL ? "NULL" : "ok", leif(p == NULL));
     state_of("then", p);
     dword_at = (volatile DWORD *)p;
     line("first dword of the recommitted half zero: %s", yesno(*dword_at == 0));
@@ -374,11 +378,11 @@ static void sec_resetcommit(void)
     /* A paging-file-backed view. */
     arm();
     h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x100000, NULL);
-    line("CreateFileMapping(paging, 1 MiB): ret=%s err=%s", h ? "ok" : "null", le());
+    line("CreateFileMapping(paging, 1 MiB): ret=%s err=%s", h ? "ok" : "null", leif(h == NULL));
     if (h != NULL) {
         arm();
         v = (BYTE *)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, 0x100000);
-        line("MapViewOfFile: ret=%s err=%s", v ? "ok" : "null", le());
+        line("MapViewOfFile: ret=%s err=%s", v ? "ok" : "null", leif(v == NULL));
         if (v != NULL) {
             try_alloc("the paging view, MEM_RESET", v, 0x100000, MEM_RESET, PAGE_READWRITE);
             state_of("then", v);
@@ -451,7 +455,7 @@ static void sec_sysinfo(void)
     arm();
     st = g_nqsi(F2KT_SYSTEM_PERFORMANCE_INFORMATION, buf, sizeof buf, &retlen);
     spi = (f2kt_system_performance_information *)buf;
-    line("performance class: status=0x%08lX err=%s retlen>=128: %s", (unsigned long)st, le(), yesno(retlen >= 128));
+    line("performance class: status=0x%08lX err=%s retlen>=128: %s", (unsigned long)st, leif(st < 0), yesno(retlen >= 128));
     line("commit: limit pages == dwTotalPageFile/pages: %s, avail == (limit-committed): %s",
          yesno((spi->CommitLimit << 12) == gms.dwTotalPageFile),
          yesno(((spi->CommitLimit - spi->CommittedPages) << 12) == gms.dwAvailPageFile));
@@ -531,7 +535,7 @@ static void sec_filepagein(void)
                     FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) {
         arm();
-        line("CreateFile(VMPAGEIN.TMP): bad err=%s", le());
+        line("CreateFile(VMPAGEIN.TMP): bad err=%s", leif(f == INVALID_HANDLE_VALUE));
         return;
     }
     for (i = 0; i < 0x10000; i += sizeof head) {
@@ -540,7 +544,7 @@ static void sec_filepagein(void)
     }
     arm();
     m = CreateFileMappingA(f, NULL, PAGE_READWRITE, 0, 0, NULL);
-    line("CreateFileMapping(file, PAGE_READWRITE): ret=%s err=%s", m ? "ok" : "null", le());
+    line("CreateFileMapping(file, PAGE_READWRITE): ret=%s err=%s", m ? "ok" : "null", leif(m == NULL));
     if (m == NULL) {
         CloseHandle(f);
         DeleteFileA(path);

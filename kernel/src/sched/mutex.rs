@@ -354,7 +354,8 @@ mod tests {
         assert_eq!(all(d, t, None), WaitDisposition::Yield);
         d.set_event(e1.id(), EVENT_WAKE_INCREMENT);
         assert_eq!(t.state(), ThreadState::Ready);
-        assert_eq!(t.wait_status(), STATUS_SUCCESS);
+        // The wait-all completed by e1's signal: the answer is that object's wait key, its index.
+        assert_eq!(t.wait_status(), NtStatus(1));
         assert!(!e0.signaled() && !e1.signaled(), "both taken");
         assert_eq!(m.waitable.signal_state(), -1, "the mutex taken again");
     }

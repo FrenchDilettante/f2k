@@ -138,7 +138,7 @@ static void sec_enum(void)
     r = EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm);
     line("EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm): ret=%d err=%s "
          "dmSize=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu dmFields=0x%lX",
-         r, le(), (unsigned long)dm.dmSize, (unsigned long)dm.dmPelsWidth,
+         r, leif(r == 0), (unsigned long)dm.dmSize, (unsigned long)dm.dmPelsWidth,
          (unsigned long)dm.dmPelsHeight, (unsigned long)dm.dmBitsPerPel,
          (unsigned long)dm.dmFields);
 
@@ -148,7 +148,7 @@ static void sec_enum(void)
     r = EnumDisplaySettingsA(NULL, 0, &dm);
     line("EnumDisplaySettingsA(NULL, 0, &dm): ret=%d err=%s "
          "dmSize=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu dmFields=0x%lX",
-         r, le(), (unsigned long)dm.dmSize, (unsigned long)dm.dmPelsWidth,
+         r, leif(r == 0), (unsigned long)dm.dmSize, (unsigned long)dm.dmPelsWidth,
          (unsigned long)dm.dmPelsHeight, (unsigned long)dm.dmBitsPerPel,
          (unsigned long)dm.dmFields);
 
@@ -156,7 +156,7 @@ static void sec_enum(void)
     dm.dmSize = sizeof dm;
     arm();
     r = EnumDisplaySettingsA(NULL, 9999, &dm);
-    line("EnumDisplaySettingsA(NULL, 9999, &dm): ret=%d err=%s", r, le());
+    line("EnumDisplaySettingsA(NULL, 9999, &dm): ret=%d err=%s", r, leif(r == 0));
 
     memset(&dmw, 0, sizeof dmw);
     dmw.dmSize = sizeof dmw;
@@ -164,7 +164,7 @@ static void sec_enum(void)
     r = EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw);
     line("EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw): ret=%d err=%s "
          "dmSize=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu dmFields=0x%lX",
-         r, le(), (unsigned long)dmw.dmSize, (unsigned long)dmw.dmPelsWidth,
+         r, leif(r == 0), (unsigned long)dmw.dmSize, (unsigned long)dmw.dmPelsWidth,
          (unsigned long)dmw.dmPelsHeight, (unsigned long)dmw.dmBitsPerPel,
          (unsigned long)dmw.dmFields);
 }
@@ -182,10 +182,10 @@ static void sec_change(void)
     EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm);
     arm();
     r = ChangeDisplaySettingsA(&dm, 0);
-    line("ChangeDisplaySettingsA(&dm current, 0): ret=%ld err=%s", (long)r, le());
+    line("ChangeDisplaySettingsA(&dm current, 0): ret=%ld err=%s", (long)r, leif(r != 0));
     arm();
     r = ChangeDisplaySettingsA(&dm, CDS_TEST);
-    line("ChangeDisplaySettingsA(&dm current, CDS_TEST): ret=%ld err=%s", (long)r, le());
+    line("ChangeDisplaySettingsA(&dm current, CDS_TEST): ret=%ld err=%s", (long)r, leif(r != 0));
 
     memset(&dm, 0, sizeof dm);
     dm.dmSize = sizeof dm;
@@ -195,18 +195,18 @@ static void sec_change(void)
     dm.dmBitsPerPel = 1;
     arm();
     r = ChangeDisplaySettingsA(&dm, 0);
-    line("ChangeDisplaySettingsA(&dm 1x1x1, 0): ret=%ld err=%s", (long)r, le());
+    line("ChangeDisplaySettingsA(&dm 1x1x1, 0): ret=%ld err=%s", (long)r, leif(r != 0));
 
     arm();
     r = ChangeDisplaySettingsA(NULL, 0);
-    line("ChangeDisplaySettingsA(NULL, 0): ret=%ld err=%s", (long)r, le());
+    line("ChangeDisplaySettingsA(NULL, 0): ret=%ld err=%s", (long)r, leif(r != 0));
 
     memset(&dmw, 0, sizeof dmw);
     dmw.dmSize = sizeof dmw;
     EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw);
     arm();
     r = ChangeDisplaySettingsW(&dmw, 0);
-    line("ChangeDisplaySettingsW(&dmw current, 0): ret=%ld err=%s", (long)r, le());
+    line("ChangeDisplaySettingsW(&dmw current, 0): ret=%ld err=%s", (long)r, leif(r != 0));
 }
 
 /* --- devices ------------------------------------------------------- */
@@ -228,15 +228,15 @@ static void sec_devices(void)
 
     arm();
     user32 = GetModuleHandleA("user32.dll");
-    line("GetModuleHandleA(\"user32.dll\"): non-NULL %s err=%s", yesno(user32 != NULL), le());
+    line("GetModuleHandleA(\"user32.dll\"): non-NULL %s err=%s", yesno(user32 != NULL), leif(user32 == NULL));
     arm();
     pfnA = (PFN_EnumDisplayDevicesA)GetProcAddress(user32, "EnumDisplayDevicesA");
     line("GetProcAddress(user32, EnumDisplayDevicesA): non-NULL %s err=%s",
-         yesno(pfnA != NULL), le());
+         yesno(pfnA != NULL), leif(pfnA == NULL));
     arm();
     pfnW = (PFN_EnumDisplayDevicesW)GetProcAddress(user32, "EnumDisplayDevicesW");
     line("GetProcAddress(user32, EnumDisplayDevicesW): non-NULL %s err=%s",
-         yesno(pfnW != NULL), le());
+         yesno(pfnW != NULL), leif(pfnW == NULL));
 
     if (pfnA != NULL) {
         memset(&dd, 0, sizeof dd);
@@ -245,13 +245,13 @@ static void sec_devices(void)
         r = pfnA(NULL, 0, &dd, 0);
         line("EnumDisplayDevicesA(NULL, 0, &dd, 0): ret=%d err=%s DeviceName=%s "
              "DeviceString nonempty %s",
-             r, le(), dd.DeviceName, yesno(dd.DeviceString[0] != 0));
+             r, leif(r == 0), dd.DeviceName, yesno(dd.DeviceString[0] != 0));
 
         memset(&dd, 0, sizeof dd);
         dd.cb = sizeof dd;
         arm();
         r = pfnA(NULL, 1, &dd, 0);
-        line("EnumDisplayDevicesA(NULL, 1, &dd, 0): ret=%d err=%s", r, le());
+        line("EnumDisplayDevicesA(NULL, 1, &dd, 0): ret=%d err=%s", r, leif(r == 0));
     }
 
     if (pfnW != NULL) {
@@ -261,7 +261,7 @@ static void sec_devices(void)
         r = pfnW(NULL, 0, &ddw, 0);
         line("EnumDisplayDevicesW(NULL, 0, &ddw, 0): ret=%d err=%s DeviceName=%s "
              "DeviceString nonempty %s",
-             r, le(), ws(ddw.DeviceName), yesno(ddw.DeviceString[0] != 0));
+             r, leif(r == 0), ws(ddw.DeviceName), yesno(ddw.DeviceString[0] != 0));
     }
 }
 
@@ -275,29 +275,29 @@ static void sec_caps(void)
 
     arm();
     sdc = CreateDCA("DISPLAY", NULL, NULL, NULL);
-    line("CreateDCA(\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(sdc != NULL), le());
+    line("CreateDCA(\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(sdc != NULL), leif(sdc == NULL));
     if (sdc != NULL) {
         arm();
         v = GetDeviceCaps(sdc, HORZRES);
-        line("GetDeviceCaps(HORZRES): ret=%d err=%s", v, le());
+        line("GetDeviceCaps(HORZRES): ret=%d err=%s", v, leif(v == 0));
         arm();
         v = GetDeviceCaps(sdc, VERTRES);
-        line("GetDeviceCaps(VERTRES): ret=%d err=%s", v, le());
+        line("GetDeviceCaps(VERTRES): ret=%d err=%s", v, leif(v == 0));
         arm();
         v = GetDeviceCaps(sdc, BITSPIXEL);
-        line("GetDeviceCaps(BITSPIXEL): ret=%d err=%s", v, le());
+        line("GetDeviceCaps(BITSPIXEL): ret=%d err=%s", v, leif(v == 0));
         arm();
         v = GetDeviceCaps(sdc, PLANES);
-        line("GetDeviceCaps(PLANES): ret=%d err=%s", v, le());
+        line("GetDeviceCaps(PLANES): ret=%d err=%s", v, leif(v == 0));
         arm();
         v = GetDeviceCaps(sdc, LOGPIXELSX);
-        line("GetDeviceCaps(LOGPIXELSX): ret=%d err=%s", v, le());
+        line("GetDeviceCaps(LOGPIXELSX): ret=%d err=%s", v, leif(v == 0));
         arm();
         v = GetDeviceCaps(sdc, NUMCOLORS);
-        line("GetDeviceCaps(NUMCOLORS): ret=%d err=%s", v, le());
+        line("GetDeviceCaps(NUMCOLORS): ret=%d err=%s", v, leif(v == 0));
         arm();
         r = DeleteDC(sdc);
-        line("DeleteDC(sdc): ret=%d err=%s", r, le());
+        line("DeleteDC(sdc): ret=%d err=%s", r, leif(r == 0));
     }
 }
 
@@ -311,33 +311,33 @@ static void sec_metrics(void)
 
     arm();
     v = GetSystemMetrics(SM_CXSCREEN);
-    line("GetSystemMetrics(SM_CXSCREEN): ret=%d err=%s", v, le());
+    line("GetSystemMetrics(SM_CXSCREEN): ret=%d err=%s", v, leif(v == 0));
     arm();
     v = GetSystemMetrics(SM_CYSCREEN);
-    line("GetSystemMetrics(SM_CYSCREEN): ret=%d err=%s", v, le());
+    line("GetSystemMetrics(SM_CYSCREEN): ret=%d err=%s", v, leif(v == 0));
     arm();
     v = GetSystemMetrics(SM_CMOUSEBUTTONS);
-    line("GetSystemMetrics(SM_CMOUSEBUTTONS): ret=%d err=%s", v, le());
+    line("GetSystemMetrics(SM_CMOUSEBUTTONS): ret=%d err=%s", v, leif(v == 0));
     arm();
     v = GetSystemMetrics(SM_CYCAPTION);
-    line("GetSystemMetrics(SM_CYCAPTION): ret=%d err=%s", v, le());
+    line("GetSystemMetrics(SM_CYCAPTION): ret=%d err=%s", v, leif(v == 0));
     arm();
     v = GetSystemMetrics(SM_CXFRAME);
-    line("GetSystemMetrics(SM_CXFRAME): ret=%d err=%s", v, le());
+    line("GetSystemMetrics(SM_CXFRAME): ret=%d err=%s", v, leif(v == 0));
 
     memset(&rc, 0, sizeof rc);
     arm();
     r = SystemParametersInfoA(SPI_GETWORKAREA, 0, &rc, 0);
     line("SystemParametersInfoA(SPI_GETWORKAREA, 0, &rc, 0): ret=%d err=%s "
          "workarea=%ld %ld %ld %ld",
-         r, le(), rc.left, rc.top, rc.right, rc.bottom);
+         r, leif(r == 0), rc.left, rc.top, rc.right, rc.bottom);
 
     memset(&rc, 0, sizeof rc);
     arm();
     r = SystemParametersInfoW(SPI_GETWORKAREA, 0, &rc, 0);
     line("SystemParametersInfoW(SPI_GETWORKAREA, 0, &rc, 0): ret=%d err=%s "
          "workarea=%ld %ld %ld %ld",
-         r, le(), rc.left, rc.top, rc.right, rc.bottom);
+         r, leif(r == 0), rc.left, rc.top, rc.right, rc.bottom);
 }
 
 /* --- colors -------------------------------------------------------- */
@@ -353,30 +353,30 @@ static void sec_colors(void)
 
     arm();
     c = GetSysColor(COLOR_WINDOW);
-    line("GetSysColor(COLOR_WINDOW): color=0x%06lX err=%s", (unsigned long)c, le());
+    line("GetSysColor(COLOR_WINDOW): color=0x%06lX err=%s", (unsigned long)c, leif(0));
     arm();
     c = GetSysColor(COLOR_DESKTOP);
-    line("GetSysColor(COLOR_DESKTOP): color=0x%06lX err=%s", (unsigned long)c, le());
+    line("GetSysColor(COLOR_DESKTOP): color=0x%06lX err=%s", (unsigned long)c, leif(0));
     arm();
     c = GetSysColor(COLOR_BTNTEXT);
-    line("GetSysColor(COLOR_BTNTEXT): color=0x%06lX err=%s", (unsigned long)c, le());
+    line("GetSysColor(COLOR_BTNTEXT): color=0x%06lX err=%s", (unsigned long)c, leif(0));
 
     arm();
     b = GetSysColorBrush(COLOR_WINDOW);
-    line("GetSysColorBrush(COLOR_WINDOW): non-NULL %s err=%s", yesno(b != NULL), le());
+    line("GetSysColorBrush(COLOR_WINDOW): non-NULL %s err=%s", yesno(b != NULL), leif(b == NULL));
 
     old = GetSysColor(COLOR_WINDOW);
     idx = COLOR_WINDOW;
     setc = RGB(1, 2, 3);
     arm();
     r = SetSysColors(1, &idx, &setc);
-    line("SetSysColors(1, {COLOR_WINDOW}, {RGB(1,2,3)}): ret=%d err=%s", r, le());
+    line("SetSysColors(1, {COLOR_WINDOW}, {RGB(1,2,3)}): ret=%d err=%s", r, leif(r == 0));
     arm();
     c = GetSysColor(COLOR_WINDOW);
-    line("GetSysColor(COLOR_WINDOW) after the set: color=0x%06lX err=%s", (unsigned long)c, le());
+    line("GetSysColor(COLOR_WINDOW) after the set: color=0x%06lX err=%s", (unsigned long)c, leif(0));
     arm();
     r = SetSysColors(1, &idx, &old);
-    line("SetSysColors(1, {COLOR_WINDOW}, old): ret=%d err=%s", r, le());
+    line("SetSysColors(1, {COLOR_WINDOW}, old): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- monitors ------------------------------------------------------ */
@@ -410,18 +410,18 @@ static void sec_monitors(void)
     arm();
     r = EnumDisplayMonitors(NULL, NULL, count_monitor, (LPARAM)&count);
     line("EnumDisplayMonitors(NULL, NULL, count_monitor, &count): ret=%d err=%s count=%d",
-         r, le(), count);
+         r, leif(r == 0), count);
 
     a = register_class("F2KGuidispMon");
-    line("RegisterClass(F2KGuidispMon): atom nonzero %s err=%s", yesno(a != 0), le_of(reg_err));
+    line("RegisterClass(F2KGuidispMon): atom nonzero %s err=%s", yesno(a != 0), leif_of(reg_err, a == 0));
     h = make_window("F2KGuidispMon");
     line("CreateWindowEx(F2KGuidispMon, hidden, 320x200 at 0,0): non-NULL %s err=%s",
-         yesno(h != NULL), le_of(create_err));
+         yesno(h != NULL), leif_of(create_err, h == NULL));
 
     arm();
     hm = MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY);
     line("MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY): non-NULL %s err=%s",
-         yesno(hm != NULL), le());
+         yesno(hm != NULL), leif(hm == NULL));
 
     if (hm != NULL) {
         memset(&mi, 0, sizeof mi);
@@ -430,7 +430,7 @@ static void sec_monitors(void)
         r = GetMonitorInfoA(hm, &mi);
         line("GetMonitorInfoA(hm, &mi): ret=%d err=%s "
              "rcMonitor=%ld %ld %ld %ld rcWork=%ld %ld %ld %ld primary %s",
-             r, le(), mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right,
+             r, leif(r == 0), mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right,
              mi.rcMonitor.bottom, mi.rcWork.left, mi.rcWork.top, mi.rcWork.right,
              mi.rcWork.bottom, yesno((mi.dwFlags & MONITORINFOF_PRIMARY) != 0));
     }
@@ -440,7 +440,7 @@ static void sec_monitors(void)
     arm();
     hm2 = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL);
     line("MonitorFromPoint({-10000, -10000}, MONITOR_DEFAULTTONULL): NULL %s err=%s",
-         yesno(hm2 == NULL), le());
+         yesno(hm2 == NULL), leif(hm2 == NULL));
 
     rc.left = 0;
     rc.top = 0;
@@ -449,12 +449,12 @@ static void sec_monitors(void)
     arm();
     hm2 = MonitorFromRect(&rc, MONITOR_DEFAULTTOPRIMARY);
     line("MonitorFromRect({0, 0, 100, 100}, MONITOR_DEFAULTTOPRIMARY): non-NULL %s err=%s",
-         yesno(hm2 != NULL), le());
+         yesno(hm2 != NULL), leif(hm2 == NULL));
 
     if (h != NULL) {
         arm();
         r = DestroyWindow(h);
-        line("DestroyWindow(h): ret=%d err=%s", r, le());
+        line("DestroyWindow(h): ret=%d err=%s", r, leif(r == 0));
     }
     drain();
 }
@@ -506,7 +506,7 @@ static void sec_monitorw(void)
     arm();
     hm = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
     line("MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY): non-NULL %s err=%s", yesno(hm != NULL),
-         le());
+         leif(hm == NULL));
     if (hm == NULL) {
         return;
     }
@@ -519,31 +519,31 @@ static void sec_monitorw(void)
     arm();
     r = info_w(hm, &miw);
     line("GetMonitorInfoW(hm, MONITORINFO): ret=%d err=%s rcMonitor as A's %s rcWork as A's %s "
-         "primary %s", r, le(), yesno(same_rect(&miw.rcMonitor, &mia.rcMonitor)),
+         "primary %s", r, leif(r == 0), yesno(same_rect(&miw.rcMonitor, &mia.rcMonitor)),
          yesno(same_rect(&miw.rcWork, &mia.rcWork)), yesno((miw.dwFlags & MONITORINFOF_PRIMARY) != 0));
 
     memset(&exa, 0, sizeof exa);
     exa.cbSize = sizeof exa;
     arm();
     r = GetMonitorInfoA(hm, (MONITORINFO *)&exa);
-    line("GetMonitorInfoA(hm, MONITORINFOEXA): ret=%d err=%s szDevice=%.32s", r, le(), exa.szDevice);
+    line("GetMonitorInfoA(hm, MONITORINFOEXA): ret=%d err=%s szDevice=%.32s", r, leif(r == 0), exa.szDevice);
     memset(&exw, 0, sizeof exw);
     exw.cbSize = sizeof exw;
     arm();
     r = info_w(hm, &exw);
-    line("GetMonitorInfoW(hm, MONITORINFOEXW): ret=%d err=%s szDevice=%s rcMonitor as A's %s", r, le(),
+    line("GetMonitorInfoW(hm, MONITORINFOEXW): ret=%d err=%s szDevice=%s rcMonitor as A's %s", r, leif(r == 0),
          wsn(exw.szDevice, 32), yesno(same_rect(&exw.rcMonitor, &mia.rcMonitor)));
 
     memset(&miw, 0, sizeof miw);
     arm();
     r = info_w(hm, &miw);
-    line("GetMonitorInfoW(hm, cbSize 0): ret=%d err=%s", r, le());
+    line("GetMonitorInfoW(hm, cbSize 0): ret=%d err=%s", r, leif(r == 0));
 
     memset(&miw, 0, sizeof miw);
     miw.cbSize = sizeof miw;
     arm();
     r = info_w(NULL, &miw);
-    line("GetMonitorInfoW(NULL, MONITORINFO): ret=%d err=%s", r, le());
+    line("GetMonitorInfoW(NULL, MONITORINFO): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- enumex -------------------------------------------------------- */
@@ -586,11 +586,11 @@ static void ex_a_line(enum_settings_ex_a_t ex_a, LPCSTR device, DWORD mode, DWOR
     arm();
     r = ex_a(device, mode, &dm, flags);
     if (r && p) {
-        line("EnumDisplaySettingsExA(%s): ret=%d err=%s as EnumDisplaySettingsA's %s", what, r, le(),
+        line("EnumDisplaySettingsExA(%s): ret=%d err=%s as EnumDisplaySettingsA's %s", what, r, leif(r == 0),
              yesno(same_mode(&dm, plain.dmPelsWidth, plain.dmPelsHeight, plain.dmBitsPerPel,
                              plain.dmDisplayFrequency)));
     } else {
-        line("EnumDisplaySettingsExA(%s): ret=%d err=%s, EnumDisplaySettingsA's ret=%d", what, r, le(), p);
+        line("EnumDisplaySettingsExA(%s): ret=%d err=%s, EnumDisplaySettingsA's ret=%d", what, r, leif(r == 0), p);
     }
 }
 
@@ -627,14 +627,14 @@ static void sec_enumex(void)
     arm();
     r = ex_w(NULL, ENUM_CURRENT_SETTINGS, &dmw, 0);
     line("EnumDisplaySettingsExW(NULL, ENUM_CURRENT_SETTINGS, 0): ret=%d err=%s dmSize=%u "
-         "as EnumDisplaySettingsA's %s", r, le(), (unsigned)dmw.dmSize,
+         "as EnumDisplaySettingsA's %s", r, leif(r == 0), (unsigned)dmw.dmSize,
          yesno(r && p && dmw.dmPelsWidth == plain.dmPelsWidth && dmw.dmPelsHeight == plain.dmPelsHeight &&
                dmw.dmBitsPerPel == plain.dmBitsPerPel && dmw.dmDisplayFrequency == plain.dmDisplayFrequency));
     memset(&dmw, 0, sizeof dmw);
     dmw.dmSize = sizeof dmw;
     arm();
     r = ex_w(NULL, 9999, &dmw, 0);
-    line("EnumDisplaySettingsExW(NULL, 9999, 0): ret=%d err=%s", r, le());
+    line("EnumDisplaySettingsExW(NULL, 9999, 0): ret=%d err=%s", r, leif(r == 0));
 
     for (plain_count = 0; plain_count < MODE_BOUND; plain_count++) {
         if (!plain_mode((DWORD)plain_count, &plain)) {

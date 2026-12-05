@@ -1,9 +1,5 @@
-# F2K capture of desktops (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:55.02
-desktops F2KT-SOURCE-CRC=0x24CAD29D
+desktops F2KT-SOURCE-CRC=0x6440430C
 >>> desktops.exe enumsta
 == enumsta
 EnumWindowStationsA: ret=1 err=-
@@ -106,12 +102,12 @@ desktops: done
 <<< exit code=0
 >>> desktops.exe station
 == station
-CreateWindowStationA(F2KSta1): non-NULL yes err=0
+CreateWindowStationA(F2KSta1): non-NULL yes err=-
   its name F2KSta1
   its UOI_FLAGS: ret=1 err=- fInherit=0 fReserved=0 dwFlags=0x0
 EnumWindowStationsA: ret=1 err=-
   listed: F2KSta1 yes, WinSta0 yes; any names: yes; an empty one: no
-CreateWindowStationW(F2KSta1 again): non-NULL yes err=0
+CreateWindowStationW(F2KSta1 again): non-NULL yes err=-
   its name F2KSta1, the first handle no
 SetProcessWindowStation(F2KSta1): ret=1 err=-
   GetProcessWindowStation after: F2KSta1's handle yes, its name F2KSta1

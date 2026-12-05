@@ -77,7 +77,7 @@ static void sec_unhandled(void)
 
     t = CreateThread(NULL, 0, faulting_worker, NULL, 0, NULL);
     if (t == NULL) {
-        line("CreateThread: ret=null err=%s", le());
+        line("CreateThread: ret=null err=%s", leif(t == NULL));
         return;
     }
     /* On Windows 2000 the process ends during this wait: these lines are
@@ -142,7 +142,7 @@ static void sec_threadstart(void)
     }
     arm();
     st = nqit(GetCurrentThread(), F2KT_THREAD_QUERY_SET_WIN32_START_ADDRESS, &addr, sizeof addr, &rl);
-    line("NtQueryInformationThread(9): status=0x%08lX err=%s recorded=%s", (unsigned long)st, le(),
+    line("NtQueryInformationThread(9): status=0x%08lX err=%s recorded=%s", (unsigned long)st, leif(st < 0),
         (st >= 0 && addr != 0) ? "yes" : "no");
 }
 
@@ -380,13 +380,13 @@ static void fpresume_thread(int sse)
 
     arm();
     n = SuspendThread(t);
-    line("thread: SuspendThread: ret=%lu err=%s", n, le());
+    line("thread: SuspendThread: ret=%lu err=%s", n, leif(n == -1));
 
     memset(&ctx, 0, sizeof ctx);
     ctx.ContextFlags = CONTEXT_FLOATING_POINT;
     arm();
     ok = GetThreadContext(t, (CONTEXT *)&ctx);
-    line("thread: GetThreadContext(FLOATING_POINT): ret=%d err=%s, cw as set: %s, st0 as set: %s", ok, le(),
+    line("thread: GetThreadContext(FLOATING_POINT): ret=%d err=%s, cw as set: %s, st0 as set: %s", ok, leif(ok == 0),
         yesno((ctx.FloatSave.ControlWord & 0xFFFF) == F2KT_CW_BEFORE),
         yesno(memcmp(ctx.FloatSave.RegisterArea, st0_before, 10) == 0));
     if (ok) {
@@ -395,7 +395,7 @@ static void fpresume_thread(int sse)
         ctx.ContextFlags = CONTEXT_FLOATING_POINT;
         arm();
         ok = SetThreadContext(t, (CONTEXT *)&ctx);
-        line("thread: SetThreadContext(FLOATING_POINT): ret=%d err=%s", ok, le());
+        line("thread: SetThreadContext(FLOATING_POINT): ret=%d err=%s", ok, leif(ok == 0));
     }
 
     if (sse) {
@@ -403,20 +403,20 @@ static void fpresume_thread(int sse)
         ctx.ContextFlags = F2KT_CONTEXT_EXTENDED_REGISTERS;
         arm();
         ok = GetThreadContext(t, (CONTEXT *)&ctx);
-        line("thread: GetThreadContext(EXTENDED_REGISTERS): ret=%d err=%s, xmm0 as set: %s", ok, le(),
+        line("thread: GetThreadContext(EXTENDED_REGISTERS): ret=%d err=%s, xmm0 as set: %s", ok, leif(ok == 0),
             yesno(memcmp(ctx.ExtendedRegisters + F2KT_XMM0, xmm_before, 16) == 0));
         if (ok) {
             memcpy(ctx.ExtendedRegisters + F2KT_XMM0, xmm_new, 16);
             ctx.ContextFlags = F2KT_CONTEXT_EXTENDED_REGISTERS;
             arm();
             ok = SetThreadContext(t, (CONTEXT *)&ctx);
-            line("thread: SetThreadContext(EXTENDED_REGISTERS): ret=%d err=%s", ok, le());
+            line("thread: SetThreadContext(EXTENDED_REGISTERS): ret=%d err=%s", ok, leif(ok == 0));
         }
     }
 
     arm();
     n = ResumeThread(t);
-    line("thread: ResumeThread: ret=%lu err=%s", n, le());
+    line("thread: ResumeThread: ret=%lu err=%s", n, leif(n == -1));
     SetEvent(g_fp_go);
     w = WaitForSingleObject(t, WAIT_MS);
     line("thread: resumed: %s, cw=%s st0=%s", wr(w), cw_is(g_worker_cw), st0_is(g_worker_st0));

@@ -75,7 +75,7 @@ static void show(const char *what)
 
     arm();
     r = GetProcessShutdownParameters(&level, &flags);
-    line("%s: ret=%d err=%s level=0x%lX flags=0x%lX", what, r, le(), level, flags);
+    line("%s: ret=%d err=%s level=0x%lX flags=0x%lX", what, r, leif(r == 0), level, flags);
 }
 
 /* SetProcessShutdownParameters(level, flags), printed, then the read
@@ -86,7 +86,7 @@ static void set_and_show(DWORD level, DWORD flags)
 
     arm();
     r = SetProcessShutdownParameters(level, flags);
-    line("set 0x%lX, 0x%lX: ret=%d err=%s", level, flags, r, le());
+    line("set 0x%lX, 0x%lX: ret=%d err=%s", level, flags, r, leif(r == 0));
     show("read back");
 }
 
@@ -146,7 +146,7 @@ static void sec_child(void)
     arm();
     r = CreateProcessA(kid, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
     if (!r) {
-        line("shutkid not started, err=%s", le());
+        line("shutkid not started, err=%s", leif(r == 0));
         return;
     }
     w = WaitForSingleObject(pi.hProcess, WAIT_MS);

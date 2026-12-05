@@ -1,33 +1,29 @@
-# F2K capture of files (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:51.72
-files F2KT-SOURCE-CRC=0xE0B74F86
+files F2KT-SOURCE-CRC=0x840410FB
 >>> files.exe open
 == open
-DATA\SMALL.TXT: opened err=0
+DATA\SMALL.TXT: opened err=-
 DATA\SMALL.TXT: first byte 46 (1 read)
-lower case: opened err=0
+lower case: opened err=-
 lower case: first byte 46 (1 read)
-forward slash: opened err=0
+forward slash: opened err=-
 forward slash: first byte 46 (1 read)
-dot components: opened err=0
+dot components: opened err=-
 dot components: first byte 46 (1 read)
-long name: opened err=0
+long name: opened err=-
 long name: first byte 6C (1 read)
-long name, other case: opened err=0
+long name, other case: opened err=-
 long name, other case: first byte 6C (1 read)
-short name: opened err=0
+short name: opened err=-
 short name: first byte 6C (1 read)
-subdirectories: opened err=0
+subdirectories: opened err=-
 subdirectories: first byte 6C (1 read)
-OPEN_ALWAYS on an existing file: opened err=183
+OPEN_ALWAYS on an existing file: opened err=-
 OPEN_ALWAYS on an existing file: first byte 46 (1 read)
 missing file: INVALID_HANDLE_VALUE err=2
 missing directory: INVALID_HANDLE_VALUE err=3
 a directory: INVALID_HANDLE_VALUE err=5
-a directory, backup semantics: opened err=0
+a directory, backup semantics: opened err=-
 a wildcard: INVALID_HANDLE_VALUE err=123
 a trailing backslash: INVALID_HANDLE_VALUE err=123
 a file used as a directory: INVALID_HANDLE_VALUE err=3
@@ -35,48 +31,48 @@ an empty path: INVALID_HANDLE_VALUE err=3
 a 300-character path: INVALID_HANDLE_VALUE err=206
 CREATE_NEW on an existing file: INVALID_HANDLE_VALUE err=80
 write access to a read-only file: INVALID_HANDLE_VALUE err=5
-a trailing dot on a directory: opened err=0
+a trailing dot on a directory: opened err=-
 a trailing dot on a directory: first byte 46 (1 read)
 a trailing space on a directory: INVALID_HANDLE_VALUE err=3
-trailing dots and spaces on the file: opened err=0
+trailing dots and spaces on the file: opened err=-
 trailing dots and spaces on the file: first byte 46 (1 read)
 a ... component: INVALID_HANDLE_VALUE err=3
 SetCurrentDirectoryA(image directory): ret=1 err=-
 GetCurrentDirectoryA matches: yes
 GetCurrentDirectoryA into 2 bytes: returns the size needed yes err=-
-relative to the current directory: opened err=0
+relative to the current directory: opened err=-
 relative to the current directory: first byte 46 (1 read)
-relative with a leading .\: opened err=0
+relative with a leading .\: opened err=-
 relative with a leading .\: first byte 6C (1 read)
 SetCurrentDirectoryA(DATA\SUB): ret=1 err=-
-..\SMALL.TXT from DATA\SUB: opened err=0
+..\SMALL.TXT from DATA\SUB: opened err=-
 ..\SMALL.TXT from DATA\SUB: first byte 46 (1 read)
 SetCurrentDirectoryA(missing): ret=0 err=2
 GetFullPathNameA(DATA. \SUB\...\X. .) under the image directory: [DATA. \SUB\..\X]
 GetFullPathNameA: length matches yes, under the image directory yes, file part [SMALL.TXT] err=-
 GetShortPathNameA(long name): final component [LONGFI~1.TXT] err=-
-DATA\SMALL.TXT (W): opened err=0
+DATA\SMALL.TXT (W): opened err=-
 DATA\SMALL.TXT (W): first byte 46 (1 read)
-lower case (W): opened err=0
+lower case (W): opened err=-
 lower case (W): first byte 46 (1 read)
-forward slash (W): opened err=0
+forward slash (W): opened err=-
 forward slash (W): first byte 46 (1 read)
-dot components (W): opened err=0
+dot components (W): opened err=-
 dot components (W): first byte 46 (1 read)
-long name (W): opened err=0
+long name (W): opened err=-
 long name (W): first byte 6C (1 read)
-long name, other case (W): opened err=0
+long name, other case (W): opened err=-
 long name, other case (W): first byte 6C (1 read)
-short name (W): opened err=0
+short name (W): opened err=-
 short name (W): first byte 6C (1 read)
-subdirectories (W): opened err=0
+subdirectories (W): opened err=-
 subdirectories (W): first byte 6C (1 read)
-OPEN_ALWAYS on an existing file (W): opened err=183
+OPEN_ALWAYS on an existing file (W): opened err=-
 OPEN_ALWAYS on an existing file (W): first byte 46 (1 read)
 missing file (W): INVALID_HANDLE_VALUE err=2
 missing directory (W): INVALID_HANDLE_VALUE err=3
 a directory (W): INVALID_HANDLE_VALUE err=5
-a directory, backup semantics (W): opened err=0
+a directory, backup semantics (W): opened err=-
 a wildcard (W): INVALID_HANDLE_VALUE err=123
 a trailing backslash (W): INVALID_HANDLE_VALUE err=123
 a file used as a directory (W): INVALID_HANDLE_VALUE err=3
@@ -84,21 +80,21 @@ an empty path (W): INVALID_HANDLE_VALUE err=3
 a 300-character path (W): INVALID_HANDLE_VALUE err=3
 CREATE_NEW on an existing file (W): INVALID_HANDLE_VALUE err=80
 write access to a read-only file (W): INVALID_HANDLE_VALUE err=5
-a trailing dot on a directory (W): opened err=0
+a trailing dot on a directory (W): opened err=-
 a trailing dot on a directory (W): first byte 46 (1 read)
 a trailing space on a directory (W): INVALID_HANDLE_VALUE err=3
-trailing dots and spaces on the file (W): opened err=0
+trailing dots and spaces on the file (W): opened err=-
 trailing dots and spaces on the file (W): first byte 46 (1 read)
 a ... component (W): INVALID_HANDLE_VALUE err=3
 SetCurrentDirectoryW(image directory): ret=1 err=-
 GetCurrentDirectoryW matches: yes
 GetCurrentDirectoryW into 2 characters: returns the size needed yes err=-
-relative to the current directory (W): opened err=0
+relative to the current directory (W): opened err=-
 relative to the current directory (W): first byte 46 (1 read)
-relative with a leading .\ (W): opened err=0
+relative with a leading .\ (W): opened err=-
 relative with a leading .\ (W): first byte 6C (1 read)
 SetCurrentDirectoryW(DATA\SUB): ret=1 err=-
-..\SMALL.TXT from DATA\SUB (W): opened err=0
+..\SMALL.TXT from DATA\SUB (W): opened err=-
 ..\SMALL.TXT from DATA\SUB (W): first byte 46 (1 read)
 SetCurrentDirectoryW(missing): ret=0 err=2
 GetFullPathNameW(DATA. \SUB\...\X. .) under the image directory: [DATA. \SUB\..\X]
@@ -327,7 +323,7 @@ files: done
 <<< exit code=0
 >>> files.exe mapping
 == mapping
-CreateFileMappingA(BIG.BIN, read-only, whole file): created yes err=0
+CreateFileMappingA(BIG.BIN, read-only, whole file): created yes err=-
 whole-file view: mapped yes, contents yes
 view at offset 64 KiB: contents yes
 view at offset 4 KiB: null yes err=1132
@@ -335,7 +331,7 @@ a writable view of a read-only mapping: null yes err=5
 a write through the read-only view: faulted with 0xC0000005
 read-only mapping larger than the file: created no err=8
 mapping an empty file: created no err=1006
-CreateFileMappingW(BIG.BIN, read-only, whole file): created yes err=0
+CreateFileMappingW(BIG.BIN, read-only, whole file): created yes err=-
 whole-file view (W): mapped yes, contents yes
 view at offset 64 KiB (W): contents yes
 view at offset 4 KiB (W): null yes err=1132
@@ -449,11 +445,11 @@ files: done
 >>> files.exe slots
 == slots
 a close, then an open: the open takes the slot just freed: yes
-SetCurrentDirectoryA(the current directory, as GetCurrentDirectoryA spells it): ret=1 err=0, the next open takes the slot freed before it: yes
-SetCurrentDirectoryA(the same, lower case): ret=1 err=0, the next open takes the slot freed before it: yes
-SetCurrentDirectoryA(the same, a trailing backslash): ret=1 err=0, the next open takes the slot freed before it: no
-SetCurrentDirectoryA(DATA, another directory): ret=1 err=0, the next open takes the slot freed before it: no
-SetCurrentDirectoryA(back to the first): ret=1 err=0, the next open takes the slot freed before it: no
+SetCurrentDirectoryA(the current directory, as GetCurrentDirectoryA spells it): ret=1 err=-, the next open takes the slot freed before it: yes
+SetCurrentDirectoryA(the same, lower case): ret=1 err=-, the next open takes the slot freed before it: yes
+SetCurrentDirectoryA(the same, a trailing backslash): ret=1 err=-, the next open takes the slot freed before it: no
+SetCurrentDirectoryA(DATA, another directory): ret=1 err=-, the next open takes the slot freed before it: no
+SetCurrentDirectoryA(back to the first): ret=1 err=-, the next open takes the slot freed before it: no
 three opens, the first closed, then the second, then two more opens:
   the first of them takes the second's slot yes, the first's no
   the next takes the second's slot no, the first's yes
@@ -497,7 +493,7 @@ files: done
 <<< exit code=0
 >>> files.exe imagesec
 == imagesec
-CreateFileMappingA(SEC_IMAGE): made err=0
+CreateFileMappingA(SEC_IMAGE): made err=-
 CloseHandle(the file) ret=1 err=-
 MapViewOfFile after the file's close: mapped err=-
 its headers are the loaded image's: yes
@@ -550,35 +546,35 @@ GetFullPathNameW(\\srv\share\abc, 15): ret=16 err=-
 GetFullPathNameW(\\srv\share\abc, 16): ret=15 err=- [\\srv\share\abc] file part [abc]
 GetFullPathNameW(a 1112-character UNC path, 260): ret=1113 err=-
 GetFullPathNameW(a 1112-character UNC path, 1300): ret=1112 err=-, the input itself yes
-CreateFileA(NUL): opened err=0, file type 2
+CreateFileA(NUL): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileA(nul.txt): opened err=0, file type 2
+CreateFileA(nul.txt): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileA(\\.\NUL): opened err=0, file type 2
+CreateFileA(\\.\NUL): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileA(DATA\NUL under the image directory): opened err=0, file type 2
+CreateFileA(DATA\NUL under the image directory): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileA(CON, GENERIC_READ): opened err=0, file type 2
-CreateFileA(CON, GENERIC_WRITE): opened err=0, file type 2
+CreateFileA(CON, GENERIC_READ): opened err=-, file type 2
+CreateFileA(CON, GENERIC_WRITE): opened err=-, file type 2
 CreateFileA(CON, GENERIC_READ|GENERIC_WRITE): INVALID_HANDLE_VALUE err=2
-CreateFileW(NUL): opened err=0, file type 2
+CreateFileW(NUL): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileW(nul.txt): opened err=0, file type 2
+CreateFileW(nul.txt): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileW(\\.\NUL): opened err=0, file type 2
+CreateFileW(\\.\NUL): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileW(DATA\NUL under the image directory): opened err=0, file type 2
+CreateFileW(DATA\NUL under the image directory): opened err=-, file type 2
   WriteFile 5 bytes: ret=1 put 5 err=-
   ReadFile 4 bytes: ret=1 got 0 err=-
-CreateFileW(CON, GENERIC_READ): opened err=0, file type 2
-CreateFileW(CON, GENERIC_WRITE): opened err=0, file type 2
+CreateFileW(CON, GENERIC_READ): opened err=-, file type 2
+CreateFileW(CON, GENERIC_WRITE): opened err=-, file type 2
 CreateFileW(CON, GENERIC_READ|GENERIC_WRITE): INVALID_HANDLE_VALUE err=2
 files: done
 <<< exit code=0

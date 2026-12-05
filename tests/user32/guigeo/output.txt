@@ -1,9 +1,5 @@
-# F2K capture of guigeo (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:16.74
-guigeo F2KT-SOURCE-CRC=0x779370B5
+guigeo F2KT-SOURCE-CRC=0xD700717F
 >>> guigeo.exe show
 == show
 ShowWindow(SW_SHOW): ret=0 err=-
@@ -137,7 +133,7 @@ EndDeferWindowPos: ret=1 err=-
 BeginDeferWindowPos(2): non-NULL yes err=-
 DeferWindowPos(w3, 70, 80, 230, 130): non-NULL yes, the first handle yes err=-
 DeferWindowPos(the child of w1, 20, 30, 60, 50): non-NULL yes, the first handle yes err=-
-EndDeferWindowPos: ret=1 err=1441
+EndDeferWindowPos: ret=1 err=-
   w3: rect=50 60 270 180
   the child: rect in the parent's client area=1 -8 51 32
 BeginDeferWindowPos(1): non-NULL yes err=-

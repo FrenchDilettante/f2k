@@ -338,13 +338,13 @@ static void read_w(const char *name, HWND h)
 
     arm();
     r = GetWindowTextLengthW(h);
-    line("GetWindowTextLengthW(%s): ret=%d err=%s", name, r, le());
+    line("GetWindowTextLengthW(%s): ret=%d err=%s", name, r, leif(r == 0));
     print_records();
     buf[0] = '#';
     buf[1] = 0;
     arm();
     r = GetWindowTextW(h, buf, 64);
-    line("GetWindowTextW(%s, buf, 64): ret=%d err=%s text=\"%s\"", name, r, le(), ws(buf));
+    line("GetWindowTextW(%s, buf, 64): ret=%d err=%s text=\"%s\"", name, r, leif(r == 0), ws(buf));
     print_records();
 }
 
@@ -355,13 +355,13 @@ static void read_a(const char *name, HWND h)
 
     arm();
     r = GetWindowTextLengthA(h);
-    line("GetWindowTextLengthA(%s): ret=%d err=%s", name, r, le());
+    line("GetWindowTextLengthA(%s): ret=%d err=%s", name, r, leif(r == 0));
     print_records();
     buf[0] = '#';
     buf[1] = '\0';
     arm();
     r = GetWindowTextA(h, buf, 64);
-    line("GetWindowTextA(%s, buf, 64): ret=%d err=%s text=\"%s\"", name, r, le(), as(buf));
+    line("GetWindowTextA(%s, buf, 64): ret=%d err=%s text=\"%s\"", name, r, leif(r == 0), as(buf));
     print_records();
 }
 
@@ -375,7 +375,7 @@ static void sec_create(void)
     arm();
     h = make_w(L"wide title");
     line("CreateWindowExW(F2KWintextW, L\"wide title\"): non-NULL %s err=%s", yesno(h != NULL),
-         le());
+         leif(h == NULL));
     print_records();
     read_w("the W window", h);
     read_a("the W window", h);
@@ -384,7 +384,7 @@ static void sec_create(void)
     arm();
     h = make_a("ansi title");
     line("CreateWindowExA(F2KWintextA, \"ansi title\"): non-NULL %s err=%s", yesno(h != NULL),
-         le());
+         leif(h == NULL));
     print_records();
     read_a("the A window", h);
     read_w("the A window", h);
@@ -392,21 +392,21 @@ static void sec_create(void)
 
     arm();
     h = make_w(L"");
-    line("CreateWindowExW(F2KWintextW, L\"\"): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateWindowExW(F2KWintextW, L\"\"): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     print_records();
     read_w("the W window", h);
     destroy(h);
 
     arm();
     h = make_w(NULL);
-    line("CreateWindowExW(F2KWintextW, NULL): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateWindowExW(F2KWintextW, NULL): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     print_records();
     read_w("the W window", h);
     destroy(h);
 
     arm();
     h = make_a(NULL);
-    line("CreateWindowExA(F2KWintextA, NULL): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("CreateWindowExA(F2KWintextA, NULL): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     print_records();
     read_a("the A window", h);
     destroy(h);
@@ -421,7 +421,7 @@ static void set_w(const char *name, HWND h, const WCHAR *text)
     arm();
     r = SetWindowTextW(h, text);
     line("SetWindowTextW(%s, %s%s%s): ret=%d err=%s", name, text != NULL ? "L\"" : "",
-         text != NULL ? ws(text) : "NULL", text != NULL ? "\"" : "", r, le());
+         text != NULL ? ws(text) : "NULL", text != NULL ? "\"" : "", r, leif(r == 0));
     print_records();
 }
 
@@ -432,7 +432,7 @@ static void set_a(const char *name, HWND h, const char *text)
     arm();
     r = SetWindowTextA(h, text);
     line("SetWindowTextA(%s, %s%s%s): ret=%d err=%s", name, text != NULL ? "\"" : "",
-         text != NULL ? as(text) : "NULL", text != NULL ? "\"" : "", r, le());
+         text != NULL ? as(text) : "NULL", text != NULL ? "\"" : "", r, leif(r == 0));
     print_records();
 }
 
@@ -535,7 +535,7 @@ static void sec_trunc(void)
         fill_w(bufw, 64);
         arm();
         r = GetWindowTextW(hw, bufw, counts[i]);
-        line("GetWindowTextW(the W window, buf, %d): ret=%d err=%s buffer=%s", counts[i], r, le(),
+        line("GetWindowTextW(the W window, buf, %d): ret=%d err=%s buffer=%s", counts[i], r, leif(r == 0),
              units_w(bufw));
         print_records();
     }
@@ -543,7 +543,7 @@ static void sec_trunc(void)
         fill_a(bufa, 64);
         arm();
         r = GetWindowTextA(ha, bufa, counts[i]);
-        line("GetWindowTextA(the A window, buf, %d): ret=%d err=%s buffer=%s", counts[i], r, le(),
+        line("GetWindowTextA(the A window, buf, %d): ret=%d err=%s buffer=%s", counts[i], r, leif(r == 0),
              units_a(bufa));
         print_records();
     }
@@ -570,88 +570,88 @@ static void sec_messages(void)
 
     arm();
     r = SendMessageW(hw, WM_SETTEXT, 0, (LPARAM)L"sent text");
-    line("SendMessageW(the W window, WM_SETTEXT, 0, L\"sent text\"): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(the W window, WM_SETTEXT, 0, L\"sent text\"): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     arm();
     r = SendMessageW(hw, WM_GETTEXTLENGTH, 0, 0);
-    line("SendMessageW(the W window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(the W window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     for (i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++) {
         fill_w(bufw, 64);
         arm();
         r = SendMessageW(hw, WM_GETTEXT, sizes[i], (LPARAM)bufw);
         line("SendMessageW(the W window, WM_GETTEXT, %d, buf): ret=%ld err=%s buffer=%s", sizes[i],
-             (long)r, le(), units_w(bufw));
+             (long)r, leif(0), units_w(bufw));
         print_records();
     }
     arm();
     r = SendMessageW(hw, WM_SETTEXT, 0, 0);
-    line("SendMessageW(the W window, WM_SETTEXT, 0, NULL): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(the W window, WM_SETTEXT, 0, NULL): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     arm();
     r = SendMessageW(hw, WM_GETTEXTLENGTH, 0, 0);
-    line("SendMessageW(the W window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(the W window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     print_records();
 
     arm();
     r = SendMessageA(ha, WM_SETTEXT, 0, (LPARAM)"sent text");
-    line("SendMessageA(the A window, WM_SETTEXT, 0, \"sent text\"): ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(the A window, WM_SETTEXT, 0, \"sent text\"): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     arm();
     r = SendMessageA(ha, WM_GETTEXTLENGTH, 0, 0);
-    line("SendMessageA(the A window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(the A window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     for (i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++) {
         fill_a(bufa, 64);
         arm();
         r = SendMessageA(ha, WM_GETTEXT, sizes[i], (LPARAM)bufa);
         line("SendMessageA(the A window, WM_GETTEXT, %d, buf): ret=%ld err=%s buffer=%s", sizes[i],
-             (long)r, le(), units_a(bufa));
+             (long)r, leif(0), units_a(bufa));
         print_records();
     }
     arm();
     r = SendMessageA(ha, WM_SETTEXT, 0, 0);
-    line("SendMessageA(the A window, WM_SETTEXT, 0, NULL): ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(the A window, WM_SETTEXT, 0, NULL): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     arm();
     r = SendMessageA(ha, WM_GETTEXTLENGTH, 0, 0);
-    line("SendMessageA(the A window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(the A window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     print_records();
 
     /* DefWindowProc called directly, the window procedure not in the
      * call: the records show whether anything reached it. */
     arm();
     r = DefWindowProcW(hw, WM_SETTEXT, 0, (LPARAM)L"direct");
-    line("DefWindowProcW(the W window, WM_SETTEXT, 0, L\"direct\"): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcW(the W window, WM_SETTEXT, 0, L\"direct\"): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     arm();
     r = DefWindowProcW(hw, WM_GETTEXTLENGTH, 0, 0);
-    line("DefWindowProcW(the W window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcW(the W window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     for (i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++) {
         fill_w(bufw, 64);
         arm();
         r = DefWindowProcW(hw, WM_GETTEXT, sizes[i], (LPARAM)bufw);
         line("DefWindowProcW(the W window, WM_GETTEXT, %d, buf): ret=%ld err=%s buffer=%s", sizes[i],
-             (long)r, le(), units_w(bufw));
+             (long)r, leif(0), units_w(bufw));
         print_records();
     }
     read_w("the W window", hw);
 
     arm();
     r = DefWindowProcA(ha, WM_SETTEXT, 0, (LPARAM)"direct");
-    line("DefWindowProcA(the A window, WM_SETTEXT, 0, \"direct\"): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcA(the A window, WM_SETTEXT, 0, \"direct\"): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     arm();
     r = DefWindowProcA(ha, WM_GETTEXTLENGTH, 0, 0);
-    line("DefWindowProcA(the A window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcA(the A window, WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
     print_records();
     for (i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++) {
         fill_a(bufa, 64);
         arm();
         r = DefWindowProcA(ha, WM_GETTEXT, sizes[i], (LPARAM)bufa);
         line("DefWindowProcA(the A window, WM_GETTEXT, %d, buf): ret=%ld err=%s buffer=%s", sizes[i],
-             (long)r, le(), units_a(bufa));
+             (long)r, leif(0), units_a(bufa));
         print_records();
     }
     read_a("the A window", ha);
@@ -690,7 +690,7 @@ static void sec_cross(void)
     fill_a(bufa, 64);
     arm();
     r = GetWindowTextA(hw, bufa, 5);
-    line("GetWindowTextA(the W window, buf, 5): ret=%d err=%s buffer=%s", r, le(), units_a(bufa));
+    line("GetWindowTextA(the W window, buf, 5): ret=%d err=%s buffer=%s", r, leif(r == 0), units_a(bufa));
     print_records();
 
     destroy(hw);
@@ -710,7 +710,7 @@ static void sec_custom(void)
     h = CreateWindowExW(0, L"F2KWintextCustom", L"real title", WS_POPUP, 0, 0, 320, 200, NULL, NULL,
                         GetModuleHandleA(NULL), NULL);
     line("CreateWindowExW(F2KWintextCustom, L\"real title\"): non-NULL %s err=%s", yesno(h != NULL),
-         le());
+         leif(h == NULL));
     print_records();
 
     read_w("the custom window", h);
@@ -722,7 +722,7 @@ static void sec_custom(void)
     arm();
     r = DefWindowProcW(h, WM_GETTEXT, 64, (LPARAM)bufw);
     line("DefWindowProcW(the custom window, WM_GETTEXT, 64, buf): ret=%ld err=%s text=\"%s\"",
-         (long)r, le(), r >= 0 && r < 64 ? wsn(bufw, (int)r) : "?");
+         (long)r, leif(0), r >= 0 && r < 64 ? wsn(bufw, (int)r) : "?");
     print_records();
 
     refuse_set = 0;
@@ -731,7 +731,7 @@ static void sec_custom(void)
     arm();
     r = DefWindowProcW(h, WM_GETTEXT, 64, (LPARAM)bufw);
     line("DefWindowProcW(the custom window, WM_GETTEXT, 64, buf): ret=%ld err=%s text=\"%s\"",
-         (long)r, le(), r >= 0 && r < 64 ? wsn(bufw, (int)r) : "?");
+         (long)r, leif(0), r >= 0 && r < 64 ? wsn(bufw, (int)r) : "?");
     print_records();
     read_w("the custom window", h);
 
@@ -750,7 +750,7 @@ static void internal_get(internal_fn fn, const char *name, HWND h, int count)
     fill_w(buf, 64);
     arm();
     r = fn(h, buf, count);
-    line("InternalGetWindowText(%s, buf, %d): ret=%d err=%s buffer=%s", name, count, r, le(),
+    line("InternalGetWindowText(%s, buf, %d): ret=%d err=%s buffer=%s", name, count, r, leif(r == 0),
          units_w(buf));
     print_records();
 }
@@ -874,7 +874,7 @@ static void sec_xproc(void)
     si.cb = sizeof si;
     arm();
     ok = CreateProcessA(path, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-    line("CreateProcessA(wintext.exe --xchild): ret=%d err=%s", ok, le());
+    line("CreateProcessA(wintext.exe --xchild): ret=%d err=%s", ok, leif(ok == 0));
     if (!ok) {
         CloseHandle(ready);
         return;
@@ -885,7 +885,7 @@ static void sec_xproc(void)
 
     arm();
     h = FindWindowW(XPROC_CLASS, NULL);
-    line("FindWindowW(F2KWintextXproc): non-NULL %s err=%s", yesno(h != NULL), le());
+    line("FindWindowW(F2KWintextXproc): non-NULL %s err=%s", yesno(h != NULL), leif(h == NULL));
     if (h != NULL) {
         line("the window's thread is the child's: %s",
              yesno(GetWindowThreadProcessId(h, NULL) == pi.dwThreadId));
@@ -893,38 +893,38 @@ static void sec_xproc(void)
         fill_w(bufw, 64);
         arm();
         r = GetWindowTextW(h, bufw, 64);
-        line("GetWindowTextW(64): ret=%ld %s err=%s", (long)r, units_w(bufw), le());
+        line("GetWindowTextW(64): ret=%ld %s err=%s", (long)r, units_w(bufw), leif(r == 0));
 
         arm();
         r = SendMessageW(h, WM_GETTEXTLENGTH, 0, 0);
-        line("SendMessageW(WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, le());
+        line("SendMessageW(WM_GETTEXTLENGTH): ret=%ld err=%s", (long)r, leif(0));
         fill_w(bufw, 64);
         arm();
         r = SendMessageW(h, WM_GETTEXT, 64, (LPARAM)bufw);
-        line("SendMessageW(WM_GETTEXT, 64): ret=%ld %s err=%s", (long)r, units_w(bufw), le());
+        line("SendMessageW(WM_GETTEXT, 64): ret=%ld %s err=%s", (long)r, units_w(bufw), leif(0));
         fill_w(bufw, 64);
         arm();
         r = SendMessageW(h, WM_GETTEXT, 5, (LPARAM)bufw);
-        line("SendMessageW(WM_GETTEXT, 5): ret=%ld %s err=%s", (long)r, units_w(bufw), le());
+        line("SendMessageW(WM_GETTEXT, 5): ret=%ld %s err=%s", (long)r, units_w(bufw), leif(0));
         fill_a(bufa, 64);
         arm();
         r = SendMessageA(h, WM_GETTEXT, 64, (LPARAM)bufa);
-        line("SendMessageA(WM_GETTEXT, 64): ret=%ld %s err=%s", (long)r, units_a(bufa), le());
+        line("SendMessageA(WM_GETTEXT, 64): ret=%ld %s err=%s", (long)r, units_a(bufa), leif(0));
 
         arm();
         r = SendMessageW(h, WM_SETTEXT, 0, (LPARAM)L"set across");
-        line("SendMessageW(WM_SETTEXT, \"set across\"): ret=%ld err=%s", (long)r, le());
+        line("SendMessageW(WM_SETTEXT, \"set across\"): ret=%ld err=%s", (long)r, leif(0));
         fill_w(bufw, 64);
         arm();
         r = GetWindowTextW(h, bufw, 64);
-        line("  GetWindowTextW(64) after: ret=%ld %s err=%s", (long)r, units_w(bufw), le());
+        line("  GetWindowTextW(64) after: ret=%ld %s err=%s", (long)r, units_w(bufw), leif(r == 0));
         arm();
         r = SendMessageA(h, WM_SETTEXT, 0, (LPARAM)"set by A");
-        line("SendMessageA(WM_SETTEXT, \"set by A\"): ret=%ld err=%s", (long)r, le());
+        line("SendMessageA(WM_SETTEXT, \"set by A\"): ret=%ld err=%s", (long)r, leif(0));
         fill_a(bufa, 64);
         arm();
         r = SendMessageA(h, WM_GETTEXT, 64, (LPARAM)bufa);
-        line("  SendMessageA(WM_GETTEXT, 64) after: ret=%ld %s err=%s", (long)r, units_a(bufa), le());
+        line("  SendMessageA(WM_GETTEXT, 64) after: ret=%ld %s err=%s", (long)r, units_a(bufa), leif(0));
 
         PostMessageW(h, WM_CLOSE, 0, 0);
     }

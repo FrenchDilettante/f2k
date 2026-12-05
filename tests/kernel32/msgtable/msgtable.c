@@ -216,12 +216,12 @@ static const char *vis_a(const char *s, DWORD count)
 /* One result: its return, its last error, its text. */
 static void show_w(const char *what, DWORD n)
 {
-    line("FormatMessageW %s: ret=%lu err=%s [%s]", what, n, le_of(g_err), vis_w(wbuf, n));
+    line("FormatMessageW %s: ret=%lu err=%s [%s]", what, n, leif_of(g_err, n == 0), vis_w(wbuf, n));
 }
 
 static void show_a(const char *what, DWORD n)
 {
-    line("FormatMessageA %s: ret=%lu err=%s [%s]", what, n, le_of(g_err), vis_a(abuf, n));
+    line("FormatMessageA %s: ret=%lu err=%s [%s]", what, n, leif_of(g_err, n == 0), vis_a(abuf, n));
 }
 
 /* A table message with no inserts read (Arguments NULL), W then A. */
@@ -416,10 +416,10 @@ static void sized(DWORD id, DWORD size)
     }
     n = fmw(FROM_MODULE, NULL, id, 0, wbuf, size);
     line("FormatMessageW 0x%lX, size %lu: ret=%lu err=%s buffer [%s] after it untouched %s", id, size, n,
-         le_of(g_err), vis_w(wbuf, size), yesno(wbuf[size] == L'#' && wbuf[size + 1] == L'#'));
+         leif_of(g_err, n == 0), vis_w(wbuf, size), yesno(wbuf[size] == L'#' && wbuf[size + 1] == L'#'));
     n = fma(FROM_MODULE, NULL, id, 0, abuf, size);
     line("FormatMessageA 0x%lX, size %lu: ret=%lu err=%s buffer [%s] after it untouched %s", id, size, n,
-         le_of(g_err), vis_a(abuf, size), yesno(abuf[size] == '#' && abuf[size + 1] == '#'));
+         leif_of(g_err, n == 0), vis_a(abuf, size), yesno(abuf[size] == '#' && abuf[size + 1] == '#'));
 }
 
 /* FORMAT_MESSAGE_ALLOCATE_BUFFER, nSize the least size: the text, its
@@ -433,11 +433,11 @@ static void allocated(DWORD id, DWORD least)
 
     n = fmw(f, NULL, id, 0, (LPWSTR)&wblock, least);
     if (n == 0) {
-        line("FormatMessageW 0x%lX allocated, nSize %lu: ret=0 err=%s block null %s", id, least, le_of(g_err),
+        line("FormatMessageW 0x%lX allocated, nSize %lu: ret=0 err=%s block null %s", id, least, leif_of(g_err, n == 0),
              yesno(wblock == NULL));
     } else {
         line("FormatMessageW 0x%lX allocated, nSize %lu: ret=%lu err=%s [%s] terminated %s", id, least, n,
-             le_of(g_err), vis_w(wblock, n), yesno(wblock[n] == 0));
+             leif_of(g_err, n == 0), vis_w(wblock, n), yesno(wblock[n] == 0));
         line("LocalSize (W) holds the text and its terminator: %s, at least nSize: %s",
              yesno(LocalSize(wblock) >= (n + 1) * sizeof(WCHAR)),
              yesno(LocalSize(wblock) >= least * sizeof(WCHAR)));
@@ -446,11 +446,11 @@ static void allocated(DWORD id, DWORD least)
 
     n = fma(f, NULL, id, 0, (LPSTR)&ablock, least);
     if (n == 0) {
-        line("FormatMessageA 0x%lX allocated, nSize %lu: ret=0 err=%s block null %s", id, least, le_of(g_err),
+        line("FormatMessageA 0x%lX allocated, nSize %lu: ret=0 err=%s block null %s", id, least, leif_of(g_err, n == 0),
              yesno(ablock == NULL));
     } else {
         line("FormatMessageA 0x%lX allocated, nSize %lu: ret=%lu err=%s [%s] terminated %s", id, least, n,
-             le_of(g_err), vis_a(ablock, n), yesno(ablock[n] == 0));
+             leif_of(g_err, n == 0), vis_a(ablock, n), yesno(ablock[n] == 0));
         line("LocalSize (A) holds the text and its terminator: %s, at least nSize: %s",
              yesno(LocalSize(ablock) >= n + 1), yesno(LocalSize(ablock) >= least));
         line("LocalFree (A): %s", yesno(LocalFree(ablock) == NULL));

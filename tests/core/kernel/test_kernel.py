@@ -25,9 +25,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import zlib
+
 import pytest
 
 import f2kboot
+
+# The disk build copies tests/core/hello/hello.exe into the volume as HELLO.EXE (cluster 3), so the
+# disk-smoke checksums below are this file's offline CRC-32s, computed here: every rebuild of the
+# fixture (a common/f2kt.h change stamps into it) moves them, and the test follows the file.
+HELLO_EXE = f2kboot.fixture_directory("hello") / "hello.exe"
+HELLO_BYTES = HELLO_EXE.read_bytes()
+HELLO_SIZE = len(HELLO_BYTES)
+HELLO_CRC = f"0x{zlib.crc32(HELLO_BYTES):08X}"
+HELLO_LBA_CRC = f"0x{zlib.crc32(HELLO_BYTES[:512]):08X}"       # one sector
+HELLO_LBA8_CRC = f"0x{zlib.crc32(HELLO_BYTES[:4096]):08X}"      # eight sectors
 
 # Output no case may produce: a kernel panic is never an expected outcome, nor an object that
 # outlived its process (the object audit, in every teardown).
@@ -510,7 +522,7 @@ CASES = (
         expects=(
             "F2K: entering ring 3",
             "F2K: user process exited normally (exit code=0)",
-            "F2K: exit-during-read: volume usable after teardown (HELLO.EXE, 28672 bytes)",
+            f"F2K: exit-during-read: volume usable after teardown (HELLO.EXE, {HELLO_SIZE} bytes)",
         ),
     ),
     # User-mode callbacks: winsta's first win32k service (user32's attach has set the callback
@@ -844,10 +856,10 @@ CASES = (
             "F2K: disk-smoke: mount ok (127006 clusters, FAT at LBA 2080, data at LBA 4066, root cluster 2)",
             "F2K: disk-smoke: FAT cluster 3 -> 4",
             "F2K: disk-smoke: FAT cluster 2 -> end of chain",
-            "F2K: disk-smoke: HELLO.EXE: 28672 bytes, first cluster 3",
-            "F2K: disk-smoke: HELLO.EXE via chain: CRC-32 0x63AE82C7",
-            "F2K: disk-smoke: LBA 4067 CRC-32 0xC6489DED",
-            "F2K: disk-smoke: LBA 4067+8 CRC-32 0x0F356410",
+            f"F2K: disk-smoke: HELLO.EXE: {HELLO_SIZE} bytes, first cluster 3",
+            f"F2K: disk-smoke: HELLO.EXE via chain: CRC-32 {HELLO_CRC}",
+            f"F2K: disk-smoke: LBA 4067 CRC-32 {HELLO_LBA_CRC}",
+            f"F2K: disk-smoke: LBA 4067+8 CRC-32 {HELLO_LBA8_CRC}",
             "F2K: disk-smoke: IRQ14 serviced 12 interrupts (0 unsolicited), interrupt audit: ok",
             "F2K: image loaded",
             "F2K: entering ring 3",

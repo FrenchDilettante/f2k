@@ -1,9 +1,5 @@
-# F2K capture of shell (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:55.35
-shell F2KT-SOURCE-CRC=0xACC35B0E
+shell F2KT-SOURCE-CRC=0xFB08A975
 >>> shell.exe windows
 == windows
 GetShellWindow: non-NULL yes err=-
@@ -40,8 +36,8 @@ RegisterShellHookWindow(the popup): ret=1 err=-
 RegisterShellHookWindow(the popup) again: ret=0 err=-
 DeregisterShellHookWindow(the popup): ret=1 err=-
 DeregisterShellHookWindow(the popup) again: ret=1 err=-
-RegisterShellHookWindow(a destroyed window): ret=0 err=-
-DeregisterShellHookWindow(a destroyed window): ret=0 err=-
+RegisterShellHookWindow(a destroyed window): ret=0 err=1400
+DeregisterShellHookWindow(a destroyed window): ret=0 err=1400
 shell: done
 <<< exit code=0
 >>> shell.exe alttab
@@ -144,16 +140,16 @@ RegisterHotKey(the popup, 1, Ctrl+Alt+Shift+F23): ret=1 err=-
 RegisterHotKey(the popup, 1, Ctrl+Alt+Shift+F22): ret=1 err=-
 RegisterHotKey(the popup, 2, Ctrl+Alt+Shift+F23): ret=1 err=-
 RegisterHotKey(NULL, 1, Ctrl+Alt+Shift+F21): ret=1 err=-
-RegisterHotKey(a destroyed window, 3, Ctrl+Alt+F21): ret=0 err=-
+RegisterHotKey(a destroyed window, 3, Ctrl+Alt+F21): ret=0 err=1400
 UnregisterHotKey(the popup, 2): ret=1 err=-
 UnregisterHotKey(the popup, 1): ret=1 err=-
-UnregisterHotKey(the popup, 1) again: ret=0 err=-
+UnregisterHotKey(the popup, 1) again: ret=0 err=1419
 RegisterHotKey(the popup, 2, Ctrl+Alt+Shift+F23) once freed: ret=1 err=-
 UnregisterHotKey(the popup, 2): ret=1 err=-
-UnregisterHotKey(the popup, 1) a third time: ret=0 err=-
+UnregisterHotKey(the popup, 1) a third time: ret=0 err=1419
 UnregisterHotKey(NULL, 1): ret=1 err=-
-UnregisterHotKey(NULL, 1) again: ret=0 err=-
-UnregisterHotKey(a destroyed window, 3): ret=0 err=-
+UnregisterHotKey(NULL, 1) again: ret=0 err=1419
+UnregisterHotKey(a destroyed window, 3): ret=0 err=1400
 WM_HOTKEY received: 0
 shell: done
 <<< exit code=0
@@ -164,7 +160,7 @@ SwitchToThisWindow(it, TRUE): err=-
   the foreground window: yes
   iconic: no
 minimized: yes
-SwitchToThisWindow(it, FALSE): err=87
+SwitchToThisWindow(it, FALSE): err=-
   the foreground window: yes
   iconic: yes
 SwitchToThisWindow(it, TRUE) while minimized: err=-
@@ -198,8 +194,8 @@ SendMessageCallbackW(a window of another thread): ret=1 err=-
   callback calls: 1
   its window the target: yes, its message the sent one: yes, its data the given: yes, its result the procedure's: yes
   callback calls after more retrievals: 1
-SendMessageCallbackA(a destroyed window): ret=0 err=-
-SendMessageCallbackW(a destroyed window): ret=0 err=-
+SendMessageCallbackA(a destroyed window): ret=0 err=1400
+SendMessageCallbackW(a destroyed window): ret=0 err=1400
   callback calls: 0
 shell: done
 <<< exit code=0

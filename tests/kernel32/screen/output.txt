@@ -1,9 +1,5 @@
-# F2K capture of screen (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:03.61
-screen F2KT-SOURCE-CRC=0x61C78A7F
+screen F2KT-SOURCE-CRC=0x67642D33
 >>> screen.exe cursor
 == cursor
 CONIN$ and CONOUT$ open: yes

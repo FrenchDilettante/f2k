@@ -217,7 +217,7 @@ static void attach_line(const char *what, DWORD from, DWORD to, BOOL on)
 
     arm();
     r = AttachThreadInput(from, to, on);
-    line("AttachThreadInput(%s): ret=%d err=%s", what, r, le());
+    line("AttachThreadInput(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_attach(void)
@@ -247,17 +247,17 @@ static void sec_attach(void)
     state("before");
     run_job(JOB_ATTACH);
     line("the second thread's AttachThreadInput(itself, the main thread, TRUE): ret=%d err=%s", got_ret,
-         le_of(got_err));
+         leif_of(got_err, 0));
     state("attached");
     run_job(JOB_SETFOCUS);
-    line("the second thread's SetFocus(its window): a window returned %s err=%s", yesno(got_ret), le_of(got_err));
+    line("the second thread's SetFocus(its window): a window returned %s err=%s", yesno(got_ret), leif_of(got_err, 0));
     state("then");
     run_job(JOB_DETACH);
     line("the second thread's AttachThreadInput(itself, the main thread, FALSE): ret=%d err=%s", got_ret,
-         le_of(got_err));
+         leif_of(got_err, 0));
     state("detached");
     run_job(JOB_DETACH);
-    line("the second thread's AttachThreadInput(..., FALSE) again: ret=%d err=%s", got_ret, le_of(got_err));
+    line("the second thread's AttachThreadInput(..., FALSE) again: ret=%d err=%s", got_ret, leif_of(got_err, 0));
 
     attach_line("this thread, itself, TRUE", main_tid, main_tid, TRUE);
     attach_line("this thread, a thread id no thread has, TRUE", main_tid, 0xFFFFFFF0, TRUE);
@@ -348,7 +348,7 @@ static void allow(const char *what, DWORD pid)
 
     arm();
     r = allow_set_fg(pid);
-    line("AllowSetForegroundWindow(%s): ret=%d err=%s", what, r, le());
+    line("AllowSetForegroundWindow(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void lockfg(const char *what, UINT code)
@@ -357,7 +357,7 @@ static void lockfg(const char *what, UINT code)
 
     arm();
     r = lock_set_fg(code);
-    line("LockSetForegroundWindow(%s): ret=%d err=%s", what, r, le());
+    line("LockSetForegroundWindow(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_foreground(void)

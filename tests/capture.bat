@@ -11,9 +11,10 @@ rem   <the program's output>
 rem   <<< exit code=<ERRORLEVEL>
 rem
 rem ERRORLEVEL is signed: an NTSTATUS exit code such as 0xC0000005 shows as
-rem -1073741819. Each output.txt starts with a provenance header (the OS
-rem build, the machine, the date, and the source stamp the binary carries,
-rem see common\f2kt.h), which the parser skips.
+rem -1073741819. Each output.txt starts with a header - the OS build (ver)
+rem and the source stamp the binary carries (<fixture>.exe --source, see
+rem common\f2kt.h) - which the parser skips; nothing machine- or
+rem date-specific is written, so recapturing gives the same file.
 rem
 rem The fixtures built on common\f2kt.h list their own sections
 rem (<fixture>.exe --list): every one is captured but the interactive ones
@@ -23,19 +24,23 @@ rem after build.bat: the binaries it builds list their sections; older
 rem ones do not.
 rem
 rem Each fixture runs in its own directory, <dll>\<name> (the fixtures are
-rem grouped by the DLL they exercise). Fixtures' names (capture.bat dll,
-rem or capture.bat threads files) recapture only those, in the order
-rem given.
+rem grouped by the DLL they exercise), and owns its capture: a fixture
+rem with a capture.bat beside its program is captured by that script (the
+rem special ones - bare's modes, runtime's and crt's args block, spawn's
+rem overlay block, hellomd, files' data-tree setup, the kernel-mode
+rem drvload); every other fixture is captured by this script's default:
+rem its sections if its program lists them (<name>.exe built on
+rem common\f2kt.h), or its one script block if it is a cmd fixture
+rem (<name>.cmd, run by a cmd.exe of its own). The smoke fixtures
+rem (exit0, ret0, hello) and the hand-captured hellogui are not captured.
 rem
-rem The kernel-mode fixtures (ntoskrnl\drvload) are listed fixtures too: each
-rem section's program loads its driver (<name>.sys, beside it), runs the
-rem section in it and unloads it, so they need an administrator's account
-rem (SeLoadDriverPrivilege); a driver's mistake stops the machine. They are
-rem captured last.
-rem
-rem The script fixtures, cmd\<name>\<name>.cmd, are captured the same way:
-rem each is one block, "cmd /c <name>.cmd" run from its own directory,
-rem with command extensions on (see :script).
+rem With no arguments the full capture runs, the groups in a fixed order
+rem with the kernel-mode group (ntoskrnl: its driver needs an
+rem administrator's account, SeLoadDriverPrivilege, and a driver's
+rem mistake stops the machine) last. With arguments only those named are
+rem recaptured - a fixture's name (found in any group) or a group's name
+rem (all its fixtures), in the order given; an unknown name fails with
+rem "no such fixture or group".
 rem
 rem This file keeps CRLF line endings: cmd's label search misreads
 rem LF-only batch files. Every redirection leads its command: cmd reads
@@ -47,186 +52,143 @@ cd /d "%~dp0"
 
 if not "%~1"=="" goto some
 
-call kernel32\files\setup.bat > nul
-
-call :cap_bare
-call :cap_runtime
-for %%F in (memory threads sync sched files fswrite dll dllmain msgtable console) do call :listed kernel32 %%F
-call :cap_spawn
-call :listed kernel32 pipe
-call :listed kernel32 newcon
-for %%F in (screen lineedit ctrl lstr utility toolhelp batspawn shutparm resource profile threx vmedge vmdemand startup lcid ntquery manyproc manythrd manyhndl locale atom fscache) do call :listed kernel32 %%F
-call :listed user32 winsta
-for %%F in (guiclass guiwin guigeo guimsg guipaint guidisp) do call :listed user32 %%F
-call :listed user32 exitwin
-call :listed user32 endsess
-for %%F in (dialog wndlong wintext focus controls menus accel coords keyinput mousein clipbrd wsprintf rects chars props wintree scroll caret editctl manywin desktops keymap shell dialog2 winmisc icons listbox combobox cursor msgwait timers hooks drawhelp redraw focus2) do call :listed user32 %%F
-for %%F in (guidc gditext ttfont bitmaps mapmode shapes regions manygdi txlayout curves fills dcstate palette bitmaps2) do call :listed gdi32 %%F
-for %%F in (registry token sdacl acccheck filesec keysec privchk ntsvc rtlsec) do call :listed advapi32 %%F
-call :cap_hellomd
-call :cap_crt
-for %%F in (seh fd wide process strings msvcrt cxxeh wmain) do call :listed crt %%F
-for %%F in (batecho batset batlevel batexit batcd batver battype batredir batcall batcode batclr batpext batdyn batquot batstd batops batline bathelp batdir batpipe batforq batlong batedge batflow batlabel batlocal batdelay) do call :script %%F
-for %%F in (drvload) do call :listed ntoskrnl %%F
+rem The full capture: each group's fixture directories in turn, the
+rem kernel-mode group (ntoskrnl) last.
+for %%G in (core kernel32 user32 gdi32 advapi32 crt cmd ntoskrnl) do (
+    for /d %%F in (%%G\*) do (
+        call :dir %%F
+        if errorlevel 1 exit /b 1
+        cd /d "%~dp0"
+    )
+)
 
 echo Captured. Run "kernel32\runtime\runtime.exe console" in an interactive console
 echo by hand, into kernel32\runtime\overrides.txt, and "kernel32\ctrl\ctrl.exe keys"
 echo with its keys pressed, into kernel32\ctrl\overrides.txt.
 exit /b 0
 
-rem Some fixtures (capture.bat dll, capture.bat threads files): every
-rem name checked first, then each recaptured in turn.
+rem Arguments (capture.bat dll, capture.bat threads files, capture.bat
+rem cmd): every name resolved first, then each recaptured in turn.
 :some
 for %%A in (%*) do (
-    call :group %%A
+    call :resolve %%A
     if errorlevel 1 exit /b 1
 )
-for %%A in (%*) do call :one %%A
+for %%A in (%*) do (
+    call :one %%A
+    if errorlevel 1 exit /b 1
+    echo Captured %%A.
+)
 exit /b 0
 
-rem The DLL group of fixture %1, into F2KT_DLL: an unknown name fails,
-rem saying so.
-:group
-set F2KT_DLL=
-for %%F in (bare) do if /I "%%F"=="%~1" set F2KT_DLL=core
-for %%F in (runtime memory threads sync sched files fswrite dll dllmain msgtable console spawn pipe newcon screen lineedit ctrl lstr utility toolhelp batspawn shutparm resource profile threx vmedge vmdemand startup lcid ntquery manyproc manythrd manyhndl locale atom fscache) do if /I "%%F"=="%~1" set F2KT_DLL=kernel32
-for %%F in (winsta guiclass guiwin guigeo guimsg guipaint guidisp exitwin endsess dialog wndlong wintext focus controls menus accel coords keyinput mousein clipbrd wsprintf rects chars props wintree scroll caret editctl manywin desktops keymap shell dialog2 winmisc icons listbox combobox cursor msgwait timers hooks drawhelp redraw focus2) do if /I "%%F"=="%~1" set F2KT_DLL=user32
-for %%F in (guidc gditext ttfont bitmaps mapmode shapes regions manygdi txlayout curves fills dcstate palette bitmaps2) do if /I "%%F"=="%~1" set F2KT_DLL=gdi32
-for %%F in (registry token sdacl acccheck filesec keysec privchk ntsvc rtlsec) do if /I "%%F"=="%~1" set F2KT_DLL=advapi32
-for %%F in (hellomd crt seh fd wide process strings msvcrt cxxeh wmain) do if /I "%%F"=="%~1" set F2KT_DLL=crt
-for %%F in (batecho batset batlevel batexit batcd batver battype batredir batcall batcode batclr batpext batdyn batquot batstd batops batline bathelp batdir batpipe batforq batlong batedge batflow batlabel batlocal batdelay) do if /I "%%F"=="%~1" set F2KT_DLL=cmd
-for %%F in (drvload) do if /I "%%F"=="%~1" set F2KT_DLL=ntoskrnl
-if not defined F2KT_DLL (
-    echo capture.bat: no such fixture %~1
+rem Resolve %1 like build.bat does: a fixture's directory - one holding
+rem its capture.bat, its <name>.cmd, or its <name>.exe built on
+rem common\f2kt.h - into F2KT_DIR, or a group's name (a directory holding
+rem captured fixtures) into F2KT_GROUP. An unknown name fails, saying so.
+:resolve
+set F2KT_DIR=
+set F2KT_GROUP=
+for /d %%G in (*) do if exist "%%G\%~1\capture.bat" set F2KT_DIR=%%G\%~1
+if not defined F2KT_DIR for /d %%G in (*) do if exist "%%G\%~1\%~1.cmd" set F2KT_DIR=%%G\%~1
+if not defined F2KT_DIR for /d %%G in (*) do if exist "%%G\%~1\%~1.exe" (
+    findstr /m /l /c:"../common/f2kt.h" "%%G\%~1\%~1.c" "%%G\%~1\%~1.cpp" > nul 2>&1
+    if not errorlevel 1 set F2KT_DIR=%%G\%~1
+)
+if not defined F2KT_DIR for /d %%G in (*) do if /I "%%~nxG"=="%~1" (
+    if exist "%%G\*\capture.bat" set F2KT_GROUP=%%G
+    if exist "%%G\*\*.cmd" set F2KT_GROUP=%%G
+    if exist "%%G\*\*.exe" set F2KT_GROUP=%%G
+)
+if not defined F2KT_DIR if not defined F2KT_GROUP (
+    echo capture.bat: no such fixture or group %~1
     exit /b 1
 )
 exit /b 0
 
-rem One fixture (capture.bat dll): recapture it. The files fixture needs
-rem its data tree's attributes first (kernel32\files\setup.bat).
+rem Recapture one resolved argument: a group's every fixture, or the one
+rem fixture's directory.
 :one
-call :group %1
-if /I "%~1"=="files" call kernel32\files\setup.bat > nul
-if /I "%~1"=="bare" (
-    call :cap_bare
-    goto done
+call :resolve %1
+if errorlevel 1 exit /b 1
+if defined F2KT_GROUP (
+    for /d %%F in (%F2KT_GROUP%\*) do (
+        call :dir %%F
+        if errorlevel 1 exit /b 1
+        cd /d "%~dp0"
+    )
+) else (
+    call :dir %F2KT_DIR%
+    if errorlevel 1 exit /b 1
 )
-if /I "%~1"=="runtime" (
-    call :cap_runtime
-    goto done
-)
-if /I "%~1"=="spawn" (
-    call :cap_spawn
-    goto done
-)
-if /I "%~1"=="hellomd" (
-    call :cap_hellomd
-    goto done
-)
-if /I "%~1"=="crt" (
-    call :cap_crt
-    goto done
-)
-if /I "%F2KT_DLL%"=="cmd" (
-    call :script %~1
-    goto done
-)
-call :listed %F2KT_DLL% %~1
-:done
-echo Captured %~1.
+cd /d "%~dp0"
 exit /b 0
 
-rem Capture bare: no section table, so the script lists its modes.
-:cap_bare
-call :fixture core bare nostamp
-call :cap bare.exe
-call :cap bare.exe
-for %%M in (ret exit-code badptr data-exec null-write null-read null-call rdata-write code-write kernel-read kernel-write div-zero ud2 int3 hlt cli io-in into stack-overflow) do call :cap bare.exe %%M
-cd ..\..
-goto :eof
+rem Capture one fixture directory, %1 = <group>\<name>: its own
+rem capture.bat if it has one, else the default below. A directory
+rem without a fixture.toml is not a fixture.
+:dir
+if not exist "%1\fixture.toml" exit /b 0
+if exist "%1\capture.bat" (
+    call "%1\capture.bat"
+    if errorlevel 1 exit /b 1
+    exit /b 0
+)
+if exist "%1\%~nx1.exe" (
+    findstr /m /l /c:"../common/f2kt.h" "%1\%~nx1.c" "%1\%~nx1.cpp" > nul 2>&1
+    if not errorlevel 1 (
+        call :listed %1
+        if errorlevel 1 exit /b 1
+    )
+    rem every path exits with an explicit code: cmd keeps a failed
+    rem findstr's errorlevel, which the caller would read as a failure
+    exit /b 0
+)
+if exist "%1\%~nx1.cmd" (
+    call :script %1
+    if errorlevel 1 exit /b 1
+)
+exit /b 0
 
-rem Capture runtime: its args block takes its own arguments, the rest their list.
-:cap_runtime
-call :fixture kernel32 runtime
->> output.txt echo ^>^>^> runtime.exe args one "two words" back\slash "tail\\" x
->> output.txt 2>&1 runtime.exe args one "two words" back\slash "tail\\" x
->> output.txt echo ^<^<^< exit code=%ERRORLEVEL%
-call :sections runtime.exe args
-cd ..\..
-goto :eof
-
-rem Capture spawn: its overlay block replaces the program with a child,
-rem which still runs once the program has ended; wait for it (ping as a
-rem two-second sleep: Windows 2000 has no timeout command) before the
-rem block's last line, so the child's output lands inside the block.
-:cap_spawn
-call :fixture kernel32 spawn
-call :sections spawn.exe overlay
->> output.txt echo ^>^>^> spawn.exe overlay
->> output.txt 2>&1 spawn.exe overlay
-set F2KT_RC=%ERRORLEVEL%
-ping -n 3 127.0.0.1 > nul
->> output.txt echo ^<^<^< exit code=%F2KT_RC%
-cd ..\..
-goto :eof
-
-rem Capture hellomd: hello built with /MD, no sections and no stamp.
-:cap_hellomd
-call :fixture crt hellomd nostamp
-call :cap hellomd.exe
-cd ..\..
-goto :eof
-
-rem Capture crt: its args block takes its own arguments (__getmainargs'
-rem quoting rules), the rest their list.
-:cap_crt
-call :fixture crt crt
->> output.txt echo ^>^>^> crt.exe args one "two words" back\slash "tail\\" a\\\"b "q\"uote" "" x"y z"w
->> output.txt 2>&1 crt.exe args one "two words" back\slash "tail\\" a\\\"b "q\"uote" "" x"y z"w
->> output.txt echo ^<^<^< exit code=%ERRORLEVEL%
-call :sections crt.exe args
-cd ..\..
-goto :eof
-
-rem Enter a fixture's directory, %1\%2 (its DLL's, its name), and start its
-rem output.txt afresh, with the provenance header ("nostamp" as %3: the
-rem binary has no source stamp).
-:fixture
-echo === %2
-cd %1\%2
-if exist output.txt del output.txt
->> output.txt echo # F2K capture of %2 (tests\capture.bat)
->> output.txt ver
->> output.txt echo # machine: %COMPUTERNAME%, %PROCESSOR_IDENTIFIER%, %NUMBER_OF_PROCESSORS% CPU(s)
->> output.txt echo # date: %DATE% %TIME%
-if not "%3"=="nostamp" >> output.txt %2.exe --source
-goto :eof
-
-rem Capture a fixture built on common\f2kt.h, %2 in %1\%2: every section it
-rem lists.
+rem The default capture of a fixture built on common\f2kt.h, %1 =
+rem <group>\<name>: every section its program lists.
 :listed
-call :fixture %1 %2
-call :sections %2.exe
-cd ..\..
+echo === %~nx1
+cd /d %1
+call :header %~nx1
+call :sections %~nx1.exe
+cd /d "%~dp0"
 goto :eof
 
-rem Capture a script fixture, cmd\%1\%1.cmd: one block, the script run by
-rem a cmd.exe of its own (cmd /c, as F2K's harness runs it) from its
+rem Start the fixture's output.txt afresh with its header: the OS build
+rem (ver) and the source stamp the binary carries (%1.exe --source;
+rem "nostamp" as %2: the binary has none). Run from the fixture's
+rem directory. Nothing machine- or date-specific is written, so a
+rem recapture gives the same file. ver itself prints a leading
+rem blank line; for /f skips empty lines, so only its one line lands.
+:header
+if exist output.txt del output.txt
+for /f "delims=" %%V in ('ver') do >> output.txt echo %%V
+if not "%~2"=="nostamp" >> output.txt %~1.exe --source
+goto :eof
+
+rem Capture a script fixture, %1 = cmd\<name>: one block, the script run
+rem by a cmd.exe of its own (cmd /c, as F2K's harness runs it) from its
 rem directory, its standard output and error into output.txt in order.
 rem spawnkid.exe and pipekid.exe, the spawn and pipe fixtures' companions,
 rem are copied beside it for the run and deleted after: on F2K the
-rem scripts run from \CORPUS, where they sit. Nothing is captured unless
+rem scripts run from \\CORPUS, where they sit. Nothing is captured unless
 rem command extensions are on.
 :script
 call :extensions
-if errorlevel 1 goto :eof
-call :fixture cmd %1 nostamp
+if errorlevel 1 exit /b 1
+cd /d %1
+call :header %~nx1 nostamp
 copy ..\..\kernel32\spawn\spawnkid.exe . > nul
 copy ..\..\kernel32\pipe\pipekid.exe . > nul
-call :cap cmd /c %1.cmd
+call :cap cmd /c %~nx1.cmd
 del spawnkid.exe
 del pipekid.exe
-cd ..\..
+cd /d "%~dp0"
 goto :eof
 
 rem Whether a cmd.exe started afresh, as each script's is, runs with

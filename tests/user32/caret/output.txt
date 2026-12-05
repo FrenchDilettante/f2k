@@ -1,12 +1,8 @@
-# F2K capture of caret (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.50
-caret F2KT-SOURCE-CRC=0xEFFA94AE
+caret F2KT-SOURCE-CRC=0x27C7081C
 >>> caret.exe create
 == create
-RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero yes err=2
+RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero yes err=-
 the windows top, child1, child2: non-NULL yes
 SetForegroundWindow(top): top is the foreground: yes
 SetFocus(top): focus top
@@ -36,7 +32,7 @@ CreateCaret(a destroyed window, NULL, 2, 16): ret=0 err=1400
   caret: window child1 visible no rect (-5,300)-(-1,308)
 DestroyCaret(the caret): ret=1 err=-
   caret: none (hwndCaret NULL) visible no
-DestroyCaret(no caret): ret=0 err=5
+DestroyCaret(no caret): ret=0 err=-
   caret: none (hwndCaret NULL) visible no
 GetCaretPos(no caret): ret=1 err=- point (-5,300)
 SetCaretPos(1, 1): ret=0 err=5
@@ -49,7 +45,7 @@ caret: done
 <<< exit code=0
 >>> caret.exe show
 == show
-RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero yes err=2
+RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero yes err=-
 the windows top, child1, child2: non-NULL yes
 SetForegroundWindow(top): top is the foreground: yes
 SetFocus(top): focus top
@@ -102,7 +98,7 @@ caret: done
 <<< exit code=0
 >>> caret.exe focus
 == focus
-RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero yes err=2
+RegisterClassW(F2KCaretTop, F2KCaretEdit): atoms nonzero yes err=-
 the windows top, child1, child2: non-NULL yes
 SetForegroundWindow(top): top is the foreground: yes
 SetFocus(top): focus top

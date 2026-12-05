@@ -128,7 +128,7 @@ static void register_class(void)
     wc.lpszClassName = WINDOW_CLASS;
     arm();
     a = RegisterClassW(&wc);
-    line("RegisterClassW(F2KScrollWin): atom nonzero %s err=%s", yesno(a != 0), le());
+    line("RegisterClassW(F2KScrollWin): atom nonzero %s err=%s", yesno(a != 0), leif(a == 0));
 }
 
 static void unregister_class(void)
@@ -145,7 +145,7 @@ static HWND open_window(DWORD bars, const char *what)
     h = CreateWindowExW(0, WINDOW_CLASS, L"scroll", WS_POPUP | WS_VISIBLE | bars, 40, 40, WIN_W, WIN_H, NULL, NULL,
                         instance(), NULL);
     line("CreateWindowExW(F2KScrollWin, WS_POPUP | WS_VISIBLE%s): non-NULL %s err=%s", what, yesno(h != NULL),
-         le());
+         leif(h == NULL));
     drain();
     return h;
 }
@@ -159,7 +159,7 @@ static HWND open_control(HWND parent, DWORD style, int id, const char *what)
     arm();
     h = CreateWindowExW(0, L"ScrollBar", L"", WS_CHILD | WS_VISIBLE | style, vert ? 10 : 40, vert ? 10 : 120,
                         vert ? 20 : 100, vert ? 100 : 20, parent, (HMENU)id, instance(), NULL);
-    line("CreateWindowExW(\"ScrollBar\", %s, id %d): non-NULL %s err=%s", what, id, yesno(h != NULL), le());
+    line("CreateWindowExW(\"ScrollBar\", %s, id %d): non-NULL %s err=%s", what, id, yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -236,7 +236,7 @@ static void get_info_sized(HWND h, int bar, UINT size, UINT mask, const char *wh
     si.fMask = mask;
     arm();
     r = GetScrollInfo(h, bar, &si);
-    line("GetScrollInfo(%s, %s): ret=%d err=%s", what, bar_name(bar), r, le());
+    line("GetScrollInfo(%s, %s): ret=%d err=%s", what, bar_name(bar), r, leif(r == 0));
     print_si(&si);
 }
 
@@ -263,7 +263,7 @@ static void set_info_sized(HWND h, int bar, UINT size, UINT mask, int min, int m
     si.nTrackPos = pos;
     arm();
     r = SetScrollInfo(h, bar, &si, TRUE);
-    line("SetScrollInfo(%s, %s): ret=%d err=%s", what, bar_name(bar), r, le());
+    line("SetScrollInfo(%s, %s): ret=%d err=%s", what, bar_name(bar), r, leif(r == 0));
 }
 
 static void set_info(HWND h, int bar, UINT mask, int min, int max, UINT page, int pos, const char *what)
@@ -277,7 +277,7 @@ static void get_pos(HWND h, int bar, const char *what)
 
     arm();
     r = GetScrollPos(h, bar);
-    line("GetScrollPos(%s, %s): ret=%d err=%s", what, bar_name(bar), r, le());
+    line("GetScrollPos(%s, %s): ret=%d err=%s", what, bar_name(bar), r, leif(r == 0));
 }
 
 static void get_range(HWND h, int bar, const char *what)
@@ -287,7 +287,7 @@ static void get_range(HWND h, int bar, const char *what)
 
     arm();
     r = GetScrollRange(h, bar, &lo, &hi);
-    line("GetScrollRange(%s, %s): ret=%d err=%s min=%d max=%d", what, bar_name(bar), r, le(), lo, hi);
+    line("GetScrollRange(%s, %s): ret=%d err=%s min=%d max=%d", what, bar_name(bar), r, leif(r == 0), lo, hi);
 }
 
 static void set_pos(HWND h, int bar, int pos, const char *what)
@@ -296,7 +296,7 @@ static void set_pos(HWND h, int bar, int pos, const char *what)
 
     arm();
     r = SetScrollPos(h, bar, pos, TRUE);
-    line("SetScrollPos(%s, %s, %d): ret=%d err=%s", what, bar_name(bar), pos, r, le());
+    line("SetScrollPos(%s, %s, %d): ret=%d err=%s", what, bar_name(bar), pos, r, leif(r == 0));
 }
 
 static void set_range(HWND h, int bar, int lo, int hi, const char *what)
@@ -305,7 +305,7 @@ static void set_range(HWND h, int bar, int lo, int hi, const char *what)
 
     arm();
     r = SetScrollRange(h, bar, lo, hi, TRUE);
-    line("SetScrollRange(%s, %s, %d, %d): ret=%d err=%s", what, bar_name(bar), lo, hi, r, le());
+    line("SetScrollRange(%s, %s, %d, %d): ret=%d err=%s", what, bar_name(bar), lo, hi, r, leif(r == 0));
 }
 
 /* --- info -------------------------------------------------------------- */
@@ -427,7 +427,7 @@ static void sbm(HWND h, UINT msg, WPARAM wparam, LPARAM lparam, const char *what
 
     arm();
     r = SendMessageW(h, msg, wparam, lparam);
-    line("SendMessageW(%s): ret=%ld err=%s", what, (long)r, le());
+    line("SendMessageW(%s): ret=%ld err=%s", what, (long)r, leif(0));
 }
 
 static void sec_control(void)
@@ -473,7 +473,7 @@ static void sec_control(void)
     si.fMask = SIF_ALL;
     arm();
     r = SendMessageW(v, SBM_GETSCROLLINFO, 0, (LPARAM)&si);
-    line("SendMessageW(the SBS_VERT control, SBM_GETSCROLLINFO, SIF_ALL): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(the SBS_VERT control, SBM_GETSCROLLINFO, SIF_ALL): ret=%ld err=%s", (long)r, leif(0));
     print_si(&si);
     ZeroMemory(&si, sizeof si);
     si.cbSize = sizeof si;
@@ -481,14 +481,14 @@ static void sec_control(void)
     si.nPos = 42;
     arm();
     r = SendMessageW(v, SBM_SETSCROLLINFO, TRUE, (LPARAM)&si);
-    line("SendMessageW(the SBS_VERT control, SBM_SETSCROLLINFO, SIF_POS 42): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(the SBS_VERT control, SBM_SETSCROLLINFO, SIF_POS 42): ret=%ld err=%s", (long)r, leif(0));
     get_pos(v, SB_CTL, "the SBS_VERT control");
     sbm(hz, SBM_SETRANGE, 5, 25, "the SBS_HORZ control, SBM_SETRANGE 5, 25");
     lo = -7;
     hi = -7;
     arm();
     r = SendMessageW(hz, SBM_GETRANGE, (WPARAM)&lo, (LPARAM)&hi);
-    line("SendMessageW(the SBS_HORZ control, SBM_GETRANGE): ret=%ld err=%s min=%d max=%d", (long)r, le(), lo, hi);
+    line("SendMessageW(the SBS_HORZ control, SBM_GETRANGE): ret=%ld err=%s min=%d max=%d", (long)r, leif(0), lo, hi);
     sbm(hz, SBM_SETPOS, 30, TRUE, "the SBS_HORZ control, SBM_SETPOS 30");
     sbm(hz, SBM_GETPOS, 0, 0, "the SBS_HORZ control, SBM_GETPOS");
     sbm(hz, SBM_SETPOS, 10, TRUE, "the SBS_HORZ control, SBM_SETPOS 10");
@@ -583,7 +583,7 @@ static void show_bar(HWND h, int bar, BOOL show, const char *what)
 
     arm();
     r = ShowScrollBar(h, bar, show);
-    line("ShowScrollBar(%s, %s, %s): ret=%d err=%s", what, bar_name(bar), show ? "TRUE" : "FALSE", r, le());
+    line("ShowScrollBar(%s, %s, %s): ret=%d err=%s", what, bar_name(bar), show ? "TRUE" : "FALSE", r, leif(r == 0));
 }
 
 static void sec_show(void)
@@ -653,7 +653,7 @@ static void enable_bar(HWND h, int bar, UINT flags, const char *what)
 
     arm();
     r = EnableScrollBar(h, bar, flags);
-    line("EnableScrollBar(%s, %s, %s): ret=%d err=%s", what, bar_name(bar), esb_name(flags), r, le());
+    line("EnableScrollBar(%s, %s, %s): ret=%d err=%s", what, bar_name(bar), esb_name(flags), r, leif(r == 0));
 }
 
 static void sec_enable(void)
@@ -771,7 +771,7 @@ static void scroll_ex(int dx, int dy, const RECT *scroll, const RECT *clip, UINT
     err = GetLastError();
     type = GetRgnBox(rgn, &box);
     has = GetUpdateRect(ex_window, &ur, FALSE);
-    line("ScrollWindowEx(%s): ret=%s err=%s", what, region_name(r), le_of(err));
+    line("ScrollWindowEx(%s): ret=%s err=%s", what, region_name(r), leif_of(err, r == 0));
     line("  prcUpdate %s: %s; hrgnUpdate %s, its box prcUpdate %s; the window's update region %s",
          expect_name, yesno(EqualRect(&upd, expect)), region_name(type), yesno(EqualRect(&box, &upd)),
          !has ? "empty" : (EqualRect(&ur, &upd) ? "prcUpdate" : "other"));
@@ -791,7 +791,7 @@ static void sec_scrollex(void)
     ex_window = CreateWindowExW(WS_EX_TOPMOST, WINDOW_CLASS, L"scrollex", WS_POPUP | WS_VISIBLE, 40, 40, EX_W, EX_H,
                                 NULL, NULL, instance(), NULL);
     line("CreateWindowExW(F2KScrollWin, WS_EX_TOPMOST, WS_POPUP | WS_VISIBLE, 200x100): non-NULL %s err=%s",
-         yesno(ex_window != NULL), le());
+         yesno(ex_window != NULL), leif(ex_window == NULL));
     UpdateWindow(ex_window);
     drain();
     GetClientRect(ex_window, &cr);
@@ -833,7 +833,7 @@ static void sec_scrollex(void)
     arm();
     r = ScrollWindowEx(ex_window, 0, -10, NULL, NULL, NULL, NULL, SW_INVALIDATE);
     line("ScrollWindowEx(0, -10, NULL, NULL, NULL region, NULL rectangle, SW_INVALIDATE): ret=%s err=%s",
-         region_name(r), le());
+         region_name(r), leif(r == 0));
     b = GetUpdateRect(ex_window, &after, FALSE);
     SetRect(&expect, 0, 90, 200, 100);
     line("  the window's update region (0,90)-(200,100): %s", yesno(b && EqualRect(&after, &expect)));
@@ -868,7 +868,7 @@ static void sec_scrollex(void)
     ValidateRect(ex_window, NULL);
     arm();
     b = ScrollWindow(ex_window, 0, -10, NULL, NULL);
-    line("ScrollWindow(0, -10, NULL, NULL): ret=%d err=%s", b, le());
+    line("ScrollWindow(0, -10, NULL, NULL): ret=%d err=%s", b, leif(b == 0));
     b = GetUpdateRect(ex_window, &after, FALSE);
     SetRect(&expect, 0, 90, 200, 100);
     line("  the window's update region (0,90)-(200,100): %s", yesno(b && EqualRect(&after, &expect)));
@@ -882,7 +882,7 @@ static void sec_scrollex(void)
     scroll_ex(0, -10, NULL, NULL, SW_INVALIDATE, &expect, "empty", "the window hidden, 0, -10, NULL, NULL, SW_INVALIDATE");
     arm();
     r = ScrollWindowEx(NULL, 0, -10, NULL, NULL, NULL, NULL, SW_INVALIDATE);
-    line("ScrollWindowEx(NULL, 0, -10): ret=%s err=%s", region_name(r), le());
+    line("ScrollWindowEx(NULL, 0, -10): ret=%s err=%s", region_name(r), leif(r == 0));
 
     DestroyWindow(ex_window);
     drain();

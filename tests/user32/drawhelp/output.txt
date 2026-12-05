@@ -1,9 +1,5 @@
-# F2K capture of drawhelp (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:36.39
-drawhelp F2KT-SOURCE-CRC=0x2398EBB2
+drawhelp F2KT-SOURCE-CRC=0xB4885A14
 >>> drawhelp.exe fills
 == fills
 FillRect((1,1)-(7,5), BLACK_BRUSH): ret=1 err=-

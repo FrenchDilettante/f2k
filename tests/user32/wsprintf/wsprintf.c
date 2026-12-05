@@ -138,21 +138,21 @@ static int shown(int ret)
 /* The two lines of a pair: the A call's, then the W call's. */
 static void show_pair(const char *fmt, const char *args, int ra, DWORD ea, int rw, DWORD ew)
 {
-    line("wsprintfA(\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, ra, le_of(ea),
+    line("wsprintfA(\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, ra, leif_of(ea, ea != F2KT_UNTOUCHED),
          units_a(bufa, shown(ra)));
-    line("wsprintfW(L\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, rw, le_of(ew),
+    line("wsprintfW(L\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, rw, leif_of(ew, ew != F2KT_UNTOUCHED),
          units_w(bufw, shown(rw)));
 }
 
 static void show_a(const char *fmt, const char *args, int r, DWORD e)
 {
-    line("wsprintfA(\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, r, le_of(e),
+    line("wsprintfA(\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, r, leif_of(e, e != F2KT_UNTOUCHED),
          units_a(bufa, shown(r)));
 }
 
 static void show_w(const char *fmt, const char *args, int r, DWORD e)
 {
-    line("wsprintfW(L\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, r, le_of(e),
+    line("wsprintfW(L\"%s\", %s): ret=%d err=%s \"%s\"", fmt_a(fmt), args, r, leif_of(e, e != F2KT_UNTOUCHED),
          units_w(bufw, shown(r)));
 }
 
@@ -389,7 +389,7 @@ static void tail_a(const char *label, int r, DWORD e)
     for (nul = 0; nul < BUF_UNITS && bufa[nul] != '\0'; nul++) {
     }
     line("wsprintfA(%s): ret=%d err=%s terminator at %d, units 1020-1027 \"%s\"", label, r,
-         le_of(e), nul, units_a(bufa + 1020, 8));
+         leif_of(e, e != F2KT_UNTOUCHED), nul, units_a(bufa + 1020, 8));
 }
 
 static void tail_w(const char *label, int r, DWORD e)
@@ -399,7 +399,7 @@ static void tail_w(const char *label, int r, DWORD e)
     for (nul = 0; nul < BUF_UNITS && bufw[nul] != 0; nul++) {
     }
     line("wsprintfW(%s): ret=%d err=%s terminator at %d, units 1020-1027 \"%s\"", label, r,
-         le_of(e), nul, units_w(bufw + 1020, 8));
+         leif_of(e, e != F2KT_UNTOUCHED), nul, units_w(bufw + 1020, 8));
 }
 
 static void sec_limit(void)
@@ -524,28 +524,28 @@ static void sec_vprintf(void)
     fill();
     r = va_a(bufa, "%d|%5s|%c|%#x", -3, "ab", 'z', 0xAB);
     line("wvsprintfA(\"%%d|%%5s|%%c|%%#x\", -3, \"ab\", 'z', 0xAB): ret=%d err=%s \"%s\"", r,
-         le_of(v_err), units_a(bufa, shown(r)));
+         leif_of(v_err, r == 0), units_a(bufa, shown(r)));
     fill();
     r = va_w(bufw, L"%d|%5s|%c|%#x", -3, L"ab", (int)L'z', 0xAB);
     line("wvsprintfW(L\"%%d|%%5s|%%c|%%#x\", -3, L\"ab\", L'z', 0xAB): ret=%d err=%s \"%s\"", r,
-         le_of(v_err), units_w(bufw, shown(r)));
+         leif_of(v_err, r == 0), units_w(bufw, shown(r)));
 
     fill();
     r = va_a(bufa, "%S/%ls/%C", cafe_w, abc_w, 0x00E9);
     line("wvsprintfA(\"%%S/%%ls/%%C\", L\"caf<U+00E9>\", L\"abc\", 0x00E9): ret=%d err=%s \"%s\"", r,
-         le_of(v_err), units_a(bufa, shown(r)));
+         leif_of(v_err, r == 0), units_a(bufa, shown(r)));
     fill();
     r = va_w(bufw, L"%S/%hs/%C", "caf\xE9", "abc", 0xE9);
     line("wvsprintfW(L\"%%S/%%hs/%%C\", \"caf\\xE9\", \"abc\", 0xE9): ret=%d err=%s \"%s\"", r,
-         le_of(v_err), units_w(bufw, shown(r)));
+         leif_of(v_err, r == 0), units_w(bufw, shown(r)));
 
     fill();
     r = va_a(bufa, "%s", (const char *)NULL);
-    line("wvsprintfA(\"%%s\", NULL): ret=%d err=%s \"%s\"", r, le_of(v_err),
+    line("wvsprintfA(\"%%s\", NULL): ret=%d err=%s \"%s\"", r, leif_of(v_err, r == 0),
          units_a(bufa, shown(r)));
     fill();
     r = va_w(bufw, L"%s", (const WCHAR *)NULL);
-    line("wvsprintfW(L\"%%s\", NULL): ret=%d err=%s \"%s\"", r, le_of(v_err),
+    line("wvsprintfW(L\"%%s\", NULL): ret=%d err=%s \"%s\"", r, leif_of(v_err, r == 0),
          units_w(bufw, shown(r)));
 
     for (i = 0; i < 1500; i++) {
@@ -559,13 +559,13 @@ static void sec_vprintf(void)
     for (nul = 0; nul < BUF_UNITS && bufa[nul] != '\0'; nul++) {
     }
     line("wvsprintfA(\"%%s\", 1500 characters): ret=%d err=%s terminator at %d, units 1020-1027 \"%s\"",
-         r, le_of(v_err), nul, units_a(bufa + 1020, 8));
+         r, leif_of(v_err, r == 0), nul, units_a(bufa + 1020, 8));
     fill();
     r = va_w(bufw, L"%s", srcw);
     for (nul = 0; nul < BUF_UNITS && bufw[nul] != 0; nul++) {
     }
     line("wvsprintfW(L\"%%s\", 1500 characters): ret=%d err=%s terminator at %d, units 1020-1027 \"%s\"",
-         r, le_of(v_err), nul, units_w(bufw + 1020, 8));
+         r, leif_of(v_err, r == 0), nul, units_w(bufw + 1020, 8));
 }
 
 static const section_t sections[] = {

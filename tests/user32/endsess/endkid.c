@@ -81,6 +81,16 @@ static const char *le(void)
     return buf;
 }
 
+/* The gated last-error print: `failed` is the observed call's failure
+ * test (e.g. h == NULL, r == 0). On success "-" always. */
+static const char *leif(int failed)
+{
+    if (!failed) {
+        return "-";
+    }
+    return le();
+}
+
 static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
     switch (msg) {
@@ -136,7 +146,7 @@ int main(int argc, char **argv)
     if (shutdown) {
         SetLastError(UNTOUCHED);
         r = ExitWindowsEx(EWX_SHUTDOWN, 0);
-        say("ExitWindowsEx(EWX_SHUTDOWN): ret=%d err=%s", r, le());
+        say("ExitWindowsEx(EWX_SHUTDOWN): ret=%d err=%s", r, leif(r == 0));
     }
 
     for (;;) {

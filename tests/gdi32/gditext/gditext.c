@@ -37,18 +37,18 @@ static void sec_paint(void)
 
     arm();
     sdc = CreateDCA("DISPLAY", NULL, NULL, NULL);
-    line("CreateDCA(\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(sdc != NULL), le());
+    line("CreateDCA(\"DISPLAY\", NULL, NULL, NULL): non-NULL %s err=%s", yesno(sdc != NULL), leif(sdc == NULL));
 
     arm();
     r = TextOutA(sdc, 8, 8, first, (int)(sizeof first - 1));
-    line("TextOutA(sdc, 8, 8, \"%s\", %d): ret=%d err=%s", first, (int)(sizeof first - 1), r, le());
+    line("TextOutA(sdc, 8, 8, \"%s\", %d): ret=%d err=%s", first, (int)(sizeof first - 1), r, leif(r == 0));
 
     arm();
     prev = SetTextColor(sdc, RGB(255, 0, 0));
-    line("SetTextColor(sdc, RGB(255,0,0)): previous=0x%06lX err=%s", (unsigned long)prev, le());
+    line("SetTextColor(sdc, RGB(255,0,0)): previous=0x%06lX err=%s", (unsigned long)prev, leif(prev == 0));
     arm();
     prev = SetBkColor(sdc, RGB(255, 255, 0));
-    line("SetBkColor(sdc, RGB(255,255,0)): previous=0x%06lX err=%s", (unsigned long)prev, le());
+    line("SetBkColor(sdc, RGB(255,255,0)): previous=0x%06lX err=%s", (unsigned long)prev, leif(prev == 0));
 
     rc.left = 4;
     rc.top = 28;
@@ -57,11 +57,11 @@ static void sec_paint(void)
     arm();
     r = ExtTextOutA(sdc, 8, 32, ETO_OPAQUE, &rc, second, (UINT)(sizeof second - 1), NULL);
     line("ExtTextOutA(sdc, 8, 32, ETO_OPAQUE, rect 4 28 260 52, \"%s\", %d, NULL): ret=%d err=%s",
-         second, (int)(sizeof second - 1), r, le());
+         second, (int)(sizeof second - 1), r, leif(r == 0));
 
     arm();
     r = DeleteDC(sdc);
-    line("DeleteDC(sdc): ret=%d err=%s", r, le());
+    line("DeleteDC(sdc): ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

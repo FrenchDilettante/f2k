@@ -1,8 +1,4 @@
-# F2K capture of batecho (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:59.93
 >>> cmd /c batecho.cmd
 text
   three blanks after echo
@@ -16,7 +12,7 @@ with echo on
 >echo
 ECHO is on.
 
-D:\cmd\batecho>echo under the current directory's prompt 
+Z:\cmd\batecho>echo under the current directory's prompt 
 under the current directory's prompt
 ECHO is off.
 <<< exit code=0

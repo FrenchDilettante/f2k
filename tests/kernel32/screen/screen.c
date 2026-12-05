@@ -336,7 +336,7 @@ static void write_a(const char *text)
 
     arm();
     r = WriteConsoleA(con_out, text, (DWORD)strlen(text), &n, NULL);
-    line("WriteConsoleA([%s]): ret=%d written %s err=%s", text, r, count_text(n), le());
+    line("WriteConsoleA([%s]): ret=%d written %s err=%s", text, r, count_text(n), leif(r == 0));
 }
 
 static void write_w(const WCHAR *text)
@@ -346,7 +346,7 @@ static void write_w(const WCHAR *text)
 
     arm();
     r = WriteConsoleW(con_out, text, (DWORD)wcslen(text), &n, NULL);
-    line("WriteConsoleW([%s]): ret=%d written %s err=%s", ws(text), r, count_text(n), le());
+    line("WriteConsoleW([%s]): ret=%d written %s err=%s", ws(text), r, count_text(n), leif(r == 0));
 }
 
 /* Text placed silently (the setup of a read or a scroll): the cursor at
@@ -367,7 +367,7 @@ static void set_cursor(int x, int y)
 
     arm();
     r = SetConsoleCursorPosition(con_out, xy(x, y));
-    line("SetConsoleCursorPosition%s: ret=%d err=%s", pos(x, y), r, le());
+    line("SetConsoleCursorPosition%s: ret=%d err=%s", pos(x, y), r, leif(r == 0));
 }
 
 static void sec_cursor(void)
@@ -423,7 +423,7 @@ static void set_attr(WORD a)
 
     arm();
     r = SetConsoleTextAttribute(con_out, a);
-    e = le();
+    e = leif(r == 0);
     c.wAttributes = 0xEEEE;
     GetConsoleScreenBufferInfo(con_out, &c);
     line("SetConsoleTextAttribute(0x%04X): ret=%d err=%s, the buffer's attribute now 0x%04X", (unsigned)a, r, e,
@@ -462,7 +462,7 @@ static void sec_attr(void)
         arm();
         r = FillConsoleOutputCharacterW(con_out, L'f', 3, xy(0, 0), &n);
         line("FillConsoleOutputCharacterW(f, 3 at %s): ret=%d written %s err=%s", pos(0, 0), r, count_text(n),
-             le());
+             leif(r == 0));
     }
     cells("cells", 0, 0, 6);
 
@@ -480,7 +480,7 @@ static void fill_w(WCHAR ch, DWORD count, int x, int y)
     arm();
     r = FillConsoleOutputCharacterW(con_out, ch, count, xy(x, y), &n);
     line("FillConsoleOutputCharacterW(%s, %lu at %s): ret=%d written %s err=%s", vis_w(&ch, 1), count, pos(x, y),
-         r, count_text(n), le());
+         r, count_text(n), leif(r == 0));
 }
 
 static void fill_a(char ch, DWORD count, int x, int y)
@@ -491,7 +491,7 @@ static void fill_a(char ch, DWORD count, int x, int y)
     arm();
     r = FillConsoleOutputCharacterA(con_out, ch, count, xy(x, y), &n);
     line("FillConsoleOutputCharacterA(%s, %lu at %s): ret=%d written %s err=%s", vis_a(&ch, 1), count, pos(x, y),
-         r, count_text(n), le());
+         r, count_text(n), leif(r == 0));
 }
 
 static void fill_attr(WORD a, DWORD count, int x, int y)
@@ -502,7 +502,7 @@ static void fill_attr(WORD a, DWORD count, int x, int y)
     arm();
     r = FillConsoleOutputAttribute(con_out, a, count, xy(x, y), &n);
     line("FillConsoleOutputAttribute(0x%02X, %lu at %s): ret=%d written %s err=%s", (unsigned)a, count, pos(x, y),
-         r, count_text(n), le());
+         r, count_text(n), leif(r == 0));
 }
 
 /* `n` cells' text read back through both widths. */
@@ -605,7 +605,7 @@ static void rd_w(DWORD count, int x, int y)
     }
     arm();
     r = ReadConsoleOutputCharacterW(con_out, buf, count, xy(x, y), &n);
-    e = le();
+    e = leif(r == 0);
     if (n <= 40) {
         for (i = (int)n; i < 48; i++) {
             rest = rest && buf[i] == L'#';
@@ -629,7 +629,7 @@ static void rd_a(DWORD count, int x, int y)
     memset(buf, '#', sizeof buf);
     arm();
     r = ReadConsoleOutputCharacterA(con_out, buf, count, xy(x, y), &n);
-    e = le();
+    e = leif(r == 0);
     if (n <= 40) {
         for (i = (int)n; i < 48; i++) {
             rest = rest && buf[i] == '#';
@@ -655,7 +655,7 @@ static void rd_attr(DWORD count, int x, int y)
     }
     arm();
     r = ReadConsoleOutputAttribute(con_out, buf, count, xy(x, y), &n);
-    e = le();
+    e = leif(r == 0);
     if (n <= 40) {
         for (i = (int)n; i < 48; i++) {
             rest = rest && buf[i] == 0xEEEE;
@@ -753,7 +753,7 @@ static void scroll_ex(int wide, SMALL_RECT src, const SMALL_RECT *clip, int dx, 
         r = ScrollConsoleScreenBufferA(con_out, &src, clip, xy(dx, dy), &fill);
     }
     line("ScrollConsoleScreenBuffer%s(%s, clip %s, to %s, fill %s): ret=%d err=%s", wide ? "W" : "A",
-         rect_text(&src), rect_text(clip), pos(dx, dy), wide ? vis_w(&fw, 1) : vis_a(&fa, 1), r, le());
+         rect_text(&src), rect_text(clip), pos(dx, dy), wide ? vis_w(&fw, 1) : vis_a(&fa, 1), r, leif(r == 0));
 }
 
 static void scroll(SMALL_RECT src, const SMALL_RECT *clip, int dx, int dy)
@@ -942,44 +942,44 @@ static void errors_on(const char *what, HANDLE h)
 
     arm();
     r = SetConsoleCursorPosition(h, xy(0, 0));
-    line("SetConsoleCursorPosition: ret=%d err=%s", r, le());
+    line("SetConsoleCursorPosition: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetConsoleTextAttribute(h, 0x07);
-    line("SetConsoleTextAttribute: ret=%d err=%s", r, le());
+    line("SetConsoleTextAttribute: ret=%d err=%s", r, leif(r == 0));
 
     n = UNSET;
     arm();
     r = FillConsoleOutputCharacterW(h, L'x', 1, xy(0, 0), &n);
-    line("FillConsoleOutputCharacterW: ret=%d written %s err=%s", r, count_text(n), le());
+    line("FillConsoleOutputCharacterW: ret=%d written %s err=%s", r, count_text(n), leif(r == 0));
     n = UNSET;
     arm();
     r = FillConsoleOutputCharacterA(h, 'x', 1, xy(0, 0), &n);
-    line("FillConsoleOutputCharacterA: ret=%d written %s err=%s", r, count_text(n), le());
+    line("FillConsoleOutputCharacterA: ret=%d written %s err=%s", r, count_text(n), leif(r == 0));
     n = UNSET;
     arm();
     r = FillConsoleOutputAttribute(h, 0x07, 1, xy(0, 0), &n);
-    line("FillConsoleOutputAttribute: ret=%d written %s err=%s", r, count_text(n), le());
+    line("FillConsoleOutputAttribute: ret=%d written %s err=%s", r, count_text(n), leif(r == 0));
 
     n = UNSET;
     arm();
     r = ReadConsoleOutputCharacterW(h, wbuf, 1, xy(0, 0), &n);
-    line("ReadConsoleOutputCharacterW: ret=%d read %s err=%s", r, count_text(n), le());
+    line("ReadConsoleOutputCharacterW: ret=%d read %s err=%s", r, count_text(n), leif(r == 0));
     n = UNSET;
     arm();
     r = ReadConsoleOutputCharacterA(h, abuf, 1, xy(0, 0), &n);
-    line("ReadConsoleOutputCharacterA: ret=%d read %s err=%s", r, count_text(n), le());
+    line("ReadConsoleOutputCharacterA: ret=%d read %s err=%s", r, count_text(n), leif(r == 0));
     n = UNSET;
     arm();
     r = ReadConsoleOutputAttribute(h, attrs, 1, xy(0, 0), &n);
-    line("ReadConsoleOutputAttribute: ret=%d read %s err=%s", r, count_text(n), le());
+    line("ReadConsoleOutputAttribute: ret=%d read %s err=%s", r, count_text(n), leif(r == 0));
 
     arm();
     r = ScrollConsoleScreenBufferW(h, &src, NULL, xy(0, 2), &fill);
-    line("ScrollConsoleScreenBufferW: ret=%d err=%s", r, le());
+    line("ScrollConsoleScreenBufferW: ret=%d err=%s", r, leif(r == 0));
     fill.Char.AsciiChar = '.';
     arm();
     r = ScrollConsoleScreenBufferA(h, &src, NULL, xy(0, 2), &fill);
-    line("ScrollConsoleScreenBufferA: ret=%d err=%s", r, le());
+    line("ScrollConsoleScreenBufferA: ret=%d err=%s", r, leif(r == 0));
 }
 
 static void sec_errors(void)

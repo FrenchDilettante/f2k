@@ -324,7 +324,7 @@ static void win_names(void)
     arm();
     r = GetProfileStringW(NULL, NULL, L"", big_w, sizeof big_w / sizeof big_w[0]);
     line("GetProfileStringW(NULL, NULL, L\"\", 16384): ret>0 %s err=%s F2KProfile among them: %s",
-         yesno(r > 0), le(), yesno(among_w(big_w, r)));
+         yesno(r > 0), leif(r == 0), yesno(among_w(big_w, r)));
 }
 
 static void win_value_w(const WCHAR *value)
@@ -337,14 +337,14 @@ static void win_value_w(const WCHAR *value)
     arm();
     w = WriteProfileStringW(WIN_SECTION_W, L"Value", value);
     line("WriteProfileStringW(L\"F2KProfile\", L\"Value\", %s): ret=%d err=%s", show_w(value), w,
-         le());
+         leif(w == 0));
     arm();
     i = GetProfileIntW(WIN_SECTION_W, L"Value", 99);
-    line("  GetProfileIntW(..., L\"Value\", 99): ret=%d err=%s", (int)i, le());
+    line("  GetProfileIntW(..., L\"Value\", 99): ret=%d err=%s", (int)i, leif(0));
     fill_w(buf, sizeof buf / sizeof buf[0]);
     arm();
     r = GetProfileStringW(WIN_SECTION_W, L"Value", L"dflt", buf, 64);
-    line("  GetProfileStringW(..., L\"Value\", L\"dflt\", 64): ret=%lu err=%s [%s]", r, le(),
+    line("  GetProfileStringW(..., L\"Value\", L\"dflt\", 64): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_w(buf, r + 2, 64));
 }
 
@@ -357,14 +357,14 @@ static void win_value_a(const char *value)
 
     arm();
     w = WriteProfileStringA(WIN_SECTION_A, "Value", value);
-    line("WriteProfileStringA(\"F2KProfile\", \"Value\", %s): ret=%d err=%s", show_a(value), w, le());
+    line("WriteProfileStringA(\"F2KProfile\", \"Value\", %s): ret=%d err=%s", show_a(value), w, leif(w == 0));
     arm();
     i = GetProfileIntA(WIN_SECTION_A, "Value", 99);
-    line("  GetProfileIntA(..., \"Value\", 99): ret=%d err=%s", (int)i, le());
+    line("  GetProfileIntA(..., \"Value\", 99): ret=%d err=%s", (int)i, leif(0));
     memset(buf, '#', sizeof buf);
     arm();
     r = GetProfileStringA(WIN_SECTION_A, "Value", "dflt", buf, 64);
-    line("  GetProfileStringA(..., \"Value\", \"dflt\", 64): ret=%lu err=%s [%s]", r, le(),
+    line("  GetProfileStringA(..., \"Value\", \"dflt\", 64): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_a(buf, r + 2, 64));
 }
 
@@ -380,31 +380,31 @@ static void sec_winini(void)
 
     arm();
     i = GetProfileIntW(WIN_SECTION_W, L"Mode", 7);
-    line("GetProfileIntW(L\"F2KProfile\", L\"Mode\", 7), no such key: ret=%d err=%s", (int)i, le());
+    line("GetProfileIntW(L\"F2KProfile\", L\"Mode\", 7), no such key: ret=%d err=%s", (int)i, leif(0));
     arm();
     i = GetProfileIntA(WIN_SECTION_A, "Mode", 7);
-    line("GetProfileIntA(\"F2KProfile\", \"Mode\", 7), no such key: ret=%d err=%s", (int)i, le());
+    line("GetProfileIntA(\"F2KProfile\", \"Mode\", 7), no such key: ret=%d err=%s", (int)i, leif(0));
     fill_w(bw, sizeof bw / sizeof bw[0]);
     arm();
     r = GetProfileStringW(WIN_SECTION_W, L"Mode", L"dflt", bw, 64);
     line("GetProfileStringW(L\"F2KProfile\", L\"Mode\", L\"dflt\", 64), no such key: ret=%lu err=%s [%s]",
-         r, le(), got_w(bw, r + 2, 64));
+         r, leif(r == 0), got_w(bw, r + 2, 64));
     memset(ba, '#', sizeof ba);
     arm();
     r = GetProfileStringA(WIN_SECTION_A, "Mode", "dflt", ba, 64);
     line("GetProfileStringA(\"F2KProfile\", \"Mode\", \"dflt\", 64), no such key: ret=%lu err=%s [%s]",
-         r, le(), got_a(ba, r + 2, 64));
+         r, leif(r == 0), got_a(ba, r + 2, 64));
     win_names();
 
     arm();
     w = WriteProfileStringW(WIN_SECTION_W, L"Mode", L"1");
-    line("WriteProfileStringW(L\"F2KProfile\", L\"Mode\", L\"1\"): ret=%d err=%s", w, le());
+    line("WriteProfileStringW(L\"F2KProfile\", L\"Mode\", L\"1\"): ret=%d err=%s", w, leif(w == 0));
     arm();
     i = GetProfileIntW(WIN_SECTION_W, L"Mode", 7);
-    line("GetProfileIntW(L\"F2KProfile\", L\"Mode\", 7): ret=%d err=%s", (int)i, le());
+    line("GetProfileIntW(L\"F2KProfile\", L\"Mode\", 7): ret=%d err=%s", (int)i, leif(0));
     arm();
     i = GetProfileIntA(WIN_SECTION_A, "mode", 7);
-    line("GetProfileIntA(\"F2KProfile\", \"mode\", 7): ret=%d err=%s", (int)i, le());
+    line("GetProfileIntA(\"F2KProfile\", \"mode\", 7): ret=%d err=%s", (int)i, leif(0));
     win_names();
 
     win_value_w(L"  42  ");
@@ -423,48 +423,48 @@ static void sec_winini(void)
     fill_w(bw, sizeof bw / sizeof bw[0]);
     arm();
     r = GetProfileStringW(WIN_SECTION_W, L"Value", L"dflt", bw, 5);
-    line("GetProfileStringW(..., L\"Value\", L\"dflt\", 5): ret=%lu err=%s [%s]", r, le(),
+    line("GetProfileStringW(..., L\"Value\", L\"dflt\", 5): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_w(bw, r + 2, 64));
     memset(ba, '#', sizeof ba);
     arm();
     r = GetProfileStringA(WIN_SECTION_A, "Value", "dflt", ba, 5);
-    line("GetProfileStringA(..., \"Value\", \"dflt\", 5): ret=%lu err=%s [%s]", r, le(),
+    line("GetProfileStringA(..., \"Value\", \"dflt\", 5): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_a(ba, r + 2, 64));
 
     /* The key list. */
     fill_w(bw, sizeof bw / sizeof bw[0]);
     arm();
     r = GetProfileStringW(WIN_SECTION_W, NULL, L"", bw, 64);
-    line("GetProfileStringW(L\"F2KProfile\", NULL, L\"\", 64): ret=%lu err=%s [%s]", r, le(),
+    line("GetProfileStringW(L\"F2KProfile\", NULL, L\"\", 64): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_w(bw, r + 2, 64));
     memset(ba, '#', sizeof ba);
     arm();
     r = GetProfileStringA(WIN_SECTION_A, NULL, "", ba, 64);
-    line("GetProfileStringA(\"F2KProfile\", NULL, \"\", 64): ret=%lu err=%s [%s]", r, le(),
+    line("GetProfileStringA(\"F2KProfile\", NULL, \"\", 64): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_a(ba, r + 2, 64));
 
     /* A key deleted. */
     arm();
     w = WriteProfileStringA(WIN_SECTION_A, "Mode", NULL);
-    line("WriteProfileStringA(\"F2KProfile\", \"Mode\", NULL): ret=%d err=%s", w, le());
+    line("WriteProfileStringA(\"F2KProfile\", \"Mode\", NULL): ret=%d err=%s", w, leif(w == 0));
     arm();
     i = GetProfileIntW(WIN_SECTION_W, L"Mode", 7);
-    line("GetProfileIntW(L\"F2KProfile\", L\"Mode\", 7): ret=%d err=%s", (int)i, le());
+    line("GetProfileIntW(L\"F2KProfile\", L\"Mode\", 7): ret=%d err=%s", (int)i, leif(0));
     fill_w(bw, sizeof bw / sizeof bw[0]);
     arm();
     r = GetProfileStringW(WIN_SECTION_W, NULL, L"", bw, 64);
-    line("GetProfileStringW(L\"F2KProfile\", NULL, L\"\", 64): ret=%lu err=%s [%s]", r, le(),
+    line("GetProfileStringW(L\"F2KProfile\", NULL, L\"\", 64): ret=%lu err=%s [%s]", r, leif(r == 0),
          got_w(bw, r + 2, 64));
 
     /* The section deleted. */
     arm();
     w = WriteProfileStringW(WIN_SECTION_W, NULL, NULL);
-    line("WriteProfileStringW(L\"F2KProfile\", NULL, NULL): ret=%d err=%s", w, le());
+    line("WriteProfileStringW(L\"F2KProfile\", NULL, NULL): ret=%d err=%s", w, leif(w == 0));
     fill_w(bw, sizeof bw / sizeof bw[0]);
     arm();
     r = GetProfileStringW(WIN_SECTION_W, L"Value", L"dflt", bw, 64);
     line("GetProfileStringW(L\"F2KProfile\", L\"Value\", L\"dflt\", 64): ret=%lu err=%s [%s]", r,
-         le(), got_w(bw, r + 2, 64));
+         leif(r == 0), got_w(bw, r + 2, 64));
     win_names();
 
     tidy();
@@ -481,7 +481,7 @@ static void read_a(const char *section, const char *key, const char *dflt, DWORD
     arm();
     r = GetPrivateProfileStringA(section, key, dflt, buf, size, ini_a);
     line("GetPrivateProfileStringA(%s, %s, %s, %lu): ret=%lu err=%s [%s]", show_a(section),
-         show_a(key), show_a(dflt), size, r, le(), got_a(buf, r + 2, size));
+         show_a(key), show_a(dflt), size, r, leif(r == 0), got_a(buf, r + 2, size));
 }
 
 static void read_w(const WCHAR *section, const WCHAR *key, const WCHAR *dflt, DWORD size)
@@ -493,7 +493,7 @@ static void read_w(const WCHAR *section, const WCHAR *key, const WCHAR *dflt, DW
     arm();
     r = GetPrivateProfileStringW(section, key, dflt, buf, size, ini_w);
     line("GetPrivateProfileStringW(%s, %s, %s, %lu): ret=%lu err=%s [%s]", show_w(section),
-         show_w(key), show_w(dflt), size, r, le(), got_w(buf, r + 2, size));
+         show_w(key), show_w(dflt), size, r, leif(r == 0), got_w(buf, r + 2, size));
 }
 
 static void sec_read(void)
@@ -550,24 +550,24 @@ static void sec_read(void)
     arm();
     r = GetPrivateProfileStringA("First", "Name", "dflt", buf, 0, ini_a);
     line("GetPrivateProfileStringA(\"First\", \"Name\", \"dflt\", 0): ret=%lu err=%s first byte "
-         "untouched %s", r, le(), yesno(buf[0] == '#'));
+         "untouched %s", r, leif(r == 0), yesno(buf[0] == '#'));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     r = GetPrivateProfileStringW(L"First", L"Name", L"dflt", wbuf, 0, ini_w);
     line("GetPrivateProfileStringW(L\"First\", L\"Name\", L\"dflt\", 0): ret=%lu err=%s first unit "
-         "untouched %s", r, le(), yesno(wbuf[0] == L'#'));
+         "untouched %s", r, leif(r == 0), yesno(wbuf[0] == L'#'));
 
     /* A file that does not exist. */
     memset(buf, '#', sizeof buf);
     arm();
     r = GetPrivateProfileStringA("First", "Name", "dflt", buf, 64, none_a);
     line("GetPrivateProfileStringA(\"First\", \"Name\", \"dflt\", 64), no such file: ret=%lu err=%s [%s]",
-         r, le(), got_a(buf, r + 2, 64));
+         r, leif(r == 0), got_a(buf, r + 2, 64));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     r = GetPrivateProfileStringW(L"First", L"Name", L"dflt", wbuf, 64, none_w);
     line("GetPrivateProfileStringW(L\"First\", L\"Name\", L\"dflt\", 64), no such file: ret=%lu err=%s "
-         "[%s]", r, le(), got_w(wbuf, r + 2, 64));
+         "[%s]", r, leif(r == 0), got_w(wbuf, r + 2, 64));
     tidy();
 }
 
@@ -589,24 +589,24 @@ static void sec_int(void)
     for (k = 0; keys_a[k] != NULL; k++) {
         arm();
         r = GetPrivateProfileIntA("First", keys_a[k], 99, ini_a);
-        line("GetPrivateProfileIntA(\"First\", \"%s\", 99): ret=%d err=%s", keys_a[k], (int)r, le());
+        line("GetPrivateProfileIntA(\"First\", \"%s\", 99): ret=%d err=%s", keys_a[k], (int)r, leif(0));
     }
     arm();
     r = GetPrivateProfileIntA("First", "Missing", -3, ini_a);
-    line("GetPrivateProfileIntA(\"First\", \"Missing\", -3): ret=%d err=%s", (int)r, le());
+    line("GetPrivateProfileIntA(\"First\", \"Missing\", -3): ret=%d err=%s", (int)r, leif(0));
     for (k = 0; keys_w[k] != NULL; k++) {
         arm();
         r = GetPrivateProfileIntW(L"First", keys_w[k], 99, ini_w);
         line("GetPrivateProfileIntW(L\"First\", L\"%s\", 99): ret=%d err=%s", ws(keys_w[k]), (int)r,
-             le());
+             leif(0));
     }
     arm();
     r = GetPrivateProfileIntA("First", "Number", 99, none_a);
-    line("GetPrivateProfileIntA(\"First\", \"Number\", 99), no such file: ret=%d err=%s", (int)r, le());
+    line("GetPrivateProfileIntA(\"First\", \"Number\", 99), no such file: ret=%d err=%s", (int)r, leif(0));
     arm();
     r = GetPrivateProfileIntW(L"First", L"Number", 99, none_w);
     line("GetPrivateProfileIntW(L\"First\", L\"Number\", 99), no such file: ret=%d err=%s", (int)r,
-         le());
+         leif(0));
     tidy();
 }
 
@@ -620,7 +620,7 @@ static void section_a(const char *name, DWORD size)
     memset(buf, '#', sizeof buf);
     arm();
     r = GetPrivateProfileSectionA(name, buf, size, ini_a);
-    line("GetPrivateProfileSectionA(%s, %lu): ret=%lu err=%s [%s]", show_a(name), size, r, le(),
+    line("GetPrivateProfileSectionA(%s, %lu): ret=%lu err=%s [%s]", show_a(name), size, r, leif(r == 0),
          got_a(buf, r + 2, size));
 }
 
@@ -632,7 +632,7 @@ static void section_w(const WCHAR *name, DWORD size)
     fill_w(buf, sizeof buf / sizeof buf[0]);
     arm();
     r = GetPrivateProfileSectionW(name, buf, size, ini_w);
-    line("GetPrivateProfileSectionW(%s, %lu): ret=%lu err=%s [%s]", show_w(name), size, r, le(),
+    line("GetPrivateProfileSectionW(%s, %lu): ret=%lu err=%s [%s]", show_w(name), size, r, leif(r == 0),
          got_w(buf, r + 2, size));
 }
 
@@ -658,23 +658,23 @@ static void sec_sections(void)
     memset(buf, '#', sizeof buf);
     arm();
     r = GetPrivateProfileSectionNamesA(buf, 512, ini_a);
-    line("GetPrivateProfileSectionNamesA(512): ret=%lu err=%s [%s]", r, le(), got_a(buf, r + 2, 512));
+    line("GetPrivateProfileSectionNamesA(512): ret=%lu err=%s [%s]", r, leif(r == 0), got_a(buf, r + 2, 512));
     memset(buf, '#', sizeof buf);
     arm();
     r = GetPrivateProfileSectionNamesA(buf, 10, ini_a);
-    line("GetPrivateProfileSectionNamesA(10): ret=%lu err=%s [%s]", r, le(), got_a(buf, r + 2, 10));
+    line("GetPrivateProfileSectionNamesA(10): ret=%lu err=%s [%s]", r, leif(r == 0), got_a(buf, r + 2, 10));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     r = GetPrivateProfileSectionNamesW(wbuf, 512, ini_w);
-    line("GetPrivateProfileSectionNamesW(512): ret=%lu err=%s [%s]", r, le(), got_w(wbuf, r + 2, 512));
+    line("GetPrivateProfileSectionNamesW(512): ret=%lu err=%s [%s]", r, leif(r == 0), got_w(wbuf, r + 2, 512));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     r = GetPrivateProfileSectionNamesW(wbuf, 10, ini_w);
-    line("GetPrivateProfileSectionNamesW(10): ret=%lu err=%s [%s]", r, le(), got_w(wbuf, r + 2, 10));
+    line("GetPrivateProfileSectionNamesW(10): ret=%lu err=%s [%s]", r, leif(r == 0), got_w(wbuf, r + 2, 10));
     memset(buf, '#', sizeof buf);
     arm();
     r = GetPrivateProfileSectionNamesA(buf, 512, none_a);
-    line("GetPrivateProfileSectionNamesA(512), no such file: ret=%lu err=%s [%s]", r, le(),
+    line("GetPrivateProfileSectionNamesA(512), no such file: ret=%lu err=%s [%s]", r, leif(r == 0),
          got_a(buf, r + 2, 512));
     tidy();
 }
@@ -695,59 +695,59 @@ static void sec_write(void)
 
     arm();
     r = WritePrivateProfileStringA("Second", "Added", "new value", work_a);
-    line("WritePrivateProfileStringA(\"Second\", \"Added\", \"new value\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringA(\"Second\", \"Added\", \"new value\"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringW(L"First", L"number", L" 43 ", work_w);
-    line("WritePrivateProfileStringW(L\"First\", L\"number\", L\" 43 \"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringW(L\"First\", L\"number\", L\" 43 \"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringA("First", "Spaced", NULL, work_a);
-    line("WritePrivateProfileStringA(\"First\", \"Spaced\", NULL): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringA(\"First\", \"Spaced\", NULL): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringA("First", "NoEquals", "now set", work_a);
-    line("WritePrivateProfileStringA(\"First\", \"NoEquals\", \"now set\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringA(\"First\", \"NoEquals\", \"now set\"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringW(L"Second", NULL, NULL, work_w);
-    line("WritePrivateProfileStringW(L\"Second\", NULL, NULL): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringW(L\"Second\", NULL, NULL): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringA("Third", "Key", "in a new section", work_a);
-    line("WritePrivateProfileStringA(\"Third\", \"Key\", \"in a new section\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringA(\"Third\", \"Key\", \"in a new section\"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringA("first", "Again", "changed", work_a);
-    line("WritePrivateProfileStringA(\"first\", \"Again\", \"changed\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringA(\"first\", \"Again\", \"changed\"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileStringA("Missing", "Key", NULL, work_a);
     line("WritePrivateProfileStringA(\"Missing\", \"Key\", NULL), no such section: ret=%d err=%s", r,
-         le());
+         leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileSectionA("Empty", "One=1\0Two = 2\0Bare\0", work_a);
-    line("WritePrivateProfileSectionA(\"Empty\", \"One=1|Two = 2|Bare||\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileSectionA(\"Empty\", \"One=1|Two = 2|Bare||\"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileSectionW(L"Third", L"Only=w\0", work_w);
-    line("WritePrivateProfileSectionW(L\"Third\", L\"Only=w||\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileSectionW(L\"Third\", L\"Only=w||\"): ret=%d err=%s", r, leif(r == 0));
     dump("profwork.ini", work_a);
 
     arm();
     r = WritePrivateProfileSectionA("Fourth", "Made=by section\0", work_a);
     line("WritePrivateProfileSectionA(\"Fourth\", \"Made=by section||\"), a new section: ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     dump("profwork.ini", work_a);
     tidy();
 }
@@ -765,64 +765,64 @@ static void sec_new(void)
     arm();
     r = WritePrivateProfileStringA("New", "Key", "value", new_a);
     line("WritePrivateProfileStringA(\"New\", \"Key\", \"value\"), profnew.ini absent: ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     dump("profnew.ini", new_a);
     arm();
     r = WritePrivateProfileStringW(L"New", L"Accent", L"caf\x00E9", new_w);
-    line("WritePrivateProfileStringW(L\"New\", L\"Accent\", L\"caf<U+00E9>\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringW(L\"New\", L\"Accent\", L\"caf<U+00E9>\"): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = WritePrivateProfileStringW(L"New", L"Ideograph", L"x\x4E00y", new_w);
-    line("WritePrivateProfileStringW(L\"New\", L\"Ideograph\", L\"x<U+4E00>y\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringW(L\"New\", L\"Ideograph\", L\"x<U+4E00>y\"): ret=%d err=%s", r, leif(r == 0));
     dump("profnew.ini", new_a);
 
     arm();
     r = WritePrivateProfileStringW(L"New", L"Key", L"value", neww_w);
     line("WritePrivateProfileStringW(L\"New\", L\"Key\", L\"value\"), profneww.ini absent: ret=%d err=%s",
-         r, le());
+         r, leif(r == 0));
     dump("profneww.ini", neww_a);
     arm();
     r = WritePrivateProfileStringW(L"New", L"Accent", L"caf\x00E9", neww_w);
-    line("WritePrivateProfileStringW(L\"New\", L\"Accent\", L\"caf<U+00E9>\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringW(L\"New\", L\"Accent\", L\"caf<U+00E9>\"): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = WritePrivateProfileStringW(L"New", L"Ideograph", L"x\x4E00y", neww_w);
-    line("WritePrivateProfileStringW(L\"New\", L\"Ideograph\", L\"x<U+4E00>y\"): ret=%d err=%s", r, le());
+    line("WritePrivateProfileStringW(L\"New\", L\"Ideograph\", L\"x<U+4E00>y\"): ret=%d err=%s", r, leif(r == 0));
     dump("profneww.ini", neww_a);
 
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     n = GetPrivateProfileStringW(L"New", L"Accent", L"dflt", wbuf, 64, new_w);
-    line("GetPrivateProfileStringW(L\"New\", L\"Accent\"), profnew.ini: ret=%lu err=%s [%s]", n, le(),
+    line("GetPrivateProfileStringW(L\"New\", L\"Accent\"), profnew.ini: ret=%lu err=%s [%s]", n, leif(n == 0),
          got_w(wbuf, n + 2, 64));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     n = GetPrivateProfileStringW(L"New", L"Ideograph", L"dflt", wbuf, 64, new_w);
     line("GetPrivateProfileStringW(L\"New\", L\"Ideograph\"), profnew.ini: ret=%lu err=%s [%s]", n,
-         le(), got_w(wbuf, n + 2, 64));
+         leif(n == 0), got_w(wbuf, n + 2, 64));
     memset(buf, '#', sizeof buf);
     arm();
     n = GetPrivateProfileStringA("New", "Accent", "dflt", buf, 64, new_a);
-    line("GetPrivateProfileStringA(\"New\", \"Accent\"), profnew.ini: ret=%lu err=%s [%s]", n, le(),
+    line("GetPrivateProfileStringA(\"New\", \"Accent\"), profnew.ini: ret=%lu err=%s [%s]", n, leif(n == 0),
          got_a(buf, n + 2, 64));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     n = GetPrivateProfileStringW(L"New", L"Accent", L"dflt", wbuf, 64, neww_w);
-    line("GetPrivateProfileStringW(L\"New\", L\"Accent\"), profneww.ini: ret=%lu err=%s [%s]", n, le(),
+    line("GetPrivateProfileStringW(L\"New\", L\"Accent\"), profneww.ini: ret=%lu err=%s [%s]", n, leif(n == 0),
          got_w(wbuf, n + 2, 64));
     fill_w(wbuf, sizeof wbuf / sizeof wbuf[0]);
     arm();
     n = GetPrivateProfileStringW(L"New", L"Ideograph", L"dflt", wbuf, 64, neww_w);
     line("GetPrivateProfileStringW(L\"New\", L\"Ideograph\"), profneww.ini: ret=%lu err=%s [%s]", n,
-         le(), got_w(wbuf, n + 2, 64));
+         leif(n == 0), got_w(wbuf, n + 2, 64));
     memset(buf, '#', sizeof buf);
     arm();
     n = GetPrivateProfileStringA("New", "Accent", "dflt", buf, 64, neww_a);
-    line("GetPrivateProfileStringA(\"New\", \"Accent\"), profneww.ini: ret=%lu err=%s [%s]", n, le(),
+    line("GetPrivateProfileStringA(\"New\", \"Accent\"), profneww.ini: ret=%lu err=%s [%s]", n, leif(n == 0),
          got_a(buf, n + 2, 64));
 
     arm();
     r = WritePrivateProfileStringA("New", "Key", "value", nodir_a);
     line("WritePrivateProfileStringA(\"New\", \"Key\", \"value\"), in a directory that does not exist: "
-         "ret=%d err=%s", r, le());
+         "ret=%d err=%s", r, leif(r == 0));
     tidy();
 }
 
@@ -880,23 +880,23 @@ static void sec_longint(void)
     for (k = 0; keys_a[k] != NULL; k++) {
         arm();
         r = GetPrivateProfileIntA("Long", keys_a[k], 99, new_a);
-        line("GetPrivateProfileIntA(\"Long\", \"%s\", 99): ret=%u err=%s", keys_a[k], r, le());
+        line("GetPrivateProfileIntA(\"Long\", \"%s\", 99): ret=%u err=%s", keys_a[k], r, leif(0));
     }
     for (k = 0; keys_w[k] != NULL; k++) {
         arm();
         r = GetPrivateProfileIntW(L"Long", keys_w[k], 99, new_w);
-        line("GetPrivateProfileIntW(L\"Long\", L\"%s\", 99): ret=%u err=%s", ws(keys_w[k]), r, le());
+        line("GetPrivateProfileIntW(L\"Long\", L\"%s\", 99): ret=%u err=%s", ws(keys_w[k]), r, leif(0));
     }
     memset(buf, '#', sizeof buf);
     arm();
     n = GetPrivateProfileStringA("Long", "Digits", "", buf, 16, new_a);
-    line("GetPrivateProfileStringA(\"Long\", \"Digits\") into 16: ret=%lu err=%s %s", n, le(), got_a(buf, n + 2, 16));
+    line("GetPrivateProfileStringA(\"Long\", \"Digits\") into 16: ret=%lu err=%s %s", n, leif(n == 0), got_a(buf, n + 2, 16));
     arm();
     n = GetPrivateProfileStringA("Long", "Digits", "", big_a, sizeof big_a, new_a);
-    line("GetPrivateProfileStringA(\"Long\", \"Digits\") into 32768: ret=%lu err=%s", n, le());
+    line("GetPrivateProfileStringA(\"Long\", \"Digits\") into 32768: ret=%lu err=%s", n, leif(n == 0));
     arm();
     n = GetPrivateProfileStringW(L"Long", L"Digits", L"", big_w, sizeof big_w / sizeof big_w[0], new_w);
-    line("GetPrivateProfileStringW(L\"Long\", L\"Digits\") into 16384: ret=%lu err=%s", n, le());
+    line("GetPrivateProfileStringW(L\"Long\", L\"Digits\") into 16384: ret=%lu err=%s", n, leif(n == 0));
     tidy();
 }
 

@@ -789,12 +789,12 @@ static void sec_self(void)
     int found, ok, i;
 
     ok = take(TH32CS_SNAPPROCESS);
-    line("CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0): a handle: %s err=%s", yesno(ok), le_of(take_err));
+    line("CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0): a handle: %s err=%s", yesno(ok), leif_of(take_err, snap == NULL));
     if (!ok) {
         return;
     }
     line("Process32First: ret=%d err=%s; Process32Next while it finds entries: err=%s; at the end: ret=%d err=%s",
-         pwalk.first, le_of(pwalk.first_err), le_of(pwalk.next_err), pwalk.end, le_of(pwalk.end_err));
+         pwalk.first, leif_of(pwalk.first_err, r == 0), leif_of(pwalk.next_err, r == 0), pwalk.end, leif_of(pwalk.end_err, r == 0));
     line("more than two entries: %s", yesno(nprocs > 2));
     line("this program: listed %d time(s)", times_listed(self_pid));
     me = proc_of(self_pid);
@@ -823,7 +823,7 @@ static void sec_self(void)
             arm();
             r = process_first_w(snap, &pw);
             first = r;
-            strcpy(first_err, le());
+            strcpy(first_err, leif(r == 0));
             while (r) {
                 if (pw.th32ProcessID == self_pid) {
                     found++;
@@ -833,7 +833,7 @@ static void sec_self(void)
                 arm();
                 r = process_next_w(snap, &pw);
             }
-            line("  Process32FirstW: ret=%d err=%s; at the end: ret=%d err=%s", first, first_err, r, le());
+            line("  Process32FirstW: ret=%d err=%s; at the end: ret=%d err=%s", first, first_err, r, leif(r == 0));
             line("  this program: listed %d time(s)", found);
             if (found) {
                 line("  szExeFile: the name alone: %s, [%s]", yesno(!wpath(mine_w.szExeFile, -1)),
@@ -859,9 +859,9 @@ static void sec_self(void)
     }
     ok = take(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD);
     line("  CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD, 0): a handle: %s err=%s", yesno(ok),
-         le_of(take_err));
+         leif_of(take_err, ok == 0));
     line("  Thread32First: ret=%d err=%s; Thread32Next while it finds entries: err=%s; at the end: ret=%d err=%s",
-         twalk.first, le_of(twalk.first_err), le_of(twalk.next_err), twalk.end, le_of(twalk.end_err));
+         twalk.first, leif_of(twalk.first_err, r == 0), leif_of(twalk.next_err, r == 0), twalk.end, leif_of(twalk.end_err, r == 0));
     me = proc_of(self_pid);
     if (me != NULL) {
         line("  cntThreads %lu; Thread32 entries for this program %d; this thread among them %s, the new one %s",
@@ -880,7 +880,7 @@ static void sec_self(void)
 
     arm();
     r = SetThreadPriority(th, THREAD_PRIORITY_HIGHEST);
-    line("SetThreadPriority(the new thread, THREAD_PRIORITY_HIGHEST): ret=%d err=%s", r, le());
+    line("SetThreadPriority(the new thread, THREAD_PRIORITY_HIGHEST): ret=%d err=%s", r, leif(r == 0));
     take(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD);
     t = thread_of(tid, self_pid);
     if (t != NULL) {
@@ -889,7 +889,7 @@ static void sec_self(void)
     }
     arm();
     r = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-    line("SetPriorityClass(HIGH_PRIORITY_CLASS): ret=%d err=%s", r, le());
+    line("SetPriorityClass(HIGH_PRIORITY_CLASS): ret=%d err=%s", r, leif(r == 0));
     take(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD);
     me = proc_of(self_pid);
     if (me != NULL) {
@@ -940,7 +940,7 @@ static BOOL start_kid(const char *args, DWORD flags, PROCESS_INFORMATION *pi)
     sprintf(cmd, "\"%s\" %s", kid, args);
     arm();
     r = CreateProcessA(kid, cmd, NULL, NULL, FALSE, flags, NULL, NULL, &si, pi);
-    line("  CreateProcessA: ret=%d err=%s", r, le());
+    line("  CreateProcessA: ret=%d err=%s", r, leif(r == 0));
     return r;
 }
 
@@ -1017,7 +1017,7 @@ static void sec_child(void)
         show_kid("suspended", pi.dwProcessId, pi.dwThreadId);
         arm();
         r = TerminateProcess(pi.hProcess, 7);
-        line("  TerminateProcess(7): ret=%d err=%s", r, le());
+        line("  TerminateProcess(7): ret=%d err=%s", r, leif(r == 0));
         reap("terminated", pi.hProcess);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -1044,7 +1044,7 @@ static void sec_child(void)
         if (gpid != 0) {
             arm();
             gh = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, gpid);
-            line("  OpenProcess on the grandchild: a handle: %s err=%s", yesno(gh != NULL), le());
+            line("  OpenProcess on the grandchild: a handle: %s err=%s", yesno(gh != NULL), leif(gh == NULL));
         }
         SetEvent(go);
         if (gh != NULL) {
@@ -1079,7 +1079,7 @@ static void sec_system(void)
     GetSystemInfo(&si);
     ok = take(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD);
     line("CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD, 0): a handle: %s err=%s", yesno(ok),
-         le_of(take_err));
+         leif_of(take_err, ok == 0));
     if (!ok) {
         return;
     }
@@ -1190,7 +1190,7 @@ static void first_sized(const char *label, HANDLE snap, DWORD size)
     big.e.dwSize = size;
     arm();
     r = Process32First(snap, &big.e);
-    line("Process32First, dwSize %s: ret=%d err=%s, dwSize left %lu", label, r, le(), big.e.dwSize);
+    line("Process32First, dwSize %s: ret=%d err=%s, dwSize left %lu", label, r, leif(r == 0), big.e.dwSize);
 }
 
 /* Process32First and Thread32First on a handle that is no snapshot. */
@@ -1203,11 +1203,11 @@ static void not_snapshot(const char *label, HANDLE h)
     pe.dwSize = sizeof pe;
     arm();
     r = Process32First(h, &pe);
-    line("Process32First on %s: ret=%d err=%s", label, r, le());
+    line("Process32First on %s: ret=%d err=%s", label, r, leif(r == 0));
     te.dwSize = sizeof te;
     arm();
     r = Thread32First(h, &te);
-    line("Thread32First on %s: ret=%d err=%s", label, r, le());
+    line("Thread32First on %s: ret=%d err=%s", label, r, leif(r == 0));
 }
 
 /* CreateToolhelp32Snapshot(flags, pid), the handle closed again. */
@@ -1220,7 +1220,7 @@ static void try_snapshot(const char *label, DWORD flags, DWORD pid)
     snap = CreateToolhelp32Snapshot(flags, pid);
     err = GetLastError();
     line("CreateToolhelp32Snapshot(%s): a handle: %s, INVALID_HANDLE_VALUE: %s err=%s", label, yesno(handle_ok(snap)),
-         yesno(snap == INVALID_HANDLE_VALUE), le_of(err));
+         yesno(snap == INVALID_HANDLE_VALUE), leif_of(err, snap == NULL));
     if (handle_ok(snap)) {
         CloseHandle(snap);
     }
@@ -1247,7 +1247,7 @@ static void sec_errors(void)
     pe.th32ProcessID = 0xFFFFFFFFu;
     arm();
     r = Process32Next(snap, &pe);
-    line("Process32Next on a fresh snapshot: ret=%d err=%s, PID 0 (the first entry): %s", r, le(),
+    line("Process32Next on a fresh snapshot: ret=%d err=%s, PID 0 (the first entry): %s", r, leif(r == 0),
          yesno(r && pe.th32ProcessID == 0));
     pe.dwSize = sizeof pe;
     Process32Next(snap, &pe);
@@ -1255,7 +1255,7 @@ static void sec_errors(void)
     pe.th32ProcessID = 0xFFFFFFFFu;
     arm();
     r = Process32First(snap, &pe);
-    line("Process32First after two entries: ret=%d err=%s, PID 0 again: %s", r, le(), yesno(r && pe.th32ProcessID == 0));
+    line("Process32First after two entries: ret=%d err=%s, PID 0 again: %s", r, leif(r == 0), yesno(r && pe.th32ProcessID == 0));
 
     first_sized("0", snap, 0);
     first_sized("sizeof - 1", snap, sizeof(PROCESSENTRY32) - 1);
@@ -1266,12 +1266,12 @@ static void sec_errors(void)
         pw.dwSize = sizeof(PROCESSENTRY32);
         arm();
         r = process_first_w(snap, &pw);
-        line("Process32FirstW, dwSize sizeof(PROCESSENTRY32): ret=%d err=%s", r, le());
+        line("Process32FirstW, dwSize sizeof(PROCESSENTRY32): ret=%d err=%s", r, leif(r == 0));
         memset(&pw, 0, sizeof pw);
         pw.dwSize = 0;
         arm();
         r = process_first_w(snap, &pw);
-        line("Process32FirstW, dwSize 0: ret=%d err=%s", r, le());
+        line("Process32FirstW, dwSize 0: ret=%d err=%s", r, leif(r == 0));
     } else {
         line("Process32FirstW not found");
     }
@@ -1279,12 +1279,12 @@ static void sec_errors(void)
     te.dwSize = 0;
     arm();
     r = Thread32First(snap, &te);
-    line("Thread32First, dwSize 0: ret=%d err=%s", r, le());
+    line("Thread32First, dwSize 0: ret=%d err=%s", r, leif(r == 0));
     memset(&te, 0, sizeof te);
     te.dwSize = sizeof te - 1;
     arm();
     r = Thread32First(snap, &te);
-    line("Thread32First, dwSize sizeof - 1: ret=%d err=%s", r, le());
+    line("Thread32First, dwSize sizeof - 1: ret=%d err=%s", r, leif(r == 0));
 
     pe.dwSize = sizeof pe;
     r = Process32First(snap, &pe);
@@ -1295,11 +1295,11 @@ static void sec_errors(void)
     pe.dwSize = sizeof pe;
     arm();
     r = Process32Next(snap, &pe);
-    line("Process32Next past the end: ret=%d err=%s", r, le());
+    line("Process32Next past the end: ret=%d err=%s", r, leif(r == 0));
     pe.dwSize = sizeof pe;
     arm();
     r = Process32Next(snap, &pe);
-    line("Process32Next past the end again: ret=%d err=%s", r, le());
+    line("Process32Next past the end again: ret=%d err=%s", r, leif(r == 0));
     te.dwSize = sizeof te;
     r = Thread32First(snap, &te);
     for (i = 0; r && i < TH_MAX_THREADS; i++) {
@@ -1309,11 +1309,11 @@ static void sec_errors(void)
     te.dwSize = sizeof te;
     arm();
     r = Thread32Next(snap, &te);
-    line("Thread32Next past the end: ret=%d err=%s", r, le());
+    line("Thread32Next past the end: ret=%d err=%s", r, leif(r == 0));
     te.dwSize = sizeof te;
     arm();
     r = Thread32Next(snap, &te);
-    line("Thread32Next past the end again: ret=%d err=%s", r, le());
+    line("Thread32Next past the end again: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(snap);
 
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -1321,7 +1321,7 @@ static void sec_errors(void)
         te.dwSize = sizeof te;
         arm();
         r = Thread32First(snap, &te);
-        line("Thread32First on a TH32CS_SNAPPROCESS snapshot: ret=%d err=%s", r, le());
+        line("Thread32First on a TH32CS_SNAPPROCESS snapshot: ret=%d err=%s", r, leif(r == 0));
         CloseHandle(snap);
     }
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
@@ -1329,21 +1329,21 @@ static void sec_errors(void)
         pe.dwSize = sizeof pe;
         arm();
         r = Process32First(snap, &pe);
-        line("Process32First on a TH32CS_SNAPTHREAD snapshot: ret=%d err=%s", r, le());
+        line("Process32First on a TH32CS_SNAPTHREAD snapshot: ret=%d err=%s", r, leif(r == 0));
         CloseHandle(snap);
     }
     arm();
     snap = CreateToolhelp32Snapshot(0, 0);
-    line("CreateToolhelp32Snapshot(0, 0): a handle: %s err=%s", yesno(handle_ok(snap)), le());
+    line("CreateToolhelp32Snapshot(0, 0): a handle: %s err=%s", yesno(handle_ok(snap)), leif(snap == NULL));
     if (handle_ok(snap)) {
         pe.dwSize = sizeof pe;
         arm();
         r = Process32First(snap, &pe);
-        line("  Process32First on it: ret=%d err=%s", r, le());
+        line("  Process32First on it: ret=%d err=%s", r, leif(r == 0));
         te.dwSize = sizeof te;
         arm();
         r = Thread32First(snap, &te);
-        line("  Thread32First on it: ret=%d err=%s", r, le());
+        line("  Thread32First on it: ret=%d err=%s", r, leif(r == 0));
         CloseHandle(snap);
     }
     try_snapshot("TH32CS_SNAPPROCESS, a PID no process has", TH32CS_SNAPPROCESS, NO_PID);
@@ -1419,7 +1419,7 @@ static void show_flags(HANDLE h)
 
     arm();
     r = GetHandleInformation(h, &flags);
-    line("  GetHandleInformation: ret=%d err=%s, flags 0x%lX", r, le(), flags);
+    line("  GetHandleInformation: ret=%d err=%s, flags 0x%lX", r, leif(r == 0), flags);
 }
 
 static void sec_handle(void)
@@ -1430,7 +1430,7 @@ static void sec_handle(void)
 
     arm();
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    line("CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0): a handle: %s err=%s", yesno(handle_ok(snap)), le());
+    line("CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0): a handle: %s err=%s", yesno(handle_ok(snap)), leif(snap == NULL));
     if (!handle_ok(snap)) {
         return;
     }
@@ -1438,19 +1438,19 @@ static void sec_handle(void)
     show_flags(snap);
     arm();
     r = CloseHandle(snap);
-    line("CloseHandle: ret=%d err=%s", r, le());
+    line("CloseHandle: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(snap);
-    line("CloseHandle again: ret=%d err=%s", r, le());
+    line("CloseHandle again: ret=%d err=%s", r, leif(r == 0));
     pe.dwSize = sizeof pe;
     arm();
     r = Process32First(snap, &pe);
-    line("Process32First on the closed handle: ret=%d err=%s", r, le());
+    line("Process32First on the closed handle: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS | TH32CS_INHERIT, 0);
     line("CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS | TH32CS_INHERIT, 0): a handle: %s err=%s",
-         yesno(handle_ok(snap)), le());
+         yesno(handle_ok(snap)), leif(snap == NULL));
     if (!handle_ok(snap)) {
         return;
     }
@@ -1459,10 +1459,10 @@ static void sec_handle(void)
     pe.dwSize = sizeof pe;
     arm();
     r = Process32First(snap, &pe);
-    line("  Process32First: ret=%d err=%s", r, le());
+    line("  Process32First: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(snap);
-    line("  CloseHandle: ret=%d err=%s", r, le());
+    line("  CloseHandle: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- main ---------------------------------------------------------- */

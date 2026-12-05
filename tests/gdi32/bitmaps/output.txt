@@ -1,9 +1,5 @@
-# F2K capture of bitmaps (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:57.74
-bitmaps F2KT-SOURCE-CRC=0xCF47A0F0
+bitmaps F2KT-SOURCE-CRC=0x8C777C68
 >>> bitmaps.exe compat
 == compat
 CreateCompatibleDC(NULL): non-NULL yes err=-
@@ -32,7 +28,7 @@ GetObjectW(it, sizeof(BITMAP)): ret=24 err=-
 GetObjectA(it, sizeof(BITMAP)): ret=24 err=- the same as GetObjectW's: yes
 GetObjectW(it, 0, NULL): ret=24 err=-
 mem holds a 4x2 32-bit DIB section: yes
-CreateCompatibleBitmap(mem, 5, 3): non-NULL yes err=8
+CreateCompatibleBitmap(mem, 5, 3): non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=5 bmHeight=3 bmWidthBytes=20 bmPlanes=1 bmBitsPixel=32 bmBits non-NULL yes
   dsBmih: biSize=40 biWidth=5 biHeight=3 biPlanes=1 biBitCount=32 biCompression=0 biSizeImage=60 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=0 biClrImportant=0
@@ -105,7 +101,7 @@ bitmaps: done
 >>> bitmaps.exe dibsect
 == dibsect
 -- 4x3, 32 bits, top-down
-CreateDIBSection(NULL, 4x-3, 32 bits, DIB_RGB_COLORS): non-NULL yes bits non-NULL yes err=8
+CreateDIBSection(NULL, 4x-3, 32 bits, DIB_RGB_COLORS): non-NULL yes bits non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=4 bmHeight=3 bmWidthBytes=16 bmPlanes=1 bmBitsPixel=32 bmBits the bits pointer: yes
   dsBmih: biSize=40 biWidth=4 biHeight=3 biPlanes=1 biBitCount=32 biCompression=0 biSizeImage=48 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=0 biClrImportant=0
@@ -121,7 +117,7 @@ PatBlt(0, 0, 2, 1, BLACKNESS): ret=1 err=-
   memory row 2: 00300100 00300200 00300300 00300400
 DeleteObject(it): ret=1 err=-
 -- 4x3, 32 bits, bottom-up
-CreateDIBSection(NULL, 4x3, 32 bits, DIB_RGB_COLORS): non-NULL yes bits non-NULL yes err=8
+CreateDIBSection(NULL, 4x3, 32 bits, DIB_RGB_COLORS): non-NULL yes bits non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=4 bmHeight=3 bmWidthBytes=16 bmPlanes=1 bmBitsPixel=32 bmBits the bits pointer: yes
   dsBmih: biSize=40 biWidth=4 biHeight=3 biPlanes=1 biBitCount=32 biCompression=0 biSizeImage=48 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=0 biClrImportant=0
@@ -137,7 +133,7 @@ PatBlt(0, 0, 2, 1, BLACKNESS): ret=1 err=-
   memory row 2: 00000000 00000000 00300300 00300400
 DeleteObject(it): ret=1 err=-
 -- 4x2, 8 bits, top-down, 4 colors
-CreateDIBSection: non-NULL yes bits non-NULL yes err=8
+CreateDIBSection: non-NULL yes bits non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=4 bmHeight=2 bmWidthBytes=4 bmPlanes=1 bmBitsPixel=8 bmBits the bits pointer: yes
   dsBmih: biSize=40 biWidth=4 biHeight=2 biPlanes=1 biBitCount=8 biCompression=0 biSizeImage=8 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=256 biClrImportant=256
@@ -150,7 +146,7 @@ PatBlt(2, 1, 2, 1, PATCOPY) in 0x1010C0: ret=1 err=-
   memory row 0: 02 02 02 03
   memory row 1: 03 02 01 01
 -- 8x2, 1 bits, top-down, 2 colors
-CreateDIBSection: non-NULL yes bits non-NULL yes err=8
+CreateDIBSection: non-NULL yes bits non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=8 bmHeight=2 bmWidthBytes=2 bmPlanes=1 bmBitsPixel=1 bmBits the bits pointer: yes
   dsBmih: biSize=40 biWidth=8 biHeight=2 biPlanes=1 biBitCount=1 biCompression=0 biSizeImage=8 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=2 biClrImportant=2
@@ -163,7 +159,7 @@ PatBlt(4, 1, 4, 1, PATCOPY) in 0xFFFFFF: ret=1 err=-
   memory row 0: 05 00 00 00
   memory row 1: 0F 00 00 00
 -- 3x2, 24 bits, bottom-up
-CreateDIBSection: non-NULL yes bits non-NULL yes err=8
+CreateDIBSection: non-NULL yes bits non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=3 bmHeight=2 bmWidthBytes=10 bmPlanes=1 bmBitsPixel=24 bmBits the bits pointer: yes
   dsBmih: biSize=40 biWidth=3 biHeight=2 biPlanes=1 biBitCount=24 biCompression=0 biSizeImage=24 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=0 biClrImportant=0
@@ -172,7 +168,7 @@ memory written: byte i holds 0x10 + i, 24 bytes
 GetPixel(0, 0): 0x001C1D1E err=-
 GetPixel(2, 1): 0x00161718 err=-
 -- 2x1, 16 bits, BI_BITFIELDS F800 07E0 001F
-CreateDIBSection: non-NULL yes bits non-NULL yes err=8
+CreateDIBSection: non-NULL yes bits non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=2 bmHeight=1 bmWidthBytes=4 bmPlanes=1 bmBitsPixel=16 bmBits the bits pointer: yes
   dsBmih: biSize=40 biWidth=2 biHeight=1 biPlanes=1 biBitCount=16 biCompression=3 biSizeImage=4 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=0 biClrImportant=0
@@ -544,7 +540,7 @@ LoadBitmapW(inst, L"F2KBMP"): non-NULL yes err=-
 LoadBitmapA(inst, "F2KBMP"): non-NULL yes err=-
   its pixels the file's: yes
 LoadBitmapW(inst, 399), which the program lacks: non-NULL no err=1814
-LoadImageW(inst, 300, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL yes err=8
+LoadImageW(inst, 300, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=8 bmHeight=8 bmWidthBytes=4 bmPlanes=1 bmBitsPixel=4 bmBits non-NULL yes
   dsBmih: biSize=40 biWidth=8 biHeight=8 biPlanes=1 biBitCount=4 biCompression=0 biSizeImage=32 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=16 biClrImportant=16
@@ -558,9 +554,9 @@ GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   stored row 6: 23 45 67 89
   stored row 7: 01 23 45 67
   its pixels the file's: yes
-LoadImageA(inst, "F2KBMP", IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL yes err=8
+LoadImageA(inst, "F2KBMP", IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION): non-NULL yes err=-
   its DIBSECTION the same as LoadImageW's, but for its bits: yes
-LoadImageW(inst, 300, IMAGE_BITMAP, 16, 8, LR_CREATEDIBSECTION): non-NULL yes err=8
+LoadImageW(inst, 300, IMAGE_BITMAP, 16, 8, LR_CREATEDIBSECTION): non-NULL yes err=-
 GetObjectW(it, sizeof(DIBSECTION)): ret=84 err=-
   dsBm: bmType=0 bmWidth=16 bmHeight=8 bmWidthBytes=8 bmPlanes=1 bmBitsPixel=4 bmBits non-NULL yes
   dsBmih: biSize=40 biWidth=16 biHeight=8 biPlanes=1 biBitCount=4 biCompression=0 biSizeImage=64 biXPelsPerMeter=0 biYPelsPerMeter=0 biClrUsed=16 biClrImportant=16

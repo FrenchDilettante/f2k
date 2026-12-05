@@ -1,12 +1,8 @@
-# F2K capture of wndlong (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:41.46
-wndlong F2KT-SOURCE-CRC=0xEC059796
+wndlong F2KT-SOURCE-CRC=0xB04B7037
 >>> wndlong.exe style
 == style
-RegisterClassW(F2KWndlongStyle, 0 extra bytes): atom nonzero yes err=2
+RegisterClassW(F2KWndlongStyle, 0 extra bytes): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongStyle, top-level): non-NULL yes err=-
 GetWindowLongW(GWL_STYLE): ret=0x04C00000 err=-; GetWindowLongA the same yes err=-
 GetWindowLongW(GWL_EXSTYLE): ret=0x00000100 err=-; GetWindowLongA the same yes err=-
@@ -38,7 +34,7 @@ wndlong: done
 <<< exit code=0
 >>> wndlong.exe id
 == id
-RegisterClassW(F2KWndlongId, 0 extra bytes): atom nonzero yes err=2
+RegisterClassW(F2KWndlongId, 0 extra bytes): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongId, top-level): non-NULL yes err=-
 CreateWindowExW(F2KWndlongId, child): non-NULL yes err=-
 GetWindowLongW(child, GWL_ID): ret=0x0000004D err=-; GetWindowLongA the same yes err=-
@@ -53,7 +49,7 @@ wndlong: done
 <<< exit code=0
 >>> wndlong.exe userdata
 == userdata
-RegisterClassW(F2KWndlongUser, 0 extra bytes): atom nonzero yes err=2
+RegisterClassW(F2KWndlongUser, 0 extra bytes): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongUser, top-level): non-NULL yes err=-
 GetWindowLongW(GWL_USERDATA): ret=0x00000000 err=-; GetWindowLongA the same yes err=-
 SetWindowLongW(GWL_USERDATA, 0x12345678): ret=0x00000000 err=-
@@ -66,8 +62,8 @@ wndlong: done
 <<< exit code=0
 >>> wndlong.exe extra
 == extra
-RegisterClassW(F2KWndlongExtra, 12 extra bytes): atom nonzero yes err=2
-RegisterClassW(F2KWndlongNone, 0 extra bytes): atom nonzero yes err=2
+RegisterClassW(F2KWndlongExtra, 12 extra bytes): atom nonzero yes err=-
+RegisterClassW(F2KWndlongNone, 0 extra bytes): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongExtra, top-level): non-NULL yes err=-
 GetWindowLongW(0): ret=0x00000000 err=-
 GetWindowLongW(4): ret=0x00000000 err=-
@@ -80,12 +76,12 @@ GetWindowLongW(0): ret=0x44444444 err=-
 GetWindowLongW(4): ret=0x22222222 err=-
 GetWindowLongW(8): ret=0x33333333 err=-
 GetWindowLongW(2): ret=0x22224444 err=-
-SetWindowLongW(9, 0x55555555): ret=0x00000000 err=1413
+SetWindowLongW(9, 0x55555555): ret=0x00000000 err=-
 GetWindowLongW(9): ret=0x00000000 err=1413
-SetWindowLongW(12, 0x66666666): ret=0x00000000 err=1413
+SetWindowLongW(12, 0x66666666): ret=0x00000000 err=-
 GetWindowLongW(12): ret=0x00000000 err=1413
 GetWindowLongW(-100): ret=0x00000000 err=1413
-SetWindowLongW(-100, 0x00000001): ret=0x00000000 err=1413
+SetWindowLongW(-100, 0x00000001): ret=0x00000000 err=-
 GetWindowLongW(8): ret=0x33333333 err=-
 SetWindowWord(0, 0xABCD): ret=0x4444 err=-
 GetWindowWord(0): ret=0xABCD err=-
@@ -94,15 +90,15 @@ SetWindowWord(10, 0x1234): ret=0x3333 err=-
 GetWindowWord(10): ret=0x1234 err=-
 GetWindowLongW(8): ret=0x12343333 err=-
 GetWindowWord(11): ret=0x0000 err=1413
-SetWindowWord(11, 1): ret=0x0000 err=1413
+SetWindowWord(11, 1): ret=0x0000 err=-
 CreateWindowExW(F2KWndlongNone, top-level): non-NULL yes err=-
 GetWindowLongW(0): ret=0x00000000 err=1413
-SetWindowLongW(0, 0x00000001): ret=0x00000000 err=1413
+SetWindowLongW(0, 0x00000001): ret=0x00000000 err=-
 wndlong: done
 <<< exit code=0
 >>> wndlong.exe wndproc
 == wndproc
-RegisterClassW(F2KWndlongProc, 0 extra bytes): atom nonzero yes err=2
+RegisterClassW(F2KWndlongProc, 0 extra bytes): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongProc, top-level): non-NULL yes err=-
 W class: GWL_WNDPROC through W: base yes subclass W no subclass A no
 W class: GWL_WNDPROC through A: base no subclass W no subclass A no; the same as through W no
@@ -135,7 +131,7 @@ restored: GWL_WNDPROC through A: base no subclass W no subclass A no; the same a
 restored: IsWindowUnicode yes
 SendMessageW(WM_PROBE): ret=10 err=-
   the chain: base
-RegisterClassA(F2KWndlongProcA): atom nonzero yes err=2
+RegisterClassA(F2KWndlongProcA): atom nonzero yes err=-
 CreateWindowExA(F2KWndlongProcA, top-level): non-NULL yes err=-
 A class: GWL_WNDPROC through A is its procedure yes, through W no; IsWindowUnicode no
 SendMessageW(WM_PROBE): ret=10 err=-
@@ -167,17 +163,17 @@ wndlong: done
 >>> wndlong.exe errors
 == errors
 GetWindowLongW(NULL, GWL_STYLE): ret=0x00000000 err=1400
-SetWindowLongW(NULL, GWL_USERDATA, 1): ret=0x00000000 err=1400
-RegisterClassW(F2KWndlongGone, 4 extra bytes): atom nonzero yes err=2
+SetWindowLongW(NULL, GWL_USERDATA, 1): ret=0x00000000 err=-
+RegisterClassW(F2KWndlongGone, 4 extra bytes): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongGone, top-level): non-NULL yes err=-
 GetWindowLongW(a destroyed window, GWL_STYLE): ret=0x00000000 err=1400
 GetWindowLongA(a destroyed window, 0): ret=0x00000000 err=1400
-SetWindowLongW(a destroyed window, GWL_USERDATA, 1): ret=0x00000000 err=1400
+SetWindowLongW(a destroyed window, GWL_USERDATA, 1): ret=0x00000000 err=-
 wndlong: done
 <<< exit code=0
 >>> wndlong.exe stylechg
 == stylechg
-RegisterClassW(F2KWndlongEdit, the editing procedure): atom nonzero yes err=2
+RegisterClassW(F2KWndlongEdit, the editing procedure): atom nonzero yes err=-
 CreateWindowExW(F2KWndlongEdit, top-level): non-NULL yes err=-
 GWL_STYLE 0x04C00000, GWL_EXSTYLE 0x00000100
 SetWindowLongW(GWL_STYLE, 0x04C80000), the procedure adding WS_THICKFRAME, taking WS_SYSMENU off: ret=0x04C00000 err=-

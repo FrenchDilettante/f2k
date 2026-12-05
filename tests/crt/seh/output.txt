@@ -1,9 +1,5 @@
-# F2K capture of seh (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:59.08
-seh F2KT-SOURCE-CRC=0x10D7B86E
+seh F2KT-SOURCE-CRC=0x762CA7B2
 >>> seh.exe faults
 == faults
 write to NULL: handled yes code 0xC0000005 flags 0 params 2 info 1 0

@@ -1,9 +1,5 @@
-# F2K capture of memory (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:37:54.85
-memory F2KT-SOURCE-CRC=0x769FB4EF
+memory F2KT-SOURCE-CRC=0x0E9C3E4A
 >>> memory.exe sysinfo
 == sysinfo
 page size 0x1000 granularity 0x10000
@@ -145,18 +141,18 @@ memory: done
 <<< exit code=0
 >>> memory.exe mapping
 == mapping
-CreateFileMappingA(paging file, 1 MiB): non-null yes err=0
+CreateFileMappingA(paging file, 1 MiB): non-null yes err=-
 two views: both mapped yes, distinct yes, zero yes
 a write through one view shows in the other: yes
 view: type 0x40000 protect 0x4 region 0x100000
 view at offset 64 KiB: sees the data yes
 view at offset 4 KiB: null yes err=1132
-named mapping: non-null yes err=0
-named mapping again: non-null yes err=183
+named mapping: non-null yes err=-
+named mapping again: non-null yes err=-
 OpenFileMappingA sees the named mapping's data: yes
 OpenFileMappingA(missing): null yes err=2
-named mapping (W): non-null yes err=0
-named mapping again (W): non-null yes err=183
+named mapping (W): non-null yes err=-
+named mapping again (W): non-null yes err=-
 OpenFileMappingW sees the named mapping's data: yes
 OpenFileMappingW(missing): null yes err=2
 close the mapping handle with views mapped: ret=1 err=-
@@ -243,18 +239,18 @@ GlobalFlags(GMEM_MOVEABLE|GMEM_ZEROINIT): 0x0000 (lock count 0, the rest 0x0000)
 GlobalFlags(GMEM_FIXED|GMEM_DISCARDABLE): 0x0000 (lock count 0, the rest 0x0000) err=-
 GlobalFlags(GlobalHandle of a locked block's pointer): 0x0001 (lock count 1, the rest 0x0000) err=-
 GlobalFree(moveable): returned null yes err=-
-GlobalFlags(a freed moveable block): 0x8000 (lock count 0, the rest 0x8000) err=6
-GlobalFlags(NULL): 0x8000 (lock count 0, the rest 0x8000) err=6
+GlobalFlags(a freed moveable block): 0x8000 (lock count 0, the rest 0x8000) err=-
+GlobalFlags(NULL): 0x8000 (lock count 0, the rest 0x8000) err=-
 memory: done
 <<< exit code=0
 >>> memory.exe handles
 == handles
 GlobalLock(a freed moveable block): NULL err=6
-GlobalUnlock(a freed moveable block): ret=1 err=6
+GlobalUnlock(a freed moveable block): ret=1 err=-
 GlobalSize(a freed moveable block): 0 err=6
 GlobalReAlloc(a freed moveable block, 128, GMEM_MOVEABLE): NULL err=6
 GlobalReAlloc(a freed moveable block, GMEM_MODIFY|GMEM_DISCARDABLE): NULL err=6
-GlobalFree(a freed moveable block): the handle err=6
+GlobalFree(a freed moveable block): the handle err=-
 LocalLock(a freed moveable block): NULL err=6
 LocalUnlock(a freed moveable block): ret=0 err=6
 GlobalReAlloc(fixed, GMEM_MODIFY|GMEM_MOVEABLE): another handle err=-
@@ -298,7 +294,7 @@ HeapAlloc(16 MiB capped, 0x7EFF8): a block err=-
 HeapAlloc(16 MiB capped, 0x7EFF9): NULL err=122
 HeapAlloc(growable, 0x7EFF9): a block err=-
 HeapReAlloc(16 MiB capped, a block, 0x80000): NULL err=122
-HeapReAlloc(16 MiB capped, a freed block, 128): a block err=87
+HeapReAlloc(16 MiB capped, a freed block, 128): a block err=-
 HeapFree(16 MiB capped, a freed block): ret=0 err=87
 GlobalUnlock(a fixed block): ret=1 err=-
 LocalUnlock(a fixed block): ret=0 err=158

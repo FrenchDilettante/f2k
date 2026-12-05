@@ -1,9 +1,5 @@
-# F2K capture of manythrd (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:12.97
-manythrd F2KT-SOURCE-CRC=0xA8F9C44E
+manythrd F2KT-SOURCE-CRC=0xD8BC9328
 >>> manythrd.exe alive
 == alive
 threads made: 2000 of 2000

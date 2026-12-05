@@ -110,6 +110,8 @@ static void say(const char *fmt, ...)
     WriteFile(report, buf, (DWORD)n, &written, NULL);
 }
 
+/* The last error of an earlier capture, as printed: "-" when the
+ * sentinel survived. Rotates through a few buffers. */
 static const char *le_of(DWORD e)
 {
     static char bufs[4][16];
@@ -121,6 +123,15 @@ static const char *le_of(DWORD e)
     }
     sprintf(b, "%lu", e);
     return b;
+}
+
+/* The gated form of the captured-error print. */
+static const char *leif_of(DWORD e, int failed)
+{
+    if (!failed) {
+        return "-";
+    }
+    return le_of(e);
 }
 
 /* `s` with every occurrence of the parent's directory as <home>. */
@@ -166,9 +177,10 @@ static const char *std_desc(DWORD which)
     r = GetConsoleMode(h, &mode);
     ce = GetLastError();
     if (r) {
-        sprintf(b, "type %lu err=%s, console mode ok", type, le_of(te));
+        sprintf(b, "type %lu err=%s, console mode ok", type, leif_of(te, type == FILE_TYPE_UNKNOWN));
     } else {
-        sprintf(b, "type %lu err=%s, console mode err=%s", type, le_of(te), le_of(ce));
+        sprintf(b, "type %lu err=%s, console mode err=%s", type, leif_of(te, type == FILE_TYPE_UNKNOWN),
+                leif_of(ce, r == 0));
     }
     return b;
 }
@@ -210,6 +222,7 @@ static void summary(void)
     HANDLE h;
     HWND w;
     DWORD n, e, done;
+    BOOL r;
     COORD at;
     char back[128];
     size_t len = strlen(own_mark);
@@ -226,7 +239,7 @@ static void summary(void)
     n = GetConsoleTitleA(title, sizeof title);
     e = GetLastError();
     if (n == 0) {
-        say("title: ret=0 err=%s", le_of(e));
+        say("title: ret=0 err=%s", leif_of(e, n == 0));
     } else if (strcmp(title, PARENT_TITLE) == 0) {
         say("title: the program's");
     } else {
@@ -238,7 +251,7 @@ static void summary(void)
                     OPEN_EXISTING, 0, NULL);
     e = GetLastError();
     if (h == INVALID_HANDLE_VALUE) {
-        say("CONOUT$: err=%s", le_of(e));
+        say("CONOUT$: err=%s", leif_of(e, h == INVALID_HANDLE_VALUE));
         return;
     }
     if (holds(h, parent_mark)) {
@@ -258,8 +271,9 @@ static void summary(void)
     }
     at = info.dwCursorPosition;
     SetLastError(UNTOUCHED);
-    if (!WriteConsoleA(h, own_mark, (DWORD)len, &done, NULL)) {
-        say("its mark: WriteConsoleA err=%s", le_of(GetLastError()));
+    r = WriteConsoleA(h, own_mark, (DWORD)len, &done, NULL);
+    if (!r) {
+        say("its mark: WriteConsoleA err=%s", leif_of(GetLastError(), r == 0));
     } else {
         WriteConsoleA(h, "\r\n", 2, &done, NULL);
         n = 0;
@@ -282,7 +296,7 @@ static void call_bool(const char *name, bool_fn fn)
     SetLastError(UNTOUCHED);
     r = fn();
     e = GetLastError();
-    say("%s: ret=%d err=%s", name, r, le_of(e));
+    say("%s: ret=%d err=%s", name, r, leif_of(e, r == 0));
 }
 
 static void detached(void)
@@ -294,7 +308,7 @@ static void detached(void)
     SetLastError(UNTOUCHED);
     r = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0);
     e = GetLastError();
-    say("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0), no console: ret=%d err=%s", r, le_of(e));
+    say("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0), no console: ret=%d err=%s", r, leif_of(e, r == 0));
     call_bool("AllocConsole", alloc_console);
     summary();
     call_bool("FreeConsole", free_console);
@@ -312,7 +326,7 @@ static void alloc(void)
     SetLastError(UNTOUCHED);
     r = WriteConsoleA(old, "x", 1, &done, NULL);
     e = GetLastError();
-    say("WriteConsoleA(the old standard output): ret=%d err=%s", r, le_of(e));
+    say("WriteConsoleA(the old standard output): ret=%d err=%s", r, leif_of(e, r == 0));
     call_bool("FreeConsole, no console", free_console);
     call_bool("AllocConsole", alloc_console);
     summary();
@@ -383,12 +397,12 @@ static void ctrl(void)
     SetLastError(UNTOUCHED);
     r = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
     e = GetLastError();
-    say("GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0): ret=%d err=%s", r, le_of(e));
+    say("GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0): ret=%d err=%s", r, leif_of(e, r == 0));
     await_count(&ctrl_c, CTRL_C_MS);
     SetLastError(UNTOUCHED);
     r = GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0);
     e = GetLastError();
-    say("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0): ret=%d err=%s", r, le_of(e));
+    say("GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0): ret=%d err=%s", r, leif_of(e, r == 0));
     await_count(&ctrl_break, 2000);
     Sleep(300);
     say("after them: Ctrl+C %ld, Ctrl+Break %ld", ctrl_c, ctrl_break);

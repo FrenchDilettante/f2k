@@ -395,7 +395,7 @@ static void sec_setparent(void)
     log_reset(c);
     arm();
     r = set_parent(c, p2);
-    line("SetParent(C shown, P2): returned %s err=%s", who(r), le());
+    line("SetParent(C shown, P2): returned %s err=%s", who(r), leif(r == NULL));
     log_print("C");
     log_reset(NULL);
     drain();
@@ -406,7 +406,7 @@ static void sec_setparent(void)
 
     arm();
     r = set_parent(c, p1);
-    line("SetParent(C, P1): returned %s err=%s", who(r), le());
+    line("SetParent(C, P1): returned %s err=%s", who(r), leif(r == NULL));
     line("  GetParent(C)=%s", who(GetParent(c)));
 
     ShowWindow(c, SW_HIDE);
@@ -414,41 +414,41 @@ static void sec_setparent(void)
     log_reset(c);
     arm();
     r = set_parent(c, NULL);
-    line("SetParent(C hidden, NULL): returned %s err=%s", who(r), le());
+    line("SetParent(C hidden, NULL): returned %s err=%s", who(r), leif(r == NULL));
     log_print("C");
     log_reset(NULL);
     line("  GetParent(C)=%s GetAncestor(C, GA_PARENT)=%s WS_CHILD %s", who(GetParent(c)),
          who(get_ancestor(c, GA_PARENT_)), yesno((GetWindowLongA(c, GWL_STYLE) & WS_CHILD) != 0));
     arm();
     r = set_parent(c, p1);
-    line("SetParent(C, P1) again: returned %s err=%s", who(r), le());
+    line("SetParent(C, P1) again: returned %s err=%s", who(r), leif(r == NULL));
 
     arm();
     r = set_parent(q, p1);
-    line("SetParent(popup Q, P1): returned %s err=%s", who(r), le());
+    line("SetParent(popup Q, P1): returned %s err=%s", who(r), leif(r == NULL));
     line("  GetParent(Q)=%s GetAncestor(Q, GA_PARENT)=%s IsChild(P1, Q) %s", who(GetParent(q)),
          who(get_ancestor(q, GA_PARENT_)), yesno(IsChild(p1, q)));
     arm();
     r = set_parent(q, NULL);
-    line("SetParent(Q, NULL): returned %s err=%s", who(r), le());
+    line("SetParent(Q, NULL): returned %s err=%s", who(r), leif(r == NULL));
     line("  GetAncestor(Q, GA_PARENT)=%s", who(get_ancestor(q, GA_PARENT_)));
 
     arm();
     r = set_parent(p1, c);
-    line("SetParent(P1, its child C): returned %s err=%s", who(r), le());
+    line("SetParent(P1, its child C): returned %s err=%s", who(r), leif(r == NULL));
     line("  GetAncestor(P1, GA_PARENT)=%s GetParent(C)=%s", who(get_ancestor(p1, GA_PARENT_)),
          who(GetParent(c)));
     arm();
     r = set_parent(c, c);
-    line("SetParent(C, C): returned %s err=%s", who(r), le());
+    line("SetParent(C, C): returned %s err=%s", who(r), leif(r == NULL));
 
     gone = stale_window();
     arm();
     r = set_parent(gone, p1);
-    line("SetParent(destroyed, P1): returned %s err=%s", who(r), le());
+    line("SetParent(destroyed, P1): returned %s err=%s", who(r), leif(r == NULL));
     arm();
     r = set_parent(c, gone);
-    line("SetParent(C, destroyed): returned %s err=%s", who(r), le());
+    line("SetParent(C, destroyed): returned %s err=%s", who(r), leif(r == NULL));
     line("  GetParent(C)=%s", who(GetParent(c)));
 
     DestroyWindow(q);
@@ -506,17 +506,17 @@ static void sec_ancestor(void)
     print_ancestors(get_ancestor, "the desktop", GetDesktopWindow());
     arm();
     r = get_ancestor(g, 0);
-    line("GetAncestor(G, 0)=%s err=%s", who(r), le());
+    line("GetAncestor(G, 0)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = get_ancestor(g, 4);
-    line("GetAncestor(G, 4)=%s err=%s", who(r), le());
+    line("GetAncestor(G, 4)=%s err=%s", who(r), leif(r == NULL));
     gone = stale_window();
     arm();
     r = get_ancestor(gone, GA_PARENT_);
-    line("GetAncestor(destroyed, GA_PARENT)=%s err=%s", who(r), le());
+    line("GetAncestor(destroyed, GA_PARENT)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = get_ancestor(NULL, GA_PARENT_);
-    line("GetAncestor(NULL, GA_PARENT)=%s err=%s", who(r), le());
+    line("GetAncestor(NULL, GA_PARENT)=%s err=%s", who(r), leif(r == NULL));
 
     if (m != NULL) {
         DestroyWindow(m);
@@ -562,7 +562,7 @@ static void sec_findwin(void)
     for (i = 0; i < 4; i++) {
         arm();
         r = find_a(p1, after, CLS, NULL);
-        line("FindWindowExA(P1, %s, class, NULL)=%s err=%s", who(after), who(r), le());
+        line("FindWindowExA(P1, %s, class, NULL)=%s err=%s", who(after), who(r), leif(r == NULL));
         if (r == NULL) {
             break;
         }
@@ -572,7 +572,7 @@ static void sec_findwin(void)
     for (i = 0; i < 3; i++) {
         arm();
         r = find_w(p1, after, cls_w, one_w);
-        line("FindWindowExW(P1, %s, class, \"one\")=%s err=%s", who(after), who(r), le());
+        line("FindWindowExW(P1, %s, class, \"one\")=%s err=%s", who(after), who(r), leif(r == NULL));
         if (r == NULL) {
             break;
         }
@@ -580,44 +580,44 @@ static void sec_findwin(void)
     }
     arm();
     r = find_a(p1, NULL, NULL, "two");
-    line("FindWindowExA(P1, NULL, NULL, \"two\")=%s err=%s", who(r), le());
+    line("FindWindowExA(P1, NULL, NULL, \"two\")=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(p1, NULL, NULL, "");
-    line("FindWindowExA(P1, NULL, NULL, \"\")=%s err=%s", who(r), le());
+    line("FindWindowExA(P1, NULL, NULL, \"\")=%s err=%s", who(r), leif(r == NULL));
     atom = (ATOM)GetClassLongA(a, GCW_ATOM_);
     arm();
     r = find_a(p1, NULL, (LPCSTR)MAKEINTATOM(atom), "two");
-    line("FindWindowExA(P1, NULL, class atom, \"two\")=%s err=%s", who(r), le());
+    line("FindWindowExA(P1, NULL, class atom, \"two\")=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(p1, NULL, "F2KNoSuchClass", NULL);
-    line("FindWindowExA(P1, NULL, an unregistered class, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExA(P1, NULL, an unregistered class, NULL)=%s err=%s", who(r), leif(r == NULL));
 
     arm();
     r = find_a(NULL, NULL, CLS_TOP, "F2K winmisc top");
-    line("FindWindowExA(NULL, NULL, top class, its title)=%s err=%s", who(r), le());
+    line("FindWindowExA(NULL, NULL, top class, its title)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_w(NULL, NULL, top_w, NULL);
-    line("FindWindowExW(NULL, NULL, top class, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExW(NULL, NULL, top class, NULL)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(GetDesktopWindow(), NULL, CLS_TOP, NULL);
-    line("FindWindowExA(the desktop, NULL, top class, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExA(the desktop, NULL, top class, NULL)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(NULL, NULL, CLS_TOP, "F2K winmisc msg");
-    line("FindWindowExA(NULL, NULL, top class, the message window's title)=%s err=%s", who(r), le());
+    line("FindWindowExA(NULL, NULL, top class, the message window's title)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(HWND_MESSAGE_, NULL, CLS_TOP, NULL);
-    line("FindWindowExA(HWND_MESSAGE, NULL, top class, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExA(HWND_MESSAGE, NULL, top class, NULL)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(p1, b, NULL, NULL);
-    line("FindWindowExA(P1, B, NULL, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExA(P1, B, NULL, NULL)=%s err=%s", who(r), leif(r == NULL));
     arm();
     r = find_a(p1, t, NULL, NULL);
-    line("FindWindowExA(P1, T (not its child), NULL, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExA(P1, T (not its child), NULL, NULL)=%s err=%s", who(r), leif(r == NULL));
 
     gone = stale_window();
     arm();
     r = find_a(gone, NULL, NULL, NULL);
-    line("FindWindowExA(destroyed, NULL, NULL, NULL)=%s err=%s", who(r), le());
+    line("FindWindowExA(destroyed, NULL, NULL, NULL)=%s err=%s", who(r), leif(r == NULL));
 
     if (m != NULL) {
         DestroyWindow(m);
@@ -654,16 +654,16 @@ static void real_class(real_class_a_t ra, real_class_a_t alias, real_class_w_t r
     memset(a, 0, sizeof a);
     arm();
     n = ra(h, a, sizeof a);
-    line("%s (class %s): RealGetWindowClassA ret=%u err=%s \"%s\"", label, cn, n, le(), a);
+    line("%s (class %s): RealGetWindowClassA ret=%u err=%s \"%s\"", label, cn, n, leif(n == 0), a);
     memset(w, 0, sizeof w);
     arm();
     n = rw(h, w, 64);
-    line("  RealGetWindowClassW ret=%u err=%s \"%s\"", n, le(), ws(w));
+    line("  RealGetWindowClassW ret=%u err=%s \"%s\"", n, leif(n == 0), ws(w));
     if (alias != NULL) {
         memset(a, 0, sizeof a);
         arm();
         n = alias(h, a, sizeof a);
-        line("  RealGetWindowClass ret=%u err=%s \"%s\"", n, le(), a);
+        line("  RealGetWindowClass ret=%u err=%s \"%s\"", n, leif(n == 0), a);
     }
 }
 
@@ -676,7 +676,7 @@ static void point_at(real_child_t rc, HWND parent, const char *label, int x, int
     pt.y = y;
     arm();
     r = rc(parent, pt);
-    line("RealChildWindowFromPoint(%s %d,%d)=%s err=%s", label, x, y, who(r), le());
+    line("RealChildWindowFromPoint(%s %d,%d)=%s err=%s", label, x, y, who(r), leif(r == NULL));
     e = ChildWindowFromPointEx(parent, pt, CWP_SKIPINVISIBLE_);
     line("  ChildWindowFromPointEx(CWP_SKIPINVISIBLE)=%s", who(e));
 }
@@ -720,11 +720,11 @@ static void sec_realclass(void)
     memset(a, 0, sizeof a);
     arm();
     n = ra(edit, a, 4);
-    line("RealGetWindowClassA(Edit, 4 units) ret=%u err=%s \"%s\"", n, le(), a);
+    line("RealGetWindowClassA(Edit, 4 units) ret=%u err=%s \"%s\"", n, leif(n == 0), a);
     memset(w, 0, sizeof w);
     arm();
     n = rw(edit, w, 4);
-    line("RealGetWindowClassW(Edit, 4 units) ret=%u err=%s \"%s\"", n, le(), ws(w));
+    line("RealGetWindowClassW(Edit, 4 units) ret=%u err=%s \"%s\"", n, leif(n == 0), ws(w));
     DestroyWindow(own);
     DestroyWindow(edit);
     DestroyWindow(sup);
@@ -772,7 +772,7 @@ static void window_info(window_info_t wi, const char *label, HWND h)
     info.cbSize = sizeof info;
     arm();
     ok = wi(h, &info);
-    line("GetWindowInfo(%s): ret=%d err=%s", label, ok, le());
+    line("GetWindowInfo(%s): ret=%d err=%s", label, ok, leif(ok == 0));
     line("  rcWindow as GetWindowRect %s, rcClient as the client area on screen %s",
          yesno(EqualRect(&info.rcWindow, &wr)), yesno(EqualRect(&info.rcClient, &cr)));
     line("  dwStyle as GWL_STYLE %s, dwExStyle as GWL_EXSTYLE %s",
@@ -786,7 +786,7 @@ static void window_info(window_info_t wi, const char *label, HWND h)
     info.cbSize = 0;
     arm();
     ok = wi(h, &info);
-    line("GetWindowInfo(%s, cbSize 0): ret=%d err=%s, cbSize after=%lu", label, ok, le(), info.cbSize);
+    line("GetWindowInfo(%s, cbSize 0): ret=%d err=%s, cbSize after=%lu", label, ok, leif(ok == 0), info.cbSize);
 }
 
 static void title_info(title_info_t ti, const char *label, HWND h)
@@ -801,7 +801,7 @@ static void title_info(title_info_t ti, const char *label, HWND h)
     info.cbSize = sizeof info;
     arm();
     ok = ti(h, &info);
-    line("GetTitleBarInfo(%s): ret=%d err=%s", label, ok, le());
+    line("GetTitleBarInfo(%s): ret=%d err=%s", label, ok, leif(ok == 0));
     line("  rcTitleBar from the window's corner: %ld,%ld to %ld from the right, height %ld",
          info.rcTitleBar.left - wr.left, info.rcTitleBar.top - wr.top, wr.right - info.rcTitleBar.right,
          info.rcTitleBar.bottom - info.rcTitleBar.top);
@@ -812,7 +812,7 @@ static void title_info(title_info_t ti, const char *label, HWND h)
     info.cbSize = 0;
     arm();
     ok = ti(h, &info);
-    line("GetTitleBarInfo(%s, cbSize 0): ret=%d err=%s", label, ok, le());
+    line("GetTitleBarInfo(%s, cbSize 0): ret=%d err=%s", label, ok, leif(ok == 0));
 }
 
 static void sec_info(void)
@@ -839,7 +839,7 @@ static void sec_info(void)
     info.cbSize = sizeof info;
     arm();
     ok = wi(gone, &info);
-    line("GetWindowInfo(destroyed): ret=%d err=%s", ok, le());
+    line("GetWindowInfo(destroyed): ret=%d err=%s", ok, leif(ok == 0));
     DestroyWindow(ov);
     DestroyWindow(pop);
     drain();
@@ -870,31 +870,31 @@ static void sec_iconic(void)
     state("hidden", w);
     arm();
     ok = close_window(w);
-    line("CloseWindow(hidden window): ret=%d err=%s", ok, le());
+    line("CloseWindow(hidden window): ret=%d err=%s", ok, leif(ok == 0));
     state("after", w);
     arm();
     ok = close_window(w);
-    line("CloseWindow(again): ret=%d err=%s", ok, le());
+    line("CloseWindow(again): ret=%d err=%s", ok, leif(ok == 0));
     state("after", w);
     arm();
     ok = open_icon(w);
-    line("OpenIcon: ret=%d err=%s", ok, le());
+    line("OpenIcon: ret=%d err=%s", ok, leif(ok == 0));
     state("after", w);
     arm();
     ok = open_icon(w);
-    line("OpenIcon(again): ret=%d err=%s", ok, le());
+    line("OpenIcon(again): ret=%d err=%s", ok, leif(ok == 0));
     state("after", w);
     arm();
     ok = close_window(c);
-    line("CloseWindow(a child): ret=%d err=%s", ok, le());
+    line("CloseWindow(a child): ret=%d err=%s", ok, leif(ok == 0));
     state("the child after", c);
     gone = stale_window();
     arm();
     ok = close_window(gone);
-    line("CloseWindow(destroyed): ret=%d err=%s", ok, le());
+    line("CloseWindow(destroyed): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     ok = open_icon(gone);
-    line("OpenIcon(destroyed): ret=%d err=%s", ok, le());
+    line("OpenIcon(destroyed): ret=%d err=%s", ok, leif(ok == 0));
     DestroyWindow(w);
     drain();
 }
@@ -921,12 +921,12 @@ static void sec_popups(void)
          yesno(IsWindowVisible(hidden)));
     arm();
     ok = any_popup();
-    line("AnyPopup with the shown popup up: ret=%d err=%s", ok != 0, le());
+    line("AnyPopup with the shown popup up: ret=%d err=%s", ok != 0, leif(ok == 0));
 
     log_reset(shown);
     arm();
     ok = show_owned(owner, FALSE);
-    line("ShowOwnedPopups(owner, FALSE): ret=%d err=%s", ok, le());
+    line("ShowOwnedPopups(owner, FALSE): ret=%d err=%s", ok, leif(ok == 0));
     log_print("the shown popup");
     log_reset(NULL);
     line("  shown popup visible %s, hidden popup visible %s", yesno(IsWindowVisible(shown)),
@@ -934,7 +934,7 @@ static void sec_popups(void)
     log_reset(shown);
     arm();
     ok = show_owned(owner, TRUE);
-    line("ShowOwnedPopups(owner, TRUE): ret=%d err=%s", ok, le());
+    line("ShowOwnedPopups(owner, TRUE): ret=%d err=%s", ok, leif(ok == 0));
     log_print("the shown popup");
     log_reset(NULL);
     line("  shown popup visible %s, hidden popup visible %s", yesno(IsWindowVisible(shown)),
@@ -942,13 +942,13 @@ static void sec_popups(void)
     log_reset(shown);
     arm();
     ok = show_owned(owner, TRUE);
-    line("ShowOwnedPopups(owner, TRUE) again: ret=%d err=%s", ok, le());
+    line("ShowOwnedPopups(owner, TRUE) again: ret=%d err=%s", ok, leif(ok == 0));
     log_print("the shown popup");
     log_reset(NULL);
     gone = stale_window();
     arm();
     ok = show_owned(gone, FALSE);
-    line("ShowOwnedPopups(destroyed, FALSE): ret=%d err=%s", ok, le());
+    line("ShowOwnedPopups(destroyed, FALSE): ret=%d err=%s", ok, leif(ok == 0));
     DestroyWindow(owner);
     drain();
 }
@@ -1023,7 +1023,7 @@ static void sec_enumthr(void)
     seen_stop = 0;
     arm();
     ok = enum_thread(GetCurrentThreadId(), enum_cb, 0);
-    line("EnumThreadWindows(this thread): ret=%d err=%s", ok, le());
+    line("EnumThreadWindows(this thread): ret=%d err=%s", ok, leif(ok == 0));
     line("  a %s, b %s, c (owned popup) %s, the child %s, the other thread's %s", yesno(was_seen(a)),
          yesno(was_seen(b)), yesno(was_seen(c)), yesno(was_seen(ch)), yesno(was_seen(thread_window)));
 
@@ -1031,14 +1031,14 @@ static void sec_enumthr(void)
     seen_stop = 1;
     arm();
     ok = enum_thread(GetCurrentThreadId(), enum_cb, 0);
-    line("EnumThreadWindows(this thread), stopped after one: ret=%d err=%s, called %d time(s)", ok, le(),
+    line("EnumThreadWindows(this thread), stopped after one: ret=%d err=%s, called %d time(s)", ok, leif(ok == 0),
          seen_n);
 
     seen_n = 0;
     seen_stop = 0;
     arm();
     ok = enum_thread(tid, enum_cb, 0);
-    line("EnumThreadWindows(the other thread): ret=%d err=%s, called %d time(s), its window %s", ok, le(),
+    line("EnumThreadWindows(the other thread): ret=%d err=%s, called %d time(s), its window %s", ok, leif(ok == 0),
          seen_n, yesno(was_seen(thread_window)));
     SetEvent(thread_quit);
     WaitForSingleObject(th, WAIT_MS);
@@ -1051,14 +1051,14 @@ static void sec_enumthr(void)
     seen_n = 0;
     arm();
     ok = enum_thread(tid, enum_cb, 0);
-    line("EnumThreadWindows(a thread with no window): ret=%d err=%s, called %d time(s)", ok, le(), seen_n);
+    line("EnumThreadWindows(a thread with no window): ret=%d err=%s, called %d time(s)", ok, leif(ok == 0), seen_n);
     SetEvent(thread_quit);
     WaitForSingleObject(th, WAIT_MS);
     CloseHandle(th);
     seen_n = 0;
     arm();
     ok = enum_thread(tid, enum_cb, 0);
-    line("EnumThreadWindows(an ended thread): ret=%d err=%s, called %d time(s)", ok, le(), seen_n);
+    line("EnumThreadWindows(an ended thread): ret=%d err=%s, called %d time(s)", ok, leif(ok == 0), seen_n);
 
     CloseHandle(thread_ready);
     CloseHandle(thread_quit);
@@ -1088,17 +1088,17 @@ static void sec_flash(void)
     log_reset(w);
     arm();
     ok = flash(w, TRUE);
-    line("FlashWindow(hidden, TRUE): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindow(hidden, TRUE): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     log_print("the window");
     log_reset(w);
     arm();
     ok = flash(w, TRUE);
-    line("FlashWindow(hidden, TRUE) again: nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindow(hidden, TRUE) again: nonzero %s err=%s", yesno(ok), leif(ok == 0));
     log_print("the window");
     log_reset(w);
     arm();
     ok = flash(w, FALSE);
-    line("FlashWindow(hidden, FALSE): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindow(hidden, FALSE): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     log_print("the window");
     log_reset(NULL);
 
@@ -1109,28 +1109,28 @@ static void sec_flash(void)
     fi.uCount = 1;
     arm();
     ok = flash_ex(&fi);
-    line("FlashWindowEx(FLASHW_CAPTION, count 1): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindowEx(FLASHW_CAPTION, count 1): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     fi.dwFlags = FLASHW_STOP_;
     fi.uCount = 0;
     arm();
     ok = flash_ex(&fi);
-    line("FlashWindowEx(FLASHW_STOP): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindowEx(FLASHW_STOP): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     fi.cbSize = 0;
     arm();
     ok = flash_ex(&fi);
-    line("FlashWindowEx(cbSize 0): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindowEx(cbSize 0): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     drain();
 
     gone = stale_window();
     arm();
     ok = flash(gone, TRUE);
-    line("FlashWindow(destroyed): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindow(destroyed): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     fi.cbSize = sizeof fi;
     fi.hwnd = gone;
     fi.dwFlags = FLASHW_STOP_;
     arm();
     ok = flash_ex(&fi);
-    line("FlashWindowEx(destroyed): nonzero %s err=%s", yesno(ok), le());
+    line("FlashWindowEx(destroyed): nonzero %s err=%s", yesno(ok), leif(ok == 0));
     DestroyWindow(w);
     drain();
 }
@@ -1156,31 +1156,31 @@ static void sec_classword(void)
     for (i = 0; i < (int)(sizeof offsets / sizeof offsets[0]); i++) {
         arm();
         v = set_word(w, offsets[i], (WORD)(0x1200 + i));
-        line("SetClassWord(%d, 0x%04X): ret=0x%04X err=%s", offsets[i], 0x1200 + i, v, le());
+        line("SetClassWord(%d, 0x%04X): ret=0x%04X err=%s", offsets[i], 0x1200 + i, v, leif(v == 0));
         arm();
         v = get_word(w, offsets[i]);
-        line("  GetClassWord(%d): 0x%04X err=%s", offsets[i], v, le());
+        line("  GetClassWord(%d): 0x%04X err=%s", offsets[i], v, leif(v == 0));
     }
     arm();
     v = get_word(w, GCW_ATOM_);
-    line("GetClassWord(GCW_ATOM): the class atom %s err=%s", yesno(v != 0 && v == atom), le());
+    line("GetClassWord(GCW_ATOM): the class atom %s err=%s", yesno(v != 0 && v == atom), leif(v == 0));
     arm();
     v = get_word(w, GCL_STYLE_);
-    line("GetClassWord(GCL_STYLE): 0x%04X err=%s", v, le());
+    line("GetClassWord(GCL_STYLE): 0x%04X err=%s", v, leif(v == 0));
     arm();
     v = set_word(w, GCL_STYLE_, CS_DBLCLKS | CS_HREDRAW);
-    line("SetClassWord(GCL_STYLE, CS_DBLCLKS|CS_HREDRAW): ret=0x%04X err=%s", v, le());
+    line("SetClassWord(GCL_STYLE, CS_DBLCLKS|CS_HREDRAW): ret=0x%04X err=%s", v, leif(v == 0));
     line("  GetClassLongA(GCL_STYLE) after: 0x%08lX", (unsigned long)GetClassLongA(w, GCL_STYLE));
     arm();
     v = get_word(w, -1);
-    line("GetClassWord(-1): 0x%04X err=%s", v, le());
+    line("GetClassWord(-1): 0x%04X err=%s", v, leif(v == 0));
     gone = stale_window();
     arm();
     v = get_word(gone, 0);
-    line("GetClassWord(destroyed, 0): 0x%04X err=%s", v, le());
+    line("GetClassWord(destroyed, 0): 0x%04X err=%s", v, leif(v == 0));
     arm();
     v = set_word(gone, 0, 1);
-    line("SetClassWord(destroyed, 0, 1): 0x%04X err=%s", v, le());
+    line("SetClassWord(destroyed, 0, 1): 0x%04X err=%s", v, leif(v == 0));
     DestroyWindow(w);
     drain();
 }
@@ -1199,19 +1199,19 @@ static void module_name(module_a_t ma, module_a_t alias, module_w_t mw, const ch
     arm();
     n = ma(h, a, MAX_PATH);
     line("GetWindowModuleFileNameA(%s): ret=%u err=%s, the program's path %s, ret its length %s", label, n,
-         le(), yesno(strcmp(a, path) == 0), yesno(n == strlen(a)));
+         leif(n == 0), yesno(strcmp(a, path) == 0), yesno(n == strlen(a)));
     if (alias != NULL) {
         a[0] = '\0';
         arm();
         n = alias(h, a, MAX_PATH);
-        line("GetWindowModuleFileName(%s): ret=%u err=%s, the program's path %s", label, n, le(),
+        line("GetWindowModuleFileName(%s): ret=%u err=%s, the program's path %s", label, n, leif(n == 0),
              yesno(strcmp(a, path) == 0));
     }
     w[0] = 0;
     arm();
     n = mw(h, w, MAX_PATH);
     line("GetWindowModuleFileNameW(%s): ret=%u err=%s, the program's path %s, ret its length %s", label, n,
-         le(), yesno(lstrcmpW(w, wpath) == 0), yesno(n == (UINT)lstrlenW(w)));
+         leif(n == 0), yesno(lstrcmpW(w, wpath) == 0), yesno(n == (UINT)lstrlenW(w)));
 }
 
 static void sec_modname(void)
@@ -1237,12 +1237,12 @@ static void sec_modname(void)
     memset(a, 'x', sizeof a);
     arm();
     n = ma(h, a, 0);
-    line("GetWindowModuleFileNameA(0 units): ret=%u err=%s, buffer untouched %s", n, le(), yesno(a[0] == 'x'));
+    line("GetWindowModuleFileNameA(0 units): ret=%u err=%s, buffer untouched %s", n, leif(n == 0), yesno(a[0] == 'x'));
     memset(a, 'x', sizeof a);
     arm();
     n = ma(h, a, 5);
     line("GetWindowModuleFileNameA(5 units): ret=%u err=%s, terminated at %d %s, the path's first %u %s",
-         n, le(), n < 5 ? (int)n : 4, yesno(a[n < 5 ? n : 4] == '\0'), n,
+         n, leif(n == 0), n < 5 ? (int)n : 4, yesno(a[n < 5 ? n : 4] == '\0'), n,
          yesno(n <= 5 && memcmp(a, path, n) == 0));
     for (n = 0; n < 8; n++) {
         w[n] = 'x';
@@ -1250,12 +1250,12 @@ static void sec_modname(void)
     arm();
     n = mw(h, w, 5);
     line("GetWindowModuleFileNameW(5 units): ret=%u err=%s, terminated at %d %s, the path's first %u %s",
-         n, le(), n < 5 ? (int)n : 4, yesno(w[n < 5 ? n : 4] == 0), n,
+         n, leif(n == 0), n < 5 ? (int)n : 4, yesno(w[n < 5 ? n : 4] == 0), n,
          yesno(n <= 5 && memcmp(w, wpath, n * sizeof(WCHAR)) == 0));
     gone = stale_window();
     arm();
     n = ma(gone, path, MAX_PATH);
-    line("GetWindowModuleFileNameA(destroyed): ret=%u err=%s", n, le());
+    line("GetWindowModuleFileNameA(destroyed): ret=%u err=%s", n, leif(n == 0));
     DestroyWindow(h);
     drain();
 }
@@ -1292,26 +1292,26 @@ static void sec_intpos(void)
     memset(&pt, 0xCC, sizeof pt);
     arm();
     cmd = get_pos(h, &r, &pt);
-    line("GetInternalWindowPos(hidden window): ret=%u err=%s rc %ld %ld %ld %ld pt %ld,%ld", cmd, le(),
+    line("GetInternalWindowPos(hidden window): ret=%u err=%s rc %ld %ld %ld %ld pt %ld,%ld", cmd, leif(cmd == 0),
          r.left, r.top, r.right, r.bottom, pt.x, pt.y);
     print_placement(h);
     arm();
     cmd = get_pos(h, NULL, NULL);
-    line("GetInternalWindowPos(NULL, NULL): ret=%u err=%s", cmd, le());
+    line("GetInternalWindowPos(NULL, NULL): ret=%u err=%s", cmd, leif(cmd == 0));
 
     SetRect(&r, 50, 60, 250, 210);
     pt.x = 7;
     pt.y = 9;
     arm();
     ok = set_pos(h, SW_HIDE, &r, &pt);
-    line("SetInternalWindowPos(SW_HIDE, 50 60 250 210, 7,9): ret=%d err=%s", ok, le());
+    line("SetInternalWindowPos(SW_HIDE, 50 60 250 210, 7,9): ret=%d err=%s", ok, leif(ok == 0));
     line("  IsWindowVisible %s", yesno(IsWindowVisible(h)));
     print_placement(h);
     memset(&r, 0xCC, sizeof r);
     memset(&pt, 0xCC, sizeof pt);
     arm();
     cmd = get_pos(h, &r, &pt);
-    line("GetInternalWindowPos after: ret=%u err=%s rc %ld %ld %ld %ld pt %ld,%ld", cmd, le(), r.left,
+    line("GetInternalWindowPos after: ret=%u err=%s rc %ld %ld %ld %ld pt %ld,%ld", cmd, leif(cmd == 0), r.left,
          r.top, r.right, r.bottom, pt.x, pt.y);
     GetWindowRect(h, &r);
     line("  GetWindowRect %ld %ld %ld %ld", r.left, r.top, r.right, r.bottom);
@@ -1319,7 +1319,7 @@ static void sec_intpos(void)
     gone = stale_window();
     arm();
     cmd = get_pos(gone, &r, &pt);
-    line("GetInternalWindowPos(destroyed): ret=%u err=%s", cmd, le());
+    line("GetInternalWindowPos(destroyed): ret=%u err=%s", cmd, leif(cmd == 0));
     DestroyWindow(h);
     drain();
 }
@@ -1347,62 +1347,62 @@ static void sec_helpid(void)
 
     arm();
     id = get_wh(h);
-    line("GetWindowContextHelpId(fresh window): %lu err=%s", id, le());
+    line("GetWindowContextHelpId(fresh window): %lu err=%s", id, leif(id == 0));
     arm();
     ok = set_wh(h, 1234);
-    line("SetWindowContextHelpId(1234): ret=%d err=%s", ok, le());
+    line("SetWindowContextHelpId(1234): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_wh(h);
-    line("GetWindowContextHelpId: %lu err=%s", id, le());
+    line("GetWindowContextHelpId: %lu err=%s", id, leif(id == 0));
     arm();
     ok = set_wh(h, 0xFFFFFFFFu);
-    line("SetWindowContextHelpId(0xFFFFFFFF): ret=%d err=%s", ok, le());
+    line("SetWindowContextHelpId(0xFFFFFFFF): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_wh(h);
-    line("GetWindowContextHelpId: 0x%08lX err=%s", id, le());
+    line("GetWindowContextHelpId: 0x%08lX err=%s", id, leif(id == 0));
     arm();
     ok = set_wh(h, 0);
-    line("SetWindowContextHelpId(0): ret=%d err=%s", ok, le());
+    line("SetWindowContextHelpId(0): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_wh(h);
-    line("GetWindowContextHelpId: %lu err=%s", id, le());
+    line("GetWindowContextHelpId: %lu err=%s", id, leif(id == 0));
     gone = stale_window();
     arm();
     ok = set_wh(gone, 5);
-    line("SetWindowContextHelpId(destroyed, 5): ret=%d err=%s", ok, le());
+    line("SetWindowContextHelpId(destroyed, 5): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_wh(gone);
-    line("GetWindowContextHelpId(destroyed): %lu err=%s", id, le());
+    line("GetWindowContextHelpId(destroyed): %lu err=%s", id, leif(id == 0));
 
     arm();
     id = get_mh(m);
-    line("GetMenuContextHelpId(fresh menu): %lu err=%s", id, le());
+    line("GetMenuContextHelpId(fresh menu): %lu err=%s", id, leif(id == 0));
     arm();
     ok = set_mh(m, 77);
-    line("SetMenuContextHelpId(menu, 77): ret=%d err=%s", ok, le());
+    line("SetMenuContextHelpId(menu, 77): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_mh(m);
-    line("GetMenuContextHelpId(menu): %lu err=%s", id, le());
+    line("GetMenuContextHelpId(menu): %lu err=%s", id, leif(id == 0));
     arm();
     ok = set_mh(pm, 88);
-    line("SetMenuContextHelpId(popup menu, 88): ret=%d err=%s", ok, le());
+    line("SetMenuContextHelpId(popup menu, 88): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_mh(pm);
-    line("GetMenuContextHelpId(popup menu): %lu err=%s, the menu's still %lu", id, le(), get_mh(m));
+    line("GetMenuContextHelpId(popup menu): %lu err=%s, the menu's still %lu", id, leif(id == 0), get_mh(m));
     arm();
     ok = set_mh(m, 0);
-    line("SetMenuContextHelpId(menu, 0): ret=%d err=%s", ok, le());
+    line("SetMenuContextHelpId(menu, 0): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_mh(m);
-    line("GetMenuContextHelpId(menu): %lu err=%s", id, le());
+    line("GetMenuContextHelpId(menu): %lu err=%s", id, leif(id == 0));
     dead = CreateMenu();
     DestroyMenu(dead);
     arm();
     ok = set_mh(dead, 5);
-    line("SetMenuContextHelpId(destroyed menu, 5): ret=%d err=%s", ok, le());
+    line("SetMenuContextHelpId(destroyed menu, 5): ret=%d err=%s", ok, leif(ok == 0));
     arm();
     id = get_mh(dead);
-    line("GetMenuContextHelpId(destroyed menu): %lu err=%s", id, le());
+    line("GetMenuContextHelpId(destroyed menu): %lu err=%s", id, leif(id == 0));
 
     DestroyMenu(pm);
     DestroyMenu(m);

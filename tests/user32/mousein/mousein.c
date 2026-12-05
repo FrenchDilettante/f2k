@@ -409,7 +409,7 @@ static int point_is(const char *name, int x, int y, HWND expected)
     p = to_screen(x, y);
     arm();
     w = WindowFromPoint(p);
-    line("WindowFromPoint(%s): %s err=%s", name, which(w), le());
+    line("WindowFromPoint(%s): %s err=%s", name, which(w), leif(w == NULL));
     return w == expected;
 }
 
@@ -435,21 +435,23 @@ static void send_batch(f2k_input *in, int n, UINT last_msg, int nearby, int x, i
     UINT sent;
     int arrived;
     POINT now;
+    BOOL ok;
 
     dispatch_queued();
     reset_records(last_msg, nearby, x, y);
     arm();
     sent = send_input((UINT)n, in, (int)sizeof(f2k_input));
-    line("SendInput(%d events): ret=%u err=%s", n, sent, le());
+    line("SendInput(%d events): ret=%u err=%s", n, sent, leif(sent == 0));
     arrived = pump_batch(2000);
     line("the batch arrived: %s", yesno(arrived));
     print_records();
     arm();
-    if (GetCursorPos(&now)) {
+    ok = GetCursorPos(&now);
+    if (ok) {
         ScreenToClient(main_window, &now);
         line("GetCursorPos: %s", where(now.x, now.y));
     } else {
-        line("GetCursorPos: failed err=%s", le());
+        line("GetCursorPos: failed err=%s", leif(ok == 0));
     }
 }
 
@@ -487,7 +489,7 @@ static void open_window(const WCHAR *class_name, const char *class_print)
     arm();
     a = RegisterClassW(&wc);
     reg_err = GetLastError();
-    line("RegisterClassW(%s): atom nonzero %s err=%s", class_print, yesno(a != 0), le_of(reg_err));
+    line("RegisterClassW(%s): atom nonzero %s err=%s", class_print, yesno(a != 0), leif_of(reg_err, a == 0));
     cx = GetSystemMetrics(SM_CXSCREEN);
     cy = GetSystemMetrics(SM_CYSCREEN);
     arm();
@@ -495,7 +497,7 @@ static void open_window(const WCHAR *class_name, const char *class_print)
                                   (cx - 320) / 2, (cy - 240) / 2, 320, 240, NULL, NULL, inst, NULL);
     create_err = GetLastError();
     line("CreateWindowExW(%s, visible, top-most, centred, 320x240): non-NULL %s err=%s", class_print,
-         yesno(main_window != NULL), le_of(create_err));
+         yesno(main_window != NULL), leif_of(create_err, main_window == NULL));
     if (main_window == NULL) {
         button_window = NULL;
         return;
@@ -505,11 +507,11 @@ static void open_window(const WCHAR *class_name, const char *class_print)
                                     28, main_window, (HMENU)BUTTON_ID, inst, NULL);
     create_err = GetLastError();
     line("CreateWindowExW(Button, BS_PUSHBUTTON, id 101): non-NULL %s err=%s", yesno(button_window != NULL),
-         le_of(create_err));
+         leif_of(create_err, button_window == NULL));
     UpdateWindow(main_window);
     arm();
     r = SetForegroundWindow(main_window);
-    line("SetForegroundWindow(h): ret=%d err=%s", r, le());
+    line("SetForegroundWindow(h): ret=%d err=%s", r, leif(r == 0));
     dispatch_queued();
     line("the foreground window: %s", yesno(GetForegroundWindow() == main_window));
 }
@@ -593,7 +595,7 @@ static void hit(const char *name, int x, int y)
 
     arm();
     r = SendMessageW(main_window, WM_NCHITTEST, 0, MAKELPARAM(x, y));
-    line("WM_NCHITTEST at %s: ret=%ld (%s) err=%s", name, (long)r, ht_name(r), le());
+    line("WM_NCHITTEST at %s: ret=%ld (%s) err=%s", name, (long)r, ht_name(r), leif(0));
 }
 
 static void sec_hittest(void)
@@ -703,7 +705,7 @@ static void capture_step(const char *what, HWND target)
 
     arm();
     previous = SetCapture(target);
-    line("SetCapture(%s): previous %s err=%s; GetCapture: %s", what, which(previous), le(),
+    line("SetCapture(%s): previous %s err=%s; GetCapture: %s", what, which(previous), leif(previous == NULL),
          which(GetCapture()));
 }
 
@@ -728,13 +730,13 @@ static void sec_capture(void)
     dispatch_queued();
     reset_records(0, 0, 0, 0);
     arm();
-    line("GetCapture at the start: %s err=%s", which(GetCapture()), le());
+    line("GetCapture at the start: %s err=%s", which(GetCapture()), leif(0));
     capture_step("the window", main_window);
     capture_step("the button", button_window);
     capture_step("the window", main_window);
     arm();
     r = ReleaseCapture();
-    line("ReleaseCapture: ret=%d err=%s; GetCapture: %s", r, le(), which(GetCapture()));
+    line("ReleaseCapture: ret=%d err=%s; GetCapture: %s", r, leif(r == 0), which(GetCapture()));
     dispatch_queued();
     print_records();
 
@@ -757,11 +759,11 @@ static void sec_capture(void)
             set_button(&in[2], MOUSEEVENTF_LEFTUP);
             send_batch(in, 3, WM_LBUTTONUP, 0, 0, 0);
             arm();
-            line("GetCapture after the release: %s err=%s", which(GetCapture()), le());
+            line("GetCapture after the release: %s err=%s", which(GetCapture()), leif(0));
             reset_records(0, 0, 0, 0);
             arm();
             r = ReleaseCapture();
-            line("ReleaseCapture: ret=%d err=%s; GetCapture: %s", r, le(), which(GetCapture()));
+            line("ReleaseCapture: ret=%d err=%s; GetCapture: %s", r, leif(r == 0), which(GetCapture()));
             dispatch_queued();
             print_records();
         } else {

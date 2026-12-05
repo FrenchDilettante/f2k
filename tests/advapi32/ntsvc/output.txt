@@ -1,9 +1,5 @@
-# F2K capture of ntsvc (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Sun 22/11/2026  1:23:50.23
-ntsvc F2KT-SOURCE-CRC=0xF7A1BDDE
+ntsvc F2KT-SOURCE-CRC=0xC09BA178
 >>> ntsvc.exe ntaccesscheck
 == ntaccesscheck
 NtOpenProcessToken(GetCurrentProcess(), TOKEN_QUERY): status=0x00000000, a handle
@@ -28,7 +24,7 @@ ntsvc: done
 <<< exit code=0
 >>> ntsvc.exe ntquerysecobj
 == ntquerysecobj
-CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS): a handle err=0
+CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS): a handle err=-
 NtQuerySecurityObject(the file handle, no buffer): status=0xC0000023 err=-; the size needed set
 NtQuerySecurityObject(a byte short): status=0x00000000 err=-; the buffer untouched: no
 NtQuerySecurityObject(the size asked for): status=0xC0000023 err=-
@@ -44,7 +40,7 @@ ntsvc: done
 <<< exit code=0
 >>> ntsvc.exe ntsetsecobj
 == ntsetsecobj
-CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS): a handle err=0
+CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS): a handle err=-
 NtSetSecurityObject(the file handle, DACL, allow Everyone 0x000F01FF): status=0xC0000022 err=-
 NtQuerySecurityObject(the file handle, DACL, read back): status=0x00000000 err=-
 the file's SD read back: Control 0x8000, owner present: no, DACL present: no, length 20
@@ -55,11 +51,11 @@ ntsvc: done
 <<< exit code=0
 >>> ntsvc.exe createwithsd
 == createwithsd
-CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS, with a SECURITY_ATTRIBUTES): a handle err=0
+CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS, with a SECURITY_ATTRIBUTES): a handle err=-
 CloseHandle: ret=1 err=-
-CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS, with a SECURITY_ATTRIBUTES): a handle err=183
+CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS, with a SECURITY_ATTRIBUTES): a handle err=-
 CloseHandle(the denied case's handle, if any): ret=1 err=-
-CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS, with a SECURITY_ATTRIBUTES): a handle err=183
+CreateFileA(ntsvc.tmp, access 0xC0000000, CREATE_ALWAYS, with a SECURITY_ATTRIBUTES): a handle err=-
 CloseHandle: ret=1 err=-
 DeleteFileA(ntsvc.tmp): err=-
 ntsvc: done

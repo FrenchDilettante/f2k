@@ -237,7 +237,7 @@ static void destroy_tree(void)
 
 static void print_rect(const char *what, BOOL r, const RECT *rc)
 {
-    const char *e = le();
+    const char *e = leif(r == 0);
 
     line("%s: ret=%d err=%s rect=(%ld,%ld)-(%ld,%ld)", what, r, e, rc->left, rc->top, rc->right,
          rc->bottom);
@@ -296,7 +296,7 @@ static void framed(const char *name, DWORD style, int fx, int fy, int cap)
     r3 = ClientToScreen(h, &origin);
     e3 = GetLastError();
     line("  GetWindowRect ret=%d err=%s, GetClientRect ret=%d err=%s, ClientToScreen ret=%d err=%s",
-         r1, le_of(e1), r2, le_of(e2), r3, le_of(e3));
+         r1, leif_of(e1, r1 == 0), r2, leif_of(e2, r2 == 0), r3, leif_of(e3, r3 == 0));
     line("  GetClientRect's origin: (%ld,%ld)", cr.left, cr.top);
     line("  the client origin's offset less the frame and caption: (%ld,%ld)",
          origin.x - wr.left - fx, origin.y - wr.top - fy - cap);
@@ -353,7 +353,7 @@ static void map_one(const char *from_name, HWND from, const char *to_name, HWND 
     arm();
     r = MapWindowPoints(from, to, &pt, 1);
     line("MapWindowPoints(%s, %s, (%ld,%ld)): ret=(%d,%d) err=%s point=(%ld,%ld)", from_name,
-         to_name, x, y, (int)(short)LOWORD(r), (int)(short)HIWORD(r), le(), pt.x, pt.y);
+         to_name, x, y, (int)(short)LOWORD(r), (int)(short)HIWORD(r), leif(r == 0), pt.x, pt.y);
 }
 
 static void sec_map(void)
@@ -383,7 +383,7 @@ static void sec_map(void)
     r = MapWindowPoints(child1, child2, (LPPOINT)&rc, 2);
     line("MapWindowPoints(child1, child2, RECT (0,0)-(50,30) as 2 points): ret=(%d,%d) err=%s "
          "rect=(%ld,%ld)-(%ld,%ld)",
-         (int)(short)LOWORD(r), (int)(short)HIWORD(r), le(), rc.left, rc.top, rc.right, rc.bottom);
+         (int)(short)LOWORD(r), (int)(short)HIWORD(r), leif(r == 0), rc.left, rc.top, rc.right, rc.bottom);
     destroy_tree();
 }
 
@@ -398,7 +398,7 @@ static void to_client(const char *name, HWND h, LONG x, LONG y)
     pt.y = y;
     arm();
     r = ScreenToClient(h, &pt);
-    line("ScreenToClient(%s, (%ld,%ld)): ret=%d err=%s point=(%ld,%ld)", name, x, y, r, le(), pt.x,
+    line("ScreenToClient(%s, (%ld,%ld)): ret=%d err=%s point=(%ld,%ld)", name, x, y, r, leif(r == 0), pt.x,
          pt.y);
 }
 
@@ -411,7 +411,7 @@ static void to_screen(const char *name, HWND h, LONG x, LONG y)
     pt.y = y;
     arm();
     r = ClientToScreen(h, &pt);
-    line("ClientToScreen(%s, (%ld,%ld)): ret=%d err=%s point=(%ld,%ld)", name, x, y, r, le(), pt.x,
+    line("ClientToScreen(%s, (%ld,%ld)): ret=%d err=%s point=(%ld,%ld)", name, x, y, r, leif(r == 0), pt.x,
          pt.y);
 }
 
@@ -482,8 +482,8 @@ static void child_at(const char *name, HWND h, const spot_t *s)
     e4 = GetLastError();
     line("%s, %s (%ld,%ld): ChildWindowFromPoint %s err=%s; Ex CWP_ALL %s err=%s, "
          "CWP_SKIPINVISIBLE %s err=%s, CWP_SKIPDISABLED %s err=%s, both %s err=%s",
-         name, s->what, s->x, s->y, label(r0), le_of(e0), label(r1), le_of(e1), label(r2),
-         le_of(e2), label(r3), le_of(e3), label(r4), le_of(e4));
+         name, s->what, s->x, s->y, label(r0), leif_of(e0, r0 == NULL), label(r1), leif_of(e1, r1 == NULL), label(r2),
+         leif_of(e2, r2 == NULL), label(r3), leif_of(e3, r3 == NULL), label(r4), leif_of(e4, r4 == NULL));
 }
 
 static void sec_childpt(void)
@@ -515,7 +515,7 @@ static void is_child(const char *pname, HWND p, const char *cname, HWND c)
 
     arm();
     r = IsChild(p, c);
-    line("IsChild(%s, %s): ret=%d err=%s", pname, cname, r, le());
+    line("IsChild(%s, %s): ret=%d err=%s", pname, cname, r, leif(r == 0));
 }
 
 static void sec_ischild(void)
@@ -586,7 +586,7 @@ static void walk_a(const char *name, const char *s)
     for (i = 0; i < len + 2; i++) {
         arm();
         q = CharNextA(p);
-        e = le();
+        e = leif(q == NULL);
         n += sprintf(buf + n, " -> %d", (int)(q - s));
         if (q == p) {
             break;
@@ -601,7 +601,7 @@ static void walk_a(const char *name, const char *s)
     for (i = 0; i < len + 2; i++) {
         arm();
         q = CharPrevA(s, p);
-        e = le();
+        e = leif(q == NULL);
         n += sprintf(buf + n, " -> %d", (int)(q - s));
         if (q == p) {
             break;
@@ -630,7 +630,7 @@ static void walk_w(const char *name, const WCHAR *s)
     for (i = 0; i < len + 2; i++) {
         arm();
         q = CharNextW(p);
-        e = le();
+        e = leif(q == NULL);
         n += sprintf(buf + n, " -> %d", (int)(q - s));
         if (q == p) {
             break;
@@ -645,7 +645,7 @@ static void walk_w(const char *name, const WCHAR *s)
     for (i = 0; i < len + 2; i++) {
         arm();
         q = CharPrevW(s, p);
-        e = le();
+        e = leif(q == NULL);
         n += sprintf(buf + n, " -> %d", (int)(q - s));
         if (q == p) {
             break;
@@ -754,7 +754,7 @@ static void adjust_one(const frame_style *s, BOOL menu)
     arm();
     ok = AdjustWindowRectEx(&r, s->style, menu, s->ex);
     line("AdjustWindowRectEx(%s, menu %s): ret=%d err=%s deltas (%ld,%ld,%ld,%ld)", s->name,
-         menu ? "TRUE" : "FALSE", ok, le(), r.left - 100, r.top - 100, r.right - 300,
+         menu ? "TRUE" : "FALSE", ok, leif(ok == 0), r.left - 100, r.top - 100, r.right - 300,
          r.bottom - 250);
 }
 
@@ -802,7 +802,7 @@ static void sec_adjust(void)
         arm();
         ok = AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, menu);
         line("AdjustWindowRect(WS_OVERLAPPEDWINDOW, menu %s): ret=%d err=%s deltas (%ld,%ld,%ld,%ld)",
-             menu ? "TRUE" : "FALSE", ok, le(), r.left - 100, r.top - 100, r.right - 300,
+             menu ? "TRUE" : "FALSE", ok, leif(ok == 0), r.left - 100, r.top - 100, r.right - 300,
              r.bottom - 250);
     }
 }
@@ -889,14 +889,14 @@ static void nccalc_one(const frame_style *s)
     before = r;
     arm();
     ret = SendMessageA(h, WM_NCCALCSIZE, FALSE, (LPARAM)&r);
-    line("  WM_NCCALCSIZE(FALSE, the window's rect): ret=%ld err=%s", (long)ret, le());
+    line("  WM_NCCALCSIZE(FALSE, the window's rect): ret=%ld err=%s", (long)ret, leif(0));
     print_deltas("the rect", &r, &before);
 
     SetRect(&r, 0, 0, 100, 50);
     before = r;
     arm();
     ret = SendMessageA(h, WM_NCCALCSIZE, FALSE, (LPARAM)&r);
-    line("  WM_NCCALCSIZE(FALSE, (0,0)-(100,50)): ret=%ld err=%s", (long)ret, le());
+    line("  WM_NCCALCSIZE(FALSE, (0,0)-(100,50)): ret=%ld err=%s", (long)ret, leif(0));
     print_deltas("the rect", &r, &before);
 
     ZeroMemory(&pos, sizeof pos);
@@ -915,7 +915,7 @@ static void nccalc_one(const frame_style *s)
     arm();
     ret = SendMessageA(h, WM_NCCALCSIZE, TRUE, (LPARAM)&p);
     line("  WM_NCCALCSIZE(TRUE, the window's rect twice and the client's): ret=0x%lX err=%s",
-         (unsigned long)ret, le());
+         (unsigned long)ret, leif(0));
     print_deltas("rgrc[0]", &p.rgrc[0], &put.rgrc[0]);
     print_deltas("rgrc[1]", &p.rgrc[1], &put.rgrc[1]);
     print_deltas("rgrc[2]", &p.rgrc[2], &put.rgrc[2]);

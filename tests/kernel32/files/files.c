@@ -225,7 +225,7 @@ static void try_open(int wide, const char *label, const char *path, DWORD access
     arm();
     h = wide ? CreateFileW(wpath, access, FILE_SHARE_READ, NULL, disposition, flags, NULL)
              : CreateFileA(path, access, FILE_SHARE_READ, NULL, disposition, flags, NULL);
-    p1 = le();
+    p1 = leif(h == INVALID_HANDLE_VALUE);
     if (h == INVALID_HANDLE_VALUE) {
         line("%s%s: INVALID_HANDLE_VALUE err=%s", label, tag, p1);
         return;
@@ -290,7 +290,7 @@ static void open_paths(int wide)
 
     arm();
     r = wide ? SetCurrentDirectoryW(wbase) : SetCurrentDirectoryA(base);
-    line("SetCurrentDirectory%s(image directory): ret=%d err=%s", aw, r, le());
+    line("SetCurrentDirectory%s(image directory): ret=%d err=%s", aw, r, leif(r == 0));
     if (wide) {
         n = GetCurrentDirectoryW(MAX_PATH, wbuf);
         wcscat(wbuf, n > 0 && wbuf[n - 1] == L'\\' ? L"" : L"\\");
@@ -304,16 +304,16 @@ static void open_paths(int wide)
     arm();
     n = wide ? GetCurrentDirectoryW(2, wbuf) : GetCurrentDirectoryA(2, buf);
     line("GetCurrentDirectory%s into 2 %s: returns the size needed %s err=%s", aw, wide ? "characters" : "bytes",
-         yesno(n > 2), le());
+         yesno(n > 2), leif(n == 0));
     try_open(wide, "relative to the current directory", "DATA\\SMALL.TXT", GENERIC_READ, OPEN_EXISTING, 0);
     try_open(wide, "relative with a leading .\\", ".\\DATA\\SUB\\DEEP\\LEAF.TXT", GENERIC_READ, OPEN_EXISTING, 0);
     arm();
     r = wide ? SetCurrentDirectoryW(wat(L"DATA\\SUB")) : SetCurrentDirectoryA(at("DATA\\SUB"));
-    line("SetCurrentDirectory%s(DATA\\SUB): ret=%d err=%s", aw, r, le());
+    line("SetCurrentDirectory%s(DATA\\SUB): ret=%d err=%s", aw, r, leif(r == 0));
     try_open(wide, "..\\SMALL.TXT from DATA\\SUB", "..\\SMALL.TXT", GENERIC_READ, OPEN_EXISTING, 0);
     arm();
     r = wide ? SetCurrentDirectoryW(wat(L"NODIR")) : SetCurrentDirectoryA(at("NODIR"));
-    line("SetCurrentDirectory%s(missing): ret=%d err=%s", aw, r, le());
+    line("SetCurrentDirectory%s(missing): ret=%d err=%s", aw, r, leif(r == 0));
     if (wide) {
         SetCurrentDirectoryW(wbase);
     } else {
@@ -334,14 +334,14 @@ static void open_paths(int wide)
         wfile_part = NULL;
         arm();
         n = GetFullPathNameW(L"DATA\\SUB\\..\\SMALL.TXT", MAX_PATH, wbuf, &wfile_part);
-        p1 = le();
+        p1 = leif(n == 0);
         line("GetFullPathNameW: length matches %s, under the image directory %s, file part [%s] err=%s",
              yesno(n == wcslen(wbuf)), yesno(_wcsicmp(wbuf, wat(L"DATA\\SMALL.TXT")) == 0),
              n != 0 ? ws(wfile_part) : "", p1);
         wpath = wat(L"DATA\\Long File Name.txt");
         arm();
         n = GetShortPathNameW(wpath, wbuf, MAX_PATH);
-        p1 = le();
+        p1 = leif(n == 0);
         wfile_part = wcsrchr(wbuf, L'\\');
         line("GetShortPathNameW(long name): final component [%s] err=%s",
              n != 0 ? ws(wfile_part != NULL ? wfile_part + 1 : wbuf) : "", p1);
@@ -350,12 +350,12 @@ static void open_paths(int wide)
         n = GetFullPathNameA("DATA\\SUB\\..\\SMALL.TXT", sizeof buf, buf, &file_part);
         line("GetFullPathNameA: length matches %s, under the image directory %s, file part [%s] err=%s",
              yesno(n == strlen(buf)), yesno(_stricmp(buf, at("DATA\\SMALL.TXT")) == 0),
-             n != 0 ? file_part : "", le());
+             n != 0 ? file_part : "", leif(n == 0));
         arm();
         n = GetShortPathNameA(at("DATA\\Long File Name.txt"), buf, sizeof buf);
         file_part = strrchr(buf, '\\');
         line("GetShortPathNameA(long name): final component [%s] err=%s",
-             n != 0 ? (file_part != NULL ? file_part + 1 : buf) : "", le());
+             n != 0 ? (file_part != NULL ? file_part + 1 : buf) : "", leif(n == 0));
     }
 }
 
@@ -422,7 +422,7 @@ static void sec_read(void)
     got = 7;
     arm();
     r = ReadFile(h, buf, 100, &got, NULL);
-    line("read at the end: ret=%d got %lu err=%s", r, got, le());
+    line("read at the end: ret=%d got %lu err=%s", r, got, leif(r == 0));
     got = 7;
     r = ReadFile(h, buf, 0, &got, NULL);
     line("zero-byte read: ret=%d got %lu", r, got);
@@ -436,7 +436,7 @@ static void sec_read(void)
     got = 7;
     arm();
     r = ReadFile(h, guarded, 100, &got, NULL);
-    e = le();
+    e = leif(r == 0);
     line("read into a read-only buffer: ret=%d got %lu err=%s, position after %lu", r, got, e, position(h));
     VirtualFree(guarded, 0, MEM_RELEASE);
     CloseHandle(h);
@@ -507,21 +507,21 @@ static void sec_seek(void)
 
     arm();
     r = SetFilePointer(h, -1, NULL, FILE_BEGIN);
-    e = le();
+    e = leif(r == (DWORD)-1);
     line("FILE_BEGIN -1: 0x%08lX err=%s, position kept %lu", r, e, position(h));
     arm();
     r = SetFilePointer(h, -200000, NULL, FILE_CURRENT);
-    e = le();
+    e = leif(r == (DWORD)-1);
     line("FILE_CURRENT -200000: 0x%08lX err=%s, position kept %lu", r, e, position(h));
 
     hi = 0;
     arm();
     r = SetFilePointer(h, 5, &hi, FILE_BEGIN);
-    line("with a high dword of 0: %lu high %ld err=%s", r, hi, le());
+    line("with a high dword of 0: %lu high %ld err=%s", r, hi, leif(r == (DWORD)-1));
     hi = 1;
     arm();
     r = SetFilePointer(h, 0, &hi, FILE_BEGIN);
-    line("to 4 GiB (high dword 1): 0x%08lX high %ld err=%s", r, hi, le());
+    line("to 4 GiB (high dword 1): 0x%08lX high %ld err=%s", r, hi, leif(r == (DWORD)-1));
     hi = 0;
     r = SetFilePointer(h, 0, &hi, FILE_CURRENT);
     line("read back: 0x%08lX high %ld", r, hi);
@@ -531,11 +531,11 @@ static void sec_seek(void)
 
     arm();
     r = SetFilePointer(h, 0, NULL, 5);
-    line("bad move method: 0x%08lX err=%s", r, le());
+    line("bad move method: 0x%08lX err=%s", r, leif(r == (DWORD)-1));
     CloseHandle(h);
     arm();
     r = SetFilePointer(h, 0, NULL, FILE_BEGIN);
-    line("closed handle: 0x%08lX err=%s", r, le());
+    line("closed handle: 0x%08lX err=%s", r, leif(r == (DWORD)-1));
 }
 
 /* --- meta ---------------------------------------------------------- */
@@ -548,10 +548,10 @@ static void attrs(const char *rel)
 
     arm();
     a = GetFileAttributesA(at(rel));
-    line("GetFileAttributesA(%s): 0x%08lX err=%s", rel, a, le());
+    line("GetFileAttributesA(%s): 0x%08lX err=%s", rel, a, leif(a == INVALID_FILE_ATTRIBUTES));
     arm();
     a = GetFileAttributesW(wpath);
-    p1 = le();
+    p1 = leif(a == INVALID_FILE_ATTRIBUTES);
     line("GetFileAttributesW(%s): 0x%08lX err=%s", rel, a, p1);
 }
 
@@ -579,7 +579,7 @@ static void sec_meta(void)
     arm();
     r = GetFileInformationByHandle(h, &info);
     line("GetFileInformationByHandle: ret=%d attributes 0x%lX size %lu high %lu links %lu err=%s", r,
-         info.dwFileAttributes, info.nFileSizeLow, info.nFileSizeHigh, info.nNumberOfLinks, le());
+         info.dwFileAttributes, info.nFileSizeLow, info.nFileSizeHigh, info.nNumberOfLinks, leif(r == 0));
     r = GetFileTime(h, &ct, &at_, &wt);
     line("GetFileTime: ret=%d write time set %s", r, yesno(wt.dwLowDateTime != 0 || wt.dwHighDateTime != 0));
     CloseHandle(h);
@@ -593,7 +593,7 @@ static void sec_meta(void)
     CloseHandle(h);
     arm();
     lo = GetFileSize((HANDLE)0x1234, NULL);
-    line("GetFileSize(bogus): 0x%08lX err=%s", lo, le());
+    line("GetFileSize(bogus): 0x%08lX err=%s", lo, leif(lo == INVALID_FILE_SIZE));
 
     attrs("DATA\\SMALL.TXT");
     attrs("DATA\\RDONLY.TXT");
@@ -607,11 +607,11 @@ static void sec_meta(void)
     arm();
     r = GetFileAttributesExA(at("DATA\\SMALL.TXT"), GetFileExInfoStandard, &ad);
     line("GetFileAttributesExA(SMALL.TXT): ret=%d attributes 0x%lX size %lu err=%s", r,
-         ad.dwFileAttributes, ad.nFileSizeLow, le());
+         ad.dwFileAttributes, ad.nFileSizeLow, leif(r == 0));
     memset(&ad, 0, sizeof ad);
     arm();
     r = GetFileAttributesExW(wat(L"DATA\\SMALL.TXT"), GetFileExInfoStandard, &ad);
-    p1 = le();
+    p1 = leif(r == 0);
     line("GetFileAttributesExW(SMALL.TXT): ret=%d attributes 0x%lX size %lu err=%s", r,
          ad.dwFileAttributes, ad.nFileSizeLow, p1);
 
@@ -634,20 +634,20 @@ static void sec_meta(void)
     line("GetDriveTypeW(its root): %u", GetDriveTypeW(wrootp));
     arm();
     r = GetDiskFreeSpaceA(rootp, &spc, &bps, &freec, &totalc);
-    line("GetDiskFreeSpaceA: ret=%d bytes per sector %lu err=%s", r, bps, le());
+    line("GetDiskFreeSpaceA: ret=%d bytes per sector %lu err=%s", r, bps, leif(r == 0));
     bps = 0;
     arm();
     r = GetDiskFreeSpaceW(wrootp, &spc, &bps, &freec, &totalc);
-    p1 = le();
+    p1 = leif(r == 0);
     line("GetDiskFreeSpaceW: ret=%d bytes per sector %lu err=%s", r, bps, p1);
     arm();
     r = GetVolumeInformationA(rootp, NULL, 0, &serial, &maxlen, &fsflags, fsname, sizeof fsname);
-    line("GetVolumeInformationA: ret=%d max component %lu file system [%s] err=%s", r, maxlen, r ? fsname : "", le());
+    line("GetVolumeInformationA: ret=%d max component %lu file system [%s] err=%s", r, maxlen, r ? fsname : "", leif(r == 0));
     maxlen = 0;
     arm();
     r = GetVolumeInformationW(wrootp, NULL, 0, &serial, &maxlen, &fsflags, wfsname,
                               sizeof wfsname / sizeof wfsname[0]);
-    p1 = le();
+    p1 = leif(r == 0);
     line("GetVolumeInformationW: ret=%d max component %lu file system [%s] err=%s", r, maxlen, r ? ws(wfsname) : "",
          p1);
 }
@@ -689,7 +689,7 @@ static void listing(int wide, const char *pattern)
 
     arm();
     f = wide ? FindFirstFileW(wpattern, &wfd) : FindFirstFileA(at(pattern), &fd);
-    p1 = le();
+    p1 = leif(f == INVALID_HANDLE_VALUE);
     if (f == INVALID_HANDLE_VALUE) {
         line("find %s%s: INVALID_HANDLE_VALUE err=%s", pattern, tag, p1);
         return;
@@ -710,8 +710,9 @@ static void listing(int wide, const char *pattern)
             n++;
         }
         arm();
-    } while (wide ? FindNextFileW(f, &wfd) : FindNextFileA(f, &fd));
-    line("find %s%s: %d entries, ended with err=%s", pattern, tag, n, le());
+        r = wide ? FindNextFileW(f, &wfd) : FindNextFileA(f, &fd);
+    } while (r);
+    line("find %s%s: %d entries, ended with err=%s", pattern, tag, n, leif(r == 0));
     qsort(entries, n, sizeof entries[0], wide ? cmp_entry_w : cmp_entry);
     for (i = 0; i < n; i++) {
         line("  [%s] short [%s] attributes 0x%lX size %lu", wide ? ws(entries[i].wname) : entries[i].name,
@@ -720,7 +721,7 @@ static void listing(int wide, const char *pattern)
     }
     arm();
     r = FindClose(f);
-    line("  FindClose%s: ret=%d err=%s", tag, r, le());
+    line("  FindClose%s: ret=%d err=%s", tag, r, leif(r == 0));
 }
 
 /* The listings, through the A calls or (wide) their W twins. */
@@ -797,13 +798,13 @@ static void sec_handles(void)
     arm();
     b = CreateFileA(at("DATA\\SMALL.TXT"), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     line("second open of a file opened without sharing: %s err=%s",
-         b == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", le());
+         b == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", leif(b == INVALID_HANDLE_VALUE));
     if (b != INVALID_HANDLE_VALUE) {
         CloseHandle(b);
     }
     arm();
     b = CreateFileW(wat(L"DATA\\SMALL.TXT"), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    p1 = le();
+    p1 = leif(b == INVALID_HANDLE_VALUE);
     line("second open of a file opened without sharing (W): %s err=%s",
          b == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", p1);
     if (b != INVALID_HANDLE_VALUE) {
@@ -814,13 +815,13 @@ static void sec_handles(void)
     arm();
     b = CreateFileA(at("DATA\\SMALL.TXT"), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
     line("exclusive open of a file already open: %s err=%s",
-         b == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", le());
+         b == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", leif(b == INVALID_HANDLE_VALUE));
     if (b != INVALID_HANDLE_VALUE) {
         CloseHandle(b);
     }
     arm();
     b = CreateFileW(wat(L"DATA\\SMALL.TXT"), GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
-    p1 = le();
+    p1 = leif(b == INVALID_HANDLE_VALUE);
     line("exclusive open of a file already open (W): %s err=%s",
          b == INVALID_HANDLE_VALUE ? "INVALID_HANDLE_VALUE" : "opened", p1);
     if (b != INVALID_HANDLE_VALUE) {
@@ -828,13 +829,13 @@ static void sec_handles(void)
     }
     arm();
     r = CloseHandle(a);
-    line("close: ret=%d err=%s", r, le());
+    line("close: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(a);
-    line("close again: ret=%d err=%s", r, le());
+    line("close again: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = ReadFile(a, &c, 1, &got, NULL);
-    line("read from the closed handle: ret=%d err=%s", r, le());
+    line("read from the closed handle: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- crt ----------------------------------------------------------- */
@@ -935,7 +936,7 @@ static void mappings(int wide)
     arm();
     m = wide ? CreateFileMappingW(f, NULL, PAGE_READONLY, 0, 0, NULL)
              : CreateFileMappingA(f, NULL, PAGE_READONLY, 0, 0, NULL);
-    line("CreateFileMapping%s(BIG.BIN, read-only, whole file): created %s err=%s", aw, yesno(m != NULL), le());
+    line("CreateFileMapping%s(BIG.BIN, read-only, whole file): created %s err=%s", aw, yesno(m != NULL), leif(m == NULL));
     if (m == NULL) {
         CloseHandle(f);
         return;
@@ -950,10 +951,10 @@ static void mappings(int wide)
     }
     arm();
     v2 = (BYTE *)MapViewOfFile(m, FILE_MAP_READ, 0, 0x1000, 1000);
-    line("view at offset 4 KiB%s: null %s err=%s", tag, yesno(v2 == NULL), le());
+    line("view at offset 4 KiB%s: null %s err=%s", tag, yesno(v2 == NULL), leif(v2 == NULL));
     arm();
     v2 = (BYTE *)MapViewOfFile(m, FILE_MAP_WRITE, 0, 0, 0);
-    line("a writable view of a read-only mapping%s: null %s err=%s", tag, yesno(v2 == NULL), le());
+    line("a writable view of a read-only mapping%s: null %s err=%s", tag, yesno(v2 == NULL), leif(v2 == NULL));
 
     faulted = 0;
     if (v != NULL) {
@@ -972,7 +973,7 @@ static void mappings(int wide)
     arm();
     m = wide ? CreateFileMappingW(f, NULL, PAGE_READONLY, 0, BIG_SIZE + 100000, NULL)
              : CreateFileMappingA(f, NULL, PAGE_READONLY, 0, BIG_SIZE + 100000, NULL);
-    line("read-only mapping larger than the file%s: created %s err=%s", tag, yesno(m != NULL), le());
+    line("read-only mapping larger than the file%s: created %s err=%s", tag, yesno(m != NULL), leif(m == NULL));
     if (m != NULL) {
         CloseHandle(m);
     }
@@ -982,7 +983,7 @@ static void mappings(int wide)
     arm();
     m = wide ? CreateFileMappingW(e, NULL, PAGE_READONLY, 0, 0, NULL)
              : CreateFileMappingA(e, NULL, PAGE_READONLY, 0, 0, NULL);
-    line("mapping an empty file%s: created %s err=%s", tag, yesno(m != NULL), le());
+    line("mapping an empty file%s: created %s err=%s", tag, yesno(m != NULL), leif(m == NULL));
     if (m != NULL) {
         CloseHandle(m);
     }
@@ -1123,7 +1124,7 @@ static void search_one(int wide, const char *label, const char *path, const char
     arm();
     n = wide ? SearchPathW(wpath, wname, wext, MAX_PATH, wbuf, &wpart)
              : SearchPathA(path, name, ext, MAX_PATH, buf, &part);
-    p1 = le();
+    p1 = leif(n == 0);
     if (n == 0 || n >= MAX_PATH) {
         line("SearchPath%s(%s): ret=%s err=%s", aw, label, n == 0 ? "0" : "MAX_PATH or more", p1);
         return;
@@ -1164,7 +1165,7 @@ static void search_system(const char *label, const char *name, const char *ext)
 
     arm();
     n = SearchPathA(NULL, name, ext, MAX_PATH, buf, &part);
-    p1 = le();
+    p1 = leif(n == 0);
     if (n == 0 || n >= MAX_PATH) {
         line("SearchPathA(NULL, %s): ret=%s err=%s", label, n == 0 ? "0" : "MAX_PATH or more", p1);
     } else {
@@ -1176,7 +1177,7 @@ static void search_system(const char *label, const char *name, const char *ext)
     }
     arm();
     n = SearchPathW(NULL, wname, wext, MAX_PATH, wbuf, &wpart);
-    p1 = le();
+    p1 = leif(n == 0);
     if (n == 0 || n >= MAX_PATH) {
         line("SearchPathW(NULL, %s): ret=%s err=%s", label, n == 0 ? "0" : "MAX_PATH or more", p1);
     } else {
@@ -1235,20 +1236,20 @@ static void search_sizes(int wide)
         n = wide ? SearchPathW(wpath, L"SMALL.TXT", NULL, length + offsets[i], wbuf, &wpart)
                  : SearchPathA(path, "SMALL.TXT", NULL, length + offsets[i], buf, &part);
         line("SearchPath%s into length%s characters: ret=%s err=%s", aw, offsets[i] ? "+1" : "",
-             versus(n, length), le());
+             versus(n, length), leif(n == 0));
     }
     arm();
     n = wide ? SearchPathW(wpath, L"SMALL.TXT", NULL, 1, wbuf, &wpart)
              : SearchPathA(path, "SMALL.TXT", NULL, 1, buf, &part);
-    line("SearchPath%s into 1 character: ret=%s err=%s", aw, versus(n, length), le());
+    line("SearchPath%s into 1 character: ret=%s err=%s", aw, versus(n, length), leif(n == 0));
     arm();
     n = wide ? SearchPathW(wpath, L"SMALL.TXT", NULL, 0, NULL, NULL)
              : SearchPathA(path, "SMALL.TXT", NULL, 0, NULL, NULL);
-    line("SearchPath%s into 0, no buffer: ret=%s err=%s", aw, versus(n, length), le());
+    line("SearchPath%s into 0, no buffer: ret=%s err=%s", aw, versus(n, length), leif(n == 0));
     arm();
     n = wide ? SearchPathW(wpath, L"SMALL.TXT", NULL, MAX_PATH, wbuf, NULL)
              : SearchPathA(path, "SMALL.TXT", NULL, MAX_PATH, buf, NULL);
-    line("SearchPath%s with no lpFilePart: ret=%s err=%s", aw, versus(n, length), le());
+    line("SearchPath%s with no lpFilePart: ret=%s err=%s", aw, versus(n, length), leif(n == 0));
 }
 
 static void sec_search(void)
@@ -1319,7 +1320,7 @@ static void free_space(int wide, const char *label, const char *path, int total_
     arm();
     r = wide ? GetDiskFreeSpaceExW(wpath, &caller, &total, availp)
              : GetDiskFreeSpaceExA(path, &caller, &total, availp);
-    p1 = le();
+    p1 = leif(r == 0);
     if (!r) {
         line("GetDiskFreeSpaceEx%s(%s): ret=%d err=%s", aw, label, r, p1);
     } else if (!total_free) {
@@ -1401,7 +1402,7 @@ static void same_directory(const char *label, const char *spelling)
     r = SetCurrentDirectoryA(spelling);
     b = open_read("DATA\\SMALL.TXT");
     line("SetCurrentDirectoryA(%s): ret=%d err=%s, the next open takes the slot freed before it: %s", label,
-         r, le(), yesno(b == a));
+         r, leif(r == 0), yesno(b == a));
     CloseHandle(b);
 }
 
@@ -1464,7 +1465,7 @@ static const char *flags_text(HANDLE h)
     arm();
     r = GetHandleInformation(h, &flags);
     if (!r) {
-        sprintf(b, "ret=0 err=%s", le());
+        sprintf(b, "ret=0 err=%s", leif(r == 0));
     } else {
         sprintf(b, "flags 0x%lX", flags);
     }
@@ -1500,45 +1501,45 @@ static void sec_flags(void)
     __try {
         arm();
         r = GetHandleInformation(f, NULL);
-        line("GetHandleInformation, no flags pointer: ret=%d err=%s", r, le());
+        line("GetHandleInformation, no flags pointer: ret=%d err=%s", r, leif(r == 0));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         line("GetHandleInformation, no flags pointer: faulted 0x%08lX", GetExceptionCode());
     }
 
     arm();
     r = SetHandleInformation(g, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-    e = le();
+    e = leif(r == 0);
     line("SetHandleInformation(INHERIT, INHERIT), the second: ret=%d err=%s, %s", r, e, flags_text(g));
     arm();
     r = SetHandleInformation(g, HANDLE_FLAG_INHERIT, 0);
-    e = le();
+    e = leif(r == 0);
     line("SetHandleInformation(INHERIT, 0): ret=%d err=%s, %s", r, e, flags_text(g));
     arm();
     r = SetHandleInformation(g, 0, HANDLE_FLAG_INHERIT);
-    e = le();
+    e = leif(r == 0);
     line("SetHandleInformation(0, INHERIT), the mask empty: ret=%d err=%s, %s", r, e, flags_text(g));
     arm();
     r = SetHandleInformation(g, 0x80, 0x80);
-    e = le();
+    e = leif(r == 0);
     line("SetHandleInformation(0x80, 0x80), a flag with no meaning: ret=%d err=%s, %s", r, e,
          flags_text(g));
     arm();
     r = SetHandleInformation(NULL, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-    line("SetHandleInformation, NULL: ret=%d err=%s", r, le());
+    line("SetHandleInformation, NULL: ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = SetHandleInformation(f, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
-    e = le();
+    e = leif(r == 0);
     line("SetHandleInformation(PROTECT_FROM_CLOSE), the first: ret=%d err=%s, %s", r, e, flags_text(f));
     arm();
     r = CloseHandle(f);
-    e = le();
+    e = leif(r == 0);
     line("CloseHandle, the protected handle: ret=%d err=%s, still open: %s", r, e,
          yesno(GetFileType(f) == FILE_TYPE_DISK));
     d = NULL;
     arm();
     r = DuplicateHandle(GetCurrentProcess(), f, GetCurrentProcess(), &d, 0, TRUE, DUPLICATE_SAME_ACCESS);
-    e = le();
+    e = leif(r == 0);
     line("DuplicateHandle of it, inheritable: ret=%d err=%s, the duplicate's %s", r, e, flags_text(d));
     if (d != NULL) {
         CloseHandle(d);
@@ -1547,7 +1548,7 @@ static void sec_flags(void)
     arm();
     r = DuplicateHandle(GetCurrentProcess(), f, GetCurrentProcess(), &d, 0, FALSE,
                         DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE);
-    e = le();
+    e = leif(r == 0);
     line("DuplicateHandle of it, DUPLICATE_CLOSE_SOURCE: ret=%d err=%s, the source still open: %s", r, e,
          yesno(GetFileType(f) == FILE_TYPE_DISK));
     if (d != NULL) {
@@ -1555,10 +1556,10 @@ static void sec_flags(void)
     }
     arm();
     r = SetHandleInformation(f, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0);
-    line("SetHandleInformation(PROTECT_FROM_CLOSE, 0): ret=%d err=%s", r, le());
+    line("SetHandleInformation(PROTECT_FROM_CLOSE, 0): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = CloseHandle(f);
-    line("CloseHandle then: ret=%d err=%s", r, le());
+    line("CloseHandle then: ret=%d err=%s", r, leif(r == 0));
     CloseHandle(g);
 
     /* The service beneath, ObjectHandleFlagInformation (class 4): two
@@ -1684,11 +1685,11 @@ static void sec_dupshare(void)
          SetFilePointer(dup_second, 0, NULL, FILE_CURRENT));
     arm();
     at_pos = SetFilePointer(dup_second, 1000, NULL, FILE_BEGIN);
-    line("SetFilePointer(duplicate, 1000) ret=%lu err=%s", at_pos, le());
+    line("SetFilePointer(duplicate, 1000) ret=%lu err=%s", at_pos, leif(at_pos == (DWORD)-1));
     n = 0;
     arm();
     r = ReadFile(dup_first, ten, sizeof ten, &n, NULL);
-    line("ReadFile(first, 10) ret=%d n=%lu err=%s; bytes 1000..1009: %s", r, n, le(),
+    line("ReadFile(first, 10) ret=%d n=%lu err=%s; bytes 1000..1009: %s", r, n, leif(r == 0),
          yesno(n == sizeof ten && big_ok(ten, 1000, n)));
     CloseHandle(dup_second);
     CloseHandle(dup_first);
@@ -1720,15 +1721,15 @@ static void sec_imagesec(void)
     image_file = CreateFileA(self, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     arm();
     section = CreateFileMappingA(image_file, NULL, PAGE_READONLY | SEC_IMAGE, 0, 0, NULL);
-    line("CreateFileMappingA(SEC_IMAGE): %s err=%s", section != NULL ? "made" : "NULL", le());
+    line("CreateFileMappingA(SEC_IMAGE): %s err=%s", section != NULL ? "made" : "NULL", leif(section == NULL));
     arm();
     closed = CloseHandle(image_file);
-    line("CloseHandle(the file) ret=%d err=%s", closed, le());
+    line("CloseHandle(the file) ret=%d err=%s", closed, leif(closed == 0));
     if (section != NULL) {
         arm();
         view = (BYTE *)MapViewOfFile(section, FILE_MAP_READ, 0, 0, 0);
         line("MapViewOfFile after the file's close: %s err=%s", view != NULL ? "mapped" : "NULL",
-             le());
+             leif(view == NULL));
         if (view != NULL) {
             line("its headers are the loaded image's: %s",
                  yesno(memcmp(view, GetModuleHandleA(NULL), 512) == 0));
@@ -1796,7 +1797,7 @@ static void full_path(int wide, const char *label, const char *in, DWORD size, i
     widen_ascii(in, win);
     arm();
     n = wide ? GetFullPathNameW(win, size, wbuf, &wpart) : GetFullPathNameA(in, size, buf, &part);
-    e = le();
+    e = leif(n == 0);
     if (n == 0 || n >= size) {
         line("GetFullPathName%s(%s, %lu): ret=%lu err=%s", aw, label, size, n, e);
     } else if (!show) {
@@ -1855,7 +1856,7 @@ static void open_device(int wide, const char *label, const char *name, DWORD acc
     arm();
     h = wide ? CreateFileW(wname, access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
              : CreateFileA(name, access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     if (h == INVALID_HANDLE_VALUE) {
         line("CreateFile%s(%s): INVALID_HANDLE_VALUE err=%s", wide ? "W" : "A", label, e);
         return;
@@ -1866,12 +1867,12 @@ static void open_device(int wide, const char *label, const char *name, DWORD acc
         n = 99;
         arm();
         r = WriteFile(h, "hello", 5, &n, NULL);
-        e = le();
+        e = leif(r == 0);
         line("  WriteFile 5 bytes: ret=%d put %lu err=%s", r, n, e);
         n = 99;
         arm();
         r = ReadFile(h, b, sizeof b, &n, NULL);
-        e = le();
+        e = leif(r == 0);
         line("  ReadFile 4 bytes: ret=%d got %lu err=%s", r, n, e);
     }
     CloseHandle(h);
@@ -1906,7 +1907,7 @@ static void open_pagefile(const char *label, DWORD access, DWORD disposition)
     arm();
     h = CreateFileA(pagefile, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                     NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     if (h == INVALID_HANDLE_VALUE) {
         line("CreateFileA(pagefile.sys, %s): INVALID_HANDLE_VALUE err=%s", label, e);
     } else {
@@ -1943,16 +1944,16 @@ static void sec_pagefile(void)
 
     arm();
     a = GetFileAttributesA(pagefile);
-    line("GetFileAttributesA: 0x%08lX err=%s", a, le());
+    line("GetFileAttributesA: 0x%08lX err=%s", a, leif(a == INVALID_FILE_ATTRIBUTES));
     arm();
     r = GetFileAttributesExA(pagefile, GetFileExInfoStandard, &ad);
-    line("GetFileAttributesExA: ret=%d err=%s%s", r, le(),
+    line("GetFileAttributesExA: ret=%d err=%s%s", r, leif(r == 0),
          r && ad.dwFileAttributes != a ? " (attributes differ)" : "");
 
     arm();
     f = FindFirstFileA(pagefile, &fd);
     if (f == INVALID_HANDLE_VALUE) {
-        line("FindFirstFileA: INVALID_HANDLE_VALUE err=%s", le());
+        line("FindFirstFileA: INVALID_HANDLE_VALUE err=%s", leif(f == INVALID_HANDLE_VALUE));
     } else {
         line("FindFirstFileA: [%s] attributes 0x%lX, size %s", fd.cFileName, fd.dwFileAttributes,
              fd.nFileSizeLow || fd.nFileSizeHigh ? "nonzero" : "zero");
@@ -1961,10 +1962,10 @@ static void sec_pagefile(void)
 
     arm();
     r = DeleteFileA(pagefile);
-    line("DeleteFileA: ret=%d err=%s", r, le());
+    line("DeleteFileA: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = MoveFileA(pagefile, moved);
-    line("MoveFileA: ret=%d err=%s", r, le());
+    line("MoveFileA: ret=%d err=%s", r, leif(r == 0));
 }
 
 static const section_t sections[] = {

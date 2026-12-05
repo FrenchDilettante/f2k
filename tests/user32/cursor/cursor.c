@@ -403,7 +403,7 @@ static void sec_show(void)
     line("the counter at the start: %s", base - 1 >= 0 ? "0 or more" : "below 0");
     for (i = 0; i < 6; i++) {
         r = show(steps[i]);
-        line("ShowCursor(%s): ret=start%+d err=%s", steps[i] ? "TRUE" : "FALSE", r - (base - 1), le());
+        line("ShowCursor(%s): ret=start%+d err=%s", steps[i] ? "TRUE" : "FALSE", r - (base - 1), leif(0));
         showing();
     }
     t = CreateThread(NULL, 0, show_thread, NULL, 0, &tid);
@@ -412,11 +412,11 @@ static void sec_show(void)
         CloseHandle(t);
     }
     line("second thread: ShowCursor(TRUE): ret=start%+d err=%s", thread_first[0] - (base - 1),
-         le_of(thread_err[0]));
+         leif_of(thread_err[0], thread_first[1] == 0));
     line("second thread: ShowCursor(FALSE): ret=start%+d err=%s", thread_first[1] - (base - 1),
-         le_of(thread_err[1]));
+         leif_of(thread_err[1], thread_first[1] == 0));
     r = show(TRUE);
-    line("ShowCursor(TRUE) on the first thread after: ret=start%+d err=%s", r - (base - 1), le());
+    line("ShowCursor(TRUE) on the first thread after: ret=start%+d err=%s", r - (base - 1), leif(0));
     /* Back to the start. */
     while (r > base - 1) {
         r = ShowCursor(FALSE);
@@ -444,10 +444,10 @@ static void set_cursor(const char *what, HCURSOR c)
 
     arm();
     r = SetCursor(c);
-    line("SetCursor(%s): ret=%s err=%s", what, cursor_name(r), le());
+    line("SetCursor(%s): ret=%s err=%s", what, cursor_name(r), leif(r == NULL));
     arm();
     r = GetCursor();
-    line("  GetCursor: %s err=%s", cursor_name(r), le());
+    line("  GetCursor: %s err=%s", cursor_name(r), leif(r == NULL));
 }
 
 static void sec_setget(void)
@@ -473,7 +473,7 @@ static void sec_setget(void)
     line("second thread: SetCursor(the cross): ret=%s", cursor_name(thread_prev));
     arm();
     r = GetCursor();
-    line("GetCursor on the first thread after: %s err=%s", cursor_name(r), le());
+    line("GetCursor on the first thread after: %s err=%s", cursor_name(r), leif(r == NULL));
 
     memset(and_mask, 0xFF, sizeof and_mask);
     memset(xor_mask, 0x00, sizeof xor_mask);
@@ -481,19 +481,20 @@ static void sec_setget(void)
     line("CreateCursor: non-NULL %s", yesno(own != NULL));
     arm();
     r = SetCursor(own);
-    line("SetCursor(the program's cursor): ret=%s err=%s", cursor_name(r), le());
+    line("SetCursor(the program's cursor): ret=%s err=%s", cursor_name(r), leif(r == NULL));
     arm();
     r = GetCursor();
-    line("  GetCursor is it: %s err=%s", yesno(r == own), le());
+    line("  GetCursor is it: %s err=%s", yesno(r == own), leif(r == NULL));
     SetCursor(c_arrow);
     arm();
-    line("DestroyCursor(it): ret=%d err=%s", DestroyCursor(own), le());
+    r = DestroyCursor(own);
+    line("DestroyCursor(it): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = SetCursor(own);
-    line("SetCursor(the destroyed cursor): ret=%s err=%s", cursor_name(r), le());
+    line("SetCursor(the destroyed cursor): ret=%s err=%s", cursor_name(r), leif(r == NULL));
     arm();
     r = GetCursor();
-    line("  GetCursor: %s err=%s", cursor_name(r), le());
+    line("  GetCursor: %s err=%s", cursor_name(r), leif(r == NULL));
     SetCursor(c_arrow);
     end_window();
 }
@@ -508,11 +509,11 @@ static void clip_now(const char *what, const RECT *want)
     arm();
     r = GetClipCursor(&got);
     if (want != NULL) {
-        line("GetClipCursor %s: ret=%d err=%s, off (%ld, %ld, %ld, %ld) from it", what, r, le(),
+        line("GetClipCursor %s: ret=%d err=%s, off (%ld, %ld, %ld, %ld) from it", what, r, leif(r == 0),
              got.left - want->left, got.top - want->top, got.right - want->right,
              got.bottom - want->bottom);
     } else {
-        line("GetClipCursor %s: ret=%d err=%s", what, r, le());
+        line("GetClipCursor %s: ret=%d err=%s", what, r, leif(r == 0));
     }
 }
 
@@ -522,7 +523,7 @@ static void clip(const char *what, const RECT *rc)
 
     arm();
     r = ClipCursor(rc);
-    line("ClipCursor(%s): ret=%d err=%s", what, r, le());
+    line("ClipCursor(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void sec_clip(void)
@@ -587,7 +588,7 @@ static void info(const char *what, DWORD size)
     ci[0].cbSize = size;
     arm();
     r = get_cursor_info(&ci[0]);
-    line("GetCursorInfo(cbSize %s): ret=%d err=%s", what, r, le());
+    line("GetCursorInfo(cbSize %s): ret=%d err=%s", what, r, leif(r == 0));
     if (r) {
         GetCursorPos(&p);
         line("  flags=0x%lX, the cursor: %s, the point is GetCursorPos's: %s", ci[0].flags,
@@ -626,7 +627,7 @@ static void dblclk(UINT ms)
     arm();
     r = SetDoubleClickTime(ms);
     t = GetDoubleClickTime();
-    line("SetDoubleClickTime(%u): ret=%d err=%s, GetDoubleClickTime after: %u", ms, r, le(), t);
+    line("SetDoubleClickTime(%u): ret=%d err=%s, GetDoubleClickTime after: %u", ms, r, leif(r == 0), t);
 }
 
 static void sec_dblclk(void)
@@ -635,7 +636,7 @@ static void sec_dblclk(void)
 
     arm();
     start = GetDoubleClickTime();
-    line("GetDoubleClickTime: the machine's own (500 by default) err=%s", le());
+    line("GetDoubleClickTime: the machine's own (500 by default) err=%s", leif(start == 0));
     dblclk(700);
     dblclk(0);
     dblclk(10);
@@ -653,7 +654,7 @@ static void swap(BOOL on)
     arm();
     r = SwapMouseButton(on);
     line("SwapMouseButton(%s): ret is non-zero %s err=%s, SM_SWAPBUTTON after: %d", on ? "TRUE" : "FALSE",
-         yesno(r != 0), le(), GetSystemMetrics(SM_SWAPBUTTON));
+         yesno(r != 0), leif(r == 0), GetSystemMetrics(SM_SWAPBUTTON));
 }
 
 static void sec_swap(void)
@@ -683,7 +684,7 @@ static void track(const char *what, DWORD flags, HWND h, DWORD hover, DWORD size
     t.dwHoverTime = hover;
     arm();
     r = track_mouse_event(&t);
-    line("TrackMouseEvent(%s): ret=%d err=%s", what, r, le());
+    line("TrackMouseEvent(%s): ret=%d err=%s", what, r, leif(r == 0));
 }
 
 static void query(void)
@@ -696,7 +697,7 @@ static void query(void)
     t.dwFlags = F2K_TME_QUERY;
     arm();
     r = track_mouse_event(&t);
-    line("TrackMouseEvent(TME_QUERY): ret=%d err=%s, flags=0x%lX, the window: %s, hover time %s", r, le(),
+    line("TrackMouseEvent(TME_QUERY): ret=%d err=%s, flags=0x%lX, the window: %s, hover time %s", r, leif(r == 0),
          t.dwFlags, t.hwndTrack == main_window ? "the section's" : t.hwndTrack == NULL ? "NULL" : "another",
          t.dwHoverTime == 0 ? "0" : "non-zero");
 }
@@ -858,7 +859,7 @@ static void move_points(const char *what, int x, int y, UINT res, UINT size, int
     arm();
     r = get_mouse_move_points(size, &in, out, n, res);
     line("GetMouseMovePointsEx(%s): ret %s err=%s", what, r < 0 ? "-1" : r == 0 ? "0" : r == 1 ? "1" : "2 or more",
-         le());
+         leif(r == 0));
 }
 
 static void sec_points(void)
@@ -892,7 +893,7 @@ static void sec_points(void)
     arm();
     r = get_mouse_move_points(sizeof(f2k_mmp), &in, out, 64, F2K_GMMP_USE_DISPLAY_POINTS);
     line("GetMouseMovePointsEx(the last move, 64 points, GMMP_USE_DISPLAY_POINTS): 3 or more %s err=%s",
-         yesno(r >= 3), le());
+         yesno(r >= 3), leif(r == 0));
     if (r >= 2) {
         line("  the first is the last move: %s; the second the one before: %s",
              yesno(out[0].x == c.x && out[0].y == c.y), yesno(out[1].x == c.x - 20 && out[1].y == c.y - 10));
@@ -960,7 +961,7 @@ static void drag(const char *what, int action, int press)
     arm();
     r = drag_detect(main_window, drag_from);
     took = GetTickCount() - start;
-    line("DragDetect(%s): ret=%d err=%s, returned within 100 ms: %s", what, r, le(), band(took, 0, 100));
+    line("DragDetect(%s): ret=%d err=%s, returned within 100 ms: %s", what, r, leif(r == 0), band(took, 0, 100));
     SetEvent(done);
     if (t != NULL) {
         WaitForSingleObject(t, WAIT_MS);

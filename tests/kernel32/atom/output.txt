@@ -1,9 +1,5 @@
-# F2K capture of atom (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:15.39
-atom F2KT-SOURCE-CRC=0x8142786C
+atom F2KT-SOURCE-CRC=0x31292FDD
 >>> atom.exe add
 == add
 GlobalAddAtomW(F2KAtomFixtureOne): a string atom err=-

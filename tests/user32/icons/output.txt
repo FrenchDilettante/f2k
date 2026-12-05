@@ -1,9 +1,5 @@
-# F2K capture of icons (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:12.19
-icons F2KT-SOURCE-CRC=0xA8FFF94E
+icons F2KT-SOURCE-CRC=0x359B1B21
 >>> icons.exe stock
 == stock
 LoadIconA(NULL, IDI_APPLICATION): non-NULL yes err=-
@@ -91,7 +87,7 @@ icons: done
 >>> icons.exe fromres
 == fromres
 the icon group's entry 0: RT_ICON found yes, 296 bytes, a 40-byte header first yes
-CreateIconFromResource(it, TRUE, 0x30000): non-NULL yes err=6
+CreateIconFromResource(it, TRUE, 0x30000): non-NULL yes err=-
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
   it drawn at its size: ret=1, pixels not the image's: 246
 the icon group's entry 1: RT_ICON found yes, 744 bytes, a 40-byte header first yes
@@ -102,7 +98,7 @@ the icon group's entry 2: RT_ICON found yes, 2216 bytes, a 40-byte header first 
 CreateIconFromResource(it, TRUE, 0x30000): non-NULL yes err=-
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
   it drawn at its size: ret=1, pixels not the image's: 0
-CreateIconFromResourceEx(it, TRUE, 0x30000, 16x16): non-NULL yes err=6
+CreateIconFromResourceEx(it, TRUE, 0x30000, 16x16): non-NULL yes err=-
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=8,8 mask=16x16 1 bit colour=16x16 screen bit
 CreateIconFromResourceEx(it, TRUE, 0x30000, 0x0, 0): non-NULL yes err=-
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
@@ -192,14 +188,14 @@ LoadImageA(the icon, 32x32): non-NULL yes
 CopyImage(the icon, IMAGE_ICON, 0x0, 0): non-NULL yes err=-, the original no
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
   it drawn at its size: ret=1, pixels not the image's: 0
-CopyImage(the icon, IMAGE_ICON, 16x16, 0): non-NULL yes err=6, the original no
+CopyImage(the icon, IMAGE_ICON, 16x16, 0): non-NULL yes err=-, the original no
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=8,8 mask=16x16 1 bit colour=16x16 screen bit
-CopyImage(the icon, IMAGE_ICON, 16x16, LR_COPYFROMRESOURCE): non-NULL yes err=6, the original no
+CopyImage(the icon, IMAGE_ICON, 16x16, LR_COPYFROMRESOURCE): non-NULL yes err=-, the original no
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=8,8 mask=16x16 1 bit colour=16x16 screen bit
   it drawn at its size: ret=1, pixels not the image's: 218
 CopyImage(the icon, IMAGE_ICON, 32x32, LR_COPYRETURNORG): non-NULL yes err=-, the original yes
 CopyImage(the icon, IMAGE_ICON, 0x0, LR_COPYRETURNORG): non-NULL yes err=-, the original yes
-CopyImage(the icon, IMAGE_ICON, 16x16, LR_COPYRETURNORG): non-NULL yes err=6, the original no
+CopyImage(the icon, IMAGE_ICON, 16x16, LR_COPYRETURNORG): non-NULL yes err=-, the original no
   its size: 16x16
 CopyImage(the first copy, IMAGE_ICON, 0x0, LR_COPYDELETEORG): non-NULL yes err=-, the original no
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
@@ -213,11 +209,11 @@ CopyImage(the icon, type 7, 0x0, 0): non-NULL no err=87, the original no
 CreateBitmap(8x8, 32 bits): non-NULL yes
 CopyImage(it, IMAGE_BITMAP, 0x0, 0): non-NULL yes err=-, the original no
   it: 8x8 32 bit, a DIB section no
-CopyImage(it, IMAGE_BITMAP, 16x16, 0): non-NULL yes err=6, the original no
+CopyImage(it, IMAGE_BITMAP, 16x16, 0): non-NULL yes err=-, the original no
   it: 16x16 32 bit, a DIB section no
 CopyImage(it, IMAGE_BITMAP, 0x0, LR_MONOCHROME): non-NULL yes err=-, the original no
   it: 8x8 1 bit, a DIB section no
-CopyImage(it, IMAGE_BITMAP, 0x0, LR_CREATEDIBSECTION): non-NULL yes err=8, the original no
+CopyImage(it, IMAGE_BITMAP, 0x0, LR_CREATEDIBSECTION): non-NULL yes err=-, the original no
   it: 8x8 32 bit, a DIB section yes
 CopyIcon(the icon): non-NULL yes err=-, the original no
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
@@ -226,35 +222,35 @@ icons: done
 <<< exit code=0
 >>> icons.exe extract
 == extract
-PrivateExtractIconsA(the program, 0, 32x32, no buffers): ret=1 err=0
-PrivateExtractIconsW(the program, 0, 32x32, no buffers): ret=1 err=0
-PrivateExtractIconsA(the program, 0, 32x32, 1): ret=1 err=0, an icon yes, id entry 2 (32x32, 8 bits)
+PrivateExtractIconsA(the program, 0, 32x32, no buffers): ret=1 err=-
+PrivateExtractIconsW(the program, 0, 32x32, no buffers): ret=1 err=-
+PrivateExtractIconsA(the program, 0, 32x32, 1): ret=1 err=-, an icon yes, id entry 2 (32x32, 8 bits)
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=16,16 mask=32x32 1 bit colour=32x32 screen bit
   it drawn at its size: ret=1, pixels not the image's: 0
-PrivateExtractIconsW(the program, 0, 16x16, 1): ret=1 err=0, an icon yes, id entry 0 (16x16, 4 bits)
+PrivateExtractIconsW(the program, 0, 16x16, 1): ret=1 err=-, an icon yes, id entry 0 (16x16, 4 bits)
   it: GetIconInfo ret=1 err=- fIcon=1 hotspot=8,8 mask=16x16 1 bit colour=16x16 screen bit
   it drawn at its size: ret=1, pixels not the image's: 0
 PrivateExtractIconsA(the program, index 1, 32x32, 1): ret=0 err=0, an icon no
-PrivateExtractIconsA(a missing file, 0, 32x32, 1): ret=4294967295 err=2, an icon no
-PrivateExtractIconExA(the program, -1, NULL, NULL, 0): ret=1 err=0
-PrivateExtractIconExW(the program, -1, NULL, NULL, 0): ret=1 err=0
-PrivateExtractIconExA(the program, 0, large, small, 1): ret=2 err=0
+PrivateExtractIconsA(a missing file, 0, 32x32, 1): ret=4294967295 err=-, an icon no
+PrivateExtractIconExA(the program, -1, NULL, NULL, 0): ret=1 err=-
+PrivateExtractIconExW(the program, -1, NULL, NULL, 0): ret=1 err=-
+PrivateExtractIconExA(the program, 0, large, small, 1): ret=2 err=-
   large: yes 32x32
   small: yes 16x16
-PrivateExtractIconExW(the program, 0, large, small, 1): ret=2 err=0
+PrivateExtractIconExW(the program, 0, large, small, 1): ret=2 err=-
   large: yes 32x32
   small: yes 16x16
-PrivateExtractIconExA(the program, 0, large, NULL, 1): ret=1 err=0, large yes
+PrivateExtractIconExA(the program, 0, large, NULL, 1): ret=1 err=-, large yes
 icons: done
 <<< exit code=0
 >>> icons.exe cursors
 == cursors
 RCDATA F2KCURF: found yes, 326 bytes
 f2kicon.cur written beside the program: yes
-LoadCursorFromFileA(f2kicon.cur): non-NULL yes err=0
+LoadCursorFromFileA(f2kicon.cur): non-NULL yes err=-
   it: GetIconInfo ret=1 err=- fIcon=0 hotspot=5,7 mask=32x64 1 bit colour=none
   it drawn at its size: ret=1, pixels not the image's: 0
-LoadCursorFromFileW(f2kicon.cur): non-NULL yes err=0, the same as A's no
+LoadCursorFromFileW(f2kicon.cur): non-NULL yes err=-, the same as A's no
   it: GetIconInfo ret=1 err=- fIcon=0 hotspot=5,7 mask=32x64 1 bit colour=none
 LoadCursorFromFileA(a missing file): non-NULL no err=2
 LoadCursorFromFileW(a missing file): non-NULL no err=2

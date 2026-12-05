@@ -303,7 +303,7 @@ static LRESULT ask(HWND h, UINT m, WPARAM wparam, LPARAM lparam, const char *wha
 
     arm();
     r = SendMessageW(h, m, wparam, lparam);
-    line("%s: ret=%ld err=%s", what, (long)r, le());
+    line("%s: ret=%ld err=%s", what, (long)r, leif(0));
     print_commands();
     return r;
 }
@@ -314,7 +314,7 @@ static void set_text(HWND h, const WCHAR *text, const char *what)
 
     arm();
     r = SendMessageW(h, WM_SETTEXT, 0, (LPARAM)text);
-    line("WM_SETTEXT(%s): ret=%ld err=%s", what, (long)r, le());
+    line("WM_SETTEXT(%s): ret=%ld err=%s", what, (long)r, leif(0));
     print_commands();
     print_text(h);
 }
@@ -335,7 +335,7 @@ static void get_sel(HWND h, const char *what)
     arm();
     r = SendMessageW(h, EM_GETSEL, (WPARAM)&start, (LPARAM)&end);
     line("EM_GETSEL(%s): ret=0x%08lX (%u, %u) err=%s start=%ld end=%ld", what, (unsigned long)r,
-         (unsigned)LOWORD(r), (unsigned)HIWORD(r), le(), (long)start, (long)end);
+         (unsigned)LOWORD(r), (unsigned)HIWORD(r), leif(0), (long)start, (long)end);
 }
 
 static void set_sel(HWND h, int start, int end, const char *what)
@@ -344,7 +344,7 @@ static void set_sel(HWND h, int start, int end, const char *what)
 
     arm();
     r = SendMessageW(h, EM_SETSEL, (WPARAM)start, (LPARAM)end);
-    line("EM_SETSEL(%s, %d, %d): ret=%ld err=%s", what, start, end, (long)r, le());
+    line("EM_SETSEL(%s, %d, %d): ret=%ld err=%s", what, start, end, (long)r, leif(0));
     print_commands();
 }
 
@@ -355,7 +355,7 @@ static void replace_sel(HWND h, BOOL undo, const WCHAR *text, const char *what)
     arm();
     r = SendMessageW(h, EM_REPLACESEL, (WPARAM)undo, (LPARAM)text);
     line("EM_REPLACESEL(%s, %s, \"%s\"): ret=%ld err=%s", what, undo ? "TRUE" : "FALSE", wesc(text), (long)r,
-         le());
+         leif(0));
     print_commands();
     print_text(h);
 }
@@ -397,12 +397,12 @@ static void open_parent(void)
     arm();
     a = RegisterClassW(&wc);
     err = GetLastError();
-    line("RegisterClassW(F2KEditParent): atom nonzero %s err=%s", yesno(a != 0), le_of(err));
+    line("RegisterClassW(F2KEditParent): atom nonzero %s err=%s", yesno(a != 0), leif_of(err, a == 0));
     arm();
     parent = CreateWindowExW(0, PARENT_CLASS, L"F2K edit", WS_POPUP | WS_BORDER | WS_VISIBLE, 40, 40, 322, 322,
                              NULL, NULL, instance(), NULL);
     err = GetLastError();
-    line("CreateWindowExW(F2KEditParent, visible): non-NULL %s err=%s", yesno(parent != NULL), le_of(err));
+    line("CreateWindowExW(F2KEditParent, visible): non-NULL %s err=%s", yesno(parent != NULL), leif_of(err, parent == NULL));
     drain();
     SetForegroundWindow(parent);
     drain();
@@ -432,7 +432,7 @@ static HWND make_edit(DWORD style, int id, int x, int y, int w, int h, const WCH
     e = CreateWindowExW(0, L"Edit", text, WS_CHILD | WS_VISIBLE | WS_BORDER | style, x, y, w, h, parent,
                         (HMENU)id, instance(), NULL);
     err = GetLastError();
-    line("CreateWindowExW(\"Edit\", %s, id %d): non-NULL %s err=%s", what, id, yesno(e != NULL), le_of(err));
+    line("CreateWindowExW(\"Edit\", %s, id %d): non-NULL %s err=%s", what, id, yesno(e != NULL), leif_of(err, e == NULL));
     drain();
     print_commands();
     return e;
@@ -488,7 +488,7 @@ static void sec_create(void)
                         parent, (HMENU)103, GetModuleHandleA(NULL), NULL);
     err = GetLastError();
     line("CreateWindowExA(\"EDIT\", ES_LEFT | ES_AUTOHSCROLL, id 103, \"Hi (A)\"): non-NULL %s err=%s",
-         yesno(a != NULL), le_of(err));
+         yesno(a != NULL), leif_of(err, a == NULL));
     drain();
     print_commands();
     if (a != NULL) {
@@ -509,7 +509,7 @@ static void get_text(HWND h, int size, const char *what)
     lstrcpyW(buf, UNFILLED_W);
     arm();
     r = SendMessageW(h, WM_GETTEXT, (WPARAM)size, (LPARAM)buf);
-    line("WM_GETTEXT(%s, %d): ret=%ld err=%s buffer \"%s\"", what, size, (long)r, le(), wesc(buf));
+    line("WM_GETTEXT(%s, %d): ret=%ld err=%s buffer \"%s\"", what, size, (long)r, leif(0), wesc(buf));
 }
 
 static void get_text_a(HWND h, int size, const char *what)
@@ -520,7 +520,7 @@ static void get_text_a(HWND h, int size, const char *what)
     lstrcpyA(buf, UNFILLED_A);
     arm();
     r = SendMessageA(h, WM_GETTEXT, (WPARAM)size, (LPARAM)buf);
-    line("WM_GETTEXT(%s, %d) through SendMessageA: ret=%ld err=%s buffer \"%s\"", what, size, (long)r, le(),
+    line("WM_GETTEXT(%s, %d) through SendMessageA: ret=%ld err=%s buffer \"%s\"", what, size, (long)r, leif(0),
          esc(buf));
 }
 
@@ -542,7 +542,7 @@ static void text_of(HWND h, const char *name)
     get_text_a(h, 3, name);
     arm();
     r = SendMessageA(h, WM_SETTEXT, 0, (LPARAM)"Hello (A)");
-    line("WM_SETTEXT(%s, \"Hello (A)\") through SendMessageA: ret=%ld err=%s", name, (long)r, le());
+    line("WM_SETTEXT(%s, \"Hello (A)\") through SendMessageA: ret=%ld err=%s", name, (long)r, leif(0));
     print_commands();
     print_text(h);
     set_text(h, L"Hello (A)", "the same text again");
@@ -586,7 +586,7 @@ static void sec_select(void)
     get_sel(single, "single");
     arm();
     r = SendMessageW(single, EM_GETSEL, 0, 0);
-    line("EM_GETSEL(single, NULL, NULL): ret=0x%08lX err=%s", (unsigned long)r, le());
+    line("EM_GETSEL(single, NULL, NULL): ret=0x%08lX err=%s", (unsigned long)r, leif(0));
     set_sel(single, 4, 1, "single");
     get_sel(single, "single");
     set_sel(single, 0, -1, "single");
@@ -622,7 +622,7 @@ static void sec_select(void)
     get_sel(single, "single");
     arm();
     r = SendMessageA(single, EM_REPLACESEL, TRUE, (LPARAM)"(A)");
-    line("EM_REPLACESEL(single, TRUE, \"(A)\") through SendMessageA: ret=%ld err=%s", (long)r, le());
+    line("EM_REPLACESEL(single, TRUE, \"(A)\") through SendMessageA: ret=%ld err=%s", (long)r, leif(0));
     print_commands();
     print_text(single);
     replace_sel(single, TRUE, L"\r\nx", "single");
@@ -697,7 +697,7 @@ static void get_line(HWND h, int index, int size, const char *what)
     r = SendMessageW(h, EM_GETLINE, (WPARAM)index, (LPARAM)buf);
     n = r >= 0 && r < 32 ? (int)r : 0;
     line("EM_GETLINE(%s, %d, room for %d): ret=%ld err=%s copied \"%s\" then U+%04X", what, index, size, (long)r,
-         le(), wescn(buf, n), (unsigned)buf[n]);
+         leif(0), wescn(buf, n), (unsigned)buf[n]);
 }
 
 static void line_queries(HWND h, const char *name, const int *chars, int nchars, int nlines)
@@ -749,7 +749,7 @@ static void sec_lines(void)
     after = (unsigned char)abuf[n];
     abuf[n] = '\0';
     line("EM_GETLINE(multi, 1, room for 30) through SendMessageA: ret=%ld err=%s copied \"%s\" then 0x%02X",
-         (long)r, le_of(err), esc(abuf), after);
+         (long)r, leif_of(err, 0), esc(abuf), after);
 
     set_sel(multi, 9, 9, "multi");
     ask(multi, EM_LINEINDEX, (WPARAM)-1, 0, "EM_LINEINDEX(multi, -1), the caret on line 1");
@@ -914,7 +914,7 @@ static void case_of(HWND h, const char *name)
     replace_sel(h, TRUE, L"xY9", name);
     arm();
     r = SendMessageA(h, WM_SETTEXT, 0, (LPARAM)"aB3");
-    line("WM_SETTEXT(%s, \"aB3\") through SendMessageA: ret=%ld err=%s", name, (long)r, le());
+    line("WM_SETTEXT(%s, \"aB3\") through SendMessageA: ret=%ld err=%s", name, (long)r, leif(0));
     print_commands();
     print_text(h);
 }
@@ -943,7 +943,7 @@ static void sec_case(void)
     style = GetWindowLongW(single, GWL_STYLE);
     arm();
     SetWindowLongW(single, GWL_STYLE, style | ES_UPPERCASE);
-    line("SetWindowLongW(single, GWL_STYLE, | ES_UPPERCASE): err=%s", le());
+    line("SetWindowLongW(single, GWL_STYLE, | ES_UPPERCASE): err=%s", leif(0));
     print_style(single);
     focus(single, "single");
     type(single, L"ab", "single");
@@ -1149,7 +1149,7 @@ static void enter_in(HWND dlg, int id, const char *name)
     m.lParam = down;
     arm();
     code = SendMessageW(e, WM_GETDLGCODE, VK_RETURN, (LPARAM)&m);
-    line("WM_GETDLGCODE(%d, Enter's WM_KEYDOWN): ret=0x%04lX err=%s", id, (unsigned long)code, le());
+    line("WM_GETDLGCODE(%d, Enter's WM_KEYDOWN): ret=0x%04lX err=%s", id, (unsigned long)code, leif(0));
     PostMessageW(e, WM_KEYDOWN, VK_RETURN, down);
     PostMessageW(e, WM_KEYUP, VK_RETURN, down | 0xC0000000);
     dialog_pump(dlg);
@@ -1180,7 +1180,7 @@ static void sec_wantret(void)
                                      0);
     err = GetLastError();
     line("CreateDialogIndirectParamW(OK, 101 multiline, 102 multiline | ES_WANTRETURN, 103 single, 104 single | "
-         "ES_WANTRETURN): non-NULL %s err=%s", yesno(dlg != NULL), le_of(err));
+         "ES_WANTRETURN): non-NULL %s err=%s", yesno(dlg != NULL), leif_of(err, dlg == NULL));
     if (dlg == NULL) {
         return;
     }
@@ -1200,7 +1200,7 @@ static void sec_wantret(void)
     SendMessageW(e, EM_SETSEL, 2, 2);
     arm();
     r = SendMessageW(e, WM_CHAR, '\r', 1 | (0x1C << 16));
-    line("SendMessageW(101, WM_CHAR, '\\r'): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(101, WM_CHAR, '\\r'): ret=%ld err=%s", (long)r, leif(0));
     print_dlg_commands();
     print_text(e);
     DestroyWindow(dlg);
@@ -1298,7 +1298,7 @@ static LRESULT margins(HWND h, const char *what)
 
     arm();
     r = SendMessageW(h, EM_GETMARGINS, 0, 0);
-    line("EM_GETMARGINS(%s): ret=0x%08lX err=%s left=%u right=%u", what, (unsigned long)r, le(),
+    line("EM_GETMARGINS(%s): ret=0x%08lX err=%s left=%u right=%u", what, (unsigned long)r, leif(0),
          (unsigned)LOWORD(r), (unsigned)HIWORD(r));
     return r;
 }
@@ -1326,7 +1326,7 @@ static void margins_of(HWND h, const char *name)
     ask(h, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(EC_USEFONTINFO, EC_USEFONTINFO), what);
     arm();
     r = SendMessageW(h, EM_GETMARGINS, 0, 0);
-    line("EM_GETMARGINS(%s): err=%s left the same as right %s, left 0xFFFF %s, left below 16 %s", name, le(),
+    line("EM_GETMARGINS(%s): err=%s left the same as right %s, left 0xFFFF %s, left below 16 %s", name, leif(0),
          yesno(LOWORD(r) == HIWORD(r)), yesno(LOWORD(r) == 0xFFFF), yesno(LOWORD(r) < 16));
 }
 
@@ -1452,7 +1452,7 @@ static void margins_rel(HWND h, int kept_left, int kept_right, const fm_t *m)
 
     arm();
     r = SendMessageW(h, EM_GETMARGINS, 0, 0);
-    e = le();
+    e = leif(0);
     line("  EM_GETMARGINS: err=%s left=%s right=%s", e, margin_rel(LOWORD(r), kept_left, m),
          margin_rel(HIWORD(r), kept_right, m));
 }
@@ -1466,7 +1466,7 @@ static void send_margins(HWND h, UINT msg, WPARAM wparam, LPARAM lparam, const c
 
     arm();
     r = SendMessageW(h, msg, wparam, lparam);
-    e = le();
+    e = leif(0);
     line("%s: ret=%ld err=%s", what, (long)r, e);
     margins_rel(h, kept_left, kept_right, m);
 }
@@ -1561,7 +1561,7 @@ static void get_password(HWND h, const char *what)
     w = SendMessageW(h, EM_GETPASSWORDCHAR, 0, 0);
     ew = GetLastError();
     line("EM_GETPASSWORDCHAR(%s): SendMessageA ret=0x%lX err=%s, SendMessageW ret=0x%lX err=%s; ES_PASSWORD %s",
-         what, (unsigned long)a, le_of(ea), (unsigned long)w, le_of(ew),
+         what, (unsigned long)a, leif_of(ea, 0), (unsigned long)w, leif_of(ew, 0),
          yesno((GetWindowLongW(h, GWL_STYLE) & ES_PASSWORD) != 0));
 }
 
@@ -1572,7 +1572,7 @@ static void set_password(HWND h, int ansi, WPARAM c, const char *what)
     arm();
     r = ansi ? SendMessageA(h, EM_SETPASSWORDCHAR, c, 0) : SendMessageW(h, EM_SETPASSWORDCHAR, c, 0);
     line("EM_SETPASSWORDCHAR(%s, 0x%lX) through SendMessage%s: ret=%ld err=%s", what, (unsigned long)c,
-         ansi ? "A" : "W", (long)r, le());
+         ansi ? "A" : "W", (long)r, leif(0));
     print_commands();
 }
 
@@ -1615,7 +1615,7 @@ static void handle_of(HWND h, int ansi, const WCHAR *wide, const char *bytes, co
     err = GetLastError();
     again = (HLOCAL)(ansi ? SendMessageA(h, EM_GETHANDLE, 0, 0) : SendMessageW(h, EM_GETHANDLE, 0, 0));
     line("EM_GETHANDLE(%s) through SendMessage%s: non-NULL %s err=%s, the same again %s", what, ansi ? "A" : "W",
-         yesno(m != NULL), le_of(err), yesno(again == m));
+         yesno(m != NULL), leif_of(err, 0), yesno(again == m));
     if (m == NULL) {
         return;
     }
@@ -1643,7 +1643,7 @@ static void sec_gethandle(void)
                         parent, (HMENU)103, GetModuleHandleA(NULL), NULL);
     err = GetLastError();
     line("CreateWindowExA(\"EDIT\", multiline, id 103, \"abc\\r\\nde\"): non-NULL %s err=%s", yesno(a != NULL),
-         le_of(err));
+         leif_of(err, a == NULL));
     drain();
     command_count = 0;
     if (a != NULL) {

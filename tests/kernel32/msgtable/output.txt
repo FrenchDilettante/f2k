@@ -1,9 +1,5 @@
-# F2K capture of msgtable (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:38:52.25
-msgtable F2KT-SOURCE-CRC=0x6AE8BA32
+msgtable F2KT-SOURCE-CRC=0x8B5C6789
 >>> msgtable.exe lookup
 == lookup
 FormatMessageW plain, NULL module: ret=82 err=- [The first line of a plain message.\r\nIts second line, after a regular line break.\r\n]

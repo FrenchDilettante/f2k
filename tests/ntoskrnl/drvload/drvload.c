@@ -102,7 +102,7 @@ static void try_open(const char *label)
 
     arm();
     h = CreateFileA(F2KD_WIN32_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-    e = le();
+    e = leif(h == INVALID_HANDLE_VALUE);
     line("%s: CreateFileA(\\\\.\\F2Kdrvload): handle %s err=%s", label, yesno(h != INVALID_HANDLE_VALUE), e);
     if (h != INVALID_HANDLE_VALUE) {
         CloseHandle(h);
@@ -204,31 +204,31 @@ static void sec_unknown(void)
         got = 0xF2F2;
         arm();
         ok = DeviceIoControl(h, F2KD_IOCTL_UNKNOWN, buf, 8, buf, sizeof buf, &got, NULL);
-        e = le();
+        e = leif(ok == 0);
         line("DeviceIoControl(a code the driver does not handle): ret=%d err=%s returned=%lu", ok, e, got);
 
         got = 0xF2F2;
         arm();
         ok = DeviceIoControl(h, F2KD_IOCTL_RUN, buf, 4, buf, sizeof buf, &got, NULL);
-        e = le();
+        e = leif(ok == 0);
         line("DeviceIoControl(the run code, 4 bytes in; the driver answers STATUS_INVALID_PARAMETER): ret=%d "
              "err=%s returned=%lu", ok, e, got);
 
         got = 0xF2F2;
         arm();
         ok = ReadFile(h, buf, sizeof buf, &got, NULL);
-        e = le();
+        e = leif(ok == 0);
         line("ReadFile: ret=%d err=%s read=%lu", ok, e, got);
 
         got = 0xF2F2;
         arm();
         ok = WriteFile(h, buf, 8, &got, NULL);
-        e = le();
+        e = leif(ok == 0);
         line("WriteFile: ret=%d err=%s written=%lu", ok, e, got);
 
         arm();
         ok = FlushFileBuffers(h);
-        e = le();
+        e = leif(ok == 0);
         line("FlushFileBuffers: ret=%d err=%s", ok, e);
         CloseHandle(h);
     }
@@ -278,7 +278,7 @@ static void sec_unloadopen(void)
     got = 0xF2F2;
     arm();
     ok = DeviceIoControl(h, F2KD_IOCTL_STAMP, NULL, 0, stamp, sizeof stamp, &got, NULL);
-    e = le();
+    e = leif(ok == 0);
     line("DeviceIoControl on the open handle: ret=%d err=%s", ok, e);
     line("the unload routine ran: %s", yesno(f2kd_unload_record(text, sizeof text)));
 
@@ -383,7 +383,7 @@ static void sec_pendirp(void)
         got = 0xF2F2;
         arm();
         ok = DeviceIoControl(second, F2KD_IOCTL_RELEASE, NULL, 0, text, sizeof text, &got, NULL);
-        e = le();
+        e = leif(ok == 0);
         line("DeviceIoControl(release, on the second handle): ret=%d err=%s, the driver's record:", ok, e);
         if (ok) {
             f2kd_print(text, got > sizeof text ? sizeof text : got);
@@ -393,7 +393,7 @@ static void sec_pendirp(void)
     }
     line("the first DeviceIoControl returned: %s", yesno(WaitForSingleObject(thread, WAIT_MS) == WAIT_OBJECT_0));
     if (call.done) {
-        line("  ret=%d err=%s returned=%lu", call.ok, le_of(call.err), call.got);
+        line("  ret=%d err=%s returned=%lu", call.ok, leif_of(call.err, call.err != F2KT_UNTOUCHED), call.got);
         n = call.got <= sizeof call.out ? (int)call.got : 0;
         line("  its output: \"%.*s\"", n > 0 && call.out[n - 1] == '\0' ? n - 1 : n, call.out);
         line("  the byte after it untouched: %s", yesno(n < (int)sizeof call.out && call.out[n] == '#'));

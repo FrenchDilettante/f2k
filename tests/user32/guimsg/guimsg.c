@@ -231,10 +231,10 @@ static HWND open_window(const char *class_name)
     HWND h;
 
     a = register_class(class_name);
-    line("RegisterClass(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), le_of(reg_err));
+    line("RegisterClass(%s): atom nonzero %s err=%s", class_name, yesno(a != 0), leif_of(reg_err, a == 0));
     h = make_window(class_name);
     line("CreateWindowEx(%s, hidden, 320x200): non-NULL %s err=%s", class_name, yesno(h != NULL),
-         le_of(create_err));
+         leif_of(create_err, h == NULL));
     return h;
 }
 
@@ -259,13 +259,13 @@ static void sec_post(void)
 
     arm();
     r = PostMessageA(h, WM_USER + 1, 11, 22);
-    line("PostMessageA(h, WM_USER+1, 11, 22): ret=%d err=%s", r, le());
+    line("PostMessageA(h, WM_USER+1, 11, 22): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = GetMessageA(&msg, NULL, 0, 0);
     line("GetMessageA(&msg, NULL, 0, 0): ret=%d err=%s message==WM_USER+1 %s wParam=%lu lParam=%ld "
          "hwnd==h %s",
-         r, le(), yesno(msg.message == WM_USER + 1), (unsigned long)msg.wParam, (long)msg.lParam,
+         r, leif(r == -1), yesno(msg.message == WM_USER + 1), (unsigned long)msg.wParam, (long)msg.lParam,
          yesno(msg.hwnd == h));
 
     destroy_window(h);
@@ -285,30 +285,30 @@ static void sec_peek(void)
 
     arm();
     r = PostMessageA(h, WM_USER + 1, 1, 0);
-    line("PostMessageA(h, WM_USER+1, 1, 0): ret=%d err=%s", r, le());
+    line("PostMessageA(h, WM_USER+1, 1, 0): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = PostMessageA(h, WM_USER + 2, 2, 0);
-    line("PostMessageA(h, WM_USER+2, 2, 0): ret=%d err=%s", r, le());
+    line("PostMessageA(h, WM_USER+2, 2, 0): ret=%d err=%s", r, leif(r == 0));
 
     arm();
     r = PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE);
-    line("PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE): ret=%d err=%s message=%lu wParam=%lu", r, le(),
+    line("PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE): ret=%d err=%s message=%lu wParam=%lu", r, leif(r == 0),
          (unsigned long)m.message, (unsigned long)m.wParam);
     arm();
     r = PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE);
-    line("PeekMessageA(..., PM_NOREMOVE), again: ret=%d err=%s message=%lu wParam=%lu", r, le(),
+    line("PeekMessageA(..., PM_NOREMOVE), again: ret=%d err=%s message=%lu wParam=%lu", r, leif(r == 0),
          (unsigned long)m.message, (unsigned long)m.wParam);
     arm();
     r = PeekMessageA(&m, NULL, 0, 0, PM_REMOVE);
-    line("PeekMessageA(..., PM_REMOVE): ret=%d err=%s message=%lu wParam=%lu", r, le(),
+    line("PeekMessageA(..., PM_REMOVE): ret=%d err=%s message=%lu wParam=%lu", r, leif(r == 0),
          (unsigned long)m.message, (unsigned long)m.wParam);
     arm();
     r = PeekMessageA(&m, NULL, 0, 0, PM_REMOVE);
-    line("PeekMessageA(..., PM_REMOVE), again: ret=%d err=%s message=%lu wParam=%lu", r, le(),
+    line("PeekMessageA(..., PM_REMOVE), again: ret=%d err=%s message=%lu wParam=%lu", r, leif(r == 0),
          (unsigned long)m.message, (unsigned long)m.wParam);
     arm();
     r = PeekMessageA(&m, NULL, 0, 0, PM_REMOVE);
-    line("PeekMessageA(..., PM_REMOVE), empty queue: ret=%d err=%s", r, le());
+    line("PeekMessageA(..., PM_REMOVE), empty queue: ret=%d err=%s", r, leif(r == 0));
 
     destroy_window(h);
 }
@@ -323,10 +323,10 @@ static void sec_quit(void)
     drain();
     arm();
     PostQuitMessage(7);
-    line("PostQuitMessage(7): err=%s", le());
+    line("PostQuitMessage(7): err=%s", leif(0));
     arm();
     r = GetMessageA(&msg, NULL, 0, 0);
-    line("GetMessageA(&msg, NULL, 0, 0): ret=%d err=%s message==WM_QUIT %s wParam=%lu", r, le(),
+    line("GetMessageA(&msg, NULL, 0, 0): ret=%d err=%s message==WM_QUIT %s wParam=%lu", r, leif(r == -1),
          yesno(msg.message == WM_QUIT), (unsigned long)msg.wParam);
 }
 
@@ -345,17 +345,17 @@ static void sec_dispatch(void)
 
     arm();
     r = PostMessageA(h, WM_USER + 5, 33, 44);
-    line("PostMessageA(h, WM_USER+5, 33, 44): ret=%d err=%s", r, le());
+    line("PostMessageA(h, WM_USER+5, 33, 44): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetMessageA(&msg, NULL, 0, 0);
-    line("GetMessageA(&msg, NULL, 0, 0): ret=%d err=%s message=%lu wParam=%lu lParam=%ld", r, le(),
+    line("GetMessageA(&msg, NULL, 0, 0): ret=%d err=%s message=%lu wParam=%lu lParam=%ld", r, leif(r == -1),
          (unsigned long)msg.message, (unsigned long)msg.wParam, (long)msg.lParam);
     arm();
     r = TranslateMessage(&msg);
-    line("TranslateMessage(&msg): ret=%d err=%s", r, le());
+    line("TranslateMessage(&msg): ret=%d err=%s", r, leif(r == 0));
     arm();
     d = DispatchMessageA(&msg);
-    line("DispatchMessageA(&msg): ret=%ld err=%s", (long)d, le());
+    line("DispatchMessageA(&msg): ret=%ld err=%s", (long)d, leif(0));
     print_recorded();
 
     destroy_window(h);
@@ -374,13 +374,13 @@ static void sec_send(void)
 
     arm();
     r = SendMessageA(h, WM_USER + 6, 55, 66);
-    line("SendMessageA(h, WM_USER+6, 55, 66): ret=%ld err=%s", (long)r, le());
+    line("SendMessageA(h, WM_USER+6, 55, 66): ret=%ld err=%s", (long)r, leif(0));
     print_recorded();
 
     reset_recorder();
     arm();
     r = SendMessageW(h, WM_USER + 6, 55, 66);
-    line("SendMessageW(h, WM_USER+6, 55, 66): ret=%ld err=%s", (long)r, le());
+    line("SendMessageW(h, WM_USER+6, 55, 66): ret=%ld err=%s", (long)r, leif(0));
     print_recorded();
 
     destroy_window(h);
@@ -399,20 +399,20 @@ static void sec_defproc(void)
     h1 = open_window("F2KGuimsgDefproc");
     h2 = make_window("F2KGuimsgDefproc");
     line("CreateWindowEx(F2KGuimsgDefproc, hidden, 320x200), second: non-NULL %s err=%s",
-         yesno(h2 != NULL), le_of(create_err));
+         yesno(h2 != NULL), leif_of(create_err, h2 == NULL));
 
     arm();
     r = DefWindowProcA(h1, WM_CLOSE, 0, 0);
-    line("DefWindowProcA(h, WM_CLOSE, 0, 0): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcA(h, WM_CLOSE, 0, 0): ret=%ld err=%s", (long)r, leif(0));
     print_recorded();
     arm();
     b = IsWindow(h1);
-    line("IsWindow(h) after the WM_CLOSE: %s err=%s", yesno(b != FALSE), le());
+    line("IsWindow(h) after the WM_CLOSE: %s err=%s", yesno(b != FALSE), leif(b == 0));
 
     reset_recorder();
     arm();
     r = DefWindowProcW(h2, WM_NULL, 0, 0);
-    line("DefWindowProcW(h2, WM_NULL, 0, 0): ret=%ld err=%s", (long)r, le());
+    line("DefWindowProcW(h2, WM_NULL, 0, 0): ret=%ld err=%s", (long)r, leif(0));
     print_recorded();
 
     destroy_window(h2);
@@ -430,12 +430,12 @@ static void sec_threadmsg(void)
     tid = GetCurrentThreadId();
     arm();
     r = PostThreadMessageA(tid, WM_USER + 7, 1, 2);
-    line("PostThreadMessageA(GetCurrentThreadId(), WM_USER+7, 1, 2): ret=%d err=%s", r, le());
+    line("PostThreadMessageA(GetCurrentThreadId(), WM_USER+7, 1, 2): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = GetMessageA(&m, NULL, 0, 0);
     line("GetMessageA(&m, NULL, 0, 0): ret=%d err=%s hwnd==NULL %s message=%lu wParam=%lu "
          "lParam=%ld",
-         r, le(), yesno(m.hwnd == NULL), (unsigned long)m.message, (unsigned long)m.wParam,
+         r, leif(r == -1), yesno(m.hwnd == NULL), (unsigned long)m.message, (unsigned long)m.wParam,
          (long)m.lParam);
 }
 
@@ -593,7 +593,7 @@ static void stop_worker(worker_t *w)
 static void print_registered(const char *call, UINT r, UINT first)
 {
     line("%s: in 0xC000-0xFFFF %s, the first value %s err=%s", call,
-         yesno(r >= 0xC000 && r <= 0xFFFF), yesno(r == first), le());
+         yesno(r >= 0xC000 && r <= 0xFFFF), yesno(r == first), leif(r == 0));
 }
 
 static void sec_regmsg(void)
@@ -628,7 +628,7 @@ static void sec_regmsg(void)
     print_registered("RegisterClipboardFormatW(L\"F2KGuimsgRegistered\")", r, first);
     arm();
     r = RegisterWindowMessageW(L"");
-    line("RegisterWindowMessageW(L\"\"): ret=%u err=%s", r, le());
+    line("RegisterWindowMessageW(L\"\"): ret=%u err=%s", r, leif(r == 0));
     arm();
     __try {
         r = RegisterWindowMessageW(NULL);
@@ -636,16 +636,16 @@ static void sec_regmsg(void)
         faulted = 1;
     }
     if (faulted) {
-        line("RegisterWindowMessageW(NULL): faulted err=%s", le());
+        line("RegisterWindowMessageW(NULL): faulted err=%s", leif(r == 0));
     } else {
-        line("RegisterWindowMessageW(NULL): ret=%u err=%s", r, le());
+        line("RegisterWindowMessageW(NULL): ret=%u err=%s", r, leif(r == 0));
     }
 
     g_registered = first;
     h = make_wide(L"regmsg");
     arm();
     lr = SendMessageW(h, first, 3, 4);
-    line("SendMessageW(h, the registered message, 3, 4): ret=%ld err=%s", (long)lr, le());
+    line("SendMessageW(h, the registered message, 3, 4): ret=%ld err=%s", (long)lr, leif(0));
     print_wide(GetCurrentThreadId());
     g_registered = 0;
     DestroyWindow(h);
@@ -679,7 +679,7 @@ static void sec_msgpos(void)
     reset_wide();
     arm();
     before = GetMessageTime();
-    line("GetMessageTime before any message: 0 %s err=%s", yesno(before == 0), le());
+    line("GetMessageTime before any message: 0 %s err=%s", yesno(before == 0), leif(0));
     h = make_wide(L"msgpos");
 
     t0 = GetTickCount();
@@ -691,12 +691,12 @@ static void sec_msgpos(void)
 
     arm();
     r = GetMessageW(&m1, NULL, 0, 0);
-    line("GetMessageW: ret=%d err=%s wParam=%lu; its time within the posting's ticks %s", r, le(),
+    line("GetMessageW: ret=%d err=%s wParam=%lu; its time within the posting's ticks %s", r, leif(r == -1),
          (unsigned long)m1.wParam, yesno(m1.time - t0 <= t1 - t0));
     print_pos("the first GetMessageW", &m1);
     arm();
     r = GetMessageW(&m2, NULL, 0, 0);
-    line("GetMessageW: ret=%d err=%s wParam=%lu; 80-1000 ms after the first %s", r, le(),
+    line("GetMessageW: ret=%d err=%s wParam=%lu; 80-1000 ms after the first %s", r, leif(r == -1),
          (unsigned long)m2.wParam, band(m2.time - m1.time, 80, 1000));
     print_pos("the second GetMessageW", &m2);
 
@@ -713,13 +713,13 @@ static void sec_msgpos(void)
     PostMessageW(h, MSG_TEST, 5, 0);
     arm();
     r = PeekMessageW(&m3, NULL, 0, 0, PM_REMOVE);
-    line("PeekMessageW(PM_REMOVE): ret=%d err=%s wParam=%lu", r, le(), (unsigned long)m3.wParam);
+    line("PeekMessageW(PM_REMOVE): ret=%d err=%s wParam=%lu", r, leif(r == 0), (unsigned long)m3.wParam);
     print_pos("PeekMessageW PM_REMOVE", &m3);
     arm();
     r = PeekMessageW(&m4, NULL, 0, 0, PM_NOREMOVE);
     line("PeekMessageW(PM_NOREMOVE): ret=%d err=%s wParam=%lu; GetMessageTime the third "
          "message's %s",
-         r, le(), (unsigned long)m4.wParam, yesno(GetMessageTime() == (LONG)m3.time));
+         r, leif(r == 0), (unsigned long)m4.wParam, yesno(GetMessageTime() == (LONG)m3.time));
     print_pos("PeekMessageW PM_NOREMOVE", &m4);
 
     DestroyWindow(h);
@@ -753,11 +753,11 @@ static void sec_wait(void)
     arm();
     r = WaitMessage();
     elapsed = GetTickCount() - t;
-    line("WaitMessage with a message posted: ret=%d err=%s, at once (0-300 ms) %s", r, le(),
+    line("WaitMessage with a message posted: ret=%d err=%s, at once (0-300 ms) %s", r, leif(r == 0),
          band(elapsed, 0, 300));
     arm();
     r = PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE);
-    line("PeekMessageW(PM_NOREMOVE): ret=%d err=%s the posted message %s", r, le(),
+    line("PeekMessageW(PM_NOREMOVE): ret=%d err=%s the posted message %s", r, leif(r == 0),
          yesno(r && m.message == MSG_TEST));
 
     SetTimer(h, 1, 300, NULL);
@@ -767,7 +767,7 @@ static void sec_wait(void)
     elapsed = GetTickCount() - t;
     line("WaitMessage after the message was peeked, a 300 ms timer set: ret=%d err=%s, "
          "200-3000 ms %s",
-         r, le(), band(elapsed, 200, 3000));
+         r, leif(r == 0), band(elapsed, 200, 3000));
     KillTimer(h, 1);
     drain_w();
 
@@ -778,10 +778,10 @@ static void sec_wait(void)
     r = WaitMessage();
     elapsed = GetTickCount() - t;
     line("WaitMessage while a second thread posts after 200 ms: ret=%d err=%s, 100-3000 ms %s", r,
-         le(), band(elapsed, 100, 3000));
+         leif(r == 0), band(elapsed, 100, 3000));
     arm();
     r = PeekMessageW(&m, NULL, MSG_TEST, MSG_TEST, PM_REMOVE);
-    line("PeekMessageW(WM_USER+30, PM_REMOVE): ret=%d err=%s wParam=%lu", r, le(),
+    line("PeekMessageW(WM_USER+30, PM_REMOVE): ret=%d err=%s wParam=%lu", r, leif(r == 0),
          r ? (unsigned long)m.wParam : 0ul);
     KillTimer(h, 2);
     if (th != NULL) {
@@ -812,7 +812,7 @@ static void smto_w(const char *label, HWND h, WPARAM wp, LPARAM lp, UINT flags, 
     elapsed = GetTickCount() - t;
     line("SendMessageTimeoutW(%s, %lu, %ld, timeout %u): ret=%ld err=%s result=%s; "
          "under 200 ms %s, 250-1500 ms %s",
-         label, (unsigned long)wp, (long)lp, timeout, (long)r, le_of(e),
+         label, (unsigned long)wp, (long)lp, timeout, (long)r, leif_of(e, r == 0),
          res == RESULT_UNSET ? "untouched" : res == wp + lp ? "the procedure's" : "another",
          band(elapsed, 0, 199), band(elapsed, 250, 1500));
     print_wide(expected_thread);
@@ -837,12 +837,12 @@ static void sec_smto(void)
     r = SendMessageTimeoutW(h, MSG_TEST, 9, 10, SMTO_NORMAL, 1000, NULL);
     line("SendMessageTimeoutW(h, SMTO_NORMAL, 9, 10, timeout 1000, no result pointer): ret=%ld "
          "err=%s",
-         (long)r, le());
+         (long)r, leif(r == 0));
     print_wide(GetCurrentThreadId());
     arm();
     r = SendMessageTimeoutA(h, MSG_TEST, 11, 12, SMTO_NORMAL, 1000, &res);
     line("SendMessageTimeoutA(h, SMTO_NORMAL, 11, 12, timeout 1000): ret=%ld err=%s result=%s",
-         (long)r, le(), res == RESULT_UNSET ? "untouched" : res == 23 ? "the procedure's" : "another");
+         (long)r, leif(r == 0), res == RESULT_UNSET ? "untouched" : res == 23 ? "the procedure's" : "another");
     print_wide(GetCurrentThreadId());
     smto_w("a bogus window, SMTO_NORMAL", BOGUS_HWND, 1, 1, SMTO_NORMAL, 1000, 0);
 
@@ -887,7 +887,7 @@ static void hung_check(is_hung_fn is_hung, HWND h, const char *when)
     }
     arm();
     r = is_hung(h);
-    line("IsHungAppWindow(the second thread's window) %s: ret=%d err=%s", when, r, le());
+    line("IsHungAppWindow(the second thread's window) %s: ret=%d err=%s", when, r, leif(r == 0));
 }
 
 static void sec_hung(void)
@@ -958,16 +958,16 @@ static void sec_notify(void)
     arm();
     b = SendNotifyMessageW(h, MSG_TEST, 1, 2);
     line("SendNotifyMessageW(h, WM_USER+30, 1, 2): ret=%d err=%s, handled before the return %s",
-         b, le(), yesno(w_count == 1));
+         b, leif(b == 0), yesno(w_count == 1));
     print_wide(GetCurrentThreadId());
     arm();
     b = SendNotifyMessageA(h, MSG_TEST, 3, 4);
     line("SendNotifyMessageA(h, WM_USER+30, 3, 4): ret=%d err=%s, handled before the return %s",
-         b, le(), yesno(w_count == 1));
+         b, leif(b == 0), yesno(w_count == 1));
     print_wide(GetCurrentThreadId());
     arm();
     b = SendNotifyMessageW(BOGUS_HWND, MSG_TEST, 1, 2);
-    line("SendNotifyMessageW(a bogus window): ret=%d err=%s", b, le());
+    line("SendNotifyMessageW(a bogus window): ret=%d err=%s", b, leif(b == 0));
 
     if (start_worker(&w, 300)) {
         t = GetTickCount();
@@ -977,14 +977,14 @@ static void sec_notify(void)
         count = w_count;
         line("SendNotifyMessageW(the second thread's window, WM_USER+30, 5, 6): ret=%d err=%s, "
              "under 200 ms %s, handled before the return %s",
-             b, le(), band(elapsed, 0, 199), yesno(count != 0));
+             b, leif(b == 0), band(elapsed, 0, 199), yesno(count != 0));
         r = WaitForSingleObject(w_handled, WAIT_MS);
         line("the second thread handled it: %s", wr(r));
         print_wide(w.tid);
         arm();
         b = SendNotifyMessageW(w.window, WM_SETTEXT, 0, (LPARAM)text);
         line("SendNotifyMessageW(the second thread's window, WM_SETTEXT, 0, L\"x\"): ret=%d err=%s",
-             b, le());
+             b, leif(b == 0));
     }
     stop_worker(&w);
     reset_wide();
@@ -1020,14 +1020,14 @@ static void sec_quota(void)
     }
     line("PostMessageW to the thread's own window until it fails: failed %s, after about 10000 "
          "posts (9000-11000) %s, err=%s",
-         yesno(!r), yesno(posted >= 9000 && posted <= 11000), r ? "-" : le_of(e));
+         yesno(!r), yesno(posted >= 9000 && posted <= 11000), r ? "-" : leif_of(e, r == 0));
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
         drained++;
     }
     line("the queue emptied: every post found there %s", yesno(drained == posted));
     arm();
     r = PostMessageW(h, MSG_TEST + 1, 0, 0);
-    line("PostMessageW once the queue is empty: ret=%d err=%s", r, le());
+    line("PostMessageW once the queue is empty: ret=%d err=%s", r, leif(r == 0));
     DestroyWindow(h);
     drain_w();
 }
@@ -1047,16 +1047,16 @@ static void sec_postptr(void)
     h = make_wide(L"postptr");
     arm();
     r = PostMessageW(h, WM_SETTEXT, 0, (LPARAM)textw);
-    line("PostMessageW(h, WM_SETTEXT, 0, L\"x\"): ret=%d err=%s", r, le());
+    line("PostMessageW(h, WM_SETTEXT, 0, L\"x\"): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = PostMessageA(h, WM_SETTEXT, 0, (LPARAM)"x");
-    line("PostMessageA(h, WM_SETTEXT, 0, \"x\"): ret=%d err=%s", r, le());
+    line("PostMessageA(h, WM_SETTEXT, 0, \"x\"): ret=%d err=%s", r, leif(r == 0));
     cds.dwData = 1;
     cds.cbData = 2;
     cds.lpData = (PVOID)"x";
     arm();
     r = PostMessageW(h, WM_COPYDATA, 0, (LPARAM)&cds);
-    line("PostMessageW(h, WM_COPYDATA, 0, &cds): ret=%d err=%s", r, le());
+    line("PostMessageW(h, WM_COPYDATA, 0, &cds): ret=%d err=%s", r, leif(r == 0));
     r = PeekMessageW(&m, NULL, 0, 0, PM_REMOVE);
     line("a message queued: %s", yesno(r));
     DestroyWindow(h);
@@ -1165,7 +1165,7 @@ static void sec_copydata(void)
     si.cb = sizeof si;
     arm();
     ok = CreateProcessA(path, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
-    line("CreateProcessA(guimsg.exe --copychild): ret=%d err=%s", ok, le());
+    line("CreateProcessA(guimsg.exe --copychild): ret=%d err=%s", ok, leif(ok == 0));
     if (!ok) {
         DestroyWindow(h);
         return;
@@ -1294,7 +1294,7 @@ static void icon_msg(HWND h, const char *label, UINT msg, WPARAM which, HICON ic
 
     arm();
     r = SendMessageW(h, msg, which, (LPARAM)icon);
-    line("%s: %s err=%s", label, icon_is(r), le());
+    line("%s: %s err=%s", label, icon_is(r), leif(0));
 }
 
 static void sec_icon(void)
@@ -1342,7 +1342,7 @@ static void redraw_set(HWND h, BOOL on)
     arm();
     r = SendMessageW(h, WM_SETREDRAW, on, 0);
     line("WM_SETREDRAW(%s): ret=%ld err=%s; visible %s, WS_VISIBLE %s", on ? "TRUE" : "FALSE",
-         (long)r, le(), yesno(IsWindowVisible(h)),
+         (long)r, leif(0), yesno(IsWindowVisible(h)),
          yesno((GetWindowLong(h, GWL_STYLE) & WS_VISIBLE) != 0));
 }
 
@@ -1376,7 +1376,7 @@ static void syscmd(HWND h, const char *name, WPARAM cmd, const RECT *normal)
     d_size_wparam = 0;
     arm();
     r = SendMessageW(h, WM_SYSCOMMAND, cmd, 0);
-    line("WM_SYSCOMMAND(%s): ret=%ld err=%s", name, (long)r, le());
+    line("WM_SYSCOMMAND(%s): ret=%ld err=%s", name, (long)r, leif(0));
     drain_w();
     GetWindowRect(h, &rc);
     line("  IsIconic=%d IsZoomed=%d; WM_SIZE count=%d last wParam=%lu; the rect the normal one %s",
@@ -1440,7 +1440,7 @@ static void sec_ctxmenu(void)
     if (child != NULL) {
         arm();
         r = SendMessageW(child, WM_CONTEXTMENU, (WPARAM)child, MAKELPARAM(10, 20));
-        line("SendMessageW(child, WM_CONTEXTMENU, child, (10,20)): ret=%ld err=%s", (long)r, le());
+        line("SendMessageW(child, WM_CONTEXTMENU, child, (10,20)): ret=%ld err=%s", (long)r, leif(0));
         line("  the child's procedure saw it: count=%d", d_ctx);
         line("  the parent's procedure saw it: count=%d, wParam the child %s, lParam (10,20) %s",
              p_ctx, yesno(p_ctx != 0 && p_ctx_wparam == (WPARAM)child),
@@ -1499,7 +1499,7 @@ static void dead_send(HWND h, int timeout)
     if (w == WAIT_OBJECT_0) {
         line("%s from a thread of its own: returned within 5 s yes, ret=%ld err=%s",
              timeout ? "SendMessageTimeoutW(SMTO_NORMAL, 1000)" : "SendMessageW", (long)s.ret,
-             le_of(s.err));
+             leif_of(s.err, s.ret == 0));
     } else {
         line("%s from a thread of its own: returned within 5 s no",
              timeout ? "SendMessageTimeoutW(SMTO_NORMAL, 1000)" : "SendMessageW");
@@ -1533,12 +1533,12 @@ static void sec_deadthr(void)
     }
     arm();
     r = IsWindow(h);
-    line("IsWindow(its window): %s err=%s", yesno(r), le());
+    line("IsWindow(its window): %s err=%s", yesno(r), leif(r == 0));
     dead_send(h, 0);
     dead_send(h, 1);
     arm();
     r = PostMessageW(h, MSG_TEST, 3, 4);
-    line("PostMessageW(its window): ret=%d err=%s", r, le());
+    line("PostMessageW(its window): ret=%d err=%s", r, leif(r == 0));
     line("the procedure saw: count=%ld", (long)w_count);
 }
 
@@ -1574,7 +1574,7 @@ static void kill_line(const char *what, const char *note, HWND h, UINT id)
 
     arm();
     r = KillTimer(h, id);
-    line("KillTimer(%s)%s: ret=%d err=%s", what, note, r, le());
+    line("KillTimer(%s)%s: ret=%d err=%s", what, note, r, leif(r == 0));
 }
 
 static void sec_killtimer(void)
@@ -1595,7 +1595,7 @@ static void sec_killtimer(void)
 
     arm();
     r = SetTimer(h, 7, 10000, NULL);
-    line("SetTimer(the window, 7, 10 s): its id 7 %s err=%s", yesno(r == 7), le());
+    line("SetTimer(the window, 7, 10 s): its id 7 %s err=%s", yesno(r == 7), leif(r == -1));
     kill_line("the window, 7", "", h, 7);
     kill_line("the window, 7", " again", h, 7);
     kill_line("the window, 8", ", never set", h, 8);
@@ -1610,7 +1610,7 @@ static void sec_killtimer(void)
 
     arm();
     tid_timer = SetTimer(NULL, 0, 10000, NULL);
-    line("SetTimer(NULL, 0, 10 s): an id %s err=%s", yesno(tid_timer != 0), le());
+    line("SetTimer(NULL, 0, 10 s): an id %s err=%s", yesno(tid_timer != 0), leif(tid_timer == -1));
     kill_line("the window, the thread timer's id", "", h, tid_timer);
     kill_line("NULL, the thread timer's id", "", NULL, tid_timer);
     kill_line("NULL, the thread timer's id", " again", NULL, tid_timer);
@@ -1633,9 +1633,9 @@ static void sec_killtimer(void)
     w = th != NULL ? WaitForSingleObject(th, WAIT_MS) : WAIT_FAILED;
     line("a second thread ran: %s", wr(w));
     line("  its KillTimer(the window, 12), the main thread's window's timer: ret=%d err=%s",
-         k.window_ret, le_of(k.window_err));
+         k.window_ret, leif_of(k.window_err, k.window_ret == 0));
     line("  its KillTimer(NULL, the main thread's thread timer's id): ret=%d err=%s", k.thread_ret,
-         le_of(k.thread_err));
+         leif_of(k.thread_err, k.thread_ret == 0));
     if (th != NULL) {
         CloseHandle(th);
     }
@@ -1678,7 +1678,7 @@ static void mw(const char *what, DWORD count, const HANDLE *handles, DWORD ms, D
     arm();
     r = msg_wait_ex(count, handles, ms, mask, flags);
     elapsed = GetTickCount() - t;
-    line("MsgWaitForMultipleObjectsEx(%s): %s err=%s, %lu-%lu ms %s", what, wr(r), le(),
+    line("MsgWaitForMultipleObjectsEx(%s): %s err=%s, %lu-%lu ms %s", what, wr(r), leif(r == WAIT_FAILED),
          (unsigned long)lo, (unsigned long)hi, band(elapsed, lo, hi));
 }
 
@@ -1895,19 +1895,19 @@ static void sec_postlimit(void)
         posted++;
     }
     line("PostMessageW to the thread's own window until it fails: %ld posts succeeded", posted);
-    line("  the first that failed: ret=%d err=%s", r, r ? "-" : le_of(e));
+    line("  the first that failed: ret=%d err=%s", r, r ? "-" : leif_of(e, r == 0));
     arm();
     r = PostMessageW(h, MSG_TEST + 1, 0, 0);
-    line("PostMessageW once more: ret=%d err=%s", r, le());
+    line("PostMessageW once more: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = PostMessageA(h, MSG_TEST + 1, 0, 0);
-    line("PostMessageA: ret=%d err=%s", r, le());
+    line("PostMessageA: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = PostThreadMessageW(GetCurrentThreadId(), MSG_TEST + 2, 0, 0);
-    line("PostThreadMessageW(the thread itself): ret=%d err=%s", r, le());
+    line("PostThreadMessageW(the thread itself): ret=%d err=%s", r, leif(r == 0));
     arm();
     r = PostThreadMessageA(GetCurrentThreadId(), MSG_TEST + 2, 0, 0);
-    line("PostThreadMessageA(the thread itself): ret=%d err=%s", r, le());
+    line("PostThreadMessageA(the thread itself): ret=%d err=%s", r, leif(r == 0));
 
     f.window = h;
     f.thread = GetCurrentThreadId();
@@ -1916,23 +1916,23 @@ static void sec_postlimit(void)
     th = CreateThread(NULL, 0, post_to_full, &f, 0, &tid);
     w = th != NULL ? WaitForSingleObject(th, WAIT_MS) : WAIT_FAILED;
     line("a second thread ran: %s", wr(w));
-    line("  its PostMessageW(the window): ret=%d err=%s", f.post_ret, le_of(f.post_err));
+    line("  its PostMessageW(the window): ret=%d err=%s", f.post_ret, leif_of(f.post_err, f.post_ret == 0));
     line("  its PostThreadMessageW(the main thread): ret=%d err=%s", f.thread_ret,
-         le_of(f.thread_err));
+         leif_of(f.thread_err, f.thread_ret == 0));
     if (th != NULL) {
         CloseHandle(th);
     }
 
     arm();
     got = PeekMessageW(&m, NULL, 0, 0, PM_REMOVE);
-    line("PeekMessageW(PM_REMOVE): ret=%d err=%s, the first post (wParam 0) %s", got, le(),
+    line("PeekMessageW(PM_REMOVE): ret=%d err=%s, the first post (wParam 0) %s", got, leif(got == 0),
          yesno(got && m.message == MSG_TEST + 1 && m.wParam == 0));
     arm();
     r = PostMessageW(h, MSG_TEST + 1, (WPARAM)posted, 0);
-    line("PostMessageW with one message taken out: ret=%d err=%s", r, le());
+    line("PostMessageW with one message taken out: ret=%d err=%s", r, leif(r == 0));
     arm();
     r = PostMessageW(h, MSG_TEST + 1, 0, 0);
-    line("PostMessageW after it: ret=%d err=%s", r, le());
+    line("PostMessageW after it: ret=%d err=%s", r, leif(r == 0));
 
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
         if (m.message == MSG_TEST + 1 && m.wParam == (WPARAM)(drained + 1)) {
@@ -1944,7 +1944,7 @@ static void sec_postlimit(void)
          yesno(in_order == drained));
     arm();
     r = PostThreadMessageW(GetCurrentThreadId(), MSG_TEST + 2, 0, 0);
-    line("PostThreadMessageW(the thread itself) once the queue is empty: ret=%d err=%s", r, le());
+    line("PostThreadMessageW(the thread itself) once the queue is empty: ret=%d err=%s", r, leif(r == 0));
     DestroyWindow(h);
     drain_w();
 }

@@ -1,9 +1,5 @@
-# F2K capture of startup (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:39:11.03
-startup F2KT-SOURCE-CRC=0xF7370BF0
+startup F2KT-SOURCE-CRC=0xB70ED35B
 >>> startup.exe startup
 == startup
 GetStartupInfoA: err=-

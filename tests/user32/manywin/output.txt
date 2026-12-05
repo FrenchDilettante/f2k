@@ -1,9 +1,5 @@
-# F2K capture of manywin (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:56.83
-manywin F2KT-SOURCE-CRC=0x9522C5FF
+manywin F2KT-SOURCE-CRC=0xEFA7D50B
 >>> manywin.exe quota
 == quota
 USER objects owned before: 0

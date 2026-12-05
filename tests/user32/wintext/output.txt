@@ -1,9 +1,5 @@
-# F2K capture of wintext (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:41.53
-wintext F2KT-SOURCE-CRC=0x2CE2B9F2
+wintext F2KT-SOURCE-CRC=0xAB34D655
 >>> wintext.exe create
 == create
 setup: the classes registered: yes

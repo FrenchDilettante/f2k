@@ -1,12 +1,8 @@
-# F2K capture of guidc (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:57.50
-guidc F2KT-SOURCE-CRC=0x29C34506
+guidc F2KT-SOURCE-CRC=0x253352F2
 >>> guidc.exe dc
 == dc
-RegisterClass(F2KGuidcDc): atom nonzero yes err=2
+RegisterClass(F2KGuidcDc): atom nonzero yes err=-
 CreateWindowEx(F2KGuidcDc, hidden, 0,0 320x200): non-NULL yes err=-
 GetDC(h): non-NULL yes err=-
 WindowFromDC(hdc)==h: yes err=-
@@ -21,7 +17,7 @@ guidc: done
 <<< exit code=0
 >>> guidc.exe text
 == text
-RegisterClass(F2KGuidcText): atom nonzero yes err=2
+RegisterClass(F2KGuidcText): atom nonzero yes err=-
 CreateWindowEx(F2KGuidcText, hidden, 0,0 320x200): non-NULL yes err=-
 GetDC(h): non-NULL yes err=-
 TextOutA(hdc, 5, 5, "Hi", 2): ret=1 err=-
@@ -37,7 +33,7 @@ guidc: done
 <<< exit code=0
 >>> guidc.exe extent
 == extent
-RegisterClass(F2KGuidcExtent): atom nonzero yes err=2
+RegisterClass(F2KGuidcExtent): atom nonzero yes err=-
 CreateWindowEx(F2KGuidcExtent, hidden, 0,0 320x200): non-NULL yes err=-
 GetDC(h): non-NULL yes err=-
 GetTextExtentPoint32A(hdc, "Hello", 5, &sz): ret=1 err=- cx=34 cy=16
@@ -49,7 +45,7 @@ guidc: done
 <<< exit code=0
 >>> guidc.exe objects
 == objects
-RegisterClass(F2KGuidcObjects): atom nonzero yes err=2
+RegisterClass(F2KGuidcObjects): atom nonzero yes err=-
 CreateWindowEx(F2KGuidcObjects, hidden, 0,0 320x200): non-NULL yes err=-
 GetDC(h): non-NULL yes err=-
 GetStockObject(WHITE_BRUSH): non-NULL yes err=-

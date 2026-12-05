@@ -340,35 +340,35 @@ static void sec_fills(void)
     SetRect(&r, 1, 1, 7, 5);
     arm();
     rv = FillRect(cv.dc, &r, black);
-    line("FillRect((1,1)-(7,5), BLACK_BRUSH): ret=%d err=%s", rv, le());
+    line("FillRect((1,1)-(7,5), BLACK_BRUSH): ret=%d err=%s", rv, leif(rv == 0));
     SetRect(&r, 5, 3, 11, 7);
     arm();
     rv = FillRect(cv.dc, &r, (HBRUSH)(COLOR_3DSHADOW + 1));
-    line("FillRect((5,3)-(11,7), COLOR_3DSHADOW+1): ret=%d err=%s", rv, le());
+    line("FillRect((5,3)-(11,7), COLOR_3DSHADOW+1): ret=%d err=%s", rv, leif(rv == 0));
     rows(12, 8);
     arm();
     rv = FillRect(cv.dc, &e, black);
-    line("FillRect(an empty rectangle): ret=%d err=%s", rv, le());
+    line("FillRect(an empty rectangle): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = FillRect(cv.dc, &inv, black);
-    line("FillRect(an inverted rectangle): ret=%d err=%s", rv, le());
+    line("FillRect(an inverted rectangle): ret=%d err=%s", rv, leif(rv == 0));
     rows(12, 8);
 
     canvas_fill(BG);
     SetRect(&r, 1, 1, 9, 6);
     arm();
     rv = FrameRect(cv.dc, &r, black);
-    line("FrameRect((1,1)-(9,6), BLACK_BRUSH): ret=%d err=%s", rv, le());
+    line("FrameRect((1,1)-(9,6), BLACK_BRUSH): ret=%d err=%s", rv, leif(rv == 0));
     SetRect(&r, 4, 4, 5, 5);
     arm();
     rv = FrameRect(cv.dc, &r, black);
-    line("FrameRect((4,4)-(5,5)): ret=%d err=%s", rv, le());
+    line("FrameRect((4,4)-(5,5)): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = FrameRect(cv.dc, &e, black);
-    line("FrameRect(an empty rectangle): ret=%d err=%s", rv, le());
+    line("FrameRect(an empty rectangle): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = FrameRect(cv.dc, &inv, black);
-    line("FrameRect(an inverted rectangle): ret=%d err=%s", rv, le());
+    line("FrameRect(an inverted rectangle): ret=%d err=%s", rv, leif(rv == 0));
     rows(12, 8);
 
     canvas_fill(0x00FFFFFF);
@@ -377,13 +377,13 @@ static void sec_fills(void)
     SetRect(&r, 3, 2, 10, 6);
     arm();
     rv = InvertRect(cv.dc, &r);
-    line("InvertRect((3,2)-(10,6)) over black and white: ret=%d err=%s", rv, le());
+    line("InvertRect((3,2)-(10,6)) over black and white: ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = InvertRect(cv.dc, &e);
-    line("InvertRect(an empty rectangle): ret=%d err=%s", rv, le());
+    line("InvertRect(an empty rectangle): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = InvertRect(cv.dc, &inv);
-    line("InvertRect(an inverted rectangle): ret=%d err=%s", rv, le());
+    line("InvertRect(an inverted rectangle): ret=%d err=%s", rv, leif(rv == 0));
     rows(12, 8);
     canvas_close();
 }
@@ -402,11 +402,11 @@ static void sec_focus(void)
     SetRect(&r, 1, 1, 11, 7);
     arm();
     rv = DrawFocusRect(cv.dc, &r);
-    line("DrawFocusRect((1,1)-(11,7)) on white: ret=%d err=%s", rv, le());
+    line("DrawFocusRect((1,1)-(11,7)) on white: ret=%d err=%s", rv, leif(rv == 0));
     rows(12, 8);
     arm();
     rv = DrawFocusRect(cv.dc, &r);
-    line("DrawFocusRect again: ret=%d err=%s, the canvas all white again: %s", rv, le(),
+    line("DrawFocusRect again: ret=%d err=%s, the canvas all white again: %s", rv, leif(rv == 0),
          yesno(count_of(0xFFFFFF) == 12 * 8));
     canvas_close();
 }
@@ -422,7 +422,7 @@ static void edge(const char *what, UINT e, UINT f)
     SetRect(&r, 1, 1, 9, 7);
     arm();
     rv = DrawEdge(cv.dc, &r, e, f);
-    line("DrawEdge((1,1)-(9,7), %s): ret=%d err=%s", what, rv, le());
+    line("DrawEdge((1,1)-(9,7), %s): ret=%d err=%s", what, rv, leif(rv == 0));
     if (f & BF_ADJUST) {
         line("  the rectangle after: (%ld,%ld)-(%ld,%ld)", r.left, r.top, r.right, r.bottom);
     }
@@ -459,7 +459,7 @@ static void frame(const char *what, UINT type, UINT state, int exact)
     SetRect(&r, 2, 2, exact ? 12 : 18, exact ? 9 : 18);
     arm();
     rv = DrawFrameControl(cv.dc, &r, type, state);
-    line("DrawFrameControl(%s): ret=%d err=%s", what, rv, le());
+    line("DrawFrameControl(%s): ret=%d err=%s", what, rv, leif(rv == 0));
     if (exact) {
         rows(14, 11);
     } else {
@@ -521,11 +521,11 @@ static void sec_text(void)
     arm();
     rv = DrawTextA(cv.dc, sample_a, -1, &c, DT_CALCRECT | DT_SINGLELINE);
     line("DrawTextA(DT_CALCRECT | DT_SINGLELINE): ret is the font's height %s err=%s; the width is the extent's %s, "
-         "the height the font's %s", yesno(rv == h), le(), yesno(c.right - c.left == z.cx), yesno(c.bottom - c.top == h));
+         "the height the font's %s", yesno(rv == h), leif(rv == 0), yesno(c.right - c.left == z.cx), yesno(c.bottom - c.top == h));
     SetRect(&c, 0, 0, 0, 0);
     arm();
     rv = DrawTextW(cv.dc, sample_w, -1, &c, DT_CALCRECT | DT_SINGLELINE);
-    line("DrawTextW(the same): ret is the font's height %s err=%s; the width is the extent's %s", yesno(rv == h), le(),
+    line("DrawTextW(the same): ret is the font's height %s err=%s; the width is the extent's %s", yesno(rv == h), leif(rv == 0),
          yesno(c.right - c.left == z.cx));
 
     SetRect(&c, 0, 0, z.cx / 2, 0);
@@ -533,7 +533,7 @@ static void sec_text(void)
     rv = DrawTextA(cv.dc, sample_a, -1, &c, DT_CALCRECT | DT_WORDBREAK);
     lines = h > 0 ? (c.bottom - c.top) / h : 0;
     line("DrawTextA(DT_CALCRECT | DT_WORDBREAK, half the extent wide): err=%s; lines %d, a whole number of lines %s, "
-         "the return the height %s, the width within the half %s", le(), lines, yesno(h > 0 && (c.bottom - c.top) % h == 0),
+         "the return the height %s, the width within the half %s", leif(rv == 0), lines, yesno(h > 0 && (c.bottom - c.top) % h == 0),
          yesno(rv == c.bottom - c.top), yesno(c.right - c.left <= z.cx / 2));
 
     canvas_fill(BG);
@@ -545,7 +545,7 @@ static void sec_text(void)
     rmargin = r.right - k.box.right;
     tmargin = k.box.top - r.top;
     bmargin = r.bottom - k.box.bottom;
-    line("DrawTextA(DT_SINGLELINE | DT_CENTER | DT_VCENTER): ret is the font's height %s err=%s", yesno(rv == h), le());
+    line("DrawTextA(DT_SINGLELINE | DT_CENTER | DT_VCENTER): ret is the font's height %s err=%s", yesno(rv == h), leif(rv == 0));
     line("  ink %s, outside none %s; left and right margins within 2 px %s, top and bottom within the font's height %s",
          yesno(k.count > 0), yesno(k.outside == 0), yesno(lmargin - rmargin <= 2 && rmargin - lmargin <= 2),
          yesno(tmargin - bmargin <= h && bmargin - tmargin <= h));
@@ -561,7 +561,7 @@ static void sec_text(void)
     arm();
     rv = DrawTextA(cv.dc, buf, -1, &r, DT_SINGLELINE | DT_END_ELLIPSIS | DT_MODIFYSTRING);
     line("DrawTextA(DT_END_ELLIPSIS | DT_MODIFYSTRING, as wide as the sample): ret=%s err=%s; the string ends \"...\": %s, "
-         "begins \"A rather\": %s, its extent within the width: %s", rv == h ? "the height" : "another", le(),
+         "begins \"A rather\": %s, its extent within the width: %s", rv == h ? "the height" : "another", leif(rv == 0),
          yesno(lstrlenA(buf) >= 3 && lstrcmpA(buf + lstrlenA(buf) - 3, "...") == 0),
          yesno(strncmp(buf, "A rather", 8) == 0), yesno(extent_a(buf).cx <= z.cx));
     text_ink("  ", &r);
@@ -569,7 +569,7 @@ static void sec_text(void)
     canvas_fill(BG);
     arm();
     rv = DrawTextW(cv.dc, wbuf, -1, &r, DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_MODIFYSTRING);
-    line("DrawTextW(DT_PATH_ELLIPSIS | DT_MODIFYSTRING): err=%s; the string: %s", le(), ws(wbuf));
+    line("DrawTextW(DT_PATH_ELLIPSIS | DT_MODIFYSTRING): err=%s; the string: %s", leif(rv == 0), ws(wbuf));
 
     SetRect(&c, 0, 0, 0, 0);
     DrawTextA(cv.dc, "a\tb", -1, &c, DT_CALCRECT | DT_SINGLELINE | DT_EXPANDTABS);
@@ -605,10 +605,10 @@ static void sec_text(void)
     line("  its ink against \"File\" with no prefix: more %s", yesno(k.count > k2.count));
     arm();
     rv = DrawTextA(cv.dc, "", -1, &r, DT_SINGLELINE);
-    line("DrawTextA(\"\"): ret=%s err=%s", rv == h ? "the height" : rv == 0 ? "0" : "another", le());
+    line("DrawTextA(\"\"): ret=%s err=%s", rv == h ? "the height" : rv == 0 ? "0" : "another", leif(rv == 0));
     arm();
     rv = DrawTextA(NULL, sample_a, -1, &r, DT_SINGLELINE);
-    line("DrawTextA(a NULL DC): ret=%d err=%s", rv, le());
+    line("DrawTextA(a NULL DC): ret=%d err=%s", rv, leif(rv == 0));
     canvas_close();
 }
 
@@ -630,7 +630,7 @@ static void sec_textex(void)
     canvas_fill(BG);
     arm();
     rv = DrawTextExW(cv.dc, (LPWSTR)sample_w, -1, &r, DT_SINGLELINE, NULL);
-    line("DrawTextExW(DT_SINGLELINE, no parameters): ret is the height %s err=%s", yesno(rv == h), le());
+    line("DrawTextExW(DT_SINGLELINE, no parameters): ret is the height %s err=%s", yesno(rv == h), leif(rv == 0));
     k0 = ink_of(&r, BG);
 
     ZeroMemory(&p, sizeof p);
@@ -641,7 +641,7 @@ static void sec_textex(void)
     rv = DrawTextExW(cv.dc, (LPWSTR)sample_w, -1, &r, DT_SINGLELINE, &p);
     k1 = ink_of(&r, BG);
     line("DrawTextExW(iLeftMargin 20): ret is the height %s err=%s; the ink moved right by 20: %s, the same ink: %s, "
-         "uiLengthDrawn %u", yesno(rv == h), le(), yesno(k1.box.left - k0.box.left == 20), yesno(k1.count == k0.count),
+         "uiLengthDrawn %u", yesno(rv == h), leif(rv == 0), yesno(k1.box.left - k0.box.left == 20), yesno(k1.count == k0.count),
          p.uiLengthDrawn);
 
     ZeroMemory(&p, sizeof p);
@@ -664,7 +664,7 @@ static void sec_textex(void)
 
         GetTextMetricsA(cv.dc, &tm);
         line("DrawTextExA(\"a<tab>b\", DT_CALCRECT | DT_EXPANDTABS | DT_TABSTOP, iTabLength 2): err=%s; the width is "
-             "2 x tmAveCharWidth plus \"b\": %s, uiLengthDrawn %u", le(),
+             "2 x tmAveCharWidth plus \"b\": %s, uiLengthDrawn %u", leif(rv == 0),
              yesno(r.right - r.left == 2 * tm.tmAveCharWidth + extent_a("b").cx), p.uiLengthDrawn);
     }
     ZeroMemory(&p, sizeof p);
@@ -672,7 +672,7 @@ static void sec_textex(void)
     SetRect(&r, 0, 0, 240, 40);
     arm();
     rv = DrawTextExA(cv.dc, (LPSTR)sample_a, -1, &r, DT_SINGLELINE, &p);
-    line("DrawTextExA(cbSize 4): ret=%d err=%s", rv, le());
+    line("DrawTextExA(cbSize 4): ret=%d err=%s", rv, leif(rv == 0));
     canvas_close();
 }
 
@@ -702,22 +702,22 @@ static void sec_tabbed(void)
     canvas_fill(BG);
     arm();
     r = TabbedTextOutA(cv.dc, 0, 0, "ab\tc", 4, 0, NULL, 0);
-    line("TabbedTextOutA(\"ab<tab>c\", no tab stops): err=%s", le());
+    line("TabbedTextOutA(\"ab<tab>c\", no tab stops): err=%s", leif(r == 0));
     tab_line("  the default stop of 8 average characters", r, 8 * ave + extent_a("c").cx, h);
     k = ink_of(NULL, BG);
     line("  ink %s, ending at the width returned (within 2 px) %s", yesno(k.count > 0),
          yesno(k.box.right <= LOWORD(r) && k.box.right >= LOWORD(r) - 2));
     arm();
     e = GetTabbedTextExtentA(cv.dc, "ab\tc", 4, 0, NULL);
-    line("GetTabbedTextExtentA(the same): the same %s err=%s", yesno(e == (DWORD)r), le());
+    line("GetTabbedTextExtentA(the same): the same %s err=%s", yesno(e == (DWORD)r), leif(e == 0));
     arm();
     e = GetTabbedTextExtentW(cv.dc, L"ab\tc", 4, 0, NULL);
-    line("GetTabbedTextExtentW(the same): the same %s err=%s", yesno(e == (DWORD)r), le());
+    line("GetTabbedTextExtentW(the same): the same %s err=%s", yesno(e == (DWORD)r), leif(e == 0));
 
     canvas_fill(BG);
     arm();
     r = TabbedTextOutW(cv.dc, 0, 0, L"a\tb\tc", 5, 1, one, 0);
-    line("TabbedTextOutW(\"a<tab>b<tab>c\", one stop of 40): err=%s", le());
+    line("TabbedTextOutW(\"a<tab>b<tab>c\", one stop of 40): err=%s", leif(r == 0));
     tab_line("  repeated every 40", r, 80 + extent_a("c").cx, h);
     ra = (LONG)GetTabbedTextExtentW(cv.dc, L"a\tb\tc", 5, 1, one);
     line("GetTabbedTextExtentW(the same): the same %s", yesno(ra == r));
@@ -740,7 +740,7 @@ static void sec_tabbed(void)
     tab_line("TabbedTextOutA(at x 20, \"a<tab>b\", stop 40, origin 0)", r, 20 + extent_a("b").cx, h);
     arm();
     r = TabbedTextOutA(cv.dc, 0, 0, "", 0, 0, NULL, 0);
-    line("TabbedTextOutA(\"\", 0): width %u, height the font's %s err=%s", LOWORD(r), yesno(HIWORD(r) == h), le());
+    line("TabbedTextOutA(\"\", 0): width %u, height the font's %s err=%s", LOWORD(r), yesno(HIWORD(r) == h), leif(r == 0));
     canvas_close();
 }
 
@@ -776,7 +776,7 @@ static BOOL state_w(const char *what, HBRUSH br, DRAWSTATEPROC proc, LPARAM l, W
     canvas_fill(BG);
     arm();
     rv = DrawStateW(cv.dc, br, proc, l, w, x, y, cx, cy, flags);
-    line("DrawStateW(%s): ret=%d err=%s", what, rv, le());
+    line("DrawStateW(%s): ret=%d err=%s", what, rv, leif(rv == 0));
     return rv;
 }
 
@@ -802,7 +802,7 @@ static void sec_state(void)
     arm();
     rv = DrawStateA(cv.dc, NULL, NULL, (LPARAM)"Draw", 4, 2, 2, 0, 0, DST_TEXT | DSS_NORMAL);
     kd = ink_of(&r, BG);
-    line("DrawStateA(the same): ret=%d err=%s; the same ink %s", rv, le(), yesno(kd.count == k.count));
+    line("DrawStateA(the same): ret=%d err=%s; the same ink %s", rv, leif(rv == 0), yesno(kd.count == k.count));
     state_w("DST_TEXT, DSS_DISABLED", NULL, NULL, (LPARAM)sample_w, 4, 2, 2, 0, 0, DST_TEXT | DSS_DISABLED);
     colours("  the colours");
     state_w("DST_TEXT, DSS_UNION", NULL, NULL, (LPARAM)sample_w, 4, 2, 2, 0, 0, DST_TEXT | DSS_UNION);
@@ -907,22 +907,22 @@ static void sec_gray(void)
     rv = GrayStringA(cv.dc, NULL, NULL, (LPARAM)"Gray", 4, 2, 2, 0, 0);
     k = ink_of(&r, BG);
     line("GrayStringA(\"Gray\", no brush, no callback): ret=%d err=%s; ink %s, less than TextOutA's %s, within its box %s", rv,
-         le(), yesno(k.count > 0), yesno(k.count < kt.count),
+         leif(rv == 0), yesno(k.count > 0), yesno(k.count < kt.count),
          yesno(k.box.left >= kt.box.left && k.box.right <= kt.box.right && k.box.top >= kt.box.top
                && k.box.bottom <= kt.box.bottom));
     colours("  the colours");
     canvas_fill(BG);
     arm();
     rv = GrayStringW(cv.dc, NULL, NULL, (LPARAM)L"Gray", 4, 2, 2, 0, 0);
-    line("GrayStringW(the same): ret=%d err=%s; the same ink %s", rv, le(), yesno(ink_of(&r, BG).count == k.count));
+    line("GrayStringW(the same): ret=%d err=%s; the same ink %s", rv, leif(rv == 0), yesno(ink_of(&r, BG).count == k.count));
     canvas_fill(BG);
     arm();
     rv = GrayStringA(cv.dc, NULL, NULL, (LPARAM)"Gray", 0, 2, 2, 0, 0);
-    line("GrayStringA(count 0): ret=%d err=%s; the same ink %s", rv, le(), yesno(ink_of(&r, BG).count == k.count));
+    line("GrayStringA(count 0): ret=%d err=%s; the same ink %s", rv, leif(rv == 0), yesno(ink_of(&r, BG).count == k.count));
     canvas_fill(BG);
     arm();
     rv = GrayStringA(cv.dc, (HBRUSH)GetStockObject(BLACK_BRUSH), NULL, (LPARAM)"Gray", 4, 2, 2, 0, 0);
-    line("GrayStringA(BLACK_BRUSH): ret=%d err=%s; black only %s", rv, le(),
+    line("GrayStringA(BLACK_BRUSH): ret=%d err=%s; black only %s", rv, leif(rv == 0),
          yesno(ink_of(&r, BG).count > 0 && count_of(0) == ink_of(&r, BG).count));
 
     gray_answer = TRUE;
@@ -931,20 +931,20 @@ static void sec_gray(void)
     arm();
     rv = GrayStringA(cv.dc, NULL, gray_proc, 0x4321, 4, 2, 2, z.cx, z.cy);
     line("GrayStringA(a callback answering TRUE, the extent given): ret=%d err=%s; %d call(s), the canvas's DC %s, "
-         "data 0x%lX, count %d", rv, le(), gray_calls, yesno(gray_dc == cv.dc), (unsigned long)gray_data, gray_count);
+         "data 0x%lX, count %d", rv, leif(rv == 0), gray_calls, yesno(gray_dc == cv.dc), (unsigned long)gray_data, gray_count);
     ink_line("  ", &r);
     gray_answer = FALSE;
     gray_calls = 0;
     canvas_fill(BG);
     arm();
     rv = GrayStringW(cv.dc, NULL, gray_proc, 0x4321, 4, 2, 2, z.cx, z.cy);
-    line("GrayStringW(a callback answering FALSE): ret=%d err=%s; %d call(s)", rv, le(), gray_calls);
+    line("GrayStringW(a callback answering FALSE): ret=%d err=%s; %d call(s)", rv, leif(rv == 0), gray_calls);
     ink_line("  ", &r);
     gray_answer = TRUE;
     gray_calls = 0;
     arm();
     rv = GrayStringA(cv.dc, NULL, gray_proc, 0x4321, 0, 2, 2, 0, 0);
-    line("GrayStringA(a callback, count 0, no extent): ret=%d err=%s; %d call(s)", rv, le(), gray_calls);
+    line("GrayStringA(a callback, count 0, no extent): ret=%d err=%s; %d call(s)", rv, leif(rv == 0), gray_calls);
     canvas_close();
 }
 
@@ -972,7 +972,7 @@ static void caption(HWND h, const char *what, UINT flags)
     face = count_of(dib(GetSysColor(COLOR_3DFACE)));
     txt = count_of(dib(GetSysColor(COLOR_CAPTIONTEXT)));
     itxt = count_of(dib(GetSysColor(COLOR_INACTIVECAPTIONTEXT)));
-    line("DrawCaption(%s): ret=%d err=%s", what, rv, le());
+    line("DrawCaption(%s): ret=%d err=%s", what, rv, leif(rv == 0));
     line("  pixels of: COLOR_ACTIVECAPTION %s, INACTIVECAPTION %s, GRADIENTACTIVECAPTION %s, GRADIENTINACTIVECAPTION %s, "
          "3DFACE %s, CAPTIONTEXT %s, INACTIVECAPTIONTEXT %s; outside the rectangle %s",
          act ? "some" : "none", inact ? "some" : "none", gact ? "some" : "none", ginact ? "some" : "none",
@@ -1033,16 +1033,16 @@ static void sec_animated(void)
     SetRect(&to, 200, 200, 240, 220);
     arm();
     rv = DrawAnimatedRects(h, IDANI_CAPTION, &from, &to);
-    line("DrawAnimatedRects(IDANI_CAPTION): ret=%d err=%s", rv, le());
+    line("DrawAnimatedRects(IDANI_CAPTION): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = DrawAnimatedRects(h, IDANI_OPEN, &from, &to);
-    line("DrawAnimatedRects(IDANI_OPEN): ret=%d err=%s", rv, le());
+    line("DrawAnimatedRects(IDANI_OPEN): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = DrawAnimatedRects(h, 99, &from, &to);
-    line("DrawAnimatedRects(id 99): ret=%d err=%s", rv, le());
+    line("DrawAnimatedRects(id 99): ret=%d err=%s", rv, leif(rv == 0));
     arm();
     rv = DrawAnimatedRects(NULL, IDANI_CAPTION, &from, &to);
-    line("DrawAnimatedRects(a NULL window, IDANI_CAPTION): ret=%d err=%s", rv, le());
+    line("DrawAnimatedRects(a NULL window, IDANI_CAPTION): ret=%d err=%s", rv, leif(rv == 0));
     DestroyWindow(h);
 }
 

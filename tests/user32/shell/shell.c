@@ -190,17 +190,17 @@ static void describe(const char *what, HWND h)
     DWORD pid = 0;
     int n;
 
-    line("%s: non-NULL %s err=%s", what, yesno(h != NULL), le());
+    line("%s: non-NULL %s err=%s", what, yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return;
     }
     line("  IsWindow: %s", yesno(IsWindow(h)));
     arm();
     n = GetClassNameA(h, a, sizeof a);
-    line("  GetClassNameA: ret=%d \"%s\" err=%s", n, n > 0 ? a : "", le());
+    line("  GetClassNameA: ret=%d \"%s\" err=%s", n, n > 0 ? a : "", leif(n == 0));
     arm();
     n = GetClassNameW(h, w, sizeof w / sizeof w[0]);
-    line("  GetClassNameW: ret=%d \"%s\" err=%s", n, n > 0 ? ws(w) : "", le());
+    line("  GetClassNameW: ret=%d \"%s\" err=%s", n, n > 0 ? ws(w) : "", leif(n == 0));
     GetWindowThreadProcessId(h, &pid);
     line("  this process's: %s", yesno(pid == GetCurrentProcessId()));
 }
@@ -263,13 +263,13 @@ static void sec_setshell(void)
     if (set != NULL) {
         arm();
         r = set(h);
-        line("SetShellWindow(the popup): ret=%d err=%s", r, le());
+        line("SetShellWindow(the popup): ret=%d err=%s", r, leif(r == 0));
         line("  GetShellWindow unchanged: %s", yesno(shell() == before));
     }
     if (set_ex != NULL) {
         arm();
         r = set_ex(h, h);
-        line("SetShellWindowEx(the popup, the popup): ret=%d err=%s", r, le());
+        line("SetShellWindowEx(the popup, the popup): ret=%d err=%s", r, leif(r == 0));
         line("  GetShellWindow unchanged: %s", yesno(shell() == before));
     }
     DestroyWindow(h);
@@ -284,33 +284,40 @@ static void sec_shellhook(void)
     hook_window_t dereg = (hook_window_t)resolve("DeregisterShellHookWindow");
     UINT m;
     HWND h, dead;
+    BOOL r;
 
     arm();
     m = RegisterWindowMessageA("SHELLHOOK");
     line("RegisterWindowMessageA(SHELLHOOK): in 0xC000..0xFFFF %s err=%s",
-         yesno(m >= 0xC000 && m <= 0xFFFF), le());
+         yesno(m >= 0xC000 && m <= 0xFFFF), leif(m == 0));
     h = hidden_popup();
     if (reg != NULL) {
         arm();
-        line("RegisterShellHookWindow(the popup): ret=%d err=%s", reg(h), le());
+        r = reg(h);
+        line("RegisterShellHookWindow(the popup): ret=%d err=%s", r, leif(r == 0));
         arm();
-        line("RegisterShellHookWindow(the popup) again: ret=%d err=%s", reg(h), le());
+        r = reg(h);
+        line("RegisterShellHookWindow(the popup) again: ret=%d err=%s", r, leif(r == 0));
     }
     if (dereg != NULL) {
         arm();
-        line("DeregisterShellHookWindow(the popup): ret=%d err=%s", dereg(h), le());
+        r = dereg(h);
+        line("DeregisterShellHookWindow(the popup): ret=%d err=%s", r, leif(r == 0));
         arm();
-        line("DeregisterShellHookWindow(the popup) again: ret=%d err=%s", dereg(h), le());
+        r = dereg(h);
+        line("DeregisterShellHookWindow(the popup) again: ret=%d err=%s", r, leif(r == 0));
     }
     dead = hidden_popup();
     DestroyWindow(dead);
     if (reg != NULL) {
         arm();
-        line("RegisterShellHookWindow(a destroyed window): ret=%d err=%s", reg(dead), le());
+        r = reg(dead);
+        line("RegisterShellHookWindow(a destroyed window): ret=%d err=%s", r, leif(r == 0));
     }
     if (dereg != NULL) {
         arm();
-        line("DeregisterShellHookWindow(a destroyed window): ret=%d err=%s", dereg(dead), le());
+        r = dereg(dead);
+        line("DeregisterShellHookWindow(a destroyed window): ret=%d err=%s", r, leif(r == 0));
     }
     DestroyWindow(h);
     drain();
@@ -334,7 +341,7 @@ static void alttab_case(alt_tab_a_t fa, alt_tab_w_t fw, const char *name, HWND h
     } else {
         r = fw(h, -1, &ati, w, 64);
     }
-    line("%s(%s, -1, cbSize %lu): ret=%d err=%s", name, hname, size, r, le());
+    line("%s(%s, -1, cbSize %lu): ret=%d err=%s", name, hname, size, r, leif(r == 0));
 }
 
 static void sec_alttab(void)
@@ -483,7 +490,7 @@ static void sec_endtask(void)
         r = end_task(kid, FALSE, TRUE);
         e = GetLastError();
         w = WaitForSingleObject(pi.hProcess, 15000);
-        line("EndTask(the child's window, FALSE, TRUE): ret=%d err=%s", r, le_of(e));
+        line("EndTask(the child's window, FALSE, TRUE): ret=%d err=%s", r, leif_of(e, r == 0));
         line("the child ended within 15 s: %s", yesno(w == WAIT_OBJECT_0));
         if (w != WAIT_OBJECT_0) {
             TerminateProcess(pi.hProcess, 1);
@@ -507,6 +514,7 @@ static void sec_paintdesk(void)
     HDC screen, mem, wdc;
     HBITMAP bmp, old;
     HWND h;
+    BOOL r;
 
     if (paint == NULL) {
         return;
@@ -516,7 +524,8 @@ static void sec_paintdesk(void)
     bmp = CreateCompatibleBitmap(screen, 64, 64);
     old = (HBITMAP)SelectObject(mem, bmp);
     arm();
-    line("PaintDesktop(a memory DC): ret=%d err=%s", paint(mem), le());
+    r = paint(mem);
+    line("PaintDesktop(a memory DC): ret=%d err=%s", r, leif(r == 0));
     SelectObject(mem, old);
     DeleteObject(bmp);
     DeleteDC(mem);
@@ -525,11 +534,13 @@ static void sec_paintdesk(void)
     h = hidden_popup();
     wdc = GetDC(h);
     arm();
-    line("PaintDesktop(the hidden popup's DC): ret=%d err=%s", paint(wdc), le());
+    r = paint(wdc);
+    line("PaintDesktop(the hidden popup's DC): ret=%d err=%s", r, leif(r == 0));
     ReleaseDC(h, wdc);
     DestroyWindow(h);
     arm();
-    line("PaintDesktop(NULL): ret=%d err=%s", paint(NULL), le());
+    r = paint(NULL);
+    line("PaintDesktop(NULL): ret=%d err=%s", r, leif(r == 0));
 }
 
 /* --- caption ------------------------------------------------------- */
@@ -575,7 +586,7 @@ static void caption_case(caption_a_t fa, caption_w_t fw, HWND h, UINT flags, con
     } else {
         r = fw(h, dc, &rc, NULL, NULL, wtext, flags);
     }
-    line("DrawCaptionTemp%s(the popup, %s): ret=%d err=%s", fa != NULL ? "A" : "W", what, r, le());
+    line("DrawCaptionTemp%s(the popup, %s): ret=%d err=%s", fa != NULL ? "A" : "W", what, r, leif(r == 0));
     GdiFlush();
     for (i = 0; i < CAP_W * CAP_H; i++) {
         DWORD p = bits[i] & 0x00FFFFFF;
@@ -651,7 +662,7 @@ static void arrange(arrange_t f, const char *name, HWND parent, UINT how, const 
     arm();
     n = f(parent, how, rc, KIDS, kids);
     line("%s(the parent, %s, %s, 4 children): ret=%u err=%s", name, hname,
-         rc != NULL ? "rect 20 10 220 210" : "NULL", (unsigned)n, le());
+         rc != NULL ? "rect 20 10 220 210" : "NULL", (unsigned)n, leif(n == 0));
     print_kids(parent, kids);
 }
 
@@ -718,6 +729,7 @@ static void sec_hotkey(void)
     unreg_hotkey_t unreg = (unreg_hotkey_t)resolve("UnregisterHotKey");
     HWND h, dead;
     MSG m;
+    BOOL r;
     int hot = 0;
 
     if (reg == NULL || unreg == NULL) {
@@ -728,39 +740,47 @@ static void sec_hotkey(void)
     DestroyWindow(dead);
     drain();
     arm();
-    line("RegisterHotKey(the popup, 1, Ctrl+Alt+Shift+F23): ret=%d err=%s",
-         reg(h, 1, HOT_MODS, VK_F23_), le());
+    r = reg(h, 1, HOT_MODS, VK_F23_);
+    line("RegisterHotKey(the popup, 1, Ctrl+Alt+Shift+F23): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("RegisterHotKey(the popup, 1, Ctrl+Alt+Shift+F22): ret=%d err=%s",
-         reg(h, 1, HOT_MODS, VK_F22_), le());
+    r = reg(h, 1, HOT_MODS, VK_F22_);
+    line("RegisterHotKey(the popup, 1, Ctrl+Alt+Shift+F22): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("RegisterHotKey(the popup, 2, Ctrl+Alt+Shift+F23): ret=%d err=%s",
-         reg(h, 2, HOT_MODS, VK_F23_), le());
+    r = reg(h, 2, HOT_MODS, VK_F23_);
+    line("RegisterHotKey(the popup, 2, Ctrl+Alt+Shift+F23): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("RegisterHotKey(NULL, 1, Ctrl+Alt+Shift+F21): ret=%d err=%s", reg(NULL, 1, HOT_MODS, VK_F21_),
-         le());
+    r = reg(NULL, 1, HOT_MODS, VK_F21_);
+    line("RegisterHotKey(NULL, 1, Ctrl+Alt+Shift+F21): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("RegisterHotKey(a destroyed window, 3, Ctrl+Alt+F21): ret=%d err=%s",
-         reg(dead, 3, MOD_ALT_ | MOD_CONTROL_, VK_F21_), le());
+    r = reg(dead, 3, MOD_ALT_ | MOD_CONTROL_, VK_F21_);
+    line("RegisterHotKey(a destroyed window, 3, Ctrl+Alt+F21): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(the popup, 2): ret=%d err=%s", unreg(h, 2), le());
+    r = unreg(h, 2);
+    line("UnregisterHotKey(the popup, 2): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(the popup, 1): ret=%d err=%s", unreg(h, 1), le());
+    r = unreg(h, 1);
+    line("UnregisterHotKey(the popup, 1): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(the popup, 1) again: ret=%d err=%s", unreg(h, 1), le());
+    r = unreg(h, 1);
+    line("UnregisterHotKey(the popup, 1) again: ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("RegisterHotKey(the popup, 2, Ctrl+Alt+Shift+F23) once freed: ret=%d err=%s",
-         reg(h, 2, HOT_MODS, VK_F23_), le());
+    r = reg(h, 2, HOT_MODS, VK_F23_);
+    line("RegisterHotKey(the popup, 2, Ctrl+Alt+Shift+F23) once freed: ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(the popup, 2): ret=%d err=%s", unreg(h, 2), le());
+    r = unreg(h, 2);
+    line("UnregisterHotKey(the popup, 2): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(the popup, 1) a third time: ret=%d err=%s", unreg(h, 1), le());
+    r = unreg(h, 1);
+    line("UnregisterHotKey(the popup, 1) a third time: ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(NULL, 1): ret=%d err=%s", unreg(NULL, 1), le());
+    r = unreg(NULL, 1);
+    line("UnregisterHotKey(NULL, 1): ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(NULL, 1) again: ret=%d err=%s", unreg(NULL, 1), le());
+    r = unreg(NULL, 1);
+    line("UnregisterHotKey(NULL, 1) again: ret=%d err=%s", r, leif(r == 0));
     arm();
-    line("UnregisterHotKey(a destroyed window, 3): ret=%d err=%s", unreg(dead, 3), le());
+    r = unreg(dead, 3);
+    line("UnregisterHotKey(a destroyed window, 3): ret=%d err=%s", r, leif(r == 0));
     while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
         if (m.message == WM_HOTKEY) {
             hot++;
@@ -787,7 +807,7 @@ static void sec_switchto(void)
     line("the fixture's window shown: %s", yesno(IsWindowVisible(h)));
     arm();
     sw(h, TRUE);
-    line("SwitchToThisWindow(it, TRUE): err=%s", le());
+    line("SwitchToThisWindow(it, TRUE): err=%s", leif(0));
     drain();
     line("  the foreground window: %s", yesno(GetForegroundWindow() == h));
     line("  iconic: %s", yesno(IsIconic(h)));
@@ -796,13 +816,13 @@ static void sec_switchto(void)
     line("minimized: %s", yesno(IsIconic(h)));
     arm();
     sw(h, FALSE);
-    line("SwitchToThisWindow(it, FALSE): err=%s", le());
+    line("SwitchToThisWindow(it, FALSE): err=%s", leif(0));
     drain();
     line("  the foreground window: %s", yesno(GetForegroundWindow() == h));
     line("  iconic: %s", yesno(IsIconic(h)));
     arm();
     sw(h, TRUE);
-    line("SwitchToThisWindow(it, TRUE) while minimized: err=%s", le());
+    line("SwitchToThisWindow(it, TRUE) while minimized: err=%s", leif(0));
     drain();
     line("  the foreground window: %s", yesno(GetForegroundWindow() == h));
     line("  iconic: %s", yesno(IsIconic(h)));
@@ -918,7 +938,7 @@ static void same_thread(send_cb_t f, const char *name, HWND h, WPARAM wParam)
     arm();
     r = f(h, CB_MSG, wParam, 0, callback, CB_DATA);
     note("return");
-    line("%s(a window of this thread): ret=%d err=%s", name, r, le());
+    line("%s(a window of this thread): ret=%d err=%s", name, r, leif(r == 0));
     line("  in order: %s", order);
     print_callback(h, wParam);
     order[0] = '\0';
@@ -936,7 +956,7 @@ static void other_thread_case(send_cb_t f, const char *name, WPARAM wParam)
     ResetEvent(handled);
     arm();
     r = f(other_window, CB_MSG, wParam, 0, callback, CB_DATA);
-    line("%s(a window of another thread): ret=%d err=%s", name, r, le());
+    line("%s(a window of another thread): ret=%d err=%s", name, r, leif(r == 0));
     line("  the procedure ran: %s", yesno(WaitForSingleObject(handled, WAIT_MS) == WAIT_OBJECT_0));
     Sleep(200);
     line("  callback calls before any retrieval: %d", cb_calls);
@@ -957,6 +977,7 @@ static void sec_callback(void)
     send_cb_t fw = (send_cb_t)resolve("SendMessageCallbackW");
     HWND h, dead;
     HANDLE t;
+    BOOL r;
 
     h = cb_window();
     dead = cb_window();
@@ -989,13 +1010,13 @@ static void sec_callback(void)
     cb_calls = 0;
     if (fa != NULL) {
         arm();
-        line("SendMessageCallbackA(a destroyed window): ret=%d err=%s",
-             fa(dead, CB_MSG, 0, 0, callback, CB_DATA), le());
+        r = fa(dead, CB_MSG, 0, 0, callback, CB_DATA);
+        line("SendMessageCallbackA(a destroyed window): ret=%d err=%s", r, leif(r == 0));
     }
     if (fw != NULL) {
         arm();
-        line("SendMessageCallbackW(a destroyed window): ret=%d err=%s",
-             fw(dead, CB_MSG, 0, 0, callback, CB_DATA), le());
+        r = fw(dead, CB_MSG, 0, 0, callback, CB_DATA);
+        line("SendMessageCallbackW(a destroyed window): ret=%d err=%s", r, leif(r == 0));
     }
     drain();
     line("  callback calls: %d", cb_calls);

@@ -276,7 +276,7 @@ static void print_log(void)
     }
     if (render_set != -1) {
         line("  the procedure's SetClipboardData: non-NULL %s err=%s", yesno(render_set),
-             le_of(render_err));
+             leif_of(render_err, render_set == 0));
     }
 }
 
@@ -311,7 +311,7 @@ static void open_line(HWND h)
 {
     BOOL r = open_retry(h);
 
-    line("OpenClipboard(%s): ret=%d err=%s", which(h), r, le());
+    line("OpenClipboard(%s): ret=%d err=%s", which(h), r, leif(r == 0));
 }
 
 static void close_line(void)
@@ -320,7 +320,7 @@ static void close_line(void)
 
     arm();
     r = CloseClipboard();
-    line("CloseClipboard: ret=%d err=%s", r, le());
+    line("CloseClipboard: ret=%d err=%s", r, leif(r == 0));
 }
 
 static void empty_line(void)
@@ -329,7 +329,7 @@ static void empty_line(void)
 
     arm();
     r = EmptyClipboard();
-    line("EmptyClipboard: ret=%d err=%s", r, le());
+    line("EmptyClipboard: ret=%d err=%s", r, leif(r == 0));
 }
 
 /* Put a block; it is freed here if the call refuses it. Returns the
@@ -341,7 +341,7 @@ static HANDLE set_line(UINT format, HGLOBAL m, const char *what)
     arm();
     r = SetClipboardData(format, m);
     line("SetClipboardData(%s, %s): non-NULL %s err=%s the block given %s", fmt_name(format), what,
-         yesno(r != NULL), le(), yesno(r != NULL && r == m));
+         yesno(r != NULL), leif(r == 0), yesno(r != NULL && r == m));
     if (r == NULL && m != NULL) {
         GlobalFree(m);
     }
@@ -354,7 +354,7 @@ static void available(UINT format)
 
     arm();
     r = IsClipboardFormatAvailable(format);
-    line("IsClipboardFormatAvailable(%s): ret=%d err=%s", fmt_name(format), r, le());
+    line("IsClipboardFormatAvailable(%s): ret=%d err=%s", fmt_name(format), r, leif(r == 0));
 }
 
 /* GetClipboardData of a wide text format: its text, NUL and size. */
@@ -368,7 +368,7 @@ static HANDLE get_w(UINT format)
 
     arm();
     h = GetClipboardData(format);
-    line("GetClipboardData(%s): non-NULL %s err=%s", fmt_name(format), yesno(h != NULL), le());
+    line("GetClipboardData(%s): non-NULL %s err=%s", fmt_name(format), yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return NULL;
     }
@@ -399,7 +399,7 @@ static HANDLE get_a(UINT format)
 
     arm();
     h = GetClipboardData(format);
-    line("GetClipboardData(%s): non-NULL %s err=%s", fmt_name(format), yesno(h != NULL), le());
+    line("GetClipboardData(%s): non-NULL %s err=%s", fmt_name(format), yesno(h != NULL), leif(h == NULL));
     if (h == NULL) {
         return NULL;
     }
@@ -452,7 +452,7 @@ static void enum_line(const char *when)
         }
         count++;
     }
-    line("EnumClipboardFormats, %s: [%s] ends err=%s", when, list, le());
+    line("EnumClipboardFormats, %s: [%s] ends err=%s", when, list, leif(f == 0));
 }
 
 static void count_line(const char *when)
@@ -461,7 +461,7 @@ static void count_line(const char *when)
 
     arm();
     r = CountClipboardFormats();
-    line("CountClipboardFormats, %s: ret=%d err=%s", when, r, le());
+    line("CountClipboardFormats, %s: ret=%d err=%s", when, r, leif(r == 0));
 }
 
 static HWND make_window(void)
@@ -472,7 +472,7 @@ static HWND make_window(void)
     h = CreateWindowExA(0, CLASS_NAME, "clipbrd", WS_POPUP, 0, 0, 320, 200, NULL, NULL,
                         GetModuleHandleA(NULL), NULL);
     line("CreateWindowExA(%s, hidden, 320x200): non-NULL %s err=%s", CLASS_NAME,
-         yesno(h != NULL), le());
+         yesno(h != NULL), leif(h == NULL));
     return h;
 }
 
@@ -495,7 +495,7 @@ static void start(int windows)
     arm();
     a = RegisterClassA(&wc);
     reg_err = GetLastError();
-    line("RegisterClassA(%s): atom nonzero %s err=%s", CLASS_NAME, yesno(a != 0), le_of(reg_err));
+    line("RegisterClassA(%s): atom nonzero %s err=%s", CLASS_NAME, yesno(a != 0), leif_of(reg_err, a == 0));
     win[0] = make_window();
     if (windows > 1) {
         win[1] = make_window();
@@ -530,7 +530,7 @@ static void sec_open(void)
     line("GetOpenClipboardWindow: %s", which(GetOpenClipboardWindow()));
     arm();
     r = OpenClipboard(win[0]);
-    line("OpenClipboard(first), already open: ret=%d err=%s", r, le());
+    line("OpenClipboard(first), already open: ret=%d err=%s", r, leif(r == 0));
     close_line();
     line("GetOpenClipboardWindow: %s", which(GetOpenClipboardWindow()));
     close_line();
@@ -540,7 +540,7 @@ static void sec_open(void)
     set_line(CF_UNICODETEXT, mem_w(L"closed"), "L\"closed\"");
     arm();
     d = GetClipboardData(CF_UNICODETEXT);
-    line("GetClipboardData(CF_UNICODETEXT), closed: non-NULL %s err=%s", yesno(d != NULL), le());
+    line("GetClipboardData(CF_UNICODETEXT), closed: non-NULL %s err=%s", yesno(d != NULL), leif(d == NULL));
     available(CF_UNICODETEXT);
 
     /* No owner. */
@@ -595,7 +595,7 @@ static void sec_unicode(void)
     get_a(CF_OEMTEXT);
     arm();
     locale = GetClipboardData(CF_LOCALE);
-    line("GetClipboardData(CF_LOCALE): non-NULL %s err=%s", yesno(locale != NULL), le());
+    line("GetClipboardData(CF_LOCALE): non-NULL %s err=%s", yesno(locale != NULL), leif(locale == NULL));
     if (locale != NULL) {
         p = (DWORD *)GlobalLock(locale);
         line("  size 4: %s, the keyboard layout's language: %s", yesno(GlobalSize(locale) == 4),
@@ -609,7 +609,7 @@ static void sec_unicode(void)
     line("  the same handle as the first CF_TEXT: %s", yesno(text2 != NULL && text2 == text1));
     arm();
     got = GetClipboardData(CF_BITMAP);
-    line("GetClipboardData(CF_BITMAP): non-NULL %s err=%s", yesno(got != NULL), le());
+    line("GetClipboardData(CF_BITMAP): non-NULL %s err=%s", yesno(got != NULL), leif(got == NULL));
     close_line();
 
     open_line(win[0]);
@@ -693,27 +693,27 @@ static void sec_formats(void)
     arm();
     registered = RegisterClipboardFormatW(REGISTERED_W);
     line("RegisterClipboardFormatW(L\"F2K Clipbrd Format\"): in 0xC000-0xFFFF %s err=%s",
-         yesno(registered >= 0xC000 && registered <= 0xFFFF), le());
+         yesno(registered >= 0xC000 && registered <= 0xFFFF), leif(registered == 0));
     arm();
     again = RegisterClipboardFormatA(REGISTERED_A);
     line("RegisterClipboardFormatA(\"f2k clipbrd format\"): the same format %s err=%s",
-         yesno(again == registered), le());
+         yesno(again == registered), leif(again == 0));
     arm();
     r = GetClipboardFormatNameW(registered, wname, 64);
-    line("GetClipboardFormatNameW(registered, 64): ret=%d err=%s [%s]", r, le(),
+    line("GetClipboardFormatNameW(registered, 64): ret=%d err=%s [%s]", r, leif(r == 0),
          r > 0 ? wsn(wname, r) : "");
     arm();
     r = GetClipboardFormatNameA(registered, aname, 64);
     aname[63] = '\0';
-    line("GetClipboardFormatNameA(registered, 64): ret=%d err=%s [%s]", r, le(), r > 0 ? aname : "");
+    line("GetClipboardFormatNameA(registered, 64): ret=%d err=%s [%s]", r, leif(r == 0), r > 0 ? aname : "");
     memset(aname, '#', sizeof aname);
     arm();
     r = GetClipboardFormatNameA(registered, aname, 4);
-    line("GetClipboardFormatNameA(registered, 4): ret=%d err=%s NUL at 3 %s", r, le(),
+    line("GetClipboardFormatNameA(registered, 4): ret=%d err=%s NUL at 3 %s", r, leif(r == 0),
          yesno(aname[3] == '\0'));
     arm();
     r = GetClipboardFormatNameW(CF_TEXT, wname, 64);
-    line("GetClipboardFormatNameW(CF_TEXT, 64): ret=%d err=%s", r, le());
+    line("GetClipboardFormatNameW(CF_TEXT, 64): ret=%d err=%s", r, leif(r == 0));
 
     open_line(win[0]);
     empty_line();
@@ -768,7 +768,7 @@ static void sec_owner(void)
     reset_log();
     arm();
     r = DestroyWindow(win[1]);
-    line("DestroyWindow(second), the owner: ret=%d err=%s", r, le());
+    line("DestroyWindow(second), the owner: ret=%d err=%s", r, leif(r == 0));
     print_log();
     line("GetClipboardOwner: %s", which(GetClipboardOwner()));
     win[1] = NULL;
@@ -794,7 +794,7 @@ static void sec_delayed(void)
     empty_line();
     arm();
     r = SetClipboardData(CF_UNICODETEXT, NULL);
-    line("SetClipboardData(CF_UNICODETEXT, NULL): non-NULL %s err=%s", yesno(r != NULL), le());
+    line("SetClipboardData(CF_UNICODETEXT, NULL): non-NULL %s err=%s", yesno(r != NULL), leif(r == 0));
     close_line();
     available(CF_UNICODETEXT);
     available(CF_TEXT);
@@ -813,7 +813,7 @@ static void sec_delayed(void)
     empty_line();
     arm();
     r = SetClipboardData(CF_UNICODETEXT, NULL);
-    line("SetClipboardData(CF_UNICODETEXT, NULL): non-NULL %s err=%s", yesno(r != NULL), le());
+    line("SetClipboardData(CF_UNICODETEXT, NULL): non-NULL %s err=%s", yesno(r != NULL), leif(r == 0));
     reset_log();
     get_a(CF_TEXT);
     print_log();
@@ -823,12 +823,12 @@ static void sec_delayed(void)
     empty_line();
     arm();
     r = SetClipboardData(CF_UNICODETEXT, NULL);
-    line("SetClipboardData(CF_UNICODETEXT, NULL): non-NULL %s err=%s", yesno(r != NULL), le());
+    line("SetClipboardData(CF_UNICODETEXT, NULL): non-NULL %s err=%s", yesno(r != NULL), leif(r == 0));
     close_line();
     reset_log();
     arm();
     b = DestroyWindow(win[0]);
-    line("DestroyWindow(first), the owner, CF_UNICODETEXT delayed: ret=%d err=%s", b, le());
+    line("DestroyWindow(first), the owner, CF_UNICODETEXT delayed: ret=%d err=%s", b, leif(b == 0));
     print_log();
     line("GetClipboardOwner: %s", which(GetClipboardOwner()));
     win[0] = NULL;

@@ -304,12 +304,14 @@ static const char *flags_of(HANDLE h)
     static int next;
     char *b = bufs[next++ & 3];
     DWORD flags = F2KT_UNTOUCHED;
+    BOOL ok;
 
     arm();
-    if (GetHandleInformation(h, &flags)) {
+    ok = GetHandleInformation(h, &flags);
+    if (ok) {
         sprintf(b, "flags 0x%lX", flags);
     } else {
-        sprintf(b, "flags: ret=0 err=%s", le());
+        sprintf(b, "flags: ret=0 err=%s", leif(ok == 0));
     }
     return b;
 }
@@ -321,7 +323,7 @@ static void closed(const char *label, HANDLE h)
 
     arm();
     r = CloseHandle(h);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("CloseHandle(%s): ret=%d err=%s", label, r, err);
 }
 
@@ -334,7 +336,7 @@ static void put(HANDLE h, const char *text, DWORD len)
 
     arm();
     r = WriteFile(h, text, len, &n, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("WriteFile [%s], %lu bytes: ret=%d n=%s err=%s", esc(text, (int)len), len, r, num(n), err);
 }
 
@@ -350,7 +352,7 @@ static void get(HANDLE h, DWORD len)
 
     arm();
     r = ReadFile(h, buf, len, &n, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     if (r && n <= sizeof buf) {
         line("ReadFile %lu: ret=%d n=%lu err=%s [%s]", len, r, n, err, esc(buf, (int)n));
     } else {
@@ -379,7 +381,7 @@ static void show_peek(const char *label, HANDLE h, DWORD size, int what)
     arm();
     r = PeekNamedPipe(h, (what & PEEK_BUF) ? buf : NULL, size, (what & PEEK_READ) ? &rd : NULL,
                       (what & PEEK_TOTAL) ? &total : NULL, (what & PEEK_LEFT) ? &left : NULL);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     if (r && (what & PEEK_BUF) && rd <= sizeof buf) {
         line("PeekNamedPipe(%s): ret=%d err=%s; read %lu, total %s, left %s [%s]", label, r, err, rd,
              num(total), num(left), esc(buf, (int)rd));
@@ -485,9 +487,9 @@ static const char *job_text(const job_t *j)
     char *b = bufs[next++ & 1];
 
     if (j->kind == JOB_FLUSH) {
-        sprintf(b, "ret=%d err=%s", j->ret, le_of(j->err));
+        sprintf(b, "ret=%d err=%s", j->ret, leif_of(j->err, j->ret == 0));
     } else {
-        sprintf(b, "ret=%d n=%s err=%s", j->ret, num(j->n), le_of(j->err));
+        sprintf(b, "ret=%d n=%s err=%s", j->ret, num(j->n), leif_of(j->err, j->ret == 0));
     }
     return b;
 }
@@ -569,7 +571,7 @@ static void quota(DWORD size)
 
     arm();
     ok = CreatePipe(&r, &w, NULL, size);
-    strcpy(err, le());
+    strcpy(err, leif(ok == 0));
     if (!ok) {
         line("CreatePipe(nSize %lu): ret=0 err=%s", size, err);
         return;
@@ -634,7 +636,7 @@ static void show_end(const char *name, HANDLE h)
 
     arm();
     type = GetFileType(h);
-    strcpy(err, le());
+    strcpy(err, leif(type == FILE_TYPE_UNKNOWN));
     line("  %s: GetFileType %lu err=%s, %s", name, type, err, flags_of(h));
 }
 
@@ -646,7 +648,7 @@ static void ends_of(const char *label, SECURITY_ATTRIBUTES *sa)
 
     arm();
     ok = CreatePipe(&r, &w, sa, 0);
-    strcpy(err, le());
+    strcpy(err, leif(ok == 0));
     line("CreatePipe(%s): ret=%d err=%s", label, ok, err);
     if (!ok) {
         return;
@@ -739,7 +741,7 @@ static void size_of(const char *label, HANDLE h)
 
     arm();
     lo = GetFileSize(h, &hi);
-    strcpy(err, le());
+    strcpy(err, leif(lo == INVALID_FILE_SIZE));
     line("GetFileSize(%s): %lu, high %s, err=%s", label, lo, num(hi), err);
 }
 
@@ -751,7 +753,7 @@ static void pointer(const char *label, HANDLE h, LONG distance, DWORD method)
 
     arm();
     r = SetFilePointer(h, distance, NULL, method);
-    strcpy(err, le());
+    strcpy(err, leif(r == (DWORD)-1));
     line("SetFilePointer(%s, %ld, %s): %lu err=%s", label, distance, methods[method], r, err);
 }
 
@@ -769,7 +771,7 @@ static void info_of(const char *label, HANDLE h)
     memset(&fi, 0, sizeof fi);
     arm();
     r = GetFileInformationByHandle(h, &fi);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     if (!r) {
         line("GetFileInformationByHandle(%s): ret=0 err=%s", label, err);
         return;
@@ -989,7 +991,7 @@ static void sec_peek(void)
     n = F2KT_UNTOUCHED;
     arm();
     ok = ReadFile(r, buf, sizeof buf, &n, NULL);
-    strcpy(err, le());
+    strcpy(err, leif(ok == 0));
     line("ReadFile 64 then: ret=%d n=%s err=%s; the 13 bytes written: %s", ok, num(n), err,
          yesno(ok && n == 13 && memcmp(buf, run1, 13) == 0));
 
@@ -1012,7 +1014,7 @@ static void sec_peek(void)
     rd = total = left = F2KT_UNTOUCHED;
     arm();
     ok = PeekNamedPipe(r, buf, sizeof buf, &rd, &total, &left);
-    strcpy(err, le());
+    strcpy(err, leif(ok == 0));
     line("  PeekNamedPipe, a 64-byte buffer: ret=%d err=%s; read %s, total %s, left %s", ok, err, num(rd),
          num(total), num(left));
     line("  the bytes the ones written: %s; the direct call's answers (the count read, the total, the bytes): %s",
@@ -1081,7 +1083,7 @@ static void sec_ends(void)
         arm();
         ok = DuplicateHandle(GetCurrentProcess(), w, GetCurrentProcess(), &w2, 0, FALSE,
                              DUPLICATE_SAME_ACCESS);
-        strcpy(err, le());
+        strcpy(err, leif(ok == 0));
         line("DuplicateHandle(the write end): ret=%d err=%s", ok, err);
         closed("the write end", w);
         if (ok) {
@@ -1151,7 +1153,7 @@ static void sec_block(void)
         n = F2KT_UNTOUCHED;
         arm();
         ok = ReadFile(r, got, 1000, &n, NULL);
-        strcpy(err, le());
+        strcpy(err, leif(ok == 0));
         line("  ReadFile 1000: ret=%d n=%s err=%s", ok, num(n), err);
         received = ok && n <= 1000 ? n : 0;
         line("  still waiting 200 ms after it: %s", yesno(still_waiting(t, 200)));
@@ -1181,7 +1183,7 @@ static void sec_block(void)
         waiting = still_waiting(t, 200);
         arm();
         ok = TerminateThread(t, 77);
-        strcpy(err, le());
+        strcpy(err, leif(ok == 0));
         wres = WaitForSingleObject(t, WAIT_MS);
         code = 0xF2F2F2F2u;
         GetExitCodeThread(t, &code);
@@ -1201,7 +1203,7 @@ static void sec_block(void)
         waiting = still_waiting(t, 300);
         arm();
         ok = TerminateThread(t, 78);
-        strcpy(err, le());
+        strcpy(err, leif(ok == 0));
         wres = WaitForSingleObject(t, WAIT_MS);
         code = 0xF2F2F2F2u;
         GetExitCodeThread(t, &code);
@@ -1274,7 +1276,7 @@ static int start_kid(kid_t *k, const char *args, int std, HANDLE in, HANDLE out,
     sprintf(cmd, "pipekid %s", args);
     arm();
     ok = CreateProcessA(kid, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &k->pi);
-    strcpy(e, le());
+    strcpy(e, leif(ok == 0));
     if (!ok) {
         line("  pipekid %s: not started, err=%s", args, e);
         return 0;
@@ -1358,7 +1360,7 @@ static void drain(HANDLE r)
         n = 0;
         arm();
         ok = ReadFile(r, chunk, sizeof chunk, &n, NULL);
-        strcpy(err, le());
+        strcpy(err, leif(ok == 0));
         if (!ok || n == 0) {
             break;
         }
@@ -1535,7 +1537,7 @@ static void sec_child(void)
         n = 0;
         arm();
         ok = ReadFile(br, buf, sizeof buf, &n, NULL);
-        strcpy(err, le());
+        strcpy(err, leif(ok == 0));
         line("  ReadFile 64: ret=%d err=%s, some bytes: %s", ok, err, yesno(ok && n > 0));
         /* The child fills the pipe again and waits: the end finds it
          * waiting, whatever the timing. */
@@ -1819,6 +1821,7 @@ static void sec_eof(void)
     job_t j;
     kid_t k;
     DWORD n;
+    BOOL r;
 
     reset();
     line("pipekid count, both ends of its input inheritable, so it holds the write end too:");
@@ -1833,7 +1836,8 @@ static void sec_eof(void)
             line("  still reading 500 ms after the program closed its write end: %s", yesno(kid_running(&k, 500)));
             if (k.started) {
                 arm();
-                line("  TerminateProcess(7): ret=%d err=%s", TerminateProcess(k.pi.hProcess, 7), le());
+                r = TerminateProcess(k.pi.hProcess, 7);
+                line("  TerminateProcess(7): ret=%d err=%s", r, leif(r == 0));
             }
             drain(br);
             CloseHandle(br);
@@ -1945,7 +1949,7 @@ static void sec_bulk(void)
             n = 0;
             arm();
             ok = ReadFile(br, chunk, sizeof chunk, &n, NULL);
-            strcpy(err, le());
+            strcpy(err, leif(ok == 0));
             if (!ok || n == 0) {
                 break;
             }
@@ -2041,11 +2045,11 @@ static void console_mode_of(const char *label, HANDLE h)
 
     arm();
     r = GetConsoleMode(h, &mode);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("GetConsoleMode(%s): ret=%d err=%s, mode %s", label, r, err, r ? "set" : num(mode));
     arm();
     r = SetConsoleMode(h, ENABLE_PROCESSED_OUTPUT);
-    strcpy(err, le());
+    strcpy(err, leif(r == 0));
     line("SetConsoleMode(%s): ret=%d err=%s", label, r, err);
 }
 

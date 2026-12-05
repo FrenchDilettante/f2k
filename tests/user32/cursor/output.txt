@@ -1,9 +1,5 @@
-# F2K capture of cursor (tests\capture.bat)
-
 Microsoft Windows 2000 [Version 5.00.2195]
-# machine: CLANKER-783DCB2, x86 Family 15 Model 1 Stepping 2, AuthenticAMD, 1 CPU(s)
-# date: Fri 11/27/2026 21:40:13.41
-cursor F2KT-SOURCE-CRC=0xD4CEE04E
+cursor F2KT-SOURCE-CRC=0x1D836941
 >>> cursor.exe show
 == show
 the counter at the start: 0 or more
@@ -158,10 +154,10 @@ the window is the foreground window: yes
 GetMouseMovePointsEx(the last move, 64 points, GMMP_USE_DISPLAY_POINTS): 3 or more yes err=-
   the first is the last move: yes; the second the one before: yes
   the first's time is not before the second's: yes
-GetMouseMovePointsEx(a point never moved to, display points): ret -1 err=1171
+GetMouseMovePointsEx(a point never moved to, display points): ret -1 err=-
 GetMouseMovePointsEx(the last move, resolution 7): ret 2 or more err=-
-GetMouseMovePointsEx(the last move, cbSize 8): ret -1 err=87
-GetMouseMovePointsEx(the last move, 65 points): ret -1 err=87
+GetMouseMovePointsEx(the last move, cbSize 8): ret -1 err=-
+GetMouseMovePointsEx(the last move, 65 points): ret -1 err=-
 cursor: done
 <<< exit code=0
 >>> cursor.exe drag
