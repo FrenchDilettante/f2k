@@ -52,6 +52,7 @@ pub use controls::{
     next_tab_item,
     set_dialog_focus,
 };
+pub(crate) use controls::{focus_by_keyboard, FOCUS_BY_KEYBOARD};
 pub use create::{create, Call, Request};
 pub use defdlg::{def_dlg_proc_a, def_dlg_proc_w};
 pub use items::{

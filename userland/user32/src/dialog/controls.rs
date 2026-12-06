@@ -192,6 +192,18 @@ pub fn next_group_item_any(parent: usize, from: usize) -> usize {
     children[next]
 }
 
+use core::sync::atomic::{AtomicBool, Ordering};
+
+/// The focus is being moved by the keyboard (Tab or an arrow in IsDialogMessage): a radio button
+/// the keyboard reaches unchecked is clicked, where the dialog's initial focus is not. Set around
+/// the one focus set, read in the button's WM_SETFOCUS, which that set sends synchronously.
+pub(crate) static FOCUS_BY_KEYBOARD: AtomicBool = AtomicBool::new(false);
+
+/// Whether the focus is being moved by the keyboard right now.
+pub(crate) fn focus_by_keyboard() -> bool {
+    FOCUS_BY_KEYBOARD.load(Ordering::Acquire)
+}
+
 /// The focus moved to `control` by the dialog manager (DlgSetFocus): a DLGC_HASSETSEL control (an
 /// edit) has all its text selected first, as Windows 2000's does, then the focus set, the control
 /// kept for the next activation, and the default push button's look moved with it.

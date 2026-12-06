@@ -3,7 +3,7 @@
 use rtl::edge::In;
 use rtl::user::*;
 
-use super::controls::{control_list, takes_focus};
+use super::controls::{control_list, takes_focus, FOCUS_BY_KEYBOARD};
 use super::*;
 use crate::{focus, message, window};
 
@@ -42,7 +42,9 @@ fn key_down(dialog: usize, msg: &Msg) -> bool {
             let back = crate::keyboard::get_key_state(VK_SHIFT as i32) < 0;
             let next = next_tab_item(dialog, focus, back);
             if next != 0 {
+                FOCUS_BY_KEYBOARD.store(true, core::sync::atomic::Ordering::Release);
                 set_dialog_focus(dialog, next);
+                FOCUS_BY_KEYBOARD.store(false, core::sync::atomic::Ordering::Release);
             }
             true
         }
@@ -51,7 +53,9 @@ fn key_down(dialog: usize, msg: &Msg) -> bool {
                 let back = matches!(msg.wparam, VK_LEFT | VK_UP);
                 let next = next_group_item(dialog, focus, back);
                 if next != focus {
+                    FOCUS_BY_KEYBOARD.store(true, core::sync::atomic::Ordering::Release);
                     set_dialog_focus(dialog, next);
+                    FOCUS_BY_KEYBOARD.store(false, core::sync::atomic::Ordering::Release);
                     // An auto radio button the arrows reach is clicked too, checked or not (dialog
                     // `radiotab`: its focus and this click each send BN_CLICKED).
                     if dialog_code(next, 0) & DLGC_RADIOBUTTON != 0

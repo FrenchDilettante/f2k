@@ -16,8 +16,9 @@
 //!   automatic check box toggled, an automatic three-state box stepped, an automatic radio button
 //!   checked and its group's others unchecked, and BN_CLICKED sent to the parent, disabled or not;
 //! - Space pushes it and its release clicks it, as BM_CLICK;
-//! - a radio button the focus reaches unchecked, other than by a click, is clicked (the dialog
-//!   capture's Tab into an auto radio group sends its BN_CLICKED);
+//! - a radio button the keyboard's focus reaches unchecked, other than by a click, is clicked (the
+//!   dialog capture's arrows into an auto radio group send its BN_CLICKED; the dialog's initial
+//!   focus leaves it unchecked);
 //! - BM_SETSTYLE sets the style's low word; BM_SETSTATE the pushed bit;
 //! - WM_LBUTTONDOWN takes the mouse capture and the focus and pushes it; under the capture
 //!   WM_MOUSEMOVE lets it go off the button and pushes it again back over it; WM_LBUTTONUP lets it
@@ -486,7 +487,13 @@ fn button(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool) -> 
                 notify(window, BN_SETFOCUS);
             }
             let state = state_of(window);
-            if radio(kind(window)) && state & (BST_CHECKMASK | CLICKING) == 0 {
+            // Only the keyboard's focus clicks an unchecked radio (the dialog `radiotab`
+            // capture's arrows); the dialog's initial focus leaves it unchecked (the dialog2
+            // `radioclick` capture).
+            if radio(kind(window))
+                && state & (BST_CHECKMASK | CLICKING) == 0
+                && dialog::focus_by_keyboard()
+            {
                 activate(window);
             }
             0
@@ -748,5 +755,34 @@ mod tests {
         assert_eq!(checks(dialog, &ids), [0, 0, 1, 0, 0, 0]);
         click(dialog::child_by_id(dialog, 312));
         assert_eq!(checks(dialog, &ids), [0, 0, 1, 0, 0, 0]);
+    }
+
+    /// The focus alone does not check an unchecked radio: the dialog's initial focus leaves it
+    /// unchecked (the dialog2 `radioclick` capture's line before any click), while the keyboard's
+    /// focus (IsDialogMessage's Tab or arrows) clicks it (the dialog `radiotab` capture).
+    ///
+    /// Pins: user32.CreateDialogIndirectParamW, user32.SetFocus
+    #[test]
+    fn the_focus_alone_leaves_a_radio_unchecked_the_keyboards_clicks_it() {
+        let dialog = radio_dialog();
+        let radio = dialog::child_by_id(dialog, 301);
+        assert_eq!(button_proc_w(radio, BM_GETCHECK, 0, 0), 0);
+        // The dialog's initial focus: the focus set without the keyboard's hand.
+        let _ = focus::set_focus(radio);
+        assert_eq!(
+            button_proc_w(radio, BM_GETCHECK, 0, 0),
+            0,
+            "the plain focus left the radio unchecked"
+        );
+        // The keyboard's focus (IsDialogMessage's Tab or arrows set FOCUS_BY_KEYBOARD).
+        let _ = focus::set_focus(dialog::child_by_id(dialog, 330));
+        dialog::FOCUS_BY_KEYBOARD.store(true, core::sync::atomic::Ordering::Release);
+        let _ = focus::set_focus(radio);
+        dialog::FOCUS_BY_KEYBOARD.store(false, core::sync::atomic::Ordering::Release);
+        assert_eq!(
+            button_proc_w(radio, BM_GETCHECK, 0, 0),
+            1,
+            "the keyboard's focus clicked the radio"
+        );
     }
 }

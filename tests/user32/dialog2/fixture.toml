@@ -12,13 +12,6 @@ separate = ["msgboxex", "msgboxind"]
 # The modal dialogs end themselves at once; each message box takes its watcher a tick or two.
 timeout = 60
 
-[pending]
-# The calc.exe Degrees/Radians/Grads case: radios in a dialog do not respond to mouse clicks on
-# F2K yet, while the push button does. Not captured either: overrides.txt holds the predicted
-# Windows 2000 block, and dialog2.exe is to be rebuilt with the section (tests\build.bat dialog2)
-# and the block captured (tests\capture.bat dialog2).
-radioclick = "radios in a dialog do not respond to mouse clicks on F2K yet (the calc.exe Degrees/Radians/Grads case); not captured yet: overrides.txt holds its predicted Windows 2000 output, to be rebuilt and captured on the next VM trip"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers around them (the watcher thread, the
