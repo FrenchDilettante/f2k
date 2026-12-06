@@ -10,10 +10,9 @@
 //! each keystroke under the window manager's lock. SendInput's keystrokes run in the caller's
 //! service, synchronously. Each keystroke ([`key_event`]):
 //!
-//! - becomes a virtual key: SendInput names it, or its scan code does through the layout (the
-//!   extended flag picks the E0 table; Num Lock and the modifiers convert the keypad's keys). A
-//!   generic Shift, Ctrl or Alt is made the side's key: right Shift by its scan code (0x36), the
-//!   right Ctrl and Alt by the extended flag;
+//! - becomes a virtual key: SendInput names it as it is, or its scan code does through the layout
+//!   (the extended flag picks the E0 table; Num Lock and the modifiers convert the keypad's keys),
+//!   so a generic Shift, Ctrl or Alt stays the generic key while a scan code gives the side's;
 //! - moves the system's key state, the asynchronous one ([`RawInput`]): the key down or up, its
 //!   toggle flipped on a key going down from up, the generic key following its two sides;
 //! - is queued for the foreground thread as an input message ([`super::queue::post_input`]), with
@@ -47,7 +46,8 @@
 //!   28, or STATUS_INVALID_PARAMETER); the keyboard's and the mouse's ([`super::mouse`]) run, the
 //!   count run into `Sent`. The first that is neither (a hardware event) stops the run;
 //! - NtUserGetKeyState (0x1195) and NtUserGetAsyncKeyState (0x1175): a key's state, the thread's or
-//!   the system's, as GetKeyState and GetAsyncKeyState answer it, into `State`;
+//!   the system's, as GetKeyState and GetAsyncKeyState answer it, into `State` (the asynchronous
+//!   one with STATUS_INVALID_PARAMETER for a key past 255);
 //! - NtUserGetKeyboardState (0x1193) and NtUserSetKeyboardState (0x11F7): the thread's state of the
 //!   256 keys, a byte each (0x80 down, 0x01 toggled), out of or into the caller's array;
 //! - NtUserTranslateMessage (0x1224): the MSG at `Msg` translated ([`translate`]); whether a
@@ -103,9 +103,6 @@ use crate::status::*;
 /// The virtual key of a character SendInput carries in place of a key (KEYEVENTF_UNICODE): its
 /// key message's wParam holds the character in its high word.
 pub const VK_PACKET: u8 = 0xE7;
-
-/// The make code of the right Shift key, which tells a generic Shift's side.
-const RIGHT_SHIFT_SCAN: u8 = 0x36;
 
 // --- The key states ------------------------------------------------------------------------------
 
@@ -292,7 +289,9 @@ pub struct Keystroke {
 
 impl Keystroke {
     /// SendInput's keyboard event as a keystroke, under the system's key state `keys` (a scan
-    /// code's conversions read it); none for a scan code or virtual key that names no key.
+    /// code's conversions read it); none for a scan code or virtual key that names no key. A named
+    /// virtual key is taken as it is: a generic Shift, Ctrl or Alt stays the generic key, and only
+    /// a scan code names a side's.
     pub fn of_input(input: &Input, keys: &KeyState) -> Option<Keystroke> {
         let extended = input.flags & KEYEVENTF_EXTENDEDKEY != 0;
         let up = input.flags & KEYEVENTF_KEYUP != 0;
@@ -312,7 +311,7 @@ impl Keystroke {
         } else {
             match u8::try_from(input.vk) {
                 Ok(0) | Err(_) => return None,
-                Ok(vk) => side(vk, scan, extended),
+                Ok(vk) => vk,
             }
         };
         Some(Keystroke {
@@ -348,20 +347,6 @@ fn scan_key(origin: Origin, make: u8, keys: &KeyState) -> Option<u8> {
     let (mods, toggles) = keys.layout_bits();
     let vk = US.virtual_key(origin, physical, mods, toggles);
     (vk != 0).then_some(vk)
-}
-
-/// The side's key a generic Shift, Ctrl or Alt names: right Shift by its scan code, the right Ctrl
-/// and Alt by the extended flag; any other key as it is.
-fn side(vk: u8, scan: u8, extended: bool) -> u8 {
-    match vk {
-        VK_SHIFT if scan == RIGHT_SHIFT_SCAN => VK_RSHIFT,
-        VK_SHIFT => VK_LSHIFT,
-        VK_CONTROL if extended => VK_RCONTROL,
-        VK_CONTROL => VK_LCONTROL,
-        VK_MENU if extended => VK_RMENU,
-        VK_MENU => VK_LMENU,
-        other => other,
-    }
 }
 
 /// The thread whose queue the keystrokes go to: the foreground thread, while it lives.
@@ -406,7 +391,7 @@ pub fn key_event(windows: &mut Windows, stroke: Keystroke, time: u32) -> Option<
     let was_down = input.keys.is_down(vk);
     let toggles = input.keys.toggles();
     input.keys.press(vk, !stroke.up);
-    let is_alt = matches!(vk, VK_LMENU | VK_RMENU);
+    let is_alt = matches!(vk, VK_LMENU | VK_RMENU | VK_MENU);
     let alt_alone = input.alt_alone;
     if stroke.up {
         if is_alt {
@@ -743,12 +728,11 @@ mod services {
     }
 
     /// NtUserGetAsyncKeyState(VirtKey, State): the system's state of the key, as GetAsyncKeyState
-    /// answers it (0 for a key past 255).
+    /// answers it; STATUS_INVALID_PARAMETER for a key past 255.
     pub fn get_async_key_state(call: &mut NtCall, vk: i32, state: UserPtr<u32>) -> NtResult {
         gui_thread(call)?;
-        let answer = with_manager(call.passive(), |m| {
-            u8::try_from(vk).map_or(0, |vk| m.windows.input.async_key_state(vk))
-        });
+        let vk = u8::try_from(vk).map_err(|_| STATUS_INVALID_PARAMETER)?;
+        let answer = with_manager(call.passive(), |m| m.windows.input.async_key_state(vk));
         state.write(u32::from(answer))?;
         Ok(STATUS_SUCCESS)
     }

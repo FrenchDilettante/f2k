@@ -430,7 +430,10 @@ fn the_threads_state_follows_its_reads() {
     let stroke = Keystroke::of_input(&input, &rig.m.windows.input.keys).unwrap();
     key_event(&mut rig.m.windows, stroke, 0);
     assert!(rig.m.windows.input.keys.is_down(VK_SHIFT));
-    assert!(rig.m.windows.input.keys.is_down(VK_LSHIFT));
+    assert!(
+        !rig.m.windows.input.keys.is_down(VK_LSHIFT),
+        "a generic key SendInput names presses no side"
+    );
     assert!(!rig.m.windows.thread(rig.t).keys.is_down(VK_SHIFT));
     assert_eq!(rig.m.windows.input.async_key_state(VK_SHIFT), 0x8001);
     assert_eq!(
@@ -445,7 +448,7 @@ fn the_threads_state_follows_its_reads() {
         0xFF81,
         "down, toggled by its first press"
     );
-    assert!(keys.is_down(VK_LSHIFT) && !keys.is_down(VK_RSHIFT));
+    assert!(!keys.is_down(VK_LSHIFT) && !keys.is_down(VK_RSHIFT));
     assert_eq!(keys.byte(VK_SHIFT), 0x81);
     assert_eq!(
         keys.modifiers(),
@@ -455,6 +458,37 @@ fn the_threads_state_follows_its_reads() {
             alt: false
         }
     );
+}
+
+/// GetAsyncKeyState's answers, as the keyinput capture's async block pins them: a Shift held
+/// through SendInput answers 0x8001 then 0x8000 for the generic VK_SHIFT and 0 for the side keys,
+/// and a key pressed and released answers 0x0001 then 0.
+#[test]
+fn the_async_key_state_answers_as_the_capture_pins() {
+    let mut rig = Rig::new();
+    rig.type_ahead(&[(0x10, 0x2A, DOWN)]);
+    assert_eq!(rig.m.windows.input.async_key_state(VK_SHIFT), 0x8001);
+    assert_eq!(
+        rig.m.windows.input.async_key_state(VK_SHIFT),
+        0x8000,
+        "the press is told once"
+    );
+    assert_eq!(
+        rig.m.windows.input.async_key_state(VK_LSHIFT),
+        0,
+        "a generic key presses no side"
+    );
+    assert_eq!(rig.m.windows.input.async_key_state(VK_RSHIFT), 0);
+    rig.type_ahead(&[(0x10, 0x2A, UP)]);
+    assert_eq!(rig.m.windows.input.async_key_state(VK_SHIFT), 0);
+    assert_eq!(rig.m.windows.input.async_key_state(VK_LSHIFT), 0);
+    rig.type_ahead(&[(0x51, 0x10, DOWN), (0x51, 0x10, UP)]);
+    assert_eq!(
+        rig.m.windows.input.async_key_state(0x51),
+        0x0001,
+        "pressed since the last call, up now"
+    );
+    assert_eq!(rig.m.windows.input.async_key_state(0x51), 0);
 }
 
 /// SetKeyboardState's bytes are the thread's state: TranslateMessage and the accelerators read

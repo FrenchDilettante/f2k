@@ -34,7 +34,8 @@ pub extern "system" fn get_key_state(vk: i32) -> i32 {
 }
 
 /// GetAsyncKeyState: the system's state of the key `vk`: a negative SHORT (0x8000) while it is
-/// down, the low bit when it went down since the last call asked; 0 when the state cannot be read.
+/// down, the low bit when it went down since the last call asked; 0 with ERROR_INVALID_PARAMETER
+/// for a key outside 0..=255.
 #[unsafe(export_name = "f2k_export_GetAsyncKeyState")]
 pub extern "system" fn get_async_key_state(vk: i32) -> i32 {
     answered(imports::get_async_key_state(vk)).map_or(0, |state| i32::from(state as i16))
@@ -143,5 +144,77 @@ mod tests {
         // SAFETY: as above.
         assert_eq!(unsafe { send_input(2, inputs.as_ptr().cast(), 24) }, 0);
         assert_eq!(LAST_ERROR.with(|error| error.get()), 87);
+    }
+
+    /// GetAsyncKeyState's answers, as the keyinput capture's async block pins them: a key no one
+    /// presses reads 0; an invalid key (past 255, or negative) reads 0 with ERROR_INVALID_PARAMETER
+    /// made the last error; a Shift held through SendInput answers 0x8001 then 0x8000 for VK_SHIFT
+    /// and 0 for the side keys; a key pressed and released answers 0x0001 then 0.
+    #[test]
+    fn get_async_key_state_answers_the_system_state() {
+        assert_eq!(get_async_key_state(0x41), 0);
+        assert_eq!(get_async_key_state(0x10), 0);
+        assert_eq!(get_async_key_state(0xA0), 0);
+        for vk in [256, -1, 0x10041] {
+            LAST_ERROR.with(|error| error.set(0));
+            assert_eq!(get_async_key_state(vk), 0);
+            assert_eq!(LAST_ERROR.with(|error| error.get()), 87);
+        }
+        // Shift held through SendInput: its key-down alone, then its key-up.
+        let shift_down = [Input {
+            kind: INPUT_KEYBOARD,
+            vk: 0x10,
+            scan: 0x2A,
+            ..Input::default()
+        }];
+        // SAFETY: a local array of one record.
+        assert_eq!(unsafe { send_input(1, shift_down.as_ptr().cast(), 28) }, 1);
+        assert_eq!(
+            get_async_key_state(0x10),
+            -0x7FFF,
+            "VK_SHIFT: down, pressed since the last call"
+        );
+        assert_eq!(get_async_key_state(0x10), -0x8000, "the press is told once");
+        assert_eq!(
+            get_async_key_state(0xA0),
+            0,
+            "VK_LSHIFT: a generic key presses no side"
+        );
+        assert_eq!(get_async_key_state(0xA1), 0, "VK_RSHIFT");
+        let shift_up = [Input {
+            kind: INPUT_KEYBOARD,
+            vk: 0x10,
+            scan: 0x2A,
+            flags: KEYEVENTF_KEYUP,
+            ..Input::default()
+        }];
+        // SAFETY: as above.
+        assert_eq!(unsafe { send_input(1, shift_up.as_ptr().cast(), 28) }, 1);
+        assert_eq!(get_async_key_state(0x10), 0);
+        assert_eq!(get_async_key_state(0xA0), 0);
+        // 'Q' pressed and released.
+        let q = [
+            Input {
+                kind: INPUT_KEYBOARD,
+                vk: 0x51,
+                scan: 0x10,
+                ..Input::default()
+            },
+            Input {
+                kind: INPUT_KEYBOARD,
+                vk: 0x51,
+                scan: 0x10,
+                flags: KEYEVENTF_KEYUP,
+                ..Input::default()
+            },
+        ];
+        // SAFETY: a local array of two records.
+        assert_eq!(unsafe { send_input(2, q.as_ptr().cast(), 28) }, 2);
+        assert_eq!(
+            get_async_key_state(0x51),
+            1,
+            "'Q': pressed since the last call, up now"
+        );
+        assert_eq!(get_async_key_state(0x51), 0);
     }
 }

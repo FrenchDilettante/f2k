@@ -6,9 +6,6 @@ description = "keyinput - keystrokes injected with SendInput into the program's 
 kind = "sectioned"
 gate = true
 
-[pending]
-async = "GetAsyncKeyState of an invalid key (256, -1, 0x10041) leaves the last error where Windows 2000 sets ERROR_INVALID_PARAMETER; and with Shift held through SendInput, GetAsyncKeyState(VK_LSHIFT) answers 0x8001 where Windows 2000 answers 0"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers it calls around them (the class and

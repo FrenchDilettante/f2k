@@ -4,6 +4,17 @@ use core::mem::size_of;
 use std::cell::RefCell;
 use std::vec::Vec;
 
+use rtl::console::layout::{
+    VK_CONTROL,
+    VK_LCONTROL,
+    VK_LMENU,
+    VK_LSHIFT,
+    VK_MENU,
+    VK_RCONTROL,
+    VK_RMENU,
+    VK_RSHIFT,
+    VK_SHIFT,
+};
 use rtl::status::*;
 use rtl::user::*;
 
@@ -26,6 +37,10 @@ std::thread_local! {
     /// NtUserTranslateMessage were given.
     pub static KEYS: RefCell<[u8; 256]> = const { RefCell::new([0; 256]) };
     pub static INPUTS: RefCell<Vec<Input>> = const { RefCell::new(Vec::new()) };
+    /// The system's asynchronous key state, as NtUserSendInput's keystrokes move it: each key's
+    /// down bit, and its pressed-since-the-last-answer bit, a byte a key.
+    pub static ASYNC: RefCell<([u8; 256], [u8; 256])> =
+        const { RefCell::new(([0; 256], [0; 256])) };
     pub static CHARACTERS: RefCell<Vec<Msg>> = const { RefCell::new(Vec::new()) };
     /// The cursor records NtUserSetCursorIconData filled in, by handle (index + 1, tagged), and
     /// the images it was given, by handle.
@@ -295,6 +310,41 @@ pub unsafe extern "system" fn NtUserSetCursorIconData(
     })
 }
 
+/// A side's modifier key: its generic key and the two sides' keys.
+fn modifier_sides(vk: u8) -> Option<(u8, u8, u8)> {
+    match vk {
+        VK_LSHIFT | VK_RSHIFT => Some((VK_SHIFT, VK_LSHIFT, VK_RSHIFT)),
+        VK_LCONTROL | VK_RCONTROL => Some((VK_CONTROL, VK_LCONTROL, VK_RCONTROL)),
+        VK_LMENU | VK_RMENU => Some((VK_MENU, VK_LMENU, VK_RMENU)),
+        _ => None,
+    }
+}
+
+/// The system's asynchronous key state after the key `vk` goes down or up, as a keystroke of a
+/// named virtual key moves it: the key's down bit, a side's taking its generic key with it, and on
+/// a key-down the pressed-since-the-last-answer bits of the key and its generic one.
+fn async_press(state: &mut ([u8; 256], [u8; 256]), vk: u8, down: bool) {
+    let (down_bits, recent) = state;
+    let set_down = |bits: &mut [u8; 256], key: u8, down: bool| {
+        if down {
+            bits[key as usize] |= 0x80;
+        } else {
+            bits[key as usize] &= !0x80;
+        }
+    };
+    set_down(down_bits, vk, down);
+    if let Some((generic, left, right)) = modifier_sides(vk) {
+        let either = down_bits[left as usize] & 0x80 != 0 || down_bits[right as usize] & 0x80 != 0;
+        set_down(down_bits, generic, either);
+    }
+    if down {
+        recent[vk as usize] |= 1;
+        if let Some((generic, _, _)) = modifier_sides(vk) {
+            recent[generic as usize] |= 1;
+        }
+    }
+}
+
 pub unsafe extern "system" fn NtUserSendInput(
     count: u32,
     inputs: usize,
@@ -309,6 +359,16 @@ pub unsafe extern "system" fn NtUserSendInput(
         // SAFETY: the caller's array of `count` records.
         let input = unsafe { (inputs as *const Input).add(index).read_unaligned() };
         INPUTS.with(|seen| seen.borrow_mut().push(input));
+        if input.kind == INPUT_KEYBOARD
+            && input.flags & (KEYEVENTF_SCANCODE | KEYEVENTF_UNICODE) == 0
+        {
+            if let Ok(vk) = u8::try_from(input.vk) {
+                if vk != 0 {
+                    let down = input.flags & KEYEVENTF_KEYUP == 0;
+                    ASYNC.with(|state| async_press(&mut state.borrow_mut(), vk, down));
+                }
+            }
+        }
     }
     // SAFETY: the caller's out-pointer.
     unsafe { sent.write(count) };
@@ -326,9 +386,21 @@ pub unsafe extern "system" fn NtUserGetKeyState(vk: i32, state: *mut u32) -> u32
 
 pub unsafe extern "system" fn NtUserGetAsyncKeyState(vk: i32, state: *mut u32) -> u32 {
     SERVICES.with(|services| services.set(services.get() + 1));
-    let byte = KEYS.with(|keys| keys.borrow().get(vk as usize).copied().unwrap_or(0));
+    let Ok(vk) = u8::try_from(vk) else {
+        return STATUS_INVALID_PARAMETER;
+    };
+    let answer = ASYNC.with(|async_state| {
+        let (down, recent) = &mut *async_state.borrow_mut();
+        let recent_bit = recent[vk as usize] & 1;
+        recent[vk as usize] = 0;
+        (if down[vk as usize] & 0x80 != 0 {
+            0x8000
+        } else {
+            0
+        }) | u32::from(recent_bit)
+    });
     // SAFETY: the caller's out-pointer.
-    unsafe { state.write(if byte & 0x80 != 0 { 0x8000 } else { 0 }) };
+    unsafe { state.write(answer) };
     STATUS_SUCCESS
 }
 
