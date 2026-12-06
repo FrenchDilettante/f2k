@@ -29,8 +29,8 @@ pub enum Command<'a> {
     /// `call`: the command its argument holds, expanded a second time; a batch file it names
     /// returns to the caller.
     Call(&'a [u16]),
-    /// `exit`, its argument (see [`batch::exit`](crate::batch::exit)): the shell ends, or with `/B`
-    /// the batch.
+    /// `exit`, its argument (see [`batch::exit`](crate::batch::exit)): the shell ends, or with
+    /// `/B` the batch.
     Exit(&'a [u16]),
     /// `goto`, its argument (see [`flow::label::goto`](crate::flow::label::goto)): the batch file
     /// goes on at a label.
