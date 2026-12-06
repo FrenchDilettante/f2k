@@ -224,8 +224,14 @@ std::thread_local! {
 impl Wm {
     /// The boot's window manager: the message window and the desktop window, nothing else.
     fn boot() -> Wm {
+        // Each test thread's class atoms come from their own block of the global atom range:
+        // an atom a process-global slot names must not repeat across threads.
+        static NEXT_ATOM_BLOCK: std::sync::atomic::AtomicU32 =
+            std::sync::atomic::AtomicU32::new(0xC010);
+        let next_atom =
+            NEXT_ATOM_BLOCK.fetch_add(0x40, std::sync::atomic::Ordering::Relaxed) as u16;
         let mut wm = Wm {
-            next_atom: 0xC010,
+            next_atom,
             cursor_level: -1,
             ..Wm::default()
         };
@@ -314,6 +320,13 @@ impl Wm {
         self.dcs.push(dc);
         dc
     }
+
+    /// A new window's handle, unique across the tests' threads: the process-global state (as
+    /// the menu loop's owner) compares handles, so no two threads' windows may share one.
+    pub(super) fn new_window_handle(&mut self) -> u32 {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x20);
+        NEXT.fetch_add(4, std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// The stand-ins' callbacks: the messages sent to the calling thread's windows (or another
@@ -370,4 +383,63 @@ pub unsafe extern "system" fn DeleteDC(handle: usize) -> u32 {
             None => 0,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::class::{register_class_a, WndClass};
+    use crate::window::create_window_ex_a;
+
+    fn proc(_window: u32, _message: u32, _wparam: u32, _lparam: i32) -> i32 {
+        0
+    }
+
+    /// A class of the tests' own registered and a window of it made on the calling thread: the
+    /// class's atom and the window's handle.
+    fn window() -> (u16, usize) {
+        let class = WndClass {
+            wnd_proc: procedure(proc) as usize,
+            class_name: c"f2khostwm".as_ptr() as usize,
+            ..WndClass::default()
+        };
+        // SAFETY: a WNDCLASSA of the tests' own, with its name, and the creation's name.
+        unsafe {
+            let atom = register_class_a(&class);
+            let window = create_window_ex_a(
+                0,
+                c"f2khostwm".as_ptr().cast(),
+                c"host".as_ptr().cast(),
+                0x8000_0000,
+                0,
+                0,
+                320,
+                200,
+                0,
+                0,
+                0,
+                0,
+            );
+            (atom, window)
+        }
+    }
+
+    /// The values a process-global slot stores must not repeat across the host test threads:
+    /// the window handles and class atoms each thread's window manager hands out, and the
+    /// thread ids the stand-in TEBs carry, are unique process-wide.
+    #[test]
+    fn handles_atoms_and_thread_ids_are_unique_across_threads() {
+        let mine = window();
+        let other = std::thread::spawn(window).join().unwrap();
+        assert_ne!(mine.0, other.0, "two threads' classes share an atom");
+        assert_ne!(mine.1, other.1, "two threads' windows share a handle");
+        let other_id = std::thread::spawn(rtl::sys::current_thread_id)
+            .join()
+            .unwrap();
+        assert_ne!(
+            rtl::sys::current_thread_id(),
+            other_id,
+            "two threads share a thread id"
+        );
+    }
 }

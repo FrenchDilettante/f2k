@@ -179,7 +179,7 @@ fn text_a(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::imports::host::{DEBUG_PRINTS, LAST_ERROR, SERVICES};
+    use crate::imports::host::{DEBUG_PRINTS, LAST_ERROR, SERVICES, THREAD_ID};
 
     const UNSET: u32 = 0xF2F2_F2F2;
 
@@ -193,7 +193,7 @@ mod tests {
         LAST_ERROR.with(|error| error.set(UNSET));
         assert_eq!(get_process_window_station(), 0x18);
         assert_eq!(get_process_window_station(), 0x18);
-        assert_eq!(get_thread_desktop(0x10), 0x1C);
+        assert_eq!(get_thread_desktop(THREAD_ID.with(|id| id.get())), 0x1C);
         assert_eq!(last_error(), UNSET, "a success leaves the last error");
         assert_eq!(get_thread_desktop(0x7FFF_FFFC), 0);
         assert_eq!(last_error(), 87);

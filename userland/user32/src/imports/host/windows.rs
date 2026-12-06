@@ -182,7 +182,7 @@ pub unsafe extern "system" fn NtUserCreateWindowEx(
             _ => (class.atom, class.class.wnd_proc as u32, class.ansi),
         };
         let extra = std::vec![0u8; class.class.cb_wnd_extra.max(0) as usize];
-        let handle = 0x20 + 4 * wm.windows.len() as u32;
+        let handle = wm.new_window_handle();
         let (x, y) = if x == i32::MIN { (0, 0) } else { (x, y) };
         wm.windows.push(HostWindow {
             handle,

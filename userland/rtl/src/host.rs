@@ -276,6 +276,11 @@ fn leaked<T>(value: T) -> &'static mut T {
     std::boxed::Box::leak(std::boxed::Box::new(value))
 }
 
+/// The process-wide counter the stand-in TEBs' thread ids come from: each host test thread is a
+/// thread of its own, with an id no other test thread has (the DLLs' process-global state, as
+/// the menu loop's, compares the ids [`crate::sys::current_thread_id`] reads).
+static NEXT_THREAD_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x1000);
+
 /// `text` as a string of the process's own: its units leaked, terminated, `room` bytes of room
 /// (its length and terminator at least).
 pub fn counted(text: &str, room: u16) -> CountedString<usize> {
@@ -358,6 +363,8 @@ impl HostProcess {
         let teb = leaked(Teb::<usize>::default());
         teb.self_ = core::ptr::from_mut(teb) as usize;
         teb.process_environment_block = peb as usize;
+        teb.unique_thread =
+            NEXT_THREAD_ID.fetch_add(4, std::sync::atomic::Ordering::Relaxed) as usize;
         HostProcess {
             peb,
             parameters,
@@ -373,4 +380,21 @@ std::thread_local! {
 /// The calling test thread's process: each test thread is a process of its own.
 pub fn process() -> &'static HostProcess {
     PROCESS.with(|process| *process)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each host test thread is a thread of its own: the stand-in TEBs' thread ids, what
+    /// [`crate::sys::current_thread_id`] reads, are unique process-wide.
+    #[test]
+    fn each_test_thread_has_its_own_id() {
+        let mine = crate::sys::current_thread_id();
+        let other = std::thread::spawn(crate::sys::current_thread_id)
+            .join()
+            .unwrap();
+        assert_ne!(mine, 0);
+        assert_ne!(mine, other, "two test threads share a thread id");
+    }
 }

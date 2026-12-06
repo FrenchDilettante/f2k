@@ -124,8 +124,7 @@ pub fn register_system_classes() {
         let atom = imports::register_class(&class, name, REGISTER_WIN40_COMPAT, narrow as u32);
         if name == SCROLLBAR_NAME.as_ptr() as usize {
             if let Ok(atom) = atom {
-                crate::scrollbar::SCROLLBAR_ATOM
-                    .store(u32::from(atom), core::sync::atomic::Ordering::Relaxed);
+                crate::scrollbar::set_scrollbar_atom(u32::from(atom));
             }
         }
     }

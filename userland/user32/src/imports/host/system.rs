@@ -9,7 +9,8 @@ std::thread_local! {
     /// The window station, desktop and thread the services know.
     pub static WINDOW_STATION: Cell<u32> = const { Cell::new(0x18) };
     pub static DESKTOP: Cell<u32> = const { Cell::new(0x1C) };
-    pub static THREAD_ID: Cell<u32> = const { Cell::new(0x10) };
+    /// The calling thread's id, the stand-in TEB's: unique across the test threads.
+    pub static THREAD_ID: Cell<u32> = Cell::new(rtl::sys::current_thread_id());
     /// How many win32k services were called.
     pub static SERVICES: Cell<u32> = const { Cell::new(0) };
     /// The messages CsrClientCallServer was given (the API number and the data words the
