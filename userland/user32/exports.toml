@@ -1769,6 +1769,13 @@ impl = { syscall = "crate::win32k::queue::wait_message" }
 internal = true
 
 [[export]]
+name = "NtUserWaitForInputIdle"
+group = "message"
+args = ["handle Process", "u32 Milliseconds"]
+impl = { syscall = "crate::win32k::queue::wait_for_input_idle" }
+internal = true
+
+[[export]]
 name = "NtUserDispatchMessage"
 group = "message"
 args = ["ptr Msg", "ptr<u32> Proc"]
@@ -4844,9 +4851,10 @@ ordinal = 293
 name = "GetMessageExtraInfo"
 group = "message"
 args = []
-impl = { stub = "not yet implemented" }
+impl = { native = "GetMessageExtraInfo" }
 ordinal = 303
 fails = "0"
+note = "the extra information of the last message GetMessage or PeekMessage retrieved (an input event's, as SendInput gave it; 0 for one a post or the window manager made), 0 before the first"
 
 [[export]]
 name = "GetMonitorInfoW"
@@ -5737,9 +5745,10 @@ ordinal = 682
 name = "WaitForInputIdle"
 group = "message"
 args = ["handle hProcess", "u32 dwMilliseconds"]
-impl = { stub = "not yet implemented" }
+impl = { native = "WaitForInputIdle" }
 ordinal = 683
 fails = "WAIT_FAILED"
+note = "WAIT_FAILED with the last error left as it was, as Windows 2000's answers for a process it cannot wait on; WAIT_FAILED with ERROR_INVALID_HANDLE for a handle naming no process"
 
 [[export]]
 name = "Win32PoolAllocationStats"

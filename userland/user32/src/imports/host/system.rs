@@ -3,6 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::vec::Vec;
 
+use rtl::status::{STATUS_INVALID_HANDLE, STATUS_SUCCESS};
+
 use super::*;
 
 std::thread_local! {
@@ -11,6 +13,8 @@ std::thread_local! {
     pub static DESKTOP: Cell<u32> = const { Cell::new(0x1C) };
     /// The calling thread's id, the stand-in TEB's: unique across the test threads.
     pub static THREAD_ID: Cell<u32> = Cell::new(rtl::sys::current_thread_id());
+    /// The process handles the services know (WaitForInputIdle's checks).
+    pub static PROCESSES: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     /// How many win32k services were called.
     pub static SERVICES: Cell<u32> = const { Cell::new(0) };
     /// The messages CsrClientCallServer was given (the API number and the data words the
@@ -186,6 +190,22 @@ pub unsafe extern "system" fn NtUserGetGuiResources(
     // SAFETY: the caller's out-pointer.
     unsafe { count.write(0) };
     0
+}
+
+/// A process handle the stand-ins know, for WaitForInputIdle's check of the handle.
+pub fn add_process(handle: usize) {
+    PROCESSES.with(|processes| processes.borrow_mut().push(handle));
+}
+
+/// NtUserWaitForInputIdle: STATUS_INVALID_HANDLE for a handle naming no process the stand-ins
+/// know, success for one they do (the stand-ins wait out no child's input idle).
+pub unsafe extern "system" fn NtUserWaitForInputIdle(process: usize, _milliseconds: u32) -> u32 {
+    SERVICES.with(|count| count.set(count.get() + 1));
+    if PROCESSES.with(|processes| processes.borrow().contains(&process)) {
+        STATUS_SUCCESS
+    } else {
+        STATUS_INVALID_HANDLE
+    }
 }
 
 pub unsafe extern "system" fn NtUserGetThreadDesktop(thread_id: u32, desktop: *mut u32) -> u32 {

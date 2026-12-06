@@ -351,7 +351,7 @@ pub extern "system" fn get_input_state() -> u32 {
 }
 
 /// The wait's failure (winbase.h's WAIT_FAILED).
-const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+pub(crate) const WAIT_FAILED: u32 = 0xFFFF_FFFF;
 
 /// MsgWaitForMultipleObjects: [`msg_wait_for_multiple_objects_ex`]'s, `wait_all` its
 /// MWMO_WAITALL.

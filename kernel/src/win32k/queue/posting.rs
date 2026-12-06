@@ -112,27 +112,36 @@ fn post_to(windows: &mut Windows, thread: ThreadId, msg: Msg) -> Result<(), NtSt
 
 /// An input message for the thread record `thread`'s queue: `msg`, a key message with no window
 /// yet (the read binds it, [`crate::win32k::input::bind`]), whose key the key state names `key`
-/// ([`crate::win32k::input`]). A repeating key-down (`repeat`) whose queue's last unread input
-/// message is the same message of the same key raises that message's repeat count (lParam's low
-/// word) instead, as Windows 2000's queue folds a held key's repeats. Nothing when the thread has
-/// no queue; the message is lost when the pool cannot grow.
-pub fn post_input(windows: &mut Windows, thread: ThreadId, msg: Msg, key: u8, repeat: bool) {
+/// ([`crate::win32k::input`]) and whose extra information is `extra_info` (the input event's).
+/// A repeating key-down (`repeat`) whose queue's last unread input message is the same message of
+/// the same key raises that message's repeat count (lParam's low word) instead, as Windows 2000's
+/// queue folds a held key's repeats. Nothing when the thread has no queue; the message is lost
+/// when the pool cannot grow.
+pub fn post_input(
+    windows: &mut Windows,
+    thread: ThreadId,
+    msg: Msg,
+    key: u8,
+    extra_info: u32,
+    repeat: bool,
+) {
     let queues = &mut windows.queues;
     let Some(id) = queues.queue_of(thread) else {
         return;
     };
     if repeat {
         if let Some(tail) = queues.queues[id.index as usize].input.tail {
-            let last = &mut queues.posted.get_mut(tail).msg;
-            let count = last.lparam as u32 & 0xFFFF;
-            if last.message == msg.message && last.wparam == msg.wparam && count < 0xFFFF {
-                last.lparam = ((last.lparam as u32 & !0xFFFF) | (count + 1)) as LParam;
+            let last = &mut queues.posted.get_mut(tail);
+            let count = last.msg.lparam as u32 & 0xFFFF;
+            if last.msg.message == msg.message && last.msg.wparam == msg.wparam && count < 0xFFFF {
+                last.msg.lparam = ((last.msg.lparam as u32 & !0xFFFF) | (count + 1)) as LParam;
+                last.extra_info = extra_info;
                 queues.change(id, QS_KEY);
                 return;
             }
         }
     }
-    let _ = queues.push(id, Lane::Input, msg, key);
+    let _ = queues.push(id, Lane::Input, msg, key, extra_info);
 }
 
 /// The kind of input message `message` is (a queue-status bit): a mouse move, a mouse button's,
@@ -147,11 +156,12 @@ pub(super) fn input_kind(message: u32) -> u32 {
 
 /// A mouse message for the thread record `thread`'s queue, as the input path posts it
 /// ([`crate::win32k::mouse`]): `msg`, its window bound, its lParam and pt the screen point, of the
-/// button `key` (0 for a move). A WM_MOUSEMOVE while the queue's last input message, not read yet,
-/// is a WM_MOUSEMOVE takes that message's place instead (the one pending move Windows 2000 keeps a
-/// queue: what the read learned of its window is forgotten). Nothing when the thread has no
-/// queue; the message is lost when the pool cannot grow.
-pub fn post_mouse(windows: &mut Windows, thread: ThreadId, msg: Msg, key: u8) {
+/// button `key` (0 for a move), with the input event's extra information `extra_info`. A
+/// WM_MOUSEMOVE while the queue's last input message, not read yet, is a WM_MOUSEMOVE takes that
+/// message's place instead (the one pending move Windows 2000 keeps a queue: what the read
+/// learned of its window is forgotten). Nothing when the thread has no queue; the message is
+/// lost when the pool cannot grow.
+pub fn post_mouse(windows: &mut Windows, thread: ThreadId, msg: Msg, key: u8, extra_info: u32) {
     let queues = &mut windows.queues;
     let Some(id) = queues.queue_of(thread) else {
         return;
@@ -161,13 +171,14 @@ pub fn post_mouse(windows: &mut Windows, thread: ThreadId, msg: Msg, key: u8) {
             let last = queues.posted.get_mut(tail);
             if last.msg.message == rtl::user::WM_MOUSEMOVE {
                 last.msg = msg;
+                last.extra_info = extra_info;
                 last.prepared = None;
                 queues.change(id, QS_MOUSEMOVE);
                 return;
             }
         }
     }
-    let _ = queues.push(id, Lane::Input, msg, key);
+    let _ = queues.push(id, Lane::Input, msg, key, extra_info);
 }
 
 /// What a read learned of the window of the mouse message the input entry `entry` of `caller`'s
@@ -296,7 +307,7 @@ mod tests {
             wparam: 0x41,
             ..Msg::default()
         };
-        post_input(&mut m.windows, t, key, 0x41, false);
+        post_input(&mut m.windows, t, key, 0x41, 0, false);
         assert_eq!(
             m.windows.queues.queues[t.0 as usize].input.count, 1,
             "the input message is queued past the limit"

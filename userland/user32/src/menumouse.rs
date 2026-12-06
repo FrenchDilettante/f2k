@@ -437,12 +437,15 @@ mod tests {
     fn post(window: usize, messages: &[u32], pt: Point) {
         wm(|wm| {
             for &message in messages {
-                wm.posted.push_back(Msg {
-                    hwnd: window as u32,
-                    message,
-                    pt,
-                    ..Msg::default()
-                });
+                wm.post(
+                    Msg {
+                        hwnd: window as u32,
+                        message,
+                        pt,
+                        ..Msg::default()
+                    },
+                    0,
+                );
             }
         });
     }

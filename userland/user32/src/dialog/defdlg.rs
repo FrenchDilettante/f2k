@@ -290,7 +290,7 @@ mod tests {
         let dialog = push_button_dialog();
         let cancel = child_by_id(dialog, IDCANCEL);
         assert_ne!(cancel, 0);
-        wm(|wm| wm.posted.clear());
+        wm(|wm| wm.clear_posted());
         assert_eq!(def_dlg_proc_w(dialog, WM_CLOSE, 0, 0), 0);
         let posted: std::vec::Vec<(u32, u32, u32, i32)> = wm(|wm| {
             wm.posted
@@ -307,7 +307,7 @@ mod tests {
                 cancel as i32
             )]
         );
-        wm(|wm| wm.posted.clear());
+        wm(|wm| wm.clear_posted());
         window::destroy_window(dialog);
     }
 

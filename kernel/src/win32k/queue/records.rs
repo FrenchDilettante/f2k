@@ -282,9 +282,10 @@ pub(super) struct Queue {
     /// never deemed hung.
     pub(super) idle: bool,
     /// The time and the cursor position of the last message a read retrieved (GetMessageTime,
-    /// GetMessagePos).
+    /// GetMessagePos), and its extra information (GetMessageExtraInfo).
     pub(super) message_time: u32,
     pub(super) message_pos: Point,
+    pub(super) message_extra_info: u32,
     /// The last button press a read took out, for the next one's double-click
     /// ([`crate::win32k::mouse::Click`]).
     pub(super) click: Option<crate::win32k::mouse::Click>,
@@ -320,6 +321,7 @@ impl Queue {
         idle: true,
         message_time: 0,
         message_pos: Point { x: 0, y: 0 },
+        message_extra_info: 0,
         click: None,
         cursor_level: -1,
         cursor: 0,
@@ -330,6 +332,9 @@ impl Queue {
 #[derive(Clone, Copy)]
 pub(super) struct Posted {
     pub(super) msg: Msg,
+    /// An input message's extra information (the input event's, as SendInput gave it); 0 for a
+    /// message posted to the thread or the window manager made.
+    pub(super) extra_info: u32,
     /// An input message's key, as the key state names it (the side's key for Shift, Ctrl and Alt,
     /// where the message names the generic one; a mouse button's key for its message, 0 for a
     /// move); 0 for a message posted to the thread.

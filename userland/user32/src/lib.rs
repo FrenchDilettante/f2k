@@ -57,6 +57,7 @@ pub mod dialog;
 pub mod display;
 pub mod draw;
 pub mod edit;
+pub mod extrainfo;
 pub mod focus;
 pub mod frame_control;
 pub mod help;

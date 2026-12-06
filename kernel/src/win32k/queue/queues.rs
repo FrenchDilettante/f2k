@@ -123,22 +123,24 @@ impl Queues {
         if self.queues[id.index as usize].posted.count >= POSTED_LIMIT {
             return Err(NtStatus::from_win32(ERROR_NOT_ENOUGH_QUOTA));
         }
-        self.push(id, Lane::Posted, msg, 0)
+        self.push(id, Lane::Posted, msg, 0, 0)
     }
 
-    /// Append `msg` (an input message's key `key`) to the queue's lane `lane`:
-    /// STATUS_INSUFFICIENT_RESOURCES when the pool cannot grow.
+    /// Append `msg` (an input message's key `key` and extra information `extra_info`) to the
+    /// queue's lane `lane`: STATUS_INSUFFICIENT_RESOURCES when the pool cannot grow.
     pub(super) fn push(
         &mut self,
         id: QueueId,
         lane: Lane,
         msg: Msg,
         key: u8,
+        extra_info: u32,
     ) -> Result<(), NtStatus> {
         let entry = self
             .posted
             .allocate(Posted {
                 msg,
+                extra_info,
                 key,
                 prepared: None,
                 next: None,

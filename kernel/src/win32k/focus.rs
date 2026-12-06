@@ -661,6 +661,7 @@ mod services {
         THREAD_STATE_CAPTURE_WINDOW,
         THREAD_STATE_CURSOR,
         THREAD_STATE_CURSOR_POS,
+        THREAD_STATE_EXTRA_INFO,
         THREAD_STATE_FOCUS_WINDOW,
         THREAD_STATE_MESSAGE_POS,
         THREAD_STATE_MESSAGE_TIME,
@@ -741,10 +742,10 @@ mod services {
     }
 
     /// NtUserGetThreadState(Routine, Result): the calling thread's focus, active or capture window
-    /// (0 for none), the time or the position of the last message its reads retrieved
-    /// (`crate::win32k::queue::message_time`, `message_pos`), or the cursor's place (x in the low
-    /// word, y in the high) or its queue's cursor ([`crate::win32k::mouse`]), into `result`;
-    /// STATUS_INVALID_PARAMETER for another routine.
+    /// (0 for none), the time, the position or the extra information of the last message its reads
+    /// retrieved (`crate::win32k::queue::message_time`, `message_pos`, `message_extra_info`), or
+    /// the cursor's place (x in the low word, y in the high) or its queue's cursor
+    /// ([`crate::win32k::mouse`]), into `result`; STATUS_INVALID_PARAMETER for another routine.
     pub fn get_thread_state(call: &mut NtCall, routine: u32, result: UserPtr<u32>) -> NtResult {
         let caller = gui_thread(call)?.thread;
         let screen = crate::win32k::display::screen_rect();
@@ -762,6 +763,9 @@ mod services {
                 }
                 THREAD_STATE_MESSAGE_TIME => return Ok(queue::message_time(&m.windows, caller)),
                 THREAD_STATE_MESSAGE_POS => return Ok(queue::message_pos(&m.windows, caller)),
+                THREAD_STATE_EXTRA_INFO => {
+                    return Ok(queue::message_extra_info(&m.windows, caller))
+                }
                 _ => return Err(STATUS_INVALID_PARAMETER),
             };
             Ok(handle(&m.windows, window))

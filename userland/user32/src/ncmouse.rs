@@ -337,13 +337,16 @@ pub(crate) mod tests {
     pub(crate) fn post_at(window: usize, messages: &[u32], x: i32, y: i32, time: u32) {
         wm(|wm| {
             for &message in messages {
-                wm.posted.push_back(Msg {
-                    hwnd: window as u32,
-                    message,
-                    pt: Point { x, y },
-                    time,
-                    ..Msg::default()
-                });
+                wm.post(
+                    Msg {
+                        hwnd: window as u32,
+                        message,
+                        pt: Point { x, y },
+                        time,
+                        ..Msg::default()
+                    },
+                    0,
+                );
             }
         });
     }

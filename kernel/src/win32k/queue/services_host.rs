@@ -64,6 +64,10 @@ pub fn wait_message(_: &mut NtCall) -> NtResult {
     Err(STATUS_NOT_IMPLEMENTED)
 }
 
+pub fn wait_for_input_idle(_: &mut NtCall, _: Handle, _: u32) -> NtResult {
+    Err(STATUS_NOT_IMPLEMENTED)
+}
+
 pub fn dispatch_message(_: &mut NtCall, _: UserAddr, _: UserPtr<u32>) -> NtResult {
     Err(STATUS_NOT_IMPLEMENTED)
 }

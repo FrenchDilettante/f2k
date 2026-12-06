@@ -194,6 +194,9 @@ pub struct Wm {
     /// The procedures' answers to the callbacks, by message, in order.
     pub answers: Vec<(u32, i32)>,
     pub posted: VecDeque<Msg>,
+    /// The posted messages' extra information, in step with `posted` (an input event's; 0 for a
+    /// post).
+    pub posted_extra: VecDeque<u32>,
     pub quit: Option<u32>,
     pub dcs: Vec<u32>,
     /// The system colors SetSysColors set, in order.
@@ -202,9 +205,10 @@ pub struct Wm {
     pub focus: u32,
     pub active: u32,
     pub foreground: u32,
-    /// The time and position (x low, y high) of the last message read.
+    /// The time and position (x low, y high) of the last message read, and its extra information.
     pub message_time: u32,
     pub message_pos: u32,
+    pub message_extra_info: u32,
     /// The calling thread's capture window (0 for none), the cursor's position (x low, y high)
     /// and shape.
     pub capture: u32,
@@ -270,6 +274,19 @@ impl Wm {
             lparam,
             proc,
         });
+    }
+
+    /// A message posted to the calling thread's queue, with its extra information (`extra_info`:
+    /// an input event's; 0 for a post).
+    pub fn post(&mut self, msg: Msg, extra_info: u32) {
+        self.posted.push_back(msg);
+        self.posted_extra.push_back(extra_info);
+    }
+
+    /// The posted messages all gone.
+    pub fn clear_posted(&mut self) {
+        self.posted.clear();
+        self.posted_extra.clear();
     }
 
     /// The focus to `new`: WM_KILLFOCUS to the window that had it, WM_SETFOCUS to `new`.

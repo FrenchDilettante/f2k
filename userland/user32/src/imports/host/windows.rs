@@ -810,13 +810,16 @@ pub unsafe extern "system" fn NtUserPostMessage(
                 return status;
             }
         }
-        wm.posted.push_back(Msg {
-            hwnd: window as u32,
-            message,
-            wparam,
-            lparam,
-            ..Msg::default()
-        });
+        wm.post(
+            Msg {
+                hwnd: window as u32,
+                message,
+                wparam,
+                lparam,
+                ..Msg::default()
+            },
+            0,
+        );
         STATUS_SUCCESS
     })
 }

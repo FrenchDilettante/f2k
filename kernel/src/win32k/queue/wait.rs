@@ -195,6 +195,14 @@ pub fn message_pos(windows: &Windows, caller: ThreadId) -> u32 {
     (pos.x as u16 as u32) | ((pos.y as u16 as u32) << 16)
 }
 
+/// GetMessageExtraInfo: the extra information of the last message the caller's reads retrieved
+/// (an input message's event's, 0 for one a post or the window manager made), 0 before the first.
+pub fn message_extra_info(windows: &Windows, caller: ThreadId) -> u32 {
+    windows.queues.queue_of(caller).map_or(0, |id| {
+        windows.queues.queues[id.index as usize].message_extra_info
+    })
+}
+
 /// Whether the thread record `thread` is hung at `time` (milliseconds): more than
 /// [`HUNG_TIMEOUT`] without reading its queue, its last read having found something. As on
 /// Windows 2000, a thread whose last read found nothing (GetMessage waiting, a PeekMessage loop

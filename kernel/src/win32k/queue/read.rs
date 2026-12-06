@@ -230,15 +230,17 @@ fn read_queue(
         let mut previous = None;
         let mut at = queues.queues[id.index as usize].posted.head;
         while let Some(entry) = at {
-            let msg = queues.posted.get(entry).msg;
+            let posted = *queues.posted.get(entry);
+            let msg = posted.msg;
             if filter.takes(msg.hwnd, msg.message) {
                 if remove {
                     queues.unlink_posted(id.index, Lane::Posted, previous, entry);
                 }
+                windows.queues.queues[id.index as usize].message_extra_info = posted.extra_info;
                 return Ok(Taken::Message(msg));
             }
             previous = Some(entry);
-            at = queues.posted.get(entry).next;
+            at = posted.next;
         }
     }
 
@@ -252,7 +254,13 @@ fn read_queue(
         let mut previous = None;
         let mut at = windows.queues.queues[id.index as usize].input.head;
         while let Some(entry) = at {
-            let Posted { msg, key, next, .. } = *windows.queues.posted.get(entry);
+            let Posted {
+                msg,
+                extra_info,
+                key,
+                next,
+                ..
+            } = *windows.queues.posted.get(entry);
             if msg.message == WM_MOUSEWHEEL {
                 // Bound as a key message is, with no hit test: Windows 2000's xxxScanSysQueue.
                 if !filter.looks_at(QS_MOUSEBUTTON) {
@@ -273,6 +281,8 @@ fn read_queue(
                                     entry,
                                 );
                             }
+                            windows.queues.queues[id.index as usize].message_extra_info =
+                                extra_info;
                             return Ok(Taken::Message(msg));
                         }
                         Some(_) => previous = Some(entry),
@@ -310,6 +320,7 @@ fn read_queue(
                             .unlink_posted(id.index, Lane::Input, previous, entry);
                         crate::win32k::input::read(windows, caller, &msg, key);
                     }
+                    windows.queues.queues[id.index as usize].message_extra_info = extra_info;
                     return Ok(Taken::Message(msg));
                 }
                 Some(_) => previous = Some(entry),
@@ -326,6 +337,7 @@ fn read_queue(
                 if remove {
                     queues.queues[id.index as usize].quit = None;
                 }
+                windows.queues.queues[id.index as usize].message_extra_info = 0;
                 return Ok(Taken::Message(made(0, WM_QUIT, code, 0, time)));
             }
         }
@@ -334,6 +346,7 @@ fn read_queue(
     // WM_PAINT, for a window of the thread's with an update region.
     if filter.looks_at(QS_PAINT) && filter.in_range(WM_PAINT) {
         if let Some(hwnd) = crate::win32k::paint::next_paint(windows, caller, filter) {
+            windows.queues.queues[id.index as usize].message_extra_info = 0;
             return Ok(Taken::Message(made(hwnd, WM_PAINT, 0, 0, time)));
         }
     }
@@ -345,18 +358,22 @@ fn read_queue(
     let caret_due = crate::win32k::caret::next_due(windows, caller);
     let timers = &mut windows.queues.timers;
     timers.expire(caller, now);
-    if filter.looks_at(QS_TIMER) && filter.in_range(WM_TIMER) {
-        if let Some((hwnd, id, func)) = timers.next_ready(caller, filter, remove) {
-            return Ok(Taken::Message(made(
-                hwnd,
-                WM_TIMER,
-                id,
-                func as LParam,
-                time,
-            )));
-        }
-    }
+    let ready = if filter.looks_at(QS_TIMER) && filter.in_range(WM_TIMER) {
+        timers.next_ready(caller, filter, remove)
+    } else {
+        None
+    };
     let timer_due = timers.next_due(caller);
+    if let Some((hwnd, timer, func)) = ready {
+        windows.queues.queues[id.index as usize].message_extra_info = 0;
+        return Ok(Taken::Message(made(
+            hwnd,
+            WM_TIMER,
+            timer,
+            func as LParam,
+            time,
+        )));
+    }
     let hover_due = crate::win32k::mouse::track::next_due(windows, caller, now);
     Ok(Taken::Nothing {
         due: super::wait::earliest([timer_due, caret_due, hover_due]),
@@ -391,7 +408,11 @@ fn read_mouse(
     entry: u32,
 ) -> MouseStep {
     let Posted {
-        msg, key, prepared, ..
+        msg,
+        extra_info,
+        key,
+        prepared,
+        ..
     } = *windows.queues.posted.get(entry);
     if !filter.looks_at(input_kind(msg.message)) {
         return MouseStep::Skipped;
@@ -457,6 +478,7 @@ fn read_mouse(
             converted.pt,
         );
     }
+    windows.queues.queues[id.index as usize].message_extra_info = extra_info;
     MouseStep::Found(Taken::Mouse(crate::win32k::mouse::MouseRead {
         msg: converted,
         client_message,

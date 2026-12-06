@@ -291,27 +291,27 @@ pub fn mouse_event(windows: &mut Windows, event: &MouseInput, screen: Rect, time
     let cursor = &mut windows.input.cursor;
     if cursor.last != pt {
         cursor.last = pt;
-        post_at(windows, WM_MOUSEMOVE, 0, pt, time);
+        post_at(windows, WM_MOUSEMOVE, 0, pt, time, event.extra_info);
     }
     for &(down, up, vk, press) in &BUTTONS {
         if event.flags & down != 0 {
             windows.input.button(vk as u8, true);
-            post_at(windows, press, vk as u8, pt, time);
+            post_at(windows, press, vk as u8, pt, time, event.extra_info);
         }
         if event.flags & up != 0 {
             windows.input.button(vk as u8, false);
-            post_at(windows, press + 1, vk as u8, pt, time);
+            post_at(windows, press + 1, vk as u8, pt, time, event.extra_info);
         }
     }
     if event.flags & MOUSEEVENTF_WHEEL != 0 {
-        post_wheel(windows, event.data as i16, pt, time);
+        post_wheel(windows, event.data as i16, pt, time, event.extra_info);
     }
 }
 
-/// A turn of the wheel by `delta` with the cursor at `pt`, stamped `time`: WM_MOUSEWHEEL posted
-/// to the foreground thread, its window left to the read (see the module's description); nothing
-/// when there is no foreground thread.
-fn post_wheel(windows: &mut Windows, delta: i16, pt: Point, time: u32) {
+/// A turn of the wheel by `delta` with the cursor at `pt`, stamped `time`, with the input event's
+/// extra information `extra_info`: WM_MOUSEWHEEL posted to the foreground thread, its window left
+/// to the read (see the module's description); nothing when there is no foreground thread.
+fn post_wheel(windows: &mut Windows, delta: i16, pt: Point, time: u32, extra_info: u32) {
     let Some(thread) = windows
         .foreground_thread
         .filter(|&thread| windows.thread(thread).live)
@@ -326,7 +326,7 @@ fn post_wheel(windows: &mut Windows, delta: i16, pt: Point, time: u32) {
         time,
         pt,
     };
-    super::queue::post_mouse(windows, thread, msg, 0);
+    super::queue::post_mouse(windows, thread, msg, 0, extra_info);
 }
 
 /// SetCursorPos: the cursor to (`x`, `y`), kept in the clip on the screen `screen` (a tracked
@@ -340,12 +340,13 @@ pub fn set_cursor_pos(windows: &mut Windows, x: i32, y: i32, screen: Rect, time:
         .confine(Point { x, y }, screen);
     windows.input.cursor.at = Some(pt);
     track::moved(windows, pt, time);
-    post_at(windows, WM_MOUSEMOVE, 0, pt, time);
+    post_at(windows, WM_MOUSEMOVE, 0, pt, time, 0);
 }
 
-/// The mouse message `message` (of the button `key`, 0 for a move) at the screen point `pt`,
-/// posted to the window it goes to ([`target`]), stamped `time`: nothing when it goes to none.
-fn post_at(windows: &mut Windows, message: u32, key: u8, pt: Point, time: u32) {
+/// The mouse message `message` (of the button `key`, 0 for a move) at the screen point `pt`, with
+/// the input event's extra information `extra_info`, posted to the window it goes to
+/// ([`target`]), stamped `time`: nothing when it goes to none.
+fn post_at(windows: &mut Windows, message: u32, key: u8, pt: Point, time: u32, extra_info: u32) {
     let Some(window) = target(windows, pt) else {
         return;
     };
@@ -358,7 +359,7 @@ fn post_at(windows: &mut Windows, message: u32, key: u8, pt: Point, time: u32) {
         pt,
     };
     let thread = windows.window_thread(window);
-    super::queue::post_mouse(windows, thread, msg, key);
+    super::queue::post_mouse(windows, thread, msg, key, extra_info);
 }
 
 /// A point's coordinates as a message's lParam carries them: x in the low word, y in the high.

@@ -19,7 +19,7 @@ use rtl::user::{
 use super::*;
 use crate::win32k::focus::{set_capture, set_foreground_window};
 use crate::win32k::queue::rig::{manager, read, thread, window_at};
-use crate::win32k::queue::{end_sent, keep_prepared, QueueSession, Taken};
+use crate::win32k::queue::{end_sent, keep_prepared, message_extra_info, QueueSession, Taken};
 use crate::win32k::window::WindowManager;
 
 /// The rig's screen: the boot desktop's.
@@ -589,3 +589,16 @@ fn the_mouse_metrics_follow_the_class() {
 /// The cursor APIs' tests: the queues' cursors, the clip, the swap, the double-click time,
 /// TrackMouseEvent and the kept moves.
 mod cursor;
+
+/// A mouse event's extra information rides its WM_MOUSEMOVE to the read that takes it, which
+/// answers it as the last message's extra information (the msgwait capture's input block:
+/// GetMessageExtraInfo after the peek).
+#[test]
+fn a_move_posts_its_extra_information() {
+    let mut rig = Rig::new();
+    let mut event = rig.move_to(40, 30);
+    event.extra_info = 0x5A5A_0002;
+    rig.inject(&[event]);
+    rig.pump();
+    assert_eq!(message_extra_info(&rig.m.windows, rig.t), 0x5A5A_0002);
+}

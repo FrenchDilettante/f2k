@@ -21,14 +21,17 @@ fn take(receipt: *mut Receipt, window: usize, min: u32, max: u32, flags: u32) ->
     deliver_sent();
     wm(|wm| {
         answer.kind = RECEIVED_NONE;
+        let mut extra_info = 0;
         if kinds == QS_SENDMESSAGE {
             return Ok(());
         }
         if let Some(at) = wm.posted.iter().position(takes) {
             answer.kind = RECEIVED_MESSAGE;
             answer.msg = wm.posted[at];
+            extra_info = wm.posted_extra[at];
             if remove {
                 wm.posted.remove(at);
+                wm.posted_extra.remove(at);
             }
         } else if let Some(code) = wm.quit {
             answer.kind = RECEIVED_QUIT;
@@ -56,6 +59,7 @@ fn take(receipt: *mut Receipt, window: usize, min: u32, max: u32, flags: u32) ->
             wm.message_time = answer.msg.time;
             wm.message_pos =
                 (answer.msg.pt.x as u16 as u32) | ((answer.msg.pt.y as u16 as u32) << 16);
+            wm.message_extra_info = extra_info;
         }
         Ok(())
     })
@@ -365,6 +369,7 @@ pub unsafe extern "system" fn NtUserGetThreadState(routine: u32, result: *mut u3
         THREAD_STATE_ACTIVE_WINDOW => Ok(wm.active),
         THREAD_STATE_MESSAGE_TIME => Ok(wm.message_time),
         THREAD_STATE_MESSAGE_POS => Ok(wm.message_pos),
+        THREAD_STATE_EXTRA_INFO => Ok(wm.message_extra_info),
         THREAD_STATE_CAPTURE_WINDOW => Ok(wm.capture),
         THREAD_STATE_CURSOR_POS => Ok(wm.cursor_pos),
         THREAD_STATE_CURSOR => Ok(wm.cursor),

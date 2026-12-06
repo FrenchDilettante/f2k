@@ -636,6 +636,8 @@ unsafe extern "system" {
     ) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserWaitMessage"]
     pub fn NtUserWaitMessage() -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserWaitForInputIdle"]
+    pub fn NtUserWaitForInputIdle(process: usize, milliseconds: u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserDispatchMessage"]
     pub fn NtUserDispatchMessage(msg: *const Msg, proc: *mut u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserCallOneParam"]

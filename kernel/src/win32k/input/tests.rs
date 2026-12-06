@@ -17,7 +17,7 @@ use crate::win32k::queue::rig::{
     thread,
     window_at,
 };
-use crate::win32k::queue::{end_sent, take, Filter, QueueSession, Taken};
+use crate::win32k::queue::{end_sent, message_extra_info, post, take, Filter, QueueSession, Taken};
 use crate::win32k::window::{Hwnd, WindowManager};
 
 const DOWN: u32 = 0;
@@ -700,4 +700,30 @@ fn a_key_with_no_window_to_go_to_is_discarded() {
     assert_eq!(active_window(&rig.m.windows, rig.t), None);
     assert!(rig.reads().is_empty());
     assert!(!rig.m.windows.thread(rig.t).keys.is_down(0x58));
+}
+
+/// A keystroke's input record carries its extra information to the message it posts, and the
+/// read that takes the message answers it as the last message's extra information (the msgwait
+/// capture's input block: GetMessageExtraInfo after the read).
+#[test]
+fn a_keystroke_posts_its_extra_information() {
+    let mut rig = Rig::new();
+    let input = Input {
+        kind: INPUT_KEYBOARD,
+        vk: u16::from(VK_SHIFT),
+        extra_info: 0x5A5A_0001,
+        ..Input::default()
+    };
+    let stroke = Keystroke::of_input(&input, &rig.m.windows.input.keys).unwrap();
+    assert_eq!(stroke.extra_info, 0x5A5A_0001, "the record's dwExtraInfo");
+    key_event(&mut rig.m.windows, stroke, 0);
+    rig.pump();
+    assert_eq!(message_extra_info(&rig.m.windows, rig.t), 0x5A5A_0001);
+    post(&mut rig.m.windows, rig.t, rig.window, WM_USER, 9, 0, 0).unwrap();
+    rig.pump();
+    assert_eq!(
+        message_extra_info(&rig.m.windows, rig.t),
+        0,
+        "a posted message's read resets it"
+    );
 }

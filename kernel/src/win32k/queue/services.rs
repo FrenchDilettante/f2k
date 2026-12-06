@@ -568,6 +568,17 @@ pub fn wait_message(call: &mut NtCall) -> NtResult {
     }
 }
 
+/// NtUserWaitForInputIdle(Process, Milliseconds): the process `process` names checked to be one
+/// open with PROCESS_QUERY_INFORMATION (STATUS_INVALID_HANDLE for a handle naming none,
+/// STATUS_ACCESS_DENIED without the access). F2K waits out no child's input idle yet: a process
+/// there is answers success, and user32's WaitForInputIdle answers WAIT_FAILED with the last error
+/// left as it was, as Windows 2000's does for a process it cannot wait on.
+pub fn wait_for_input_idle(_: &mut NtCall, process: Handle, _milliseconds: u32) -> NtResult {
+    use crate::nt::object::{reference_process, PROCESS_QUERY_INFORMATION};
+    reference_process(process.raw(), PROCESS_QUERY_INFORMATION)?;
+    Ok(STATUS_SUCCESS)
+}
+
 /// NtUserDispatchMessage(Msg, Proc): the procedure DispatchMessage calls with the message
 /// ([`dispatch_target`]) into `proc`.
 pub fn dispatch_message(call: &mut NtCall, msg: UserAddr, proc: UserPtr<u32>) -> NtResult {

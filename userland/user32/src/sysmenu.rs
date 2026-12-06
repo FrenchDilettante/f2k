@@ -238,13 +238,16 @@ mod tests {
     fn post(window: usize, messages: &[u32], pt: Point, time: u32) {
         wm(|wm| {
             for &message in messages {
-                wm.posted.push_back(Msg {
-                    hwnd: window as u32,
-                    message,
-                    pt,
-                    time,
-                    ..Msg::default()
-                });
+                wm.post(
+                    Msg {
+                        hwnd: window as u32,
+                        message,
+                        pt,
+                        time,
+                        ..Msg::default()
+                    },
+                    0,
+                );
             }
         });
     }

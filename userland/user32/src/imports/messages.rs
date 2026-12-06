@@ -142,6 +142,13 @@ pub fn send_message_callback(
     })
 }
 
+/// NtUserWaitForInputIdle: the process `process` names checked to be one open with
+/// PROCESS_QUERY_INFORMATION (WaitForInputIdle's check of the handle).
+pub fn wait_for_input_idle(process: usize, milliseconds: u32) -> Result<(), NtStatus> {
+    // SAFETY: no pointers.
+    checked(unsafe { raw::NtUserWaitForInputIdle(process, milliseconds) })
+}
+
 /// NtUserWaitMessage: the calling thread waits until something new comes to its queue.
 pub fn wait_message() -> Result<(), NtStatus> {
     // SAFETY: no pointers.

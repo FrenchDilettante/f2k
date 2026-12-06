@@ -285,6 +285,9 @@ pub struct Keystroke {
     pub up: bool,
     /// The character a VK_PACKET carries.
     pub character: u16,
+    /// The input event's extra information (SendInput's dwExtraInfo), carried to the message the
+    /// keystroke posts; 0 for one the keyboard made.
+    pub extra_info: u32,
 }
 
 impl Keystroke {
@@ -303,6 +306,7 @@ impl Keystroke {
                 extended: false,
                 up,
                 character: input.scan,
+                extra_info: input.extra_info,
             });
         }
         let vk = if input.flags & KEYEVENTF_SCANCODE != 0 {
@@ -320,6 +324,7 @@ impl Keystroke {
             extended,
             up,
             character: 0,
+            extra_info: input.extra_info,
         })
     }
 
@@ -333,6 +338,7 @@ impl Keystroke {
             extended: key.origin == Origin::E0,
             up: !key.down,
             character: 0,
+            extra_info: 0,
         })
     }
 }
@@ -441,7 +447,14 @@ pub fn key_event(windows: &mut Windows, stroke: Keystroke, time: u32) -> Option<
         time,
         pt: Point::default(),
     };
-    super::queue::post_input(windows, thread, msg, vk, !stroke.up && was_down);
+    super::queue::post_input(
+        windows,
+        thread,
+        msg,
+        vk,
+        stroke.extra_info,
+        !stroke.up && was_down,
+    );
     changed
 }
 

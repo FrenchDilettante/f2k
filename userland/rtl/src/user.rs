@@ -847,7 +847,8 @@ pub const HWND_PARAM_LOCK_VALIDATE_RGN: u32 = 3;
 /// NtUserGetThreadState's routines: the calling thread's focus window (GetFocus) and its active
 /// window (GetActiveWindow); the time and the cursor position (x in the low word, y in the high
 /// word) of the last message its reads retrieved (GetMessageTime, GetMessagePos); its capture
-/// window and the cursor's place and shape.
+/// window and the cursor's place and shape; the extra information of that last message
+/// (GetMessageExtraInfo).
 pub const THREAD_STATE_FOCUS_WINDOW: u32 = 0;
 pub const THREAD_STATE_ACTIVE_WINDOW: u32 = 1;
 pub const THREAD_STATE_MESSAGE_TIME: u32 = 2;
@@ -859,6 +860,9 @@ pub const THREAD_STATE_CAPTURE_WINDOW: u32 = 4;
 pub const THREAD_STATE_CURSOR_POS: u32 = 5;
 /// GetCursor: the cursor's shape, as SetCursor set it.
 pub const THREAD_STATE_CURSOR: u32 = 6;
+/// GetMessageExtraInfo: the extra information of the last message the calling thread's reads
+/// retrieved (0 for one a post or the window manager made).
+pub const THREAD_STATE_EXTRA_INFO: u32 = 7;
 
 /// NtUserGetUpdateRect's answer bits: the update region is not empty; the caller is to send the
 /// window WM_ERASEBKGND (it asked for the erase, and one was pending).
