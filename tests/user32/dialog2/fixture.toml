@@ -2,7 +2,7 @@
 # Built and captured on the 2026-11-27 VM trip (tests\build.bat dialog2, tests\capture.bat dialog2).
 # Its templates are built in memory; the exports F2K lacks are reached through
 # GetProcAddress, so a missing one prints "<Name>: absent" and fails its own block only.
-description = "dialog2 - in-memory dialog templates and the dialog manager's remaining exports: CreateDialogIndirectParamW/A over DLGTEMPLATE without and with DS_SETFONT, an unregistered control class with and without DS_NOFAILCREATE (indirect), a DLGTEMPLATEEX (ex), the undocumented CreateDialogIndirectParamAorW and DialogBoxIndirectParamAorW's flags (aorw), DialogBoxIndirectParamW/A (modal), GetNextDlgTabItem (tabs) and GetNextDlgGroupItem (groups) over tab stops, groups, disabled and hidden controls, SendDlgItemMessageA (senditem), the unsuffixed IsDialogMessage (alias), MessageBoxExW/A's language (msgboxex) and MessageBoxIndirectW/A (msgboxind)."
+description = "dialog2 - in-memory dialog templates and the dialog manager's remaining exports: CreateDialogIndirectParamW/A over DLGTEMPLATE without and with DS_SETFONT, an unregistered control class with and without DS_NOFAILCREATE (indirect), a DLGTEMPLATEEX (ex), the undocumented CreateDialogIndirectParamAorW and DialogBoxIndirectParamAorW's flags (aorw), DialogBoxIndirectParamW/A (modal), GetNextDlgTabItem (tabs) and GetNextDlgGroupItem (groups) over tab stops, groups, disabled and hidden controls, SendDlgItemMessageA (senditem), the unsuffixed IsDialogMessage (alias), mouse clicks by SendInput on a shown dialog's auto and plain radio groups, a disabled radio and a push button with the BN_CLICKED/BN_SETFOCUS/BN_KILLFOCUS notifications, the checks and the focus (radioclick), MessageBoxExW/A's language (msgboxex) and MessageBoxIndirectW/A (msgboxind)."
 kind = "sectioned"
 gate = true
 # msgboxex and msgboxind each wait out the watcher's 2 s grace three times (an MB_OK box given
@@ -11,6 +11,13 @@ gate = true
 separate = ["msgboxex", "msgboxind"]
 # The modal dialogs end themselves at once; each message box takes its watcher a tick or two.
 timeout = 60
+
+[pending]
+# The calc.exe Degrees/Radians/Grads case: radios in a dialog do not respond to mouse clicks on
+# F2K yet, while the push button does. Not captured either: overrides.txt holds the predicted
+# Windows 2000 block, and dialog2.exe is to be rebuilt with the section (tests\build.bat dialog2)
+# and the block captured (tests\capture.bat dialog2).
+radioclick = "radios in a dialog do not respond to mouse clicks on F2K yet (the calc.exe Degrees/Radians/Grads case); not captured yet: overrides.txt holds its predicted Windows 2000 output, to be rebuilt and captured on the next VM trip"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
@@ -54,6 +61,20 @@ alias = [
     "user32.IsDialogMessageA",
     "user32.SetFocus",
     "user32.GetFocus",
+]
+radioclick = [
+    "user32.SendInput",
+    "user32.CreateDialogIndirectParamW",
+    "user32.SetForegroundWindow",
+    "user32.GetForegroundWindow",
+    "user32.SetFocus",
+    "user32.GetFocus",
+    "user32.WindowFromPoint",
+    "user32.SendMessageW",
+    "user32.GetDlgItem",
+    "user32.GetWindowRect",
+    "user32.IsWindowVisible",
+    "user32.PeekMessageW",
 ]
 msgboxex = [
     "user32.MessageBoxExW",

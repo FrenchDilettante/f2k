@@ -1,0 +1,83 @@
+# dialog2: blocks the capture script has not taken yet, merged over output.txt by
+# tests/f2kboot.py (a block here replaces the captured block with the same command line, or
+# adds one).
+#
+# dialog2.exe radioclick: PREDICTED, not captured. Windows 2000's answers as predicted from its
+# button behavior: a click on a radio checks it and unchecks the others of its WS_GROUP group,
+# and the dialog gets BN_SETFOCUS then BN_CLICKED (BN_KILLFOCUS for the control losing the
+# focus); a plain BS_RADIOBUTTON checks without unchecking its group; a disabled radio takes no
+# click; a push button clicks. To verify on the real machine: tests\build.bat dialog2, then
+# tests\capture.bat dialog2; once output.txt holds the captured block, delete this file and the
+# block's [pending] entry in fixture.toml.
+>>> dialog2.exe radioclick
+== radioclick
+the radio dialog (auto radios 301-303, plain radios 311-312, disabled 321, push 330): made yes err=-
+  control 301: non-NULL yes class Button text "Degrees"
+  control 302: non-NULL yes class Button text "Radians"
+  control 303: non-NULL yes class Button text "Grads"
+  control 311: non-NULL yes class Button text "plain 1"
+  control 312: non-NULL yes class Button text "plain 2"
+  control 321: non-NULL yes class Button text "disabled"
+  control 330: non-NULL yes class Button text "Push"
+  the dialog visible: yes
+SetForegroundWindow(the dialog): the foreground yes
+SetFocus(330): the focus 330
+  notifications: 1
+    WM_COMMAND id=330 code=6 (BN_SETFOCUS) lParam the control yes
+the checks before any click:
+  checks: 301=0 302=0 303=0 311=0 312=0 321=0
+click 301: WindowFromPoint(its centre) 301 err=-
+click 301: SendInput(3 events) ret=3 err=-
+  notifications: 3
+    WM_COMMAND id=330 code=7 (BN_KILLFOCUS) lParam the control yes
+    WM_COMMAND id=301 code=6 (BN_SETFOCUS) lParam the control yes
+    WM_COMMAND id=301 code=0 (BN_CLICKED) lParam the control yes
+  checks: 301=1 302=0 303=0 311=0 312=0 321=0
+  the focus: 301
+click 303: WindowFromPoint(its centre) 303 err=-
+click 303: SendInput(3 events) ret=3 err=-
+  notifications: 3
+    WM_COMMAND id=301 code=7 (BN_KILLFOCUS) lParam the control yes
+    WM_COMMAND id=303 code=6 (BN_SETFOCUS) lParam the control yes
+    WM_COMMAND id=303 code=0 (BN_CLICKED) lParam the control yes
+  checks: 301=0 302=0 303=1 311=0 312=0 321=0
+  the focus: 303
+click 302: WindowFromPoint(its centre) 302 err=-
+click 302: SendInput(3 events) ret=3 err=-
+  notifications: 3
+    WM_COMMAND id=303 code=7 (BN_KILLFOCUS) lParam the control yes
+    WM_COMMAND id=302 code=6 (BN_SETFOCUS) lParam the control yes
+    WM_COMMAND id=302 code=0 (BN_CLICKED) lParam the control yes
+  checks: 301=0 302=1 303=0 311=0 312=0 321=0
+  the focus: 302
+click 311: WindowFromPoint(its centre) 311 err=-
+click 311: SendInput(3 events) ret=3 err=-
+  notifications: 3
+    WM_COMMAND id=302 code=7 (BN_KILLFOCUS) lParam the control yes
+    WM_COMMAND id=311 code=6 (BN_SETFOCUS) lParam the control yes
+    WM_COMMAND id=311 code=0 (BN_CLICKED) lParam the control yes
+  checks: 301=0 302=1 303=0 311=1 312=0 321=0
+  the focus: 311
+click 312: WindowFromPoint(its centre) 312 err=-
+click 312: SendInput(3 events) ret=3 err=-
+  notifications: 3
+    WM_COMMAND id=311 code=7 (BN_KILLFOCUS) lParam the control yes
+    WM_COMMAND id=312 code=6 (BN_SETFOCUS) lParam the control yes
+    WM_COMMAND id=312 code=0 (BN_CLICKED) lParam the control yes
+  checks: 301=0 302=1 303=0 311=1 312=1 321=0
+  the focus: 312
+click 321: WindowFromPoint(its centre) 321 err=-
+click 321: SendInput(3 events) ret=3 err=-
+  notifications: 0
+  checks: 301=0 302=1 303=0 311=1 312=1 321=0
+  the focus: 312
+click 330: WindowFromPoint(its centre) 330 err=-
+click 330: SendInput(3 events) ret=3 err=-
+  notifications: 3
+    WM_COMMAND id=312 code=7 (BN_KILLFOCUS) lParam the control yes
+    WM_COMMAND id=330 code=6 (BN_SETFOCUS) lParam the control yes
+    WM_COMMAND id=330 code=0 (BN_CLICKED) lParam the control yes
+  checks: 301=0 302=1 303=0 311=1 312=1 321=0
+  the focus: 330
+dialog2: done
+<<< exit code=0

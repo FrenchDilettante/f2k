@@ -72,6 +72,16 @@
  *   alias     IsDialogMessage (the alias) and IsDialogMessageA over a
  *             Tab posted to the shown dialog's focus: each answer, the
  *             focus after; another window's message
+ *   radioclick mouse clicks (a move, a press and a release in one
+ *             SendInput call, resolved with GetProcAddress as SendInput is
+ *             NT 4 SP3's) on a shown dialog's controls, the calc.exe
+ *             Degrees/Radians/Grads pattern: an auto radio group
+ *             (301-303), a plain radio group (311-312), a disabled radio
+ *             (321) and a push button (330). Each click prints the window
+ *             WindowFromPoint finds at the control's centre, SendInput's
+ *             return, the WM_COMMAND notifications the dialog receives
+ *             (BN_CLICKED, BN_SETFOCUS, BN_KILLFOCUS, and whether lParam
+ *             is the control), the radios' checks and the focus after
  *   msgboxex  MessageBoxExW and A with language 0, English (US) and
  *             French (Windows 2000's user32 carries English strings
  *             only): the return, the last error, the box's controls
@@ -103,6 +113,51 @@ typedef int (WINAPI *message_box_ex_a_t)(HWND, LPCSTR, LPCSTR, UINT, WORD);
 typedef int (WINAPI *message_box_indirect_w_t)(const MSGBOXPARAMSW *);
 typedef int (WINAPI *message_box_indirect_a_t)(const MSGBOXPARAMSA *);
 
+/* The MSVC 6 headers may predate these. */
+#ifndef INPUT_MOUSE
+#define INPUT_MOUSE 0
+#endif
+#ifndef MOUSEEVENTF_MOVE
+#define MOUSEEVENTF_MOVE 0x0001
+#endif
+#ifndef MOUSEEVENTF_LEFTDOWN
+#define MOUSEEVENTF_LEFTDOWN 0x0002
+#endif
+#ifndef MOUSEEVENTF_LEFTUP
+#define MOUSEEVENTF_LEFTUP 0x0004
+#endif
+#ifndef MOUSEEVENTF_ABSOLUTE
+#define MOUSEEVENTF_ABSOLUTE 0x8000
+#endif
+#ifndef BN_SETFOCUS
+#define BN_SETFOCUS 6
+#endif
+#ifndef BN_KILLFOCUS
+#define BN_KILLFOCUS 7
+#endif
+
+/* SendInput's mouse input in its public layout (MOUSEINPUT is the
+ * union's largest member, so the record is 28 bytes, as INPUT is). */
+typedef struct {
+    LONG dx;
+    LONG dy;
+    DWORD mouseData;
+    DWORD dwFlags;
+    DWORD time;
+    DWORD dwExtraInfo;
+} f2k_mouse_input;
+
+typedef struct {
+    DWORD type;
+    union {
+        f2k_mouse_input mi;
+    } u;
+} f2k_input;
+
+typedef UINT (WINAPI *send_input_fn)(UINT count, f2k_input *inputs, int size);
+
+static send_input_fn send_input;
+
 /* An export of user32 by name, or NULL; prints "<name>: absent" then. */
 static FARPROC user32_export(const char *name)
 {
@@ -123,7 +178,12 @@ static void drain(void)
 {
     MSG m;
 
+    /* A WM_PAINT comes back until its window is validated: validate it, or the
+     * loop never ends once a shown window needs painting. */
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+        if (m.message == WM_PAINT) {
+            ValidateRect(m.hwnd, NULL);
+        }
     }
 }
 
@@ -1057,6 +1117,211 @@ static void sec_msgboxind(void)
     }
 }
 
+/* --- mouse clicks on the dialog's radios ------------------------------------ */
+
+/* The radio dialog's controls: an auto radio group, a plain radio group,
+ * a disabled radio and a push button. */
+#define RC_AUTO1 301
+#define RC_AUTO2 302
+#define RC_AUTO3 303
+#define RC_PLAIN1 311
+#define RC_PLAIN2 312
+#define RC_DISABLED 321
+#define RC_PUSH 330
+
+static const int rc_ids[7] = { RC_AUTO1, RC_AUTO2, RC_AUTO3, RC_PLAIN1, RC_PLAIN2, RC_DISABLED,
+                               RC_PUSH };
+
+/* What the dialog procedure received as WM_COMMAND, printed after the
+ * click: the control id, the notification code, and whether lParam is
+ * that control. */
+typedef struct {
+    WORD id;
+    WORD code;
+    int self;
+} rc_record_t;
+
+#define RC_MAX_RECORDS 64
+
+static rc_record_t rc_records[RC_MAX_RECORDS];
+static int rc_count;
+static int rc_lost;
+
+static BOOL CALLBACK rc_recorder(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
+{
+    if (msg == WM_COMMAND && lparam != 0) {
+        if (rc_count == RC_MAX_RECORDS) {
+            rc_lost++;
+        } else {
+            rc_records[rc_count].id = LOWORD(wparam);
+            rc_records[rc_count].code = HIWORD(wparam);
+            rc_records[rc_count].self = (lparam == GetDlgItem(hwnd, (int)LOWORD(wparam)));
+            rc_count++;
+        }
+    }
+    return FALSE;
+}
+
+static void rc_reset_records(void)
+{
+    rc_count = 0;
+    rc_lost = 0;
+}
+
+static void rc_print_records(void)
+{
+    int i;
+
+    line("  notifications: %d%s", rc_count, rc_lost ? ", more lost" : "");
+    for (i = 0; i < rc_count; i++) {
+        line("    WM_COMMAND id=%u code=%u%s lParam the control %s", rc_records[i].id, rc_records[i].code,
+             rc_records[i].code == BN_CLICKED ? " (BN_CLICKED)"
+             : rc_records[i].code == BN_SETFOCUS ? " (BN_SETFOCUS)"
+             : rc_records[i].code == BN_KILLFOCUS ? " (BN_KILLFOCUS)" : "",
+             yesno(rc_records[i].self));
+    }
+}
+
+static void rc_print_checks(HWND dlg)
+{
+    line("  checks: 301=%ld 302=%ld 303=%ld 311=%ld 312=%ld 321=%ld",
+         (long)SendMessageW(GetDlgItem(dlg, RC_AUTO1), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RC_AUTO2), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RC_AUTO3), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RC_PLAIN1), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RC_PLAIN2), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RC_DISABLED), BM_GETCHECK, 0, 0));
+}
+
+/* A screen coordinate as SendInput's absolute one: the middle of the
+ * pixel's interval of 0-65535. */
+static LONG rc_normalise(LONG v, int size)
+{
+    return ((2 * v + 1) * 32768L) / size;
+}
+
+/* Pump the queue until it stays empty for one wait (bounded, so a
+ * missing message shows as a wrong record, not a hang). */
+static void rc_pump(void)
+{
+    int i;
+    MSG m;
+
+    for (i = 0; i < 14; i++) {
+        while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        if (MsgWaitForMultipleObjects(0, NULL, FALSE, 150, QS_ALLINPUT) == WAIT_TIMEOUT) {
+            break;
+        }
+    }
+    while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+}
+
+/* A click on the control `id`: a move to its centre, a press and a
+ * release, in one SendInput call; then the records, the checks and the
+ * focus. */
+static void rc_click(HWND dlg, int id)
+{
+    HWND c;
+    HWND w;
+    RECT rc;
+    POINT centre;
+    f2k_input in[3];
+    UINT sent;
+
+    c = GetDlgItem(dlg, id);
+    GetWindowRect(c, &rc);
+    centre.x = (rc.left + rc.right) / 2;
+    centre.y = (rc.top + rc.bottom) / 2;
+    arm();
+    w = WindowFromPoint(centre);
+    line("click %ld: WindowFromPoint(its centre) %s err=%s", (long)id, who(dlg, w), leif(w == NULL));
+    ZeroMemory(in, sizeof in);
+    in[0].type = INPUT_MOUSE;
+    in[0].u.mi.dx = rc_normalise(centre.x, GetSystemMetrics(SM_CXSCREEN));
+    in[0].u.mi.dy = rc_normalise(centre.y, GetSystemMetrics(SM_CYSCREEN));
+    in[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    in[1].type = INPUT_MOUSE;
+    in[1].u.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    in[2].type = INPUT_MOUSE;
+    in[2].u.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    rc_reset_records();
+    drain();
+    arm();
+    sent = send_input(3, in, (int)sizeof(f2k_input));
+    line("click %ld: SendInput(3 events) ret=%u err=%s", (long)id, sent, leif(sent == 0));
+    rc_pump();
+    rc_print_records();
+    rc_print_checks(dlg);
+    line("  the focus: %s", who(dlg, GetFocus()));
+}
+
+static void sec_radioclick(void)
+{
+    static const int clicks[7] = { RC_AUTO1, RC_AUTO3, RC_AUTO2, RC_PLAIN1, RC_PLAIN2, RC_DISABLED,
+                                   RC_PUSH };
+    HMODULE user;
+    HWND dlg;
+    int i;
+
+    drain();
+    user = GetModuleHandleA("user32.dll");
+    send_input = user != NULL ? (send_input_fn)GetProcAddress(user, "SendInput") : NULL;
+    if (send_input == NULL) {
+        line("SendInput: not exported by user32, no input sent");
+        return;
+    }
+    tpl_begin(0, WS_POPUP | WS_CAPTION | WS_VISIBLE | DS_SETFONT, 0, 0, L"F2K dialog2 radios",
+              L"MS Sans Serif");
+    tpl_item(CHILD | WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, 0, 0, 4, RC_AUTO1, ATOM_BUTTON, NULL,
+             L"Degrees");
+    tpl_item(CHILD | BS_AUTORADIOBUTTON, 0, 0, 14, RC_AUTO2, ATOM_BUTTON, NULL, L"Radians");
+    tpl_item(CHILD | BS_AUTORADIOBUTTON, 0, 0, 24, RC_AUTO3, ATOM_BUTTON, NULL, L"Grads");
+    tpl_item(CHILD | WS_GROUP | BS_RADIOBUTTON, 0, 0, 34, RC_PLAIN1, ATOM_BUTTON, NULL, L"plain 1");
+    tpl_item(CHILD | BS_RADIOBUTTON, 0, 0, 44, RC_PLAIN2, ATOM_BUTTON, NULL, L"plain 2");
+    tpl_item(CHILD | WS_DISABLED | BS_AUTORADIOBUTTON, 0, 0, 54, RC_DISABLED, ATOM_BUTTON, NULL,
+             L"disabled");
+    tpl_item(CHILD | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 64, RC_PUSH, ATOM_BUTTON, NULL, L"Push");
+    arm();
+    dlg = CreateDialogIndirectParamW(instance(), tpl(), NULL, (DLGPROC)rc_recorder, 0);
+    line("the radio dialog (auto radios 301-303, plain radios 311-312, disabled 321, push 330): made %s "
+         "err=%s", yesno(dlg != NULL), leif(dlg == NULL));
+    if (dlg == NULL) {
+        return;
+    }
+    for (i = 0; i < 7; i++) {
+        HWND c = GetDlgItem(dlg, rc_ids[i]);
+
+        line("  control %ld: non-NULL %s class %s text \"%s\"", (long)rc_ids[i], yesno(c != NULL),
+             class_of(c), text_of(c));
+    }
+    line("  the dialog visible: %s", yesno(IsWindowVisible(dlg)));
+    SetForegroundWindow(dlg);
+    drain();
+    line("SetForegroundWindow(the dialog): the foreground %s", yesno(GetForegroundWindow() == dlg));
+    if (GetForegroundWindow() != dlg) {
+        line("the dialog is not the foreground window: no input sent");
+        close_dialog(dlg);
+        return;
+    }
+    rc_reset_records();
+    SetFocus(GetDlgItem(dlg, RC_PUSH));
+    rc_pump();
+    line("SetFocus(330): the focus %s", who(dlg, GetFocus()));
+    rc_print_records();
+    line("the checks before any click:");
+    rc_print_checks(dlg);
+    for (i = 0; i < 7; i++) {
+        rc_click(dlg, clicks[i]);
+    }
+    close_dialog(dlg);
+}
+
 static const section_t sections[] = {
     { "indirect", sec_indirect, F2KT_ALWAYS },
     { "ex", sec_ex, F2KT_ALWAYS },
@@ -1066,6 +1331,7 @@ static const section_t sections[] = {
     { "groups", sec_groups, F2KT_ALWAYS },
     { "senditem", sec_senditem, F2KT_ALWAYS },
     { "alias", sec_alias, F2KT_ALWAYS },
+    { "radioclick", sec_radioclick, F2KT_ALWAYS },
     { "msgboxex", sec_msgboxex, F2KT_ALWAYS },
     { "msgboxind", sec_msgboxind, F2KT_ALWAYS },
     { NULL, NULL, 0 },

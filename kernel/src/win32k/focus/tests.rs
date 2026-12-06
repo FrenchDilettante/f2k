@@ -329,6 +329,46 @@ fn the_focus_into_an_inactive_window_activates_it() {
     assert_eq!(r.state(), (child1, top1, top1));
 }
 
+/// The dialog2 radioclick block's SetForegroundWindow on a shown dialog: a shown window that is
+/// not active yet is activated and its thread made the foreground one, the activation's messages
+/// queued for that thread as Windows 2000 hands another thread's activation to it, and the call
+/// answers TRUE without waiting on any answer; the window the foreground already has active answers
+/// TRUE at once, sending nothing.
+#[test]
+fn set_foreground_window_on_a_shown_dialog_answers_without_a_round_trip() {
+    let mut r = setup(true);
+    let (top1, top2) = (r.top1, r.top2);
+    // top2 shown without activation: SetForegroundWindow activates it.
+    let id = r.id(top2);
+    let WindowManager {
+        windows, classes, ..
+    } = &mut *r.m;
+    assert!(set_foreground_window(
+        &mut QueueSession::new(windows, classes),
+        r.t,
+        id
+    ));
+    let records = r.settle();
+    assert!(records.contains(&(top1, WM_NCACTIVATE, 0, 0)));
+    assert!(records.contains(&(top1, WM_ACTIVATE, WA_INACTIVE, top2 as i32)));
+    assert!(records.contains(&(top2, WM_NCACTIVATE, 1, 0)));
+    assert!(records.contains(&(top2, WM_ACTIVATE, WA_ACTIVE, top1 as i32)));
+    assert_eq!(r.state(), (top2, top2, top2));
+    // The dialog the foreground already has active: TRUE at once, nothing sent, no answer waited
+    // for.
+    let id = r.id(top2);
+    let WindowManager {
+        windows, classes, ..
+    } = &mut *r.m;
+    assert!(set_foreground_window(
+        &mut QueueSession::new(windows, classes),
+        r.t,
+        id
+    ));
+    assert_eq!(r.settle(), [], "nothing to send");
+    assert_eq!(r.state(), (top2, top2, top2));
+}
+
 /// Hiding the active window activates the next one below it; SetForegroundWindow from another
 /// process's thread is refused while this one has the foreground.
 #[test]
