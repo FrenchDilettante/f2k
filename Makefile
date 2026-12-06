@@ -510,30 +510,55 @@ HOST_TEST_TIMEOUT ?= 120
 HOST_TEST = python3 $(CURDIR)/$(SCRIPTS_DIR)/test_timeout.py --test-timeout $(HOST_TEST_TIMEOUT) --
 
 .PHONY: run-tests
-run-tests: userland
+run-tests: run-tests-kernel-lib run-tests-kernel-doc run-tests-loader run-tests-exportgen \
+           run-tests-rtl run-tests-dlls run-tests-programs
 	@echo "Running host unit tests..."
-	# CARGO_UNSTABLE_BUILD_STD=std: the workspace config builds core from
-	# source for the kernel; for host tests that collides with the host's
-	# prebuilt std, so build std (and its deps) from source instead.
+
+# The host unit tests, one target each, so `make run-tests -j4` runs the suites in parallel.
+# The userland crates share target/userland-host: cargo serializes on its lock, so that group
+# runs together while the kernel, loader and exportgen suites run beside it.
+# CARGO_UNSTABLE_BUILD_STD=std throughout: the workspace config builds core from source for
+# the kernel; for host tests that collides with the host's prebuilt std, so build std (and its
+# deps) from source instead.
+.PHONY: run-tests-kernel-lib
+run-tests-kernel-lib: userland
 	cd $(KERNEL_DIR) && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
-	# The kernel's documentation tests: the compile-fail examples of the level tokens and the
-	# locks, each checked for the error code it names (against the library's plain host build).
+
+# The kernel's documentation tests: the compile-fail examples of the level tokens and the
+# locks, each checked for the error code it names (against the library's plain host build).
+.PHONY: run-tests-kernel-doc
+run-tests-kernel-doc: userland
 	cd $(KERNEL_DIR) && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --doc --target $(RUST_HOST_TARGET)
-	# The boot loader's work on the kernel's image (its library).
+
+# The boot loader's work on the kernel's image (its library).
+.PHONY: run-tests-loader
+run-tests-loader:
 	cd $(LOADER_DIR) && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
-	# The export-spec generator the build scripts run (a host crate of its own).
+
+# The export-spec generator the build scripts run (a host crate of its own).
+.PHONY: run-tests-exportgen
+run-tests-exportgen:
 	cd $(EXPORTGEN_DIR) && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --target $(RUST_HOST_TARGET)
-	# The userland runtime's host tests, under the root configuration as the kernel's are (std
-	# built from source): the userland workspace's own configuration would hand them a from-source
-	# core beside the prebuilt std (its build-std array cannot be emptied from the command line).
+
+# The userland runtime's host tests, under the root configuration as the kernel's are (std
+# built from source): the userland workspace's own configuration would hand them a from-source
+# core beside the prebuilt std (its build-std array cannot be emptied from the command line).
+.PHONY: run-tests-rtl
+run-tests-rtl:
 	CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --manifest-path $(USERLAND_DIR)/rtl/Cargo.toml --target $(RUST_HOST_TARGET) --target-dir target/userland-host
-	# The system DLLs' user-mode code (their libraries).
+
+# The system DLLs' user-mode code (their libraries).
+.PHONY: run-tests-dlls
+run-tests-dlls:
 	for dll in kernel32 msvcrt advapi32 user32 gdi32 shell32; do \
 		CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --manifest-path $(USERLAND_DIR)/$$dll/Cargo.toml --lib --target $(RUST_HOST_TARGET) --target-dir target/userland-host || exit 1; \
 	done
-	# The compiler's helpers, F2K's own programs' runtime and the native programs', the programs'
-	# libraries (a program without one, fontshow, is passed over), and what the screen tests'
-	# programs share.
+
+# The compiler's helpers, F2K's own programs' runtime and the native programs', the programs'
+# libraries (a program without one, fontshow, is passed over), and what the screen tests'
+# programs share.
+.PHONY: run-tests-programs
+run-tests-programs:
 	for crate in $(foreach crate,compiler-helpers exe native $(SYSTEM_PROGRAMS) $(CMD_PROGRAM) $(TEST_PROGRAMS) common,$(call crate_dir,$(crate))); do \
 		[ -f $$crate/src/lib.rs ] || continue; \
 		CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --manifest-path $$crate/Cargo.toml --lib --target $(RUST_HOST_TARGET) --target-dir target/userland-host || exit 1; \

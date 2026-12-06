@@ -74,7 +74,8 @@ They follow one set of conventions, from `common/f2kt.h`:
 - **Observe, don't assert.**
   A line prints what a call returned (`ret=0 err=288`); the real-machine capture is the expectation, and where F2K disagrees, F2K is wrong.
   Nothing machine-specific is printed: no addresses, handle values, thread ids, absolute paths or raw timings (timing-shaped facts print as a verdict against a band).
-- **The last error is armed with a sentinel** before the call under observation and printed through `leif(failed)` only when the call failed (`failed` is its failure test, e.g. `h == NULL` or `r == 0`): the error number, or `-` when the sentinel survived - a call that fails without setting it still prints `-`. A successful call prints `-` (what it left there is machine junk), so the captures pin which failing calls set the error.
+- **The last error is armed with a sentinel** before the call under observation and printed through `leif(failed)` only when the call failed (`failed` is its failure test, e.g. `h == NULL` or `r == 0`): the error number, or `-` when the sentinel survived - a call that fails without setting it still prints `-`.
+  A successful call prints `-` (what it left there is machine junk), so the captures pin which failing calls set the error.
 - **One line, one `WriteFile`.**
   Output never interleaves across threads and does not depend on CRT stdio buffering, so a redirected capture matches the console.
 - **The A and W forms both run.**
