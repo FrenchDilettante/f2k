@@ -213,6 +213,7 @@ pub fn track_keyboard(owner: usize, character: u32) {
 mod tests {
     use rtl::user::{
         Msg,
+        WM_CAPTURECHANGED,
         WM_COMMAND,
         WM_ENTERMENULOOP,
         WM_EXITMENULOOP,
@@ -274,6 +275,7 @@ mod tests {
                 (WM_MENUSELECT, 211 | 0x0080 << 16, view_menu),
                 (WM_MENUSELECT, 212 | 0x0080 << 16, view_menu),
                 (WM_UNINITMENUPOPUP, view as u32, 0),
+                (WM_CAPTURECHANGED, 0, 0),
                 (WM_MENUSELECT, 0xFFFF << 16, 0),
                 (WM_EXITMENULOOP, 0, 0),
             ]

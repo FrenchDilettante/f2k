@@ -211,6 +211,7 @@ mod tests {
         Msg,
         VK_DOWN,
         VK_RETURN,
+        WM_CAPTURECHANGED,
         WM_EXITMENULOOP,
         WM_KEYDOWN,
         WM_LBUTTONDOWN,
@@ -350,6 +351,7 @@ mod tests {
                 (WM_INITMENUPOPUP, menu as u32, 1 << 16),
                 (WM_MENUSELECT, SC_MOVE | 0xA080 << 16, menu as i32),
                 (WM_UNINITMENUPOPUP, menu as u32, 0),
+                (WM_CAPTURECHANGED, 0, 0),
                 (WM_MENUSELECT, 0xFFFF << 16, 0),
                 (WM_EXITMENULOOP, 0, 0),
             ]

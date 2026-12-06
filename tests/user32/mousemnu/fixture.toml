@@ -13,13 +13,6 @@ kind = "sectioned"
 gate = true
 timeout = 10
 
-[pending]
-switch = "the bar's first WM_MENUSELECT (item 0) is missing, and the click's WM_COMMAND arrives only at the guard's deadline"
-outside = "the press outside the menus is not received before its release"
-toggle = "the second click on the open bar item closes the popup at once, where the capture waits out the guard's deadline"
-hover = "WM_MENUSELECT flags carry 0x8883 where the capture has 0x8803"
-track = "WM_CAPTURECHANGED and WM_UNINITMENUPOPUP are swapped in the TrackPopupMenu loop"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers around them (the class and window, the

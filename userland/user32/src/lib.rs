@@ -66,6 +66,7 @@ pub mod keyboard;
 pub mod listbox;
 pub mod menu;
 pub mod menubar;
+pub mod menuend;
 pub mod menuinfo;
 pub mod menukeys;
 pub mod menuloop;

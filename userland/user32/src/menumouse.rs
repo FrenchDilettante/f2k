@@ -11,20 +11,23 @@
 //! key gives the loop back to the keyboard.
 //! - A press on a bar item selects it and opens its popup at once, the popup open before closed
 //!   (WM_UNINITMENUPOPUP, WM_MENUSELECT, WM_INITMENUPOPUP); a press on the bar item whose popup is
-//!   open marks a toggle, its release ending the loop. A press on a popup's item selects it and
-//!   opens its popup at once. A press outside every menu ends the loop, the press eaten: the window
-//!   under it never sees it (the release that follows reaches it, the loop over).
-//! - A move onto a bar item selects it, its popup opened when a popup was open (or a button is
-//!   down: the drag of a press on the bar); onto a popup's item selects it (a separator selected
-//!   unseen, a grayed item highlighted), and after the menu show delay (SPI_GETMENUSHOWDELAY, 400
-//!   ms, Windows 2000's default: [`MENU_SHOW_DELAY`]) the item's popup opens and another item's
-//!   popup open below closes (Windows 2000's timer on the popup window); moving back onto the item
-//!   whose popup is open keeps it. A move off every menu removes the innermost popup's selection
-//!   when it opens no popup.
+//!   open does nothing: the popup stays open and the loop runs on. A press on a popup's item
+//!   selects it and opens its popup at once. A press outside every menu ends the loop, and the
+//!   press itself still reaches the window under it, once the end's messages are sent (the release
+//!   that follows reaches it too, the loop over).
+//! - A move onto a bar item selects it — the bar item whose popup was open selected again before
+//!   it, as the popups switch — its popup opened when a popup was open (or a button is down: the
+//!   drag of a press on the bar); onto a popup's item selects it (a separator selected unseen, no
+//!   MF_HILITE on it, a grayed item highlighted), and after the menu show delay
+//!   (SPI_GETMENUSHOWDELAY, 400 ms, Windows 2000's default: [`MENU_SHOW_DELAY`]) the item's popup
+//!   opens and another item's popup open below closes (Windows 2000's timer on the popup window);
+//!   moving back onto the item whose popup is open keeps it. A move off every menu removes the
+//!   innermost popup's selection when it opens no popup.
 //! - A release chooses the item under it when it is the one selected: a command not grayed or
 //!   disabled ends the loop with it; a grayed item, a separator or the popup's frame does nothing,
 //!   the menu staying open (Enter on a grayed item ends the loop instead: menus `keychar`); a popup
-//!   item opens its popup; the bar item a press opened stays open.
+//!   item opens its popup; a release on the bar item whose popup is open (a second click on it)
+//!   does nothing, the loop running on.
 //! - The left button chooses; the right too in a TrackPopupMenu with TPM_RIGHTBUTTON (otherwise its
 //!   press selects, and outside the menus cancels). The middle button does nothing.
 
@@ -136,12 +139,24 @@ impl Tracker {
         }
         match client {
             WM_MOUSEMOVE => self.mouse_move(msg.pt),
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.press(msg.pt, true),
-            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => self.press(msg.pt, self.right_chooses),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.press_down(msg, true),
+            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => self.press_down(msg, self.right_chooses),
             WM_LBUTTONUP => self.release(msg.pt, true),
             WM_RBUTTONUP => self.release(msg.pt, self.right_chooses),
             _ => {}
         }
+    }
+
+    /// A button pressed at `msg`'s point (`chooses`: one whose release may choose). A press
+    /// outside every menu ends the loop — and the press itself is kept, to reach the window under
+    /// it once the end's messages are sent.
+    fn press_down(&mut self, msg: &Msg, chooses: bool) {
+        if self.hit(msg.pt) == Hit::Off {
+            self.end = End::Cancelled;
+            self.deliver = Some(*msg);
+            return;
+        }
+        self.press(msg.pt, chooses);
     }
 
     /// A left press in the system menu's loop on the box whose press opened it: the loop ended,
@@ -176,10 +191,20 @@ impl Tracker {
         }
     }
 
-    /// The bar item `index` selected for the mouse, the popups open closed first, its popup opened
-    /// when `opens`.
+    /// The bar item `index` selected for the mouse, the popups open closed first — the bar item
+    /// whose popup was open selected again before the new one, as the popups switch — and its
+    /// popup opened when `opens`.
     fn point_at_bar(&mut self, index: u32, opens: bool) {
+        let was_open = self.depth > 0;
+        let old = self.bar_selected;
         self.close_to(0);
+        if was_open {
+            if let Some(old) = old {
+                if old != index {
+                    self.reselect_bar(old);
+                }
+            }
+        }
         self.select_bar(index);
         if opens {
             self.open();
@@ -253,9 +278,8 @@ impl Tracker {
         match self.hit(pt) {
             Hit::Off => self.end = End::Cancelled,
             Hit::Bar(index) => {
-                if self.bar_selected == Some(index) && self.depth > 0 {
-                    self.toggle = chooses;
-                } else {
+                // The bar item whose popup is open pressed again: nothing, the popup stays open.
+                if !(self.bar_selected == Some(index) && self.depth > 0) {
                     self.point_at_bar(index, true);
                 }
                 self.pressed = chooses;
@@ -280,16 +304,13 @@ impl Tracker {
 
     /// A button released at `pt` (`chooses`: one that may choose).
     fn release(&mut self, pt: Point, chooses: bool) {
-        let toggle = core::mem::take(&mut self.toggle);
         self.pressed = false;
         if !chooses {
             return;
         }
         match self.hit(pt) {
             Hit::Bar(index) if self.bar_selected == Some(index) => {
-                if toggle {
-                    self.end = End::Cancelled;
-                } else if let Some(answer) = item(self.bar, index) {
+                if let Some(answer) = item(self.bar, index) {
                     if answer.submenu == 0 && !is_dimmed(&answer) && !is_separator(&answer) {
                         self.end = End::Command(answer.id);
                     }
@@ -379,7 +400,9 @@ pub fn track_mouse(owner: usize, lparam: i32) {
 #[cfg(test)]
 mod tests {
     use rtl::nonclient::HTMENU;
+    use rtl::testing::wide_z;
     use rtl::user::{
+        WM_CAPTURECHANGED,
         WM_COMMAND,
         WM_ENTERMENULOOP,
         WM_EXITMENULOOP,
@@ -464,12 +487,30 @@ mod tests {
         msg
     }
 
-    /// The end's messages: the popups closed, the menu-closed WM_MENUSELECT, WM_EXITMENULOOP.
+    /// The end's messages: the popups closed, the capture released, the menu-closed
+    /// WM_MENUSELECT, WM_EXITMENULOOP.
     fn ending(popups: &[usize]) -> std::vec::Vec<(u32, u32, i32)> {
         let mut end: std::vec::Vec<_> = popups
             .iter()
             .map(|&popup| (WM_UNINITMENUPOPUP, popup as u32, 0))
             .collect();
+        end.extend([
+            (WM_CAPTURECHANGED, 0, 0),
+            (WM_MENUSELECT, 0xFFFF << 16, 0),
+            (WM_EXITMENULOOP, 0, 0),
+        ]);
+        end
+    }
+
+    /// The end's messages when the loop was ended from outside (EndMenu): the capture released
+    /// before the popups close.
+    fn ending_externally(popups: &[usize]) -> std::vec::Vec<(u32, u32, i32)> {
+        let mut end: std::vec::Vec<_> = std::vec![(WM_CAPTURECHANGED, 0, 0)];
+        end.extend(
+            popups
+                .iter()
+                .map(|&popup| (WM_UNINITMENUPOPUP, popup as u32, 0)),
+        );
         end.extend([(WM_MENUSELECT, 0xFFFF << 16, 0), (WM_EXITMENULOOP, 0, 0)]);
         end
     }
@@ -520,10 +561,13 @@ mod tests {
         assert_eq!(shown, 0, "a popup no longer shown");
     }
 
-    /// A press outside the menus ends the loop, no command, the press eaten (the release reaches
-    /// the window after); a press on the open bar item and its release end it too (the toggle).
+    /// A press outside the menus ends the loop, no command, and the press still reaches the
+    /// window — dispatched once the end's messages are sent, the release following it in the
+    /// queue; a second click on the open bar item does nothing, the popup staying open and the
+    /// loop running on until EndMenu ends it, its end releasing the capture before the popup
+    /// closes.
     #[test]
-    fn a_press_outside_or_on_the_open_item_cancels() {
+    fn a_press_outside_cancels_and_is_delivered_the_toggle_does_nothing() {
         let _one = LOOPS
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -539,20 +583,28 @@ mod tests {
             post(window, &[WM_LBUTTONDOWN, WM_LBUTTONUP], outside)
         })]);
         let seen = press_bar(window, at);
-        assert_eq!(&seen[5..], ending(&[file]));
+        let mut expected = ending(&[file]);
+        expected.push((WM_LBUTTONDOWN, 0, 0));
+        assert_eq!(&seen[5..], &expected[..]);
         assert_eq!(
             next().message,
             WM_LBUTTONUP,
-            "the press eaten, the release left"
+            "the release left in the queue"
         );
 
         post(window, &[WM_LBUTTONUP], at);
-        steps(std::vec![std::boxed::Box::new(move || {
-            post(window, &[WM_LBUTTONDOWN, WM_LBUTTONUP], at)
-        })]);
+        steps(std::vec![
+            std::boxed::Box::new(move || { post(window, &[WM_LBUTTONDOWN, WM_LBUTTONUP], at) }),
+            std::boxed::Box::new(|| {
+                crate::menubar::end_menu();
+            }),
+        ]);
         let seen = press_bar(window, at);
-        assert_eq!(seen.len(), 5 + 3, "{seen:x?}");
-        assert_eq!(&seen[5..], ending(&[file]));
+        assert_eq!(
+            &seen[5..],
+            &ending_externally(&[file])[..],
+            "the second click on the open bar item sent nothing"
+        );
     }
 
     /// The grayed Open and the separator select but choose nothing; resting on Recent opens its
@@ -585,7 +637,8 @@ mod tests {
         let seen = press_bar(window, at);
         let mut expected = std::vec![
             mouse_select(202, 0x0001, file),
-            mouse_select(0, 0x0803, file),
+            // The separator selected unseen: no MF_HILITE on it.
+            (WM_MENUSELECT, 0x8803 << 16, file as i32),
             mouse_select(3, 0x0010, file),
             (WM_INITMENUPOPUP, recent as u32, 3),
             mouse_select(205, 0, recent),
@@ -597,8 +650,9 @@ mod tests {
         assert_eq!(next().wparam, 201);
     }
 
-    /// A press on View dragged onto File switches the popups, back onto View, then onto
-    /// Scientific, and the release there chooses it.
+    /// A press on View dragged onto File switches the popups — the old bar item selected again
+    /// before the new one — back onto View, then onto Scientific, and the release there chooses
+    /// it.
     #[test]
     fn a_drag_along_the_bar_into_a_popup_chooses() {
         let _one = LOOPS
@@ -619,9 +673,11 @@ mod tests {
             mouse_select(1, 0x0010, bar),
             (WM_INITMENUPOPUP, view as u32, 1),
             (WM_UNINITMENUPOPUP, view as u32, 0),
+            mouse_select(1, 0x0010, bar),
             mouse_select(0, 0x0010, bar),
             (WM_INITMENUPOPUP, file as u32, 0),
             (WM_UNINITMENUPOPUP, file as u32, 0),
+            mouse_select(0, 0x0010, bar),
             mouse_select(1, 0x0010, bar),
             (WM_INITMENUPOPUP, view as u32, 1),
             mouse_select(212, 0, view),
@@ -629,6 +685,51 @@ mod tests {
         expected.extend(ending(&[view]));
         assert_eq!(&seen[3..], expected);
         assert_eq!(next().wparam, 212);
+    }
+
+    /// The mouse moving along the bar with a popup open switches the popups: the old popup
+    /// closed, the old bar item selected again, the new one selected, its popup opened; onto a
+    /// bar item of its own (no popup) the popup closes; a click on it chooses it at once, its
+    /// WM_COMMAND posted after the loop's end.
+    #[test]
+    fn moving_along_the_bar_switches_and_a_click_on_a_bar_item_chooses() {
+        let _one = LOOPS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (window, bar, view) = window_with_menu();
+        let file = crate::menu::get_sub_menu(bar, 0);
+        // SAFETY: the test's own string.
+        unsafe {
+            crate::menu::append_menu_w(bar, 0, 220, wide_z("&Help").as_ptr());
+        }
+        let (on_file, on_view, on_help) = (
+            centre(window, bar, 0),
+            centre(window, bar, 1),
+            centre(window, bar, 2),
+        );
+        post(window, &[WM_LBUTTONUP], on_file);
+        steps(std::vec![
+            std::boxed::Box::new(move || post(window, &[WM_MOUSEMOVE], on_view)),
+            std::boxed::Box::new(move || post(window, &[WM_MOUSEMOVE], on_help)),
+            std::boxed::Box::new(move || {
+                post(window, &[WM_LBUTTONDOWN, WM_LBUTTONUP], on_help)
+            }),
+        ]);
+        let seen = press_bar(window, on_file);
+        let mut expected = std::vec![
+            mouse_select(0, 0x0010, bar),
+            (WM_INITMENUPOPUP, file as u32, 0),
+            (WM_UNINITMENUPOPUP, file as u32, 0),
+            mouse_select(0, 0x0010, bar),
+            mouse_select(1, 0x0010, bar),
+            (WM_INITMENUPOPUP, view as u32, 1),
+            (WM_UNINITMENUPOPUP, view as u32, 0),
+            mouse_select(1, 0x0010, bar),
+            mouse_select(220, 0, bar),
+        ];
+        expected.extend(ending(&[]));
+        assert_eq!(&seen[3..], expected);
+        assert_eq!(next().wparam, 220);
     }
 
     /// TrackPopupMenu by the mouse: the right button chooses only with TPM_RIGHTBUTTON, the left

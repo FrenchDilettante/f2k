@@ -27,10 +27,12 @@
 //!   assumption); Enter, Esc and the arrows make no character (no WM_MENUCHAR);
 //! - Esc closes the innermost popup, and at the bar ends the loop; Alt or F10 again ends it, and so
 //!   does EndMenu;
-//! - the end: the popups closed (innermost first), the capture released (the owner's
-//!   WM_CAPTURECHANGED, lParam NULL: the menus capture's keyloop, keyesc and keychar),
-//!   WM_MENUSELECT with 0xFFFF and no menu (the documented "menu closed"), WM_EXITMENULOOP (FALSE);
-//!   a command chosen is then posted to the owner as WM_COMMAND (its id, lParam 0).
+//! - the end: the capture released (the owner's WM_CAPTURECHANGED, lParam NULL) and the popups
+//!   closed (innermost first), in the order [`crate::menuend`] gives — the capture first when the
+//!   loop was ended from outside (EndMenu) or is TrackPopupMenu's, after the popups when it ended
+//!   on its own; then WM_MENUSELECT with 0xFFFF and no menu (the documented "menu closed"),
+//!   WM_EXITMENULOOP (FALSE); a command chosen is then posted to the owner as WM_COMMAND (its id,
+//!   lParam 0).
 //! - The loop sends WM_ENTERIDLE (MSGF_MENU, the innermost popup's window) each time the queue runs
 //!   dry after a message.
 //!
@@ -48,7 +50,6 @@ use rtl::user::{
     WM_COMMAND,
     WM_ENTERIDLE,
     WM_ENTERMENULOOP,
-    WM_EXITMENULOOP,
     WM_INITMENU,
     WM_INITMENUPOPUP,
     WM_KEYDOWN,
@@ -132,8 +133,15 @@ pub(crate) struct Tracker {
     pub(crate) right_chooses: bool,
     /// A choosing button is down.
     pub(crate) pressed: bool,
-    /// The press fell on the bar item whose popup was open: its release ends the loop.
-    pub(crate) toggle: bool,
+    /// The loop was ended from outside (EndMenu, WM_CANCELMODE): its end releases the capture
+    /// before the popups close ([`crate::menuend`]).
+    pub(crate) ended_externally: bool,
+    /// TrackPopupMenu's loop over a popup of its own: its end releases the capture before the
+    /// popup closes ([`crate::menuend`]).
+    pub(crate) capture_first: bool,
+    /// The press outside the menus that ended the loop, dispatched to the window under it once
+    /// the end's messages are sent ([`crate::menumouse`]).
+    pub(crate) deliver: Option<Msg>,
     /// The level whose popup the menu show timer settles when it comes due
     /// ([`crate::menumouse::MENU_TIMER`]).
     pub(crate) pending: Option<usize>,
@@ -165,7 +173,9 @@ pub(crate) const MF_SYSMENU: u32 = 0x2000;
 /// with MF_MOUSESELECT when the mouse selected it.
 pub(crate) fn select_word(answer: &MenuItemAnswer, position: u32, mouse: bool) -> u32 {
     let mouse = if mouse { MF_MOUSESELECT } else { 0 };
-    let flags = (answer.item_type | answer.state) & 0x0F7F | MF_HILITE | mouse;
+    // A separator is selected unseen: it carries no MF_HILITE.
+    let hilite = if is_separator(answer) { 0 } else { MF_HILITE };
+    let flags = (answer.item_type | answer.state) & 0x0F7F | hilite | mouse;
     if answer.submenu != 0 {
         (position & 0xFFFF) | (flags | MF_POPUP) << 16
     } else {
@@ -186,7 +196,9 @@ impl Tracker {
             mouse: false,
             right_chooses: false,
             pressed: false,
-            toggle: false,
+            ended_externally: false,
+            capture_first: false,
+            deliver: None,
             pending: None,
             dropped: false,
             system: None,
@@ -461,34 +473,17 @@ impl Tracker {
         }
     }
 
-    /// The end: the popups closed, the menu-closed WM_MENUSELECT, the bar redrawn as it rests,
-    /// WM_EXITMENULOOP.
-    pub(crate) fn finish(&mut self) {
-        while self.depth > 0 {
-            self.close();
-        }
-        crate::mouse::cancel_capture(self.owner);
-        let _ = message::send(self.owner, WM_MENUSELECT, 0xFFFF << 16, 0);
-        OWNER.store(0, Ordering::Release);
-        BAR_SELECTED.store(u32::MAX, Ordering::Release);
-        BAR_OPEN.store(0, Ordering::Release);
-        redraw_bar(self.owner);
-        let popup = match self.system {
-            Some(system) => system.tracked,
-            None => self.tracks_popup(),
-        } as u32;
-        let _ = message::send(self.owner, WM_EXITMENULOOP, popup, 0);
-    }
-
     /// The loop run to its end (a command chosen, cancelled, EndMenu, WM_QUIT), the end's
     /// messages sent ([`Tracker::finish`]); the WM_QUIT's exit code the loop read, if one, for
-    /// the caller to post again.
+    /// the caller to post again. The press outside the menus that ended the loop, if one, is
+    /// dispatched to the window under it after the end's messages.
     pub(crate) fn run(&mut self) -> Option<u32> {
         let mut idle_sent = false;
         let mut quit = None;
         while self.end == End::Running {
             if END_MENU.swap(0, Ordering::AcqRel) != 0 {
                 self.end = End::Cancelled;
+                self.ended_externally = true;
                 break;
             }
             // Once each time the queue runs dry after a message (Windows 2000's xxxMNLoop sends it
@@ -533,6 +528,9 @@ impl Tracker {
             }
         }
         self.finish();
+        if let Some(msg) = self.deliver.take() {
+            message::dispatch(&msg, false);
+        }
         quit
     }
 }
@@ -580,8 +578,9 @@ pub fn cancel_mode(window: usize) {
 /// TrackPopupMenu: the popup `menu` shown at (`x`, `y`) for `owner`, and its menu loop run to its
 /// end on the calling thread, as the menus fixture's `track` capture shows Windows 2000's: the
 /// owner gets WM_ENTERMENULOOP (TRUE), WM_INITMENU and WM_INITMENUPOPUP (the popup, index 0),
-/// nothing selected until a key or the mouse moves; the end closes it (WM_UNINITMENUPOPUP), sends
-/// the menu-closed WM_MENUSELECT and WM_EXITMENULOOP (TRUE). With TPM_RETURNCMD the command chosen
+/// nothing selected until a key or the mouse moves; the end releases the capture
+/// (WM_CAPTURECHANGED) and closes it (WM_UNINITMENUPOPUP), sends the menu-closed WM_MENUSELECT
+/// and WM_EXITMENULOOP (TRUE). With TPM_RETURNCMD the command chosen
 /// is answered (0 for none); without it, the command is posted to the owner as WM_COMMAND and TRUE
 /// answered. FALSE with ERROR_INVALID_MENU_HANDLE or ERROR_INVALID_WINDOW_HANDLE, no message sent,
 /// or while another menu loop runs in the process. The keys, the mouse ([`crate::menumouse`]: the
@@ -627,6 +626,7 @@ fn track_popup(menu: usize, flags: u32, x: i32, y: i32, owner: usize) -> i32 {
     }
     END_MENU.store(0, Ordering::Release);
     let mut tracker = Tracker::new(owner, 0);
+    tracker.capture_first = true;
     tracker.right_chooses = flags & TPM_RIGHTBUTTON != 0;
     crate::mouse::set_capture(owner);
     let _ = message::send(owner, WM_ENTERMENULOOP, 1, 0);
@@ -654,7 +654,15 @@ pub(crate) mod tests {
     use core::cell::RefCell;
 
     use rtl::testing::wide_z;
-    use rtl::user::{VK_DOWN, VK_RETURN, WM_CANCELMODE};
+    use rtl::user::{
+        VK_DOWN,
+        VK_RETURN,
+        WM_CANCELMODE,
+        WM_CAPTURECHANGED,
+        WM_EXITMENULOOP,
+        WM_LBUTTONDOWN,
+        WM_LBUTTONUP,
+    };
 
     use super::*;
     use crate::class::{register_class_a, WndClass, SYSTEM_CLASSES_WANTED};
@@ -686,6 +694,7 @@ pub(crate) mod tests {
         if matches!(
             message,
             rtl::user::WM_SYSCOMMAND
+                | WM_CAPTURECHANGED
                 | WM_ENTERMENULOOP
                 | WM_EXITMENULOOP
                 | WM_INITMENU
@@ -693,6 +702,8 @@ pub(crate) mod tests {
                 | WM_UNINITMENUPOPUP
                 | WM_MENUSELECT
                 | WM_COMMAND
+                | WM_LBUTTONDOWN
+                | WM_LBUTTONUP
         ) {
             SEEN.with(|seen| seen.borrow_mut().push((message, wparam, lparam)));
         }
@@ -767,12 +778,14 @@ pub(crate) mod tests {
             0
         );
         let seen = SEEN.with(|seen| seen.take());
+        // TrackPopupMenu's end releases the capture before its popup closes.
         assert_eq!(
             seen,
             [
                 (WM_ENTERMENULOOP, 1, 0),
                 (WM_INITMENU, view as u32, 0),
                 (WM_INITMENUPOPUP, view as u32, 0),
+                (WM_CAPTURECHANGED, 0, 0),
                 (WM_UNINITMENUPOPUP, view as u32, 0),
                 (WM_MENUSELECT, 0xFFFF << 16, 0),
                 (WM_EXITMENULOOP, 1, 0),
