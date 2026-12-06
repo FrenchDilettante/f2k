@@ -1,0 +1,4 @@
+LIBRARY version BASE=0x10700000
+EXPORTS
+    F2kKnownDllMarker        @1
+    GetFileVersionInfoSizeA  @2

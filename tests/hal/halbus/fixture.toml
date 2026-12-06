@@ -1,0 +1,31 @@
+# halbus: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halbus.exe, the program, loads its driver, halbus.sys (built
+# beside it from halbussys.c), for each section, runs the section in it and prints what it returns.
+# Declared ahead of its real-machine build and capture (no halbus.exe, halbus.sys or output.txt yet):
+# one skipped test until they land.
+# Its devices are picked by what they are (the first present, empty, multi-function or
+# single-function slot, the first function with an interrupt pin), so it prints alike on
+# VirtualBox's and QEMU's buses; one scratch register (Interrupt Line) is written and restored.
+# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU (the HAL
+# plan's slice H0), adjusted from the uniprocessor VM's capture (wip/hal-fixtures, 71325c8b).
+description = "halbus - hal.dll's HalGetBusData, HalGetBusDataByOffset and HalSetBusDataByOffset over PCI configuration space with PCI_SLOT_NUMBER built from its bit fields (present, empty and function-less slots, lengths and offsets in and past the 256 bytes, a bus that does not exist, the slot encoding), HalGetBusData over the CMOS, and one scratch register written, read back and restored."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+slot = ["hal.HalGetBusData"]
+present = ["hal.HalGetBusData", "hal.HalGetBusDataByOffset"]
+absent = ["hal.HalGetBusData", "hal.HalGetBusDataByOffset"]
+cmos = ["hal.HalGetBusData", "hal.HalGetBusDataByOffset"]
+write = ["hal.HalSetBusDataByOffset", "hal.HalGetBusDataByOffset"]

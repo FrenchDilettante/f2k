@@ -1,0 +1,42 @@
+# irql: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): irql.exe, the program, loads its driver, irql.sys (built
+# beside it from irqlsys.c), for each section, runs the section in it and prints what it returns.
+# Declared ahead of its real-machine build and capture (no irql.exe, irql.sys or output.txt yet):
+# one skipped test until they land.
+# The counter's frequency and the time increment are the capture machine's HAL's, and the lock word
+# while a spin lock is held depends on the kernel's build (a uniprocessor kernel never writes it):
+# each prints on a line of its own, masked below; every other timing prints as a verdict.
+# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU (the HAL
+# plan's slice H0), adjusted from the uniprocessor VM's capture (wip/hal-fixtures, 71325c8b).
+# The HAL's timing answers themselves (which source, the tick's length) are tests/hal/timing's.
+description = "irql - hal.dll's IRQL, spin lock and timing routines from a driver: KeGetCurrentIrql, KeRaiseIrql/KeLowerIrql through every level band, KeRaiseIrqlToDpcLevel, KeAcquireSpinLock/KeReleaseSpinLock at each IRQL, KeAcquireSpinLockAtDpcLevel, nested locks, KeStallExecutionProcessor against KeQueryPerformanceCounter, the counter against the tick count, KeQueryTimeIncrement and KeQueryTickCount across a wait."
+kind = "sectioned"
+
+[masks]
+# The capture machine's HAL's own values (the 8254's or the ACPI timer's frequency, its clock's
+# period), and the kernel build's lock word.
+spinlock = ["the lock word while held: nonzero: *"]
+counter = ["the frequency: * Hz"]
+ticks = ["the time increment: *"]
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+irql = ["hal.KeGetCurrentIrql", "hal.KfRaiseIrql", "hal.KfLowerIrql", "hal.KeRaiseIrqlToDpcLevel"]
+spinlock = ["hal.KeGetCurrentIrql", "hal.KfRaiseIrql", "hal.KfLowerIrql", "hal.KfAcquireSpinLock",
+            "hal.KfReleaseSpinLock", "ntoskrnl.KeInitializeSpinLock", "ntoskrnl.KefAcquireSpinLockAtDpcLevel",
+            "ntoskrnl.KefReleaseSpinLockFromDpcLevel"]
+stall = ["hal.KeStallExecutionProcessor", "hal.KeQueryPerformanceCounter"]
+counter = ["hal.KeQueryPerformanceCounter", "ntoskrnl.KeQueryTimeIncrement", "ntoskrnl.KeDelayExecutionThread",
+           "ntoskrnl.KeTickCount"]
+ticks = ["ntoskrnl.KeQueryTimeIncrement", "ntoskrnl.KeDelayExecutionThread", "ntoskrnl.KeTickCount"]

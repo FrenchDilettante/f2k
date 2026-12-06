@@ -1,0 +1,71 @@
+# irql: PREDICTED, not captured. The blocks Windows 2000 is expected to print on the
+# multiprocessor VM run with 1 CPU, in capture.bat's format, written before its capture (the HAL
+# plan's slice H0, .scratch/plans/hal-uefi-usb.md). After tests\capture.bat irql, compare:
+# diff predicted.txt output.txt; then reconcile A5 and T1 with the capture, and delete this file.
+#
+# Made from the uniprocessor VM's capture (wip/hal-fixtures 71325c8b, the 8259 HAL "ACPI PC" and
+# the uniprocessor kernel), adjusted for the multiprocessor VM: its APIC HAL (halmacpi.dll
+# predicted, halmps.dll possible) and its multiprocessor kernel (ntkrnlmp.exe, installed with two
+# CPUs, still the kernel when run with one). Three lines change, all three masked:
+# - spinlock's "the lock word while held: nonzero": yes (the multiprocessor kernel and HAL set
+#   the lock word; the uniprocessor ones never touch it) [high]
+# - counter's frequency: the processor's time-stamp counter, the host CPU's clock in Hz (both MP
+#   HALs count the TSC; the uniprocessor VM's 3579545 was the ACPI PM timer) [medium]
+# - ticks' time increment: 156250, 15.625 ms (both MP HALs drive the clock from the CMOS RTC at
+#   64 Hz; the 8259 HALs' 8254 gives 10.0144 ms, 100144) [medium-high]
+#
+# Every other line is carried over unchanged [high: IRQL numbers, the DDK's PROFILE_LEVEL 27 and
+# CLOCK2_LEVEL 28 and the raise/lower semantics are the same in every x86 HAL; the stall and
+# counter verdicts are bands wide enough for either source].
+>>> irql.exe irql
+== irql
+KeGetCurrentIrql at the dispatch: 0
+KeRaiseIrql(APC_LEVEL): old=0, IRQL=1
+KeRaiseIrql(DISPATCH_LEVEL): old=1, IRQL=2
+KeRaiseIrql(DISPATCH_LEVEL), at it: old=2, IRQL=2
+KeRaiseIrql(12): old=2, IRQL=12
+KeRaiseIrql(HIGH_LEVEL): old=12, IRQL=31
+KeLowerIrql back, step by step: 12 2 2 1 0
+KeRaiseIrqlToDpcLevel: old=0, IRQL=2; KeLowerIrql(old): IRQL=0
+KeRaiseIrqlToDpcLevel at APC_LEVEL: old=1, IRQL=2
+KeRaiseIrql(PROFILE_LEVEL=27): old=0, IRQL=27
+KeRaiseIrql(CLOCK2_LEVEL=28): old=0, IRQL=28; back: 0
+irql: done
+<<< exit code=0
+>>> irql.exe spinlock
+== spinlock
+KeInitializeSpinLock: the lock word is 0: yes
+KeAcquireSpinLock at PASSIVE_LEVEL: old=0, IRQL=2
+the lock word while held: nonzero: yes
+KeReleaseSpinLock: IRQL=0, the lock word 0 again: yes
+KeAcquireSpinLock at APC_LEVEL: old=1, IRQL=2; released: IRQL=1
+KeAcquireSpinLock at DISPATCH_LEVEL: old=2, IRQL=2; released: IRQL=2
+KeAcquireSpinLockAtDpcLevel: IRQL=2; KeReleaseSpinLockFromDpcLevel: IRQL=2; lowered: 0
+two locks: old=0 then old=2, IRQL=2; the second released: IRQL=2; the first: IRQL=0
+irql: done
+<<< exit code=0
+>>> irql.exe stall
+== stall
+KeStallExecutionProcessor(0): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(1): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(50): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(1000): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(10000): at least the time asked: yes, under ten times it and 20 ms: yes
+irql: done
+<<< exit code=0
+>>> irql.exe counter
+== counter
+KeQueryPerformanceCounter: the frequency at least 1 MHz: yes, the same on a second call: yes
+the frequency: <the processor's clock> Hz
+1000 reads: never backwards: yes
+a 100 ms wait: the counter's time within half and twice the tick count's (two ticks' slack): yes
+irql: done
+<<< exit code=0
+>>> irql.exe ticks
+== ticks
+KeQueryTimeIncrement: in 1-20 ms (10000-200000 units of 100 ns): yes
+the time increment: 156250
+KeQueryTickCount twice at once: at most one tick apart: yes
+KeQueryTickCount across a 100 ms wait: advanced: yes, by 80 ms - 1 s of ticks: yes
+irql: done
+<<< exit code=0

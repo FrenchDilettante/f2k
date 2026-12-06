@@ -1,0 +1,188 @@
+# csrinfo: PREDICTED, not captured. The blocks Windows 2000 is expected to print, in capture.bat's
+# format, written before the first capture (the csrss plan's slice C0). After tests\capture.bat csrinfo,
+# compare: diff predicted.txt output.txt. Then reconcile the plan (sections 2 and 9.2), and delete
+# this file.
+#
+# Confidence (the book question each line settles in brackets):
+# - high: list's counts, parent and order; exports' whole block (ntdll's catalog, 5.0.2195.6685);
+#   conwin's class and processes; the console window found for the child; dosdev's stack order and
+#   the counts QueryDosDevice returns (the targets' lengths plus their NULs and the final one)
+# - medium: csrss's base priority 13 [Q11]; the shared section's base 0x7F6F0000, its 1024 KB, and
+#   csrss's own view read-write [Q7]; basesrv's base 0 and indexes (CreateThread 1, ExitProcess 3,
+#   the shutdown parameters 12 and 13, DefineDosDevice 23) [Q4, Q6]; consrv's base 0x200 with
+#   OpenConsole 0 and GetMode 8 [Q4]; usersrv's base 0x400 with EndTask 1 [Q4, Q5];
+#   STATUS_ILLEGAL_FUNCTION (0xC00000AF) for the unknown numbers; the per-console input thread
+#   (this console's: no) [Q2]; the hard error responses (OK 6, Cancel 3, the error mode's 0) and
+#   csrss owning every box [Q9]; WM_DEVICECHANGE on a drive letter, none with
+#   DDD_NO_BROADCAST_SYSTEM [Q14]
+# - low: csrss's threads' base priorities [Q1, Q11]; OpenProcess without SeDebugPrivilege (err=5 if
+#   csrss guards its own process object; a handle if its DACL is the SYSTEM token's default, which
+#   lets Administrators read); csrss's modules in load order [Q15]; the servers' static data slots
+#   and the version words after BASE_STATIC_SERVER_DATA's strings [Q13]; the capture buffer's
+#   Length (124 and 36 with no padding; NT may add 3 bytes a pointer) and the empty pointer's offset;
+#   the reply's DataLength and TotalLength; GetTempFileNameA sending nothing [Q12]; GetConsoleTitleA
+#   (0x226) and the console handle's close (0x222), from Windows Server 2003's consrv order;
+#   EndTask(NULL)'s ret; the hard error box's caption and text (the image name, the message table's
+#   {Application Error} title, the read/written insert); the exact-match removals' answers and the
+#   bad name's err=3
+>>> csrinfo.exe list
+== list
+smss.exe listed: 1 time(s)
+csrss.exe listed, this program aside: 1 time(s)
+csrss's parent is smss: yes
+listed in the order smss, csrss, this program: yes
+csrss's base priority: 13
+csrss's threads: at least 2 yes
+csrss's threads' base priorities, distinct, ascending: 13 14 15 19
+OpenProcess(csrss, query and read), SeDebugPrivilege disabled: a handle no err=5
+SeDebugPrivilege enabled: yes
+OpenProcess(csrss, query and read), SeDebugPrivilege enabled: a handle yes err=-
+csrss's command line: <windir>\system32\csrss.exe ObjectDirectory=\Windows SharedSection=1024,3072,512 Windows=On SubSystemType=Windows ServerDll=basesrv,1 ServerDll=winsrv:UserServerDllInitialization,3 ServerDll=winsrv:ConServerDllInitialization,2 ProfileControl=Off MaxRequestThreads=16
+csrss's modules in load order: CSRSS.EXE NTDLL.DLL CSRSRV.DLL BASESRV.DLL WINSRV.DLL USER32.DLL KERNEL32.DLL GDI32.DLL ADVAPI32.DLL RPCRT4.DLL
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe exports
+== exports
+ntdll's 13 Csr* exports by name: 13 found
+by ordinal 7 to 19, each its name's in alphabetical order: 13 of 13
+ntdll!CsrGetProcessId: NULL err=127
+ntdll!CsrCaptureMessageMultiUnicodeStringsInPlace: NULL err=127
+ntdll!NtRaiseHardError: found err=-
+ntdll!NtSetDefaultHardErrorPort: found err=-
+kernel32!GetConsoleWindow: found err=-
+kernel32!AttachConsole: NULL err=127
+kernel32!DefineDosDeviceA: found err=-
+kernel32!DefineDosDeviceW: found err=-
+kernel32!QueryDosDeviceA: found err=-
+kernel32!QueryDosDeviceW: found err=-
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe peb
+== peb
+ReadOnlySharedMemoryBase (PEB+0x4C): 0x7F6F0000
+ReadOnlySharedMemoryHeap (PEB+0x50) is the base: yes
+VirtualQuery of the base: AllocationBase the base yes, MEM_COMMIT, PAGE_READONLY, MEM_MAPPED
+the view's size: 1024 KB
+ReadOnlyStaticServerData (PEB+0x54): inside the view
+the servers' static data: csrsrv NULL, basesrv inside the view, consrv NULL, usersrv NULL
+BASE_STATIC_SERVER_DATA's first string is GetWindowsDirectoryW's: yes, its buffer inside the view
+its second is GetSystemDirectoryW's: yes
+its third: \BaseNamedObjects
+the three words after them: 5.0.2195
+KUSER_SHARED_DATA's NtSystemRoot is GetWindowsDirectoryW's: yes
+csrss's PEB+0x4C is this program's: yes
+in csrss, VirtualQueryEx of the base: PAGE_READWRITE, MEM_MAPPED
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe capture
+== capture
+CsrAllocateCaptureBuffer(2, 100): a buffer yes
+  Length 124, RelatedCaptureBuffer NULL yes, CountMessagePointers 0, FreeSpace at +24, the offsets 0 yes
+  its region: MEM_MAPPED, PAGE_READWRITE, the shared section's no
+CsrAllocateMessagePointer(10): returned 12, the pointer at +24, CountMessagePointers 1, FreeSpace at +36, offset 0 the field's address yes
+CsrAllocateMessagePointer(0): returned 0, the pointer NULL yes, CountMessagePointers 2, FreeSpace at +36, offset 1 0
+CsrFreeCaptureBuffer: returned
+CsrCaptureMessageBuffer("hello", 6) into (1, 16): Length 36, the pointer at +20, the bytes copied, FreeSpace at +28
+CsrCaptureMessageString("abc", 3, 8): Length 3, MaximumLength 8, the buffer at +20, "abc", then a NUL yes
+CsrCaptureTimeout(1000): the argument back yes, -1:4284967296
+CsrCaptureTimeout(-1): NULL yes
+CsrProbeForRead(aligned, 4, 4): no exception
+CsrProbeForRead(odd, 4, 4): exception 0x80000002
+CsrProbeForRead(odd, 0, 4): no exception
+CsrProbeForRead(0x10, 4, 1): exception 0xC0000005
+CsrProbeForWrite(a read-only page, 4, 1): exception 0xC0000005
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe api
+== api
+BasepSetProcessShutdownParam (0x1000C), 0x234 and SHUTDOWN_NORETRY: status=0x00000000; GetProcessShutdownParameters then: 0x234, 0x1
+BasepGetProcessShutdownParam (0x1000D): status=0x00000000, 0x280, 0x0; GetProcessShutdownParameters: 0x280, 0x0
+  the reply: ReturnValue the status yes, DataLength 0x18, TotalLength 0x30, Type 2, from csrss yes
+an unknown basesrv API (0x00010063): status=0xC00000AF
+an unknown server (0x000F0000): status=0xC00000AF
+an unknown csrsrv API (0x00000063): status=0xC00000AF
+CsrIdentifyAlertableThread: status=0x00000000
+CsrNewThread: status=0x00000000
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe sends
+== sends
+CsrClientCallServer imported by kernel32 yes, by user32 yes
+CreateThread, the thread run to its end: sent 0x00010001
+GetTempFileNameA(uUnique 0): a number yes, sent none
+SetProcessShutdownParameters: ret=1, sent 0x0001000C
+GetProcessShutdownParameters: ret=1, sent 0x0001000D
+DefineDosDeviceA: ret=1, sent 0x00010017
+QueryDosDeviceA: a target yes, sent none
+DefineDosDeviceA(DDD_REMOVE_DEFINITION): ret=1, sent 0x00010017
+CreateFileA(CONOUT$): a handle yes, sent 0x00020200
+GetConsoleMode: ret=1, sent 0x00020208
+GetConsoleTitleA: a title yes, sent 0x00020226
+CloseHandle of it: ret=1, sent 0x00020222
+EndTask(NULL, FALSE, FALSE): ret=0, sent 0x00030401
+the process's end follows
+csrinfo: done
+at the process's end, sent: 0x00010003
+<<< exit code=0
+>>> csrinfo.exe conwin
+== conwin
+GetConsoleWindow: a window yes, IsWindow 1
+its class: ConsoleWindowClass
+its process is csrss: yes, its thread one of csrss's: yes
+the desktop window's process is csrss: yes
+a child with a console of its own: its window found yes, its thread one of csrss's yes, this console's no
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe harderr
+== harderr
+NtRaiseHardError(STATUS_ACCESS_VIOLATION, OptionOk), OK pressed:
+  the box: found yes, csrss's yes, caption "csrinfo.exe - Application Error", buttons "OK"
+  its text: "The instruction at "0x12345678" referenced memory at "0x00000010". The memory could not be "read"."
+  returned: status=0x00000000 response 6
+NtRaiseHardError(STATUS_ACCESS_VIOLATION, OptionOkCancel), Cancel pressed:
+  the box: found yes, csrss's yes, caption "csrinfo.exe - Application Error", buttons "OK" "Cancel"
+  returned: status=0x00000000 response 3
+MessageBoxA(MB_OK | MB_SERVICE_NOTIFICATION), OK pressed:
+  the box: found yes, csrss's yes, caption "F2K service box", buttons "OK"
+  its text: "F2K: a service notification."
+  returned: ret=1
+SetErrorMode(SEM_FAILCRITICALERRORS), NtRaiseHardError(OptionOk):
+  the box: found no
+  returned: status=0x00000000 response 0
+the same with HARDERROR_OVERRIDE_ERRORMODE, OK pressed:
+  the box: found yes, csrss's yes, caption "csrinfo.exe - Application Error", buttons "OK"
+  returned: status=0x00000000 response 6
+SetErrorMode(SEM_NOGPFAULTERRORBOX), NtRaiseHardError(OptionOk), OK pressed:
+  the box: found yes, csrss's yes, caption "csrinfo.exe - Application Error", buttons "OK"
+  returned: status=0x00000000 response 6
+csrinfo: done
+<<< exit code=0
+>>> csrinfo.exe dosdev
+== dosdev
+QueryDosDeviceA(F2KX) before: ret=0 err=2
+DefineDosDeviceA(F2KX, C:\F2KONE): ret=1 err=-
+  QueryDosDeviceA: ret=15 err=- \??\C:\F2KONE
+DefineDosDeviceA(F2KX, C:\F2KTWO): ret=1 err=-
+  QueryDosDeviceA: ret=29 err=- \??\C:\F2KTWO | \??\C:\F2KONE
+  QueryDosDeviceA into 5 bytes: ret=0 err=122
+DefineDosDeviceA(DDD_RAW_TARGET_PATH, F2KX, \Device\F2KRaw): ret=1 err=-
+  QueryDosDeviceA: ret=44 err=- \Device\F2KRaw | \??\C:\F2KTWO | \??\C:\F2KONE
+DefineDosDeviceA(DDD_REMOVE_DEFINITION, F2KX, NULL): ret=1 err=-
+  QueryDosDeviceA: ret=29 err=- \??\C:\F2KTWO | \??\C:\F2KONE
+DefineDosDeviceA(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, F2KX, C:\F2KONE): ret=1 err=-
+  QueryDosDeviceA: ret=15 err=- \??\C:\F2KTWO
+DefineDosDeviceA(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, F2KX, C:\F2KNONE): ret=0 err=2
+  QueryDosDeviceA: ret=15 err=- \??\C:\F2KTWO
+DefineDosDeviceA(DDD_REMOVE_DEFINITION, F2KX, NULL): ret=1 err=-
+  QueryDosDeviceA: ret=0 err=2
+DefineDosDeviceA(DDD_REMOVE_DEFINITION, F2KX, NULL) again: ret=0 err=2
+DefineDosDeviceA(F2K\X, C:\F2K): ret=0 err=3
+DefineDosDeviceW(F2KY, C:\F2KW): ret=1 err=-
+  QueryDosDeviceW: ret=13 err=- \??\C:\F2KW
+DefineDosDeviceW(DDD_REMOVE_DEFINITION, F2KY, NULL): ret=1 err=-
+a free drive letter defined: ret=1 err=-; WM_DEVICECHANGE yes, wParam 0x8000, a volume yes, the letter's unit mask alone yes; WM_SETTINGCHANGE no
+and removed: ret=1 err=-; WM_DEVICECHANGE yes, wParam 0x8004, a volume yes, the letter's unit mask alone yes; WM_SETTINGCHANGE no
+defined with DDD_NO_BROADCAST_SYSTEM: ret=1 err=-; WM_DEVICECHANGE no, wParam 0x0, a volume no, the letter's unit mask alone no; WM_SETTINGCHANGE no
+and removed: ret=1 err=-; WM_DEVICECHANGE no, wParam 0x0, a volume no, the letter's unit mask alone no; WM_SETTINGCHANGE no
+csrinfo: done
+<<< exit code=0

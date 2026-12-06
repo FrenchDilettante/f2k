@@ -1,0 +1,80 @@
+# dmabuf: PREDICTED, not captured. The blocks Windows 2000 is expected to print on the
+# multiprocessor VM run with 1 CPU, in capture.bat's format, written before its capture (the HAL
+# plan's slice H0, .scratch/plans/hal-uefi-usb.md). After tests\capture.bat dmabuf, compare:
+# diff predicted.txt output.txt, and delete this file.
+#
+# The uniprocessor VM's capture (wip/hal-fixtures 71325c8b, the 8259 HAL "ACPI PC") carried over
+# unchanged: HalGetAdapter, the common buffers and the alignment are the x86 HALs' shared DMA code
+# (the bus master's map registers, BYTES_TO_PAGES(MaximumLength) + 1; the common buffer from
+# contiguous memory below 4 GiB), with nothing interrupt- or timer-related.
+#
+# Confidence:
+# - high: adapter's three lines; align's two lines; every exit code
+# - medium-high: common's lines (the 1-byte buffers not page-aligned, the rest page-aligned, every
+#   logical address the physical one, contiguous, below 4 GiB); the VM needs no memory above 4 GiB
+# - medium: small's "they share a page: no, each page-aligned: no" (where the pool puts two 16-byte
+#   buffers on another VM and kernel build)
+>>> dmabuf.exe adapter
+== adapter
+HalGetAdapter(32-bit scatter/gather PCI bus master, MaximumLength 0x1000): non-NULL, map registers=2
+HalGetAdapter(32-bit scatter/gather PCI bus master, MaximumLength 0x10000): non-NULL, map registers=17
+HalGetAdapter(32-bit scatter/gather PCI bus master, MaximumLength 0x100000): non-NULL, map registers=257
+dmabuf: done
+<<< exit code=0
+>>> dmabuf.exe common
+== common
+HalGetAdapter: non-NULL
+HalAllocateCommonBuffer(1 bytes, CacheEnabled=TRUE): a buffer
+  the virtual address page-aligned: no, the logical address page-aligned: no
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=1, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(1 bytes, CacheEnabled=FALSE): a buffer
+  the virtual address page-aligned: no, the logical address page-aligned: no
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=1, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(4096 bytes, CacheEnabled=TRUE): a buffer
+  the virtual address page-aligned: yes, the logical address page-aligned: yes
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=1, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(4096 bytes, CacheEnabled=FALSE): a buffer
+  the virtual address page-aligned: yes, the logical address page-aligned: yes
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=1, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(12288 bytes, CacheEnabled=TRUE): a buffer
+  the virtual address page-aligned: yes, the logical address page-aligned: yes
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=3, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(12288 bytes, CacheEnabled=FALSE): a buffer
+  the virtual address page-aligned: yes, the logical address page-aligned: yes
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=3, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(65536 bytes, CacheEnabled=TRUE): a buffer
+  the virtual address page-aligned: yes, the logical address page-aligned: yes
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=16, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+HalAllocateCommonBuffer(65536 bytes, CacheEnabled=FALSE): a buffer
+  the virtual address page-aligned: yes, the logical address page-aligned: yes
+  the logical address is MmGetPhysicalAddress(the virtual one): yes
+  pages=16, physically contiguous: yes, below 4 GiB: yes, written and read back: yes
+  HalFreeCommonBuffer: returned
+dmabuf: done
+<<< exit code=0
+>>> dmabuf.exe small
+== small
+two 16-byte common buffers: a buffer, a buffer
+  they share a page: no, each page-aligned: no
+dmabuf: done
+<<< exit code=0
+>>> dmabuf.exe align
+== align
+HalGetDmaAlignmentRequirement()=1
+the driver's device: AlignmentRequirement=0x00000000, HalGetDmaAlignmentRequirement() - 1: yes
+dmabuf: done
+<<< exit code=0

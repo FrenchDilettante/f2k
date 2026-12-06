@@ -1,0 +1,34 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+knowndll F2KT-SOURCE-CRC=0xC88FFDF3
+>>> knowndll.exe byname
+== byname
+LoadLibraryA("version.dll") from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe noext
+== noext
+LoadLibraryA("VERSION") from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe wide
+== wide
+LoadLibraryW(L"version.dll") from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe static
+== static
+kdllstat.exe's import of version.dll from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe notknown
+== notknown
+LoadLibraryA("psapi.dll") from kdll: loaded yes, the system directory's no, the program's directory's yes, the local marker yes
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe fullpath
+== fullpath
+LoadLibraryA(<kdll>\version.dll): loaded yes, the system directory's no, the program's directory's yes, the local marker yes
+then LoadLibraryA("version.dll"): loaded yes, the system directory's no, the program's directory's yes, the local marker yes
+the same module both times: yes
+knowndll: done
+<<< exit code=0

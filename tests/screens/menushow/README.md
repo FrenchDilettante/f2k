@@ -1,7 +1,7 @@
 # menushow
 
 `menushow.exe` shows a window with a caption, a border and a menu bar, and prints the menu messages the keyboard or the mouse makes it receive.
-It is a test program: `test_nonclient.py`, beside it, takes screenshots of it and types into it; `test_menumouse.py` clicks its menu bar with the mouse, and `test_ncmouse.py` drags it by its caption and closes it with its close button.
+It is a test program: `test_nonclient.py`, beside it, takes screenshots of it and types into it; `test_menumouse.py` clicks its menu bar with the mouse, and `test_ncdrag.py` drags it by its caption and closes it with its close button.
 
 ## Usage
 

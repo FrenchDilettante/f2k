@@ -1,0 +1,41 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+mmio F2KT-SOURCE-CRC=0xFF043214
+>>> mmio.exe ram
+== ram
+a page of nonpaged pool: allocated, page-aligned: yes
+MmMapIoSpace(the page's physical address, 1 page, MmCached): mapped, another virtual address: yes
+MmGetPhysicalAddress(the mapping): the page's: yes
+READ_REGISTER_ULONG: the pool's dword: yes
+READ_REGISTER_USHORT: the pool's word: yes
+READ_REGISTER_UCHAR: the pool's byte: yes
+WRITE_REGISTER_ULONG: the pool sees it: yes
+WRITE_REGISTER_USHORT: the pool sees it: yes, its neighbours unchanged: yes
+WRITE_REGISTER_UCHAR: the pool sees it: yes
+READ_REGISTER_BUFFER_ULONG/USHORT/UCHAR (8 each): the pool's: yes, yes, yes
+WRITE_REGISTER_BUFFER_ULONG/USHORT/UCHAR (8 each): the pool sees them: yes, yes, yes
+MmUnmapIoSpace: returned; the pool's page intact: yes
+mmio: done
+<<< exit code=0
+>>> mmio.exe offset
+== offset
+MmMapIoSpace(the page + 0x10, 16 bytes, MmCached): mapped
+  its byte offset in the page: 0x010, the dword there the pool's: yes
+mmio: done
+<<< exit code=0
+>>> mmio.exe phys
+== phys
+MmGetPhysicalAddress(a local, on the kernel stack): non-zero: yes, the same byte offset: yes
+MmGetPhysicalAddress(a global of the driver's image): non-zero: yes, the same byte offset: yes
+MmGetPhysicalAddress(nonpaged pool): non-zero: yes, the same byte offset: yes
+MmGetPhysicalAddress(NULL, mapped nowhere): 0: yes
+mmio: done
+<<< exit code=0
+>>> mmio.exe lfb
+== lfb
+a display device on bus 0: yes
+  a memory BAR below 4 GiB, assigned above 1 MiB: yes, memory decoding on: yes
+  MmMapIoSpace(the BAR + 512 KiB, 1 page, MmNonCached): mapped
+  MmGetPhysicalAddress(the mapping): the BAR + 512 KiB: yes
+  a dword written and read back: yes, restored: yes
+mmio: done
+<<< exit code=0

@@ -1,0 +1,43 @@
+# knowndll: PREDICTED, not captured. The blocks Windows 2000 is expected to print, in capture.bat's
+# format, written before the first capture (the smss plan's slice F). After tests\capture.bat
+# knowndll, compare: diff predicted.txt output.txt. Then delete this file.
+#
+# Confidence:
+# - high: byname, noext, wide (the loader checks \KnownDlls first for a name without a path, so the
+#   system's version.dll wins); notknown (the program's directory is searched first)
+# - medium: static (an import goes through the same \KnownDlls check); fullpath's first load (a
+#   name with a path skips \KnownDlls)
+# - low: fullpath's second load (LoadLibraryA("version.dll") finding the module already loaded by
+#   its base name, the local copy, before the \KnownDlls check)
+>>> knowndll.exe byname
+== byname
+LoadLibraryA("version.dll") from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe noext
+== noext
+LoadLibraryA("VERSION") from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe wide
+== wide
+LoadLibraryW(L"version.dll") from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe static
+== static
+kdllstat.exe's import of version.dll from kdll: loaded yes, the system directory's yes, the program's directory's no, the local marker no
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe notknown
+== notknown
+LoadLibraryA("psapi.dll") from kdll: loaded yes, the system directory's no, the program's directory's yes, the local marker yes
+knowndll: done
+<<< exit code=0
+>>> knowndll.exe fullpath
+== fullpath
+LoadLibraryA(<kdll>\version.dll): loaded yes, the system directory's no, the program's directory's yes, the local marker yes
+then LoadLibraryA("version.dll"): loaded yes, the system directory's no, the program's directory's yes, the local marker yes
+the same module both times: yes
+knowndll: done
+<<< exit code=0

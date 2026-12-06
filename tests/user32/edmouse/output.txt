@@ -1,0 +1,232 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+edmouse F2KT-SOURCE-CRC=0xF89CFA27
+>>> edmouse.exe click
+== click
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, "alpha beta gamma", id 101): non-NULL yes err=-
+EM_CHARFROMPOS(a quarter into 7): ret=0x00000007 (unit 7, line 0) err=-
+EM_CHARFROMPOS(three quarters into 2): ret=0x00000003 (unit 3, line 0) err=-
+EM_CHARFROMPOS(right of the text): ret=0x00000010 (unit 16, line 0) err=-
+EM_CHARFROMPOS(the left margin): ret=0x00000000 (unit 0, line 0) err=-
+the focus before: the parent; EM_SETSEL(0, 5) set
+click a quarter into 7: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (7, 7)
+  the focus: the single-line edit; GetCapture: none
+  notifications: 101 EN_SETFOCUS
+click three quarters into 2: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (3, 3)
+click right of the text: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (16, 16)
+click in the left margin: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (0, 0)
+  the focus: the single-line edit; GetCapture: none
+  notifications: none
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe mlclick
+== mlclick
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", multi, eight lines, id 102): non-NULL yes err=-
+EM_CHARFROMPOS(a quarter into line 1's unit 13 (its 3)): ret=0x0001000D (unit 13, line 1) err=-
+EM_CHARFROMPOS(three characters past line 2's end): ret=0x0002001C (unit 28, line 2) err=-
+EM_CHARFROMPOS(3 pixels above the client area): ret=0xFFFFFFFF (unit 65535, line 65535) err=-
+EM_CHARFROMPOS(in the part line below the four whole ones): ret=0x00040036 (unit 54, line 4) err=-
+click a quarter into unit 13 (line 1): SendInput(3 events) ret=3 err=-
+  EM_GETSEL (13, 13)
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+  the focus: the multiline edit; GetCapture: none
+  notifications: 102 EN_SETFOCUS
+click three characters past line 2's end: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (28, 28)
+EM_LINESCROLL(0, 2) sent
+  EM_GETFIRSTVISIBLELINE: ret=2 err=-
+click a quarter into unit 31 (line 3, the second shown): SendInput(3 events) ret=3 err=-
+  EM_GETSEL (31, 31)
+  EM_GETFIRSTVISIBLELINE: ret=2 err=-
+click in the part line below the four whole ones: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (66, 66)
+  EM_GETFIRSTVISIBLELINE: ret=3 err=-
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe drag
+== drag
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, "alpha beta gamma", id 101): non-NULL yes err=-
+CreateWindowExW("Edit", multi, eight lines, id 102): non-NULL yes err=-
+press a quarter into 2, move a quarter into 9: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (2, 9), the caret at its end
+  the focus: the single-line edit; GetCapture: the single-line edit
+release: SendInput(1 events) ret=1 err=-
+  EM_GETSEL (2, 9), the caret at its end
+  the focus: the single-line edit; GetCapture: none
+press a quarter into 12, move a quarter into 4: SendInput(3 events) ret=3 err=-
+release: SendInput(1 events) ret=1 err=-
+  EM_GETSEL (4, 12), the caret at its start
+press a quarter into unit 2 (line 0), move into unit 28 (line 2): SendInput(3 events) ret=3 err=-
+release: SendInput(1 events) ret=1 err=-
+  EM_GETSEL (2, 28), the caret at its end
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+  the focus: the multiline edit; GetCapture: none
+  notifications: 101 EN_KILLFOCUS, 102 EN_SETFOCUS
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe autoscroll
+== autoscroll
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", multi, twelve lines, id 102): non-NULL yes err=-
+press a quarter into unit 11 (line 1), move 12 below the edit: SendInput(3 events) ret=3 err=-
+  held: the selection reached (11, 101) and its first line within 5 seconds: yes
+  EM_GETSEL (11, 101), the caret at its end
+  EM_GETFIRSTVISIBLELINE: ret=8 err=-
+move 12 above the edit: SendInput(1 events) ret=1 err=-
+  held: the selection reached (2, 11) and its first line within 5 seconds: yes
+  EM_GETSEL (2, 11), the caret at its start
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+release: SendInput(1 events) ret=1 err=-
+  the focus: the multiline edit; GetCapture: none
+CreateWindowExW("Edit", single, 36 characters, 12 wide, id 101): non-NULL yes err=-
+press a quarter into 1, move 12 right of the edit: SendInput(3 events) ret=3 err=-
+  held: the selection reached (1, 36) within 5 seconds: no
+  EM_GETSEL (1, 13), the caret at its end
+  EM_GETFIRSTVISIBLELINE nonzero: yes
+move 12 left of the edit: SendInput(1 events) ret=1 err=-
+  held: the selection reached (0, 1) and its first line within 5 seconds: no
+  EM_GETSEL (1, 3), the caret at its end
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+release: SendInput(1 events) ret=1 err=-
+  the focus: the single-line edit; GetCapture: none
+  notifications: 101 EN_SETFOCUS
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe shift
+== shift
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, "alpha beta gamma", id 101): non-NULL yes err=-
+CreateWindowExW("Edit", multi, eight lines, id 102): non-NULL yes err=-
+click a quarter into 3: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (3, 3)
+Shift-click a quarter into 8: SendInput(5 events) ret=5 err=-
+  EM_GETSEL (3, 8), the caret at its end
+Shift-click a quarter into 1: SendInput(5 events) ret=5 err=-
+  EM_GETSEL (1, 3), the caret at its start
+EM_SETSEL(5, 2) sent
+  EM_GETSEL (2, 5), the caret at its end
+Shift-click a quarter into 7: SendInput(5 events) ret=5 err=-
+  EM_GETSEL (2, 7), the caret at its end
+GetKeyState(VK_SHIFT) down after: no
+click a quarter into unit 2 (line 0): SendInput(3 events) ret=3 err=-
+  EM_GETSEL (2, 2)
+Shift-click a quarter into unit 28 (line 2): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (2, 28), the caret at its end
+  notifications: 101 EN_KILLFOCUS, 102 EN_SETFOCUS
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe dblclk
+== dblclk
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, "alpha beta, gamma.delta  epsilon", id 101): non-NULL yes err=-
+CreateWindowExW("Edit", multi, "first line\r\nsecond word here", id 102): non-NULL yes err=-
+double-click a quarter into 7 (beta): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (6, 12), the caret at its end
+  the focus: the single-line edit; GetCapture: none
+double-click a quarter into 14 (gamma.delta): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (12, 25), the caret at its end
+double-click a quarter into 23 (the first blank of two): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (12, 25), the caret at its end
+double-click a quarter into 27 (epsilon): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (25, 32), the caret at its end
+double-click a quarter into 7, the second press dragged into 27: SendInput(6 events) ret=6 err=-
+  EM_GETSEL (6, 32), the caret at its end
+  the focus: the single-line edit; GetCapture: none
+double-click a quarter into unit 7 ("line", line 0's end): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (6, 10), the caret at its end
+double-click a quarter into unit 21 ("word", line 1): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (19, 24), the caret at its end
+  notifications: 101 EN_KILLFOCUS, 102 EN_SETFOCUS
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe readonly
+== readonly
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, ES_READONLY, "alpha beta gamma", id 101): non-NULL yes err=-
+click a quarter into 6: SendInput(3 events) ret=3 err=-
+  EM_GETSEL (6, 6)
+  the focus: the single-line edit; GetCapture: none
+  notifications: 101 EN_SETFOCUS
+press a quarter into 2, move a quarter into 9: SendInput(3 events) ret=3 err=-
+release: SendInput(1 events) ret=1 err=-
+  EM_GETSEL (2, 9), the caret at its end
+double-click a quarter into 12 (gamma): SendInput(5 events) ret=5 err=-
+  EM_GETSEL (11, 16), the caret at its end
+  text "alpha beta gamma"
+  notifications: none
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe disabled
+== disabled
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, WS_DISABLED, "alpha beta gamma", id 101): non-NULL yes err=-
+WindowFromPoint(a quarter into 6): the parent
+click a quarter into 6: SendInput(3 events) ret=3 err=-
+  the parent received WM_LBUTTONDOWN yes, WM_LBUTTONUP yes
+  EM_GETSEL (1, 3)
+  the focus: the parent; GetCapture: none
+  notifications: none
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe wheel
+== wheel
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", multi, twelve lines, id 102): non-NULL yes err=-
+a notch toward the user: SendInput(2 events) ret=2 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+another: SendInput(2 events) ret=2 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+two more: SendInput(3 events) ret=3 err=-
+  the input did not arrive within 2 seconds
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+a notch away: SendInput(2 events) ret=2 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+half a notch toward the user: SendInput(2 events) ret=2 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+another half: SendInput(2 events) ret=2 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+a notch away, Ctrl held: SendInput(4 events) ret=4 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+  EM_GETSEL (0, 0)
+  notifications: none
+CreateWindowExW("Edit", multi, two lines high, six lines, id 102): non-NULL yes err=-
+a notch toward the user: SendInput(2 events) ret=2 err=-
+  EM_GETFIRSTVISIBLELINE: ret=0 err=-
+edmouse: done
+<<< exit code=0
+>>> edmouse.exe wheelsl
+== wheelsl
+RegisterClassW(F2KEditMouseParent): atom nonzero yes err=-
+CreateWindowExW(F2KEditMouseParent, visible, top-most, centred): non-NULL yes err=-
+SetForegroundWindow(the parent): the foreground yes
+CreateWindowExW("Edit", single, "alpha beta gamma", id 101): non-NULL yes err=-
+a notch toward the user: SendInput(2 events) ret=2 err=-
+  the parent received WM_MOUSEWHEEL: yes
+  EM_GETSEL (2, 4), the caret at its end
+  notifications: none
+edmouse: done
+<<< exit code=0

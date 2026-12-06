@@ -1,0 +1,31 @@
+# halvec: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halvec.exe, the program, loads its driver, halvec.sys (built
+# beside it from halvecsys.c), for each section, runs the section in it and prints what it returns.
+# Declared ahead of its real-machine build and capture (no halvec.exe, halvec.sys or output.txt yet):
+# one skipped test until they land.
+# A level's vector and IRQL print as values: they are the HAL's own (0x30 + level and 27 - level
+# under the 8259 HALs; the APIC HALs allocate vectors in priority classes), and the HAL plan's slice
+# A5 follows the multiprocessor VM's.
+# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU (the HAL
+# plan's slice H0), adjusted from the uniprocessor VM's capture (wip/hal-fixtures, 71325c8b).
+description = "halvec - hal.dll's HalGetInterruptVector for Isa, Internal and PCIBus levels 0-15 (vector, IRQL, affinity against the active processors), a real PCI device's interrupt line as relations (0x30 + line, 27 - line, Isa's), and buses that do not exist. It computes only: no interrupt is connected."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+    "ntoskrnl.KeQueryActiveProcessors",
+]
+isa = ["hal.HalGetInterruptVector"]
+internal = ["hal.HalGetInterruptVector"]
+pci = ["hal.HalGetInterruptVector", "hal.HalGetBusData"]
+absent = ["hal.HalGetInterruptVector"]

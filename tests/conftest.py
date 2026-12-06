@@ -77,6 +77,13 @@ OUTCOMES: dict[str, dict] | None = None
 
 def pytest_configure(config: pytest.Config) -> None:
     global OUTCOMES
+    # The csrss plan's subset (.scratch/plans/csrss.md, section 4.8): registered by its slice C0,
+    # applied to tests by its later slices, retired by C9.
+    config.addinivalue_line(
+        "markers",
+        "csrss: a console or session test the csrss plan boots a second time with the kernel option"
+        " `csrss` (smss starts csrss.exe) until that is the default; `-m csrss` selects the subset",
+    )
     # Every process's, the xdist workers' too: each boots.
     if config.getoption("--full-system"):
         f2kboot.FULL_SYSTEM = True

@@ -1,0 +1,199 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+mousemnu F2KT-SOURCE-CRC=0x511C9A02
+>>> mousemnu.exe click
+== click
+setup: the class F2KMousemnuClick, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+the menu loop ended: yes
+received: 16 record(s)
+  -- a click on File
+  WM_NCLBUTTONDOWN HTMENU at the step's point: no
+  WM_SYSCOMMAND wParam=0xF095 (SC_MOUSEMENU) lParam at the step's point: no
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the bar
+  WM_MENUSELECT item 0 flags 0x8090 the bar
+  WM_INITMENUPOPUP File's popup position 0 system menu 0
+  -- a move onto New
+  WM_MENUSELECT item 201 flags 0x8080 File's popup
+  -- a click on New
+  WM_UNINITMENUPOPUP File's popup lParam=0x00000000
+  WM_CAPTURECHANGED lParam NULL
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  WM_COMMAND wParam=0x000000C9 lParam NULL
+  EndMenu at the deadline
+mousemnu: done
+<<< exit code=0
+>>> mousemnu.exe drag
+== drag
+setup: the class F2KMousemnuDrag, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+the menu loop ended: yes
+received: 16 record(s)
+  -- a press on View
+  WM_NCLBUTTONDOWN HTMENU at the step's point: no
+  WM_SYSCOMMAND wParam=0xF095 (SC_MOUSEMENU) lParam at the step's point: no
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the bar
+  WM_MENUSELECT item 1 flags 0x8090 the bar
+  WM_INITMENUPOPUP View's popup position 1 system menu 0
+  -- a move onto Scientific, the button held
+  WM_MENUSELECT item 212 flags 0x8080 View's popup
+  -- the release on Scientific
+  WM_UNINITMENUPOPUP View's popup lParam=0x00000000
+  WM_CAPTURECHANGED lParam NULL
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  WM_COMMAND wParam=0x000000D4 lParam NULL
+  EndMenu at the deadline
+mousemnu: done
+<<< exit code=0
+>>> mousemnu.exe switch
+== switch
+setup: the class F2KMousemnuSwitch, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+the menu loop ended: yes
+received: 22 record(s)
+  -- a click on File
+  WM_NCLBUTTONDOWN HTMENU at the step's point: no
+  WM_SYSCOMMAND wParam=0xF095 (SC_MOUSEMENU) lParam at the step's point: no
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the bar
+  WM_MENUSELECT item 0 flags 0x8090 the bar
+  WM_INITMENUPOPUP File's popup position 0 system menu 0
+  -- a move onto View
+  WM_UNINITMENUPOPUP File's popup lParam=0x00000000
+  WM_MENUSELECT item 0 flags 0x8090 the bar
+  WM_MENUSELECT item 1 flags 0x8090 the bar
+  WM_INITMENUPOPUP View's popup position 1 system menu 0
+  -- a move onto Help
+  WM_UNINITMENUPOPUP View's popup lParam=0x00000000
+  WM_MENUSELECT item 1 flags 0x8090 the bar
+  WM_MENUSELECT item 220 flags 0x8080 the bar
+  -- a click on Help
+  WM_CAPTURECHANGED lParam NULL
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  WM_COMMAND wParam=0x000000DC lParam NULL
+  EndMenu at the deadline
+mousemnu: done
+<<< exit code=0
+>>> mousemnu.exe outside
+== outside
+setup: the class F2KMousemnuOutside, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+the menu loop ended: yes
+received: 15 record(s)
+  -- a click on File
+  WM_NCLBUTTONDOWN HTMENU at the step's point: no
+  WM_SYSCOMMAND wParam=0xF095 (SC_MOUSEMENU) lParam at the step's point: no
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the bar
+  WM_MENUSELECT item 0 flags 0x8090 the bar
+  WM_INITMENUPOPUP File's popup position 0 system menu 0
+  -- a click in the client area, away from the menus
+  WM_UNINITMENUPOPUP File's popup lParam=0x00000000
+  WM_CAPTURECHANGED lParam NULL
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  WM_LBUTTONDOWN at the step's point: yes
+  WM_LBUTTONUP at the step's point: yes
+  EndMenu at the deadline
+mousemnu: done
+<<< exit code=0
+>>> mousemnu.exe toggle
+== toggle
+setup: the class F2KMousemnuToggle, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+the menu loop ended: yes
+received: 13 record(s)
+  -- a click on File
+  WM_NCLBUTTONDOWN HTMENU at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF095 (SC_MOUSEMENU) lParam at the step's point: yes
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the bar
+  WM_MENUSELECT item 0 flags 0x8090 the bar
+  WM_INITMENUPOPUP File's popup position 0 system menu 0
+  -- a click on File again
+  EndMenu at the deadline
+  WM_CAPTURECHANGED lParam NULL
+  WM_UNINITMENUPOPUP File's popup lParam=0x00000000
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+mousemnu: done
+<<< exit code=0
+>>> mousemnu.exe hover
+== hover
+setup: the class F2KMousemnuHover, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+the menu loop ended: yes
+received: 21 record(s)
+  -- a click on File
+  WM_NCLBUTTONDOWN HTMENU at the step's point: no
+  WM_SYSCOMMAND wParam=0xF095 (SC_MOUSEMENU) lParam at the step's point: no
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the bar
+  WM_MENUSELECT item 0 flags 0x8090 the bar
+  WM_INITMENUPOPUP File's popup position 0 system menu 0
+  -- a move onto the grayed Open
+  WM_MENUSELECT item 202 flags 0x8081 File's popup
+  -- a click on Open
+  -- a move onto the separator
+  WM_MENUSELECT item 0 flags 0x8803 File's popup
+  -- a click on the separator
+  -- a move onto Recent
+  WM_MENUSELECT item 3 flags 0x8090 File's popup
+  EndMenu at the deadline
+  WM_CAPTURECHANGED lParam NULL
+  WM_UNINITMENUPOPUP File's popup lParam=0x00000000
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  -- 500 ms later, a move onto First: not taken, its item is not shown; nothing more sent
+mousemnu: done
+<<< exit code=0
+>>> mousemnu.exe track
+== track
+setup: the class F2KMousemnuTrack, menu 200 and a visible WS_OVERLAPPEDWINDOW window with it: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+TrackPopupMenu(View's popup, TPM_LEFTBUTTON | TPM_RETURNCMD, the window): ret=212 err=-
+received: 11 record(s)
+  WM_ENTERMENULOOP wParam=1
+  WM_INITMENU View's popup
+  WM_INITMENUPOPUP View's popup position 0 system menu 0
+  -- a move onto Scientific
+  WM_MENUSELECT item 212 flags 0x8080 View's popup
+  -- a left click on Scientific
+  WM_CAPTURECHANGED lParam NULL
+  WM_UNINITMENUPOPUP View's popup lParam=0x00000000
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=1
+  EndMenu at the deadline
+TrackPopupMenu(View's popup, TPM_RIGHTBUTTON | TPM_RETURNCMD, the window): ret=213 err=-
+received: 11 record(s)
+  WM_ENTERMENULOOP wParam=1
+  WM_INITMENU View's popup
+  WM_INITMENUPOPUP View's popup position 0 system menu 0
+  -- a move onto Programmer
+  WM_MENUSELECT item 213 flags 0x8080 View's popup
+  -- a right click on Programmer
+  WM_CAPTURECHANGED lParam NULL
+  WM_UNINITMENUPOPUP View's popup lParam=0x00000000
+  WM_MENUSELECT item 0 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=1
+  EndMenu at the deadline
+mousemnu: done
+<<< exit code=0

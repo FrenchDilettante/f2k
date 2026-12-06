@@ -1,0 +1,32 @@
+# edmouse: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no edmouse.exe or output.txt yet): one
+# skipped test until they land (the mouse plan's slice P5, .scratch/plans/mouse.md). predicted.txt
+# holds the blocks as Windows 2000 is expected to print them, for the owner to compare with the
+# capture (`diff predicted.txt output.txt`); it goes once the capture is reconciled.
+# Its mouse input is SendInput's, into its own top-most window, only while that window is the
+# foreground window and the window under each press is the one meant (as mousein's). No handle,
+# address or coordinate prints: every point comes from the edit's own EM_POSFROMCHAR and prints by
+# what it was meant to be, so nothing depends on a glyph's width.
+description = "edmouse - the built-in Edit control driven by SendInput's mouse, single-line and ES_MULTILINE in ANSI_FIXED_FONT: EM_CHARFROMPOS and clicks inside a line, past its end, in the margin, above the lines and in the part line below them, the first click's focus (click, mlclick); presses dragged and released, the capture meanwhile (drag); a press held past the edge, the text scrolling by itself (autoscroll); Shift-clicks from the anchor (shift); double-clicks selecting a word with its blanks, and dragged by words (dblclk); ES_READONLY and WS_DISABLED edits (readonly, disabled); WM_MOUSEWHEEL's notches, half notches and Ctrl on a multiline edit, and a single-line edit's wheel reaching its parent (wheel, wheelsl). EM_GETSEL, EM_GETFIRSTVISIBLELINE, the focus, GetCapture and the parent's notifications after each."
+kind = "sectioned"
+gate = true
+
+[pending]
+mlclick = "EM_CHARFROMPOS maps a point 3 pixels above the client area to unit 2 line 0, not -1"
+autoscroll = "the single-line edit's autoscroll reaches the end within 5 s on F2K; the capture reached unit 13"
+shift = "after EM_SETSEL(5, 2) the caret prints at the selection's start, not its end"
+wheel = "the first wheel notch scrolls the multiline edit to line 3 on F2K; the capture shows it unscrolled"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers it calls around them (the parent's
+# class and window, the font, SetForegroundWindow, the subclassing, the point mapping,
+# SetCursorPos, GetProcAddress): the control is reached through messages and input.
+"*" = [
+    "user32.SendInput",
+    "user32.SendMessageW",
+    "user32.WindowFromPoint",
+    "user32.GetFocus",
+    "user32.GetCapture",
+]
+shift = ["user32.GetKeyState"]

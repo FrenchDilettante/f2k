@@ -1,0 +1,37 @@
+# mmio: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): mmio.exe, the program, loads its driver, mmio.sys (built
+# beside it from mmiosys.c), for each section, runs the section in it and prints what it returns.
+# Declared ahead of its real-machine build and capture (no mmio.exe, mmio.sys or output.txt yet):
+# one skipped test until they land.
+# The register accessors are pinned over a page of the driver's own pool, mapped twice; the one
+# device write is a dword of the display's frame buffer, restored at once.
+# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU (the HAL
+# plan's slice H0), adjusted from the uniprocessor VM's capture (wip/hal-fixtures, 71325c8b).
+description = "mmio - ntoskrnl's MmMapIoSpace, MmUnmapIoSpace and MmGetPhysicalAddress, and the READ_REGISTER_* and WRITE_REGISTER_* accessors (UCHAR, USHORT, ULONG, BUFFER forms) over a page of the driver's pool mapped twice, a mapping's byte offset, physical addresses of the stack, the image, the pool and NULL, and one dword of the display's frame buffer written and restored."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+ram = ["ntoskrnl.MmMapIoSpace", "ntoskrnl.MmUnmapIoSpace", "ntoskrnl.MmGetPhysicalAddress",
+       "ntoskrnl.ExAllocatePoolWithTag", "ntoskrnl.ExFreePool", "ntoskrnl.READ_REGISTER_ULONG",
+       "ntoskrnl.READ_REGISTER_USHORT", "ntoskrnl.READ_REGISTER_UCHAR", "ntoskrnl.WRITE_REGISTER_ULONG",
+       "ntoskrnl.WRITE_REGISTER_USHORT", "ntoskrnl.WRITE_REGISTER_UCHAR", "ntoskrnl.READ_REGISTER_BUFFER_ULONG",
+       "ntoskrnl.READ_REGISTER_BUFFER_USHORT", "ntoskrnl.READ_REGISTER_BUFFER_UCHAR",
+       "ntoskrnl.WRITE_REGISTER_BUFFER_ULONG", "ntoskrnl.WRITE_REGISTER_BUFFER_USHORT",
+       "ntoskrnl.WRITE_REGISTER_BUFFER_UCHAR"]
+offset = ["ntoskrnl.MmMapIoSpace", "ntoskrnl.MmUnmapIoSpace", "ntoskrnl.MmGetPhysicalAddress",
+          "ntoskrnl.READ_REGISTER_ULONG"]
+phys = ["ntoskrnl.MmGetPhysicalAddress", "ntoskrnl.ExAllocatePoolWithTag", "ntoskrnl.ExFreePool"]
+lfb = ["ntoskrnl.MmMapIoSpace", "ntoskrnl.MmUnmapIoSpace", "ntoskrnl.MmGetPhysicalAddress", "hal.HalGetBusData",
+       "ntoskrnl.READ_REGISTER_ULONG", "ntoskrnl.WRITE_REGISTER_ULONG"]

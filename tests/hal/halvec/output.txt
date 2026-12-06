@@ -1,0 +1,79 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halvec F2KT-SOURCE-CRC=0x03C2B313
+>>> halvec.exe isa
+== isa
+Isa bus 0 level  0: vector=0x61 IRQL=5 affinity=the active processors
+Isa bus 0 level  1: vector=0xB3 IRQL=10 affinity=the active processors
+Isa bus 0 level  2: vector=0x61 IRQL=5 affinity=the active processors
+Isa bus 0 level  3: vector=0x51 IRQL=4 affinity=the active processors
+Isa bus 0 level  4: vector=0xA2 IRQL=9 affinity=the active processors
+Isa bus 0 level  5: vector=0xB2 IRQL=10 affinity=the active processors
+Isa bus 0 level  6: vector=0x62 IRQL=5 affinity=the active processors
+Isa bus 0 level  7: vector=0x91 IRQL=8 affinity=the active processors
+Isa bus 0 level  8: vector=0xA1 IRQL=9 affinity=the active processors
+Isa bus 0 level  9: vector=0xB1 IRQL=10 affinity=the active processors
+Isa bus 0 level 10: vector=0x71 IRQL=6 affinity=the active processors
+Isa bus 0 level 11: vector=0x81 IRQL=7 affinity=the active processors
+Isa bus 0 level 12: vector=0x52 IRQL=4 affinity=the active processors
+Isa bus 0 level 13: vector=0x82 IRQL=7 affinity=the active processors
+Isa bus 0 level 14: vector=0x72 IRQL=6 affinity=the active processors
+Isa bus 0 level 15: vector=0x92 IRQL=8 affinity=the active processors
+Isa: levels mapped: 16; for each, vector = 0x30 + level: no, IRQL = 27 - level: no, IRQL = 28 - level: no
+Isa: for each mapped level, vector in 0x50-0xCF: yes, IRQL = vector / 16 - 1: yes, a vector of its own: no
+halvec: done
+<<< exit code=0
+>>> halvec.exe internal
+== internal
+Internal bus 0 level  0: vector=0x73 IRQL=6 affinity=the active processors
+Internal bus 0 level  1: vector=0xB3 IRQL=10 affinity=the active processors
+Internal bus 0 level  2: vector=0x61 IRQL=5 affinity=the active processors
+Internal bus 0 level  3: vector=0x51 IRQL=4 affinity=the active processors
+Internal bus 0 level  4: vector=0xA2 IRQL=9 affinity=the active processors
+Internal bus 0 level  5: vector=0xB2 IRQL=10 affinity=the active processors
+Internal bus 0 level  6: vector=0x62 IRQL=5 affinity=the active processors
+Internal bus 0 level  7: vector=0x91 IRQL=8 affinity=the active processors
+Internal bus 0 level  8: vector=0xA1 IRQL=9 affinity=the active processors
+Internal bus 0 level  9: vector=0xB1 IRQL=10 affinity=the active processors
+Internal bus 0 level 10: vector=0x71 IRQL=6 affinity=the active processors
+Internal bus 0 level 11: vector=0x81 IRQL=7 affinity=the active processors
+Internal bus 0 level 12: vector=0x52 IRQL=4 affinity=the active processors
+Internal bus 0 level 13: vector=0x82 IRQL=7 affinity=the active processors
+Internal bus 0 level 14: vector=0x72 IRQL=6 affinity=the active processors
+Internal bus 0 level 15: vector=0x92 IRQL=8 affinity=the active processors
+Internal: levels mapped: 16; for each, vector = 0x30 + level: no, IRQL = 27 - level: no, IRQL = 28 - level: no
+Internal: for each mapped level, vector in 0x50-0xCF: yes, IRQL = vector / 16 - 1: yes, a vector of its own: yes
+halvec: done
+<<< exit code=0
+>>> halvec.exe pci
+== pci
+PCIBus bus 0 level  0: vector=0x73 IRQL=6 affinity=the active processors
+PCIBus bus 0 level  1: vector=0xB3 IRQL=10 affinity=the active processors
+PCIBus bus 0 level  2: vector=0x61 IRQL=5 affinity=the active processors
+PCIBus bus 0 level  3: vector=0x51 IRQL=4 affinity=the active processors
+PCIBus bus 0 level  4: vector=0xA2 IRQL=9 affinity=the active processors
+PCIBus bus 0 level  5: vector=0xB2 IRQL=10 affinity=the active processors
+PCIBus bus 0 level  6: vector=0x62 IRQL=5 affinity=the active processors
+PCIBus bus 0 level  7: vector=0x91 IRQL=8 affinity=the active processors
+PCIBus bus 0 level  8: vector=0xA1 IRQL=9 affinity=the active processors
+PCIBus bus 0 level  9: vector=0xB1 IRQL=10 affinity=the active processors
+PCIBus bus 0 level 10: vector=0x71 IRQL=6 affinity=the active processors
+PCIBus bus 0 level 11: vector=0x81 IRQL=7 affinity=the active processors
+PCIBus bus 0 level 12: vector=0x52 IRQL=4 affinity=the active processors
+PCIBus bus 0 level 13: vector=0x82 IRQL=7 affinity=the active processors
+PCIBus bus 0 level 14: vector=0x72 IRQL=6 affinity=the active processors
+PCIBus bus 0 level 15: vector=0x92 IRQL=8 affinity=the active processors
+PCIBus: levels mapped: 16; for each, vector = 0x30 + level: no, IRQL = 27 - level: no, IRQL = 28 - level: no
+PCIBus: for each mapped level, vector in 0x50-0xCF: yes, IRQL = vector / 16 - 1: yes, a vector of its own: yes
+a device on bus 0 with an interrupt line 1-15: yes
+HalGetInterruptVector(PCIBus, 0, its line): vector = 0x30 + line: no, IRQL = 27 - line: no, IRQL = 28 - line: no
+  the same vector and IRQL as Isa's for the line: yes, affinity=the active processors
+halvec: done
+<<< exit code=0
+>>> halvec.exe absent
+== absent
+PCIBus bus 255 level 5: vector=0xB2 IRQL=10 affinity=the active processors
+Isa bus 1 level 5: vector=0xB2 IRQL=10 affinity=the active processors
+Eisa bus 0 level 5: vector=0xB2 IRQL=10 affinity=the active processors
+MicroChannel bus 0 level 5: vector=0xB2 IRQL=10 affinity=the active processors
+halvec: done
+<<< exit code=0

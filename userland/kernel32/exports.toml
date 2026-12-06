@@ -3416,11 +3416,19 @@ ordinal = 89
 
 [[export]]
 name = "DefineDosDeviceA"
+group = "files"
+args = ["u32 dwFlags", "strA lpDeviceName", "strA? lpTargetPath"]
+impl = { stub = "not yet implemented" }
 ordinal = 91
+fails = "0"
 
 [[export]]
 name = "DefineDosDeviceW"
+group = "files"
+args = ["u32 dwFlags", "strW lpDeviceName", "strW? lpTargetPath"]
+impl = { stub = "not yet implemented" }
 ordinal = 92
+fails = "0"
 
 [[export]]
 name = "DelayLoadFailureHook"
@@ -4050,7 +4058,11 @@ ordinal = 376
 
 [[export]]
 name = "GetSystemTimeAdjustment"
+group = "threads"
+args = ["ptr lpTimeAdjustment", "ptr lpTimeIncrement", "ptr lpTimeAdjustmentDisabled"]
+impl = { stub = "not yet implemented" }
 ordinal = 378
+fails = "FALSE"
 
 [[export]]
 name = "GetSystemWindowsDirectoryA"

@@ -1,0 +1,95 @@
+# sminfo: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no sminfo.exe or output.txt yet): one
+# skipped test until they land (the smss plan's slice F, .scratch/plans/smss.md §3.1). predicted.txt
+# holds the blocks as Windows 2000 is expected to print them, for the owner to compare with the
+# capture (`diff predicted.txt output.txt`); it goes once the capture is reconciled.
+# Captured as an administrator (cmdline and access enable SeDebugPrivilege). The program is named
+# sminfo.exe, not smss.exe, so it is never taken for the session manager; it still leaves its own
+# process out of every count.
+# Gated: knownkey and initreg pass already; every other block is pending on the smss plan's
+# slices (each entry names them): procs and cmdline (K1, SM4, SM5: smss, csrss, the winlogon
+# stand-in), access (K1, T), images (K1, SM4, SM5: the images on the disk), smkey, smenv,
+# subsys and startopts (K1, SM1-SM4: the seed's values), rootdir and dosdir (N1, N2, SM1, SM4),
+# knowndir and knownall (SM3), windir (SM4), dosdev (N2), native (P), environ (smss.md D9).
+description = "sminfo - what user mode sees of the session manager: the System, smss, csrss and winlogon processes, their parents, base priorities and threads (procs), their command lines, image paths, current directories and environments (cmdline), OpenProcess on smss and csrss without and with SeDebugPrivilege (access), smss's, csrss's and winlogon's PE headers (images), the Session Manager key's values (smkey), its Environment (smenv), KnownDLLs (knownkey) and SubSystems and PagingFiles (subsys), SystemStartOptions and SystemBootDevice (startopts), the object namespace's root (rootdir), \\KnownDlls (knowndir, knownall), \\Windows (windir) and \\?? (dosdir), QueryDosDevice (dosdev), CreateProcess of a native image (native), NtInitializeRegistry a second time (initreg), and the environment a program gets (environ)."
+kind = "sectioned"
+gate = true
+
+[pending]
+procs = "smss plan K1, SM4, SM5: smss, csrss and the winlogon stand-in are not started"
+cmdline = "smss plan K1, SM4, SM5: their command lines and parameters are not there to read"
+access = "smss plan K1, T: no session manager process to open with SeDebugPrivilege"
+images = "smss plan K1, SM4, SM5: no session manager images on the disk to read headers of"
+smkey = "smss plan K1, SM1-SM4: the seed's Session Manager values"
+smenv = "smss plan K1, SM1-SM4: the seed's Environment"
+subsys = "smss plan K1, SM1-SM4: the seed's SubSystems and PagingFiles"
+startopts = "smss plan K1, SM1-SM4: the seed's SystemStartOptions and SystemBootDevice"
+rootdir = "N1, N2, SM1, SM4: the namespace root's entries"
+knowndir = "smss plan SM3: \\KnownDlls does not exist"
+knownall = "smss plan SM3: \\KnownDlls does not exist"
+windir = "smss plan SM4: \\Windows does not exist"
+dosdir = "N1, N2, SM1, SM4: the \\?? entries"
+dosdev = "N2: the DOS devices"
+native = "P: CreateProcess of a native image fails with err=193, not the capture's 129"
+environ = "smss plan D9: the Session Manager's environment"
+
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, never what the C runtime's startup calls.
+procs = [
+    "ntdll.NtQuerySystemInformation",
+    "kernel32.CreateToolhelp32Snapshot",
+    "kernel32.Process32First",
+    "kernel32.Process32Next",
+]
+cmdline = [
+    "ntdll.NtQuerySystemInformation",
+    "ntdll.NtQueryInformationProcess",
+    "kernel32.OpenProcess",
+    "kernel32.ReadProcessMemory",
+    "advapi32.OpenProcessToken",
+    "advapi32.LookupPrivilegeValueA",
+    "advapi32.AdjustTokenPrivileges",
+]
+access = [
+    "ntdll.NtQuerySystemInformation",
+    "kernel32.OpenProcess",
+    "advapi32.OpenProcessToken",
+    "advapi32.LookupPrivilegeValueA",
+    "advapi32.AdjustTokenPrivileges",
+    "advapi32.GetTokenInformation",
+]
+images = ["kernel32.GetSystemDirectoryA", "kernel32.CreateFileA", "kernel32.ReadFile"]
+smkey = ["advapi32.RegOpenKeyExA", "advapi32.RegQueryValueExA", "advapi32.RegCloseKey"]
+smenv = ["advapi32.RegOpenKeyExA", "advapi32.RegQueryValueExA", "advapi32.RegCloseKey"]
+knownkey = ["advapi32.RegOpenKeyExA", "advapi32.RegEnumValueA", "advapi32.RegCloseKey"]
+subsys = ["advapi32.RegOpenKeyExA", "advapi32.RegQueryValueExA", "advapi32.RegCloseKey"]
+startopts = ["advapi32.RegOpenKeyExA", "advapi32.RegQueryValueExA", "advapi32.RegCloseKey"]
+rootdir = [
+    "ntdll.NtOpenDirectoryObject",
+    "ntdll.NtQueryDirectoryObject",
+    "ntdll.NtOpenSymbolicLinkObject",
+    "ntdll.NtQuerySymbolicLinkObject",
+    "ntdll.NtClose",
+]
+knowndir = [
+    "ntdll.NtOpenDirectoryObject",
+    "ntdll.NtQueryDirectoryObject",
+    "ntdll.NtOpenSymbolicLinkObject",
+    "ntdll.NtQuerySymbolicLinkObject",
+    "ntdll.NtClose",
+]
+knownall = ["ntdll.NtOpenDirectoryObject", "ntdll.NtQueryDirectoryObject", "ntdll.NtClose"]
+windir = ["ntdll.NtOpenDirectoryObject", "ntdll.NtQueryDirectoryObject", "ntdll.NtClose"]
+dosdir = [
+    "ntdll.NtOpenDirectoryObject",
+    "ntdll.NtQueryDirectoryObject",
+    "ntdll.NtOpenSymbolicLinkObject",
+    "ntdll.NtQuerySymbolicLinkObject",
+    "ntdll.NtClose",
+]
+dosdev = ["kernel32.QueryDosDeviceA", "kernel32.QueryDosDeviceW"]
+native = ["kernel32.CreateProcessA", "kernel32.CreateProcessW"]
+initreg = ["ntdll.NtInitializeRegistry"]
+environ = ["kernel32.GetEnvironmentVariableA"]

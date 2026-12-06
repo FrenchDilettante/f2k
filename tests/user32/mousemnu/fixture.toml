@@ -1,0 +1,37 @@
+# mousemnu: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no mousemnu.exe or output.txt yet): one
+# skipped test until they land (the mouse plan's slice P4, .scratch/plans/mouse.md). predicted.txt
+# holds the blocks as Windows 2000 is expected to print them, for the owner to compare with the
+# capture (`diff predicted.txt output.txt`); it goes once the capture is reconciled. Its menu is
+# compiled from mousemnu.rc (rc, the menus fixture's menu 200) and linked into mousemnu.exe. Its
+# mouse input is injected with SendInput into its own foreground window, one step at a time from a
+# timer the menu loop dispatches, and only while the window is the foreground window and the window
+# under each step's point is one of the program's own: each step is recorded, and one not taken
+# says why. Points print only as whether a message carries the step's point.
+description = "mousemnu - the menu loop driven by the mouse, SendInput into the program's own foreground window with menu 200 (the menus fixture's): a click on a bar item opening its popup (WM_NCLBUTTONDOWN on HTMENU, WM_SYSCOMMAND SC_MOUSEMENU), a move selecting an item and a click choosing it (click); a press dragged from the bar onto an item and released there (drag); moves along the bar switching the popups, onto a bar item of its own and a click on it (switch); a click outside the menus ending the loop, and which of its press and release the window receives (outside); a second click on the open bar item (toggle); a grayed item and a separator selected but not chosen, a nested popup opened by resting on its item past the menu show delay and closed by moving back (hover); TrackPopupMenu chosen by a left click and, with TPM_RIGHTBUTTON, a right one, TPM_RETURNCMD answering (track). The menu messages the window's procedure receives (WM_ENTERMENULOOP, WM_INITMENU, WM_INITMENUPOPUP, WM_MENUSELECT with MF_MOUSESELECT, WM_UNINITMENUPOPUP, WM_CAPTURECHANGED, WM_EXITMENULOOP, WM_COMMAND), in order, between the steps that caused them."
+kind = "sectioned"
+gate = true
+timeout = 10
+
+[pending]
+switch = "the bar's first WM_MENUSELECT (item 0) is missing, and the click's WM_COMMAND arrives only at the guard's deadline"
+outside = "the press outside the menus is not received before its release"
+toggle = "the second click on the open bar item closes the popup at once, where the capture waits out the guard's deadline"
+hover = "WM_MENUSELECT flags carry 0x8883 where the capture has 0x8803"
+track = "WM_CAPTURECHANGED and WM_UNINITMENUPOPUP are swapped in the TrackPopupMenu loop"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers around them (the class and window, the
+# menu's loading, the timers, the rectangles and point mapping, SetCursorPos, GetProcAddress).
+"*" = [
+    "user32.SetForegroundWindow",
+    "user32.GetForegroundWindow",
+    "user32.SendInput",
+    "user32.GetMenuItemRect",
+    "user32.WindowFromPoint",
+    "user32.PeekMessageW",
+    "user32.DispatchMessageW",
+    "user32.DefWindowProcW",
+]
+track = ["user32.TrackPopupMenu"]

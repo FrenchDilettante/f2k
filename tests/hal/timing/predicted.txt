@@ -1,0 +1,74 @@
+# timing: PREDICTED, not captured. The blocks Windows 2000 is expected to print on the
+# multiprocessor VM run with 1 CPU, in capture.bat's format, written before its first capture (the
+# HAL plan's slice H0, .scratch/plans/hal-uefi-usb.md). After tests\capture.bat timing, compare:
+# diff predicted.txt output.txt; answer the plan's question 4 from the hal block, reconcile A5 and
+# T1 with the rest, and delete this file.
+#
+# Which HAL: halmacpi.dll ("ACPI Multiprocessor PC") predicted [low-medium]. The same VirtualBox
+# passed Windows 2000 setup's ACPI checks on the uniprocessor VM (its counter ran at the ACPI PM
+# timer's 3579545 Hz, so that VM ran halacpi.dll), and setup on an ACPI machine with an I/O APIC
+# and two CPUs installs halmacpi; the owner's note reads Device Manager's "Multiprocessor PC", which
+# would be halmps.dll ("MPS Multiprocessor PC") if ACPI was off at install. Everything below but
+# the hal line holds for either: both MP HALs drive the clock from the CMOS real-time clock at
+# 64 Hz (15.625 ms; the 8259 HALs' 8254 gives 10.0144 ms) and count the performance counter on the
+# processor's time-stamp counter (XP's halmacpi needed /usepmtimer for the PM timer).
+#
+# Confidence:
+# - high: the exit codes; counter's first line; stall's "at least the time asked: yes"
+# - medium-high: increment's lines (156250); tick's "each one tick: yes" and "within 5%: yes";
+#   stall's "within 1.5 times it + 100 us: yes"
+# - medium: counter's source line (a TSC: the PM timer's and the 8254's no); resolution's maximum
+#   156250 and GetSystemTimeAdjustment's increment 156250, disabled yes, adjustment the increment
+# - low-medium: hal's name (above); tick's "within 1%: yes" (the HAL's TSC calibration at boot
+#   against the RTC, under VirtualBox); stall's "within 1.1 times it + 20 us" for 10 and 100 us
+#   (KeQueryPerformanceCounter's own cost under virtualisation; yes predicted for 1000 and 10000)
+# - low: resolution's minimum, 9766 (the RTC's fastest rate the HAL offers, 1024 Hz, 0.9766 ms; an
+#   8254 HAL's would be about 10000); "the current one ... the maximum: yes" (no process asked
+#   for a finer clock: none on an idle desktop, unless a VirtualBox Guest Additions service does)
+# The masked lines (the frequency, one tick's length, each stall's time) are shown with the values
+# expected, for reading only.
+>>> timing.exe hal
+== hal
+system32\hal.dll's OriginalFilename: halmacpi.dll
+timing: done
+<<< exit code=0
+>>> timing.exe increment
+== increment
+KeQueryTimeIncrement: 156250 (100 ns units)
+  10.0144 ms (100144): no, 15.625 ms (156250): yes
+timing: done
+<<< exit code=0
+>>> timing.exe counter
+== counter
+KeQueryPerformanceCounter: the frequency fits 32 bits: yes, the same on a second call: yes
+  the ACPI PM timer's (3579545 Hz): no, the 8254's (1193182 Hz): no, over 100 MHz (a time-stamp counter's): yes
+the frequency: <the processor's clock> Hz
+timing: done
+<<< exit code=0
+>>> timing.exe tick
+== tick
+10 steps of the tick count: each one tick: yes
+  by the counter, within 5% of 10 times KeQueryTimeIncrement: yes, within 1%: yes
+one tick by the counter: 156250 (100 ns units)
+timing: done
+<<< exit code=0
+>>> timing.exe stall
+== stall
+KeStallExecutionProcessor(10): at least the time asked: yes, within 1.1 times it + 20 us: yes, within 1.5 times it + 100 us: yes
+  it took 12 us
+KeStallExecutionProcessor(100): at least the time asked: yes, within 1.1 times it + 20 us: yes, within 1.5 times it + 100 us: yes
+  it took 104 us
+KeStallExecutionProcessor(1000): at least the time asked: yes, within 1.1 times it + 20 us: yes, within 1.5 times it + 100 us: yes
+  it took 1010 us
+KeStallExecutionProcessor(10000): at least the time asked: yes, within 1.1 times it + 20 us: yes, within 1.5 times it + 100 us: yes
+  it took 10050 us
+timing: done
+<<< exit code=0
+>>> timing.exe resolution
+== resolution
+NtQueryTimerResolution: status=0x00000000, maximum=156250, minimum=9766
+  the current one between them: yes, the maximum: yes
+GetSystemTimeAdjustment: ret=1 err=-, increment=156250, the adjustment disabled: yes
+  its increment the timer resolution's maximum: yes, its adjustment the increment: yes
+timing: done
+<<< exit code=0

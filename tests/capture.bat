@@ -35,8 +35,8 @@ rem (<name>.cmd, run by a cmd.exe of its own). The smoke fixtures
 rem (exit0, ret0, hello) and the hand-captured hellogui are not captured.
 rem
 rem With no arguments the full capture runs, the groups in a fixed order
-rem with the kernel-mode group (ntoskrnl: its driver needs an
-rem administrator's account, SeLoadDriverPrivilege, and a driver's
+rem with the kernel-mode groups (ntoskrnl and hal: their drivers need
+rem an administrator's account, SeLoadDriverPrivilege, and a driver's
 rem mistake stops the machine) last. With arguments only those named are
 rem recaptured - a fixture's name (found in any group) or a group's name
 rem (all its fixtures), in the order given; an unknown name fails with
@@ -53,8 +53,8 @@ cd /d "%~dp0"
 if not "%~1"=="" goto some
 
 rem The full capture: each group's fixture directories in turn, the
-rem kernel-mode group (ntoskrnl) last.
-for %%G in (core kernel32 user32 gdi32 advapi32 crt cmd ntoskrnl) do (
+rem kernel-mode groups (ntoskrnl, hal) last.
+for %%G in (core kernel32 user32 gdi32 advapi32 ntdll crt cmd ntoskrnl hal) do (
     for /d %%F in (%%G\*) do (
         call :dir %%F
         if errorlevel 1 exit /b 1

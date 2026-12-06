@@ -1,0 +1,64 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+movepnt F2KT-SOURCE-CRC=0xF4653D52
+>>> movepnt.exe move
+== move
+setup: the two windows shown, the upper above the lower: yes
+MoveWindow(the upper window, 40 to the right, TRUE): ret=1 err=-
+  before it returned: 5 message(s)
+    the upper window: WM_WINDOWPOSCHANGING
+    the lower window: WM_NCPAINT
+    the lower window: WM_ERASEBKGND
+    the upper window: WM_WINDOWPOSCHANGED
+    the upper window: WM_MOVE
+  then: the upper window's update region NULLREGION
+  then: the lower window's update region SIMPLEREGION, box (79,59)-(119,118)
+  a pump then: 1 message(s)
+    the lower window: WM_PAINT, fErase 0, rcPaint (79,59)-(119,118)
+movepnt: done
+<<< exit code=0
+>>> movepnt.exe size
+== size
+setup: the two windows shown, the upper above the lower: yes
+MoveWindow(the upper window, 40 wider, TRUE): ret=1 err=-
+  before it returned: 6 message(s)
+    the upper window: WM_WINDOWPOSCHANGING
+    the upper window: WM_NCCALCSIZE wParam=1
+    the upper window: WM_NCPAINT
+    the upper window: WM_ERASEBKGND
+    the upper window: WM_WINDOWPOSCHANGED
+    the upper window: WM_SIZE
+  then: the upper window's update region SIMPLEREGION, box (118,0)-(158,88)
+  then: the lower window's update region NULLREGION
+  a pump then: 1 message(s)
+    the upper window: WM_PAINT, fErase 0, rcPaint (118,0)-(158,88)
+movepnt: done
+<<< exit code=0
+>>> movepnt.exe hide
+== hide
+setup: the two windows shown, the upper above the lower: yes
+ShowWindow(the upper window, SW_HIDE): ret=16 err=-
+  before it returned: 5 message(s)
+    the upper window: WM_SHOWWINDOW wParam=0
+    the upper window: WM_WINDOWPOSCHANGING
+    the lower window: WM_NCPAINT
+    the lower window: WM_ERASEBKGND
+    the upper window: WM_WINDOWPOSCHANGED
+  then: the upper window's update region NULLREGION
+  then: the lower window's update region SIMPLEREGION, box (79,59)-(158,118)
+  a pump then: 1 message(s)
+    the lower window: WM_PAINT, fErase 0, rcPaint (79,59)-(158,118)
+movepnt: done
+<<< exit code=0
+>>> movepnt.exe noredraw
+== noredraw
+setup: the two windows shown, the upper above the lower: yes
+MoveWindow(the upper window, 40 to the right, FALSE): ret=1 err=-
+  before it returned: 3 message(s)
+    the upper window: WM_WINDOWPOSCHANGING
+    the upper window: WM_WINDOWPOSCHANGED
+    the upper window: WM_MOVE
+  then: the upper window's update region NULLREGION
+  then: the lower window's update region NULLREGION
+  a pump then: 0 message(s)
+movepnt: done
+<<< exit code=0

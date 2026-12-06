@@ -1,0 +1,37 @@
+# ncmouse: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no ncmouse.exe or output.txt yet): one
+# skipped test until they land (the mouse plan's slice P3, .scratch/plans/mouse.md). predicted.txt
+# holds the blocks as Windows 2000 is expected to print them, for the owner to compare with the
+# capture (`diff predicted.txt output.txt`); it goes once the capture is reconciled. Its mouse and
+# key input is injected with SendInput into its own foreground window, one step at a time from a
+# timer the move and menu loops dispatch (a caption button's press and release in one step), and
+# only while the window is the foreground window: each step is recorded, and one not taken says why.
+# Points print only as whether a message carries the step's point, rectangles as offsets from the
+# window's start and sizes.
+description = "ncmouse - the non-client area driven by the mouse, SendInput into the program's own foreground WS_OVERLAPPEDWINDOW window: SPI_GETDRAGFULLWINDOWS (params); a drag on the caption, WM_NCLBUTTONDOWN HTCAPTION turned into WM_SYSCOMMAND SC_MOVE | HTCAPTION and the move loop's WM_GETMINMAXINFO, WM_ENTERSIZEMOVE, WM_MOVING, WM_WINDOWPOSCHANGED, WM_CAPTURECHANGED and WM_EXITSIZEMOVE (drag); a drag on the right sizing border past the smallest width, SC_SIZE + WMSZ_RIGHT and WM_SIZING (size); a click on the close button, SC_CLOSE and WM_CLOSE (close), and a press on it released off it (outside); the maximize, restore and minimize buttons and WM_SIZE (minmax); a double-click on the caption, WM_NCLBUTTONDBLCLK and SC_MAXIMIZE (dblclk); Esc during a move putting the window back (escape); the system menu opened by a click on its box (SC_MOUSEMENU | HTSYSMENU, the menu loop's messages) and closed by a click away, and a double-click on the box closing the window (sysmenu). The messages the window's procedure receives, in order, between the steps that caused them, then where the window is."
+kind = "sectioned"
+gate = true
+
+[pending]
+drag = "the move loop's first WM_MOVING carries wParam=0, not the hit-test code; the WM_MOVING at the press's offset and the WM_CAPTURECHANGED are missing"
+size = "one WM_GETMINMAXINFO is missing before WM_ENTERSIZEMOVE"
+dblclk = "the caption double-click sends SC_MAXIMIZE as 0xF030, not 0xF032"
+escape = "the same move-loop message gaps as drag"
+sysmenu = "the system menu loop's WM_INITMENU/WM_MENUSELECT for the bar's menu are missing, and the second double-click's SC_CLOSE carries no step point"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers around them (the class and window, the
+# timers, the rectangles and point mapping, SetCursorPos, GetProcAddress, GetSystemMenu).
+params = ["user32.SystemParametersInfoW"]
+"*" = [
+    "user32.SetForegroundWindow",
+    "user32.GetForegroundWindow",
+    "user32.SendInput",
+    "user32.PeekMessageW",
+    "user32.DispatchMessageW",
+    "user32.DefWindowProcW",
+    "user32.GetWindowRect",
+    "user32.IsIconic",
+    "user32.IsZoomed",
+]

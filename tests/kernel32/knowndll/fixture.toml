@@ -1,0 +1,41 @@
+# knowndll: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no knowndll.exe or output.txt yet): one
+# skipped test until they land (the smss plan's slice F, .scratch/plans/smss.md §3.1). predicted.txt
+# holds the blocks as Windows 2000 is expected to print them, for the owner to compare with the
+# capture (`diff predicted.txt output.txt`); it goes once the capture is reconciled.
+# Its local DLLs, built from kdllver.c and kdllpsa.c with no C runtime, sit in its kdll
+# subdirectory as version.dll and psapi.dll (\CORPUS\KDLL on F2K), and its companion kdllstat.exe
+# beside it; every section copies a program into kdll and runs it there, then deletes the copy.
+# Gated: F2K's loader has no \KnownDlls yet (smss plan slice SM3), so the program's own version.dll
+# wins where Windows 2000 takes the system's; notknown and fullpath (the program's own copy wins
+# on both) should pass already. Confirm both against the capture before it lands.
+description = "knowndll - a DLL named like a known DLL in the program's own directory: LoadLibraryA, LoadLibraryW, a name without its extension and a static import of version.dll take the system's copy (byname, noext, wide, static); a system DLL that is no known DLL, psapi.dll, comes from the program's directory (notknown); the local version.dll by its full path, then by name in the same process (fullpath)."
+kind = "sectioned"
+gate = true
+
+[pending]
+byname = "smss plan SM3: no \\KnownDlls; the program's own version.dll wins"
+noext = "smss plan SM3: no \\KnownDlls; the program's own version.dll wins"
+wide = "smss plan SM3: no \\KnownDlls; the program's own version.dll wins"
+static = "smss plan SM3: no \\KnownDlls; the import binds to the program's own version.dll"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Every section copies a program into kdll, runs it there and deletes the copy; the child
+# describes a module through GetModuleFileNameA, GetSystemDirectoryA and GetProcAddress.
+"*" = [
+    "kernel32.CopyFileA",
+    "kernel32.CreateProcessA",
+    "kernel32.WaitForSingleObject",
+    "kernel32.GetExitCodeProcess",
+    "kernel32.DeleteFileA",
+    "kernel32.GetModuleFileNameA",
+    "kernel32.GetSystemDirectoryA",
+    "kernel32.GetProcAddress",
+]
+byname = ["kernel32.LoadLibraryA", "ntdll.LdrLoadDll"]
+noext = ["kernel32.LoadLibraryA", "ntdll.LdrLoadDll"]
+wide = ["kernel32.LoadLibraryW", "ntdll.LdrLoadDll"]
+static = ["kernel32.GetModuleHandleA", "ntdll.LdrInitializeThunk"]
+notknown = ["kernel32.LoadLibraryA", "ntdll.LdrLoadDll"]
+fullpath = ["kernel32.LoadLibraryA", "ntdll.LdrLoadDll"]

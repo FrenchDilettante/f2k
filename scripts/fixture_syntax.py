@@ -366,6 +366,13 @@ def make_stub(dirpath, texts):
     # they declare are implicit-decl noise in C mode
     for hdr in ("io.h", "conio.h", "process.h", "direct.h", "tlhelp32.h"):
         (dirpath / hdr).write_text("/* stubbed empty */\n")
+    # winver.h declares the version APIs; a fixture taking one's address as a
+    # value (a static import kept by the linker) is not implicit-decl noise
+    (dirpath / "winver.h").write_text(
+        "#include <windows.h>\n"
+        "DWORD GetFileVersionInfoSizeA(LPCSTR, LPDWORD);\n"
+        "DWORD GetFileVersionInfoSizeW(LPCWSTR, LPDWORD);\n"
+    )
 
 
 def check(clang, stub, path):

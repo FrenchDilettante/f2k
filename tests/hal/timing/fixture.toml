@@ -1,0 +1,41 @@
+# timing: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): timing.exe, the program, loads its driver, timing.sys (built
+# beside it from timingsys.c), for each of the driver's sections, runs the section in it and prints
+# what it returns; hal and resolution run in the program alone.
+# Declared ahead of its real-machine build and capture (no timing.exe, timing.sys or output.txt
+# yet): one skipped test until they land (the HAL plan's slice H0, .scratch/plans/hal-uefi-usb.md).
+# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU.
+# Its hal block answers the plan's question 4 (which HAL the capture machine runs); A5 and T1 match
+# the rest: the time increment, the counter's source, the tick's length and the stall's band.
+# The counter's frequency, one tick's measured length and each stall's measured time are the capture
+# machine's own: each prints on a line of its own, masked below.
+description = "timing - the HAL's timing answers from a driver and from user mode: system32\\hal.dll's OriginalFilename (which HAL runs), KeQueryTimeIncrement (10.0144 ms or 15.625 ms), KeQueryPerformanceCounter's frequency against the ACPI PM timer's, the 8254's and a time-stamp counter's, the clock tick measured by the counter across ten steps of KeQueryTickCount, KeStallExecutionProcessor of 10 us to 10 ms against the counter in bands, and NtQueryTimerResolution and GetSystemTimeAdjustment."
+kind = "sectioned"
+
+[masks]
+# The capture machine's own: a time-stamp counter's frequency is its processor's clock, and measured
+# times vary from run to run (the verdicts beside them are the comparison).
+counter = ["the frequency: * Hz"]
+tick = ["one tick by the counter: * (100 ns units)"]
+stall = ["  it took * us"]
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+hal = ["kernel32.GetSystemDirectoryA", "kernel32.LoadLibraryA", "version.GetFileVersionInfoSizeA",
+       "version.GetFileVersionInfoA", "version.VerQueryValueA"]
+increment = ["ntoskrnl.KeQueryTimeIncrement"]
+counter = ["hal.KeQueryPerformanceCounter"]
+tick = ["ntoskrnl.KeQueryTimeIncrement", "ntoskrnl.KeTickCount", "hal.KeQueryPerformanceCounter"]
+stall = ["hal.KeStallExecutionProcessor", "hal.KeQueryPerformanceCounter"]
+resolution = ["ntdll.NtQueryTimerResolution", "kernel32.GetSystemTimeAdjustment"]

@@ -1,0 +1,29 @@
+# dmabuf: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): dmabuf.exe, the program, loads its driver, dmabuf.sys (built
+# beside it from dmabufsys.c), for each section, runs the section in it and prints what it returns.
+# Declared ahead of its real-machine build and capture (no dmabuf.exe, dmabuf.sys or output.txt yet):
+# one skipped test until they land.
+# A 32-bit scatter/gather PCI bus master's adapter: no transfer is started, no device touched.
+# Capture it on a machine with no memory above 4 GiB.
+# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU (the HAL
+# plan's slice H0), adjusted from the uniprocessor VM's capture (wip/hal-fixtures, 71325c8b).
+# Not pinned: HalGetDmaAlignmentRequirement, the x86 DDK's constant 1, not an import.
+description = "dmabuf - hal.dll's DMA routines for a bus master: HalGetAdapter (its map register count), HalAllocateCommonBuffer of 1 byte to 64 KiB, cached and not (alignment, the logical address the physical one, physical contiguity page by page through MmGetPhysicalAddress), HalFreeCommonBuffer with its five parameters, two small buffers' pages, and HalGetDmaAlignmentRequirement against the device's AlignmentRequirement."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+adapter = ["hal.HalGetAdapter"]
+common = ["hal.HalGetAdapter", "hal.HalAllocateCommonBuffer", "hal.HalFreeCommonBuffer", "ntoskrnl.MmGetPhysicalAddress"]
+small = ["hal.HalGetAdapter", "hal.HalAllocateCommonBuffer", "hal.HalFreeCommonBuffer"]

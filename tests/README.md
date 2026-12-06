@@ -15,17 +15,20 @@ tests/
 │               # its committed baseline screenshots
 ├── kernel32/   # runtime, memory, threads, sync, sched, files, fswrite, dll, dllmain, msgtable,
 │               # console, spawn, pipe, newcon, screen, lineedit, ctrl, lstr, utility, toolhelp,
-│               # batspawn, shutparm, profile, threx, vmedge, vmdemand, startup, lcid, ntquery,
-│               # manyproc, manythrd, manyhndl, locale, atom, resource, fscache
+│               # batspawn, shutparm, profile, threx, vmedge, vmdemand, startup, lcid, ntquery, manyproc,
+│               # manythrd, manyhndl, locale, atom, resource, fscache, knowndll, csrinfo
 ├── user32/     # hellogui, winsta, guiclass, guiwin, guigeo, guimsg, guipaint, guidisp, exitwin,
 │               # endsess, dialog, wndlong, wintext, focus, controls, menus, accel, coords,
-│               # keyinput, mousein, clipbrd, wsprintf, rects, chars, props, wintree, scroll,
-│               # caret, editctl, manywin, desktops, keymap, shell, dialog2, winmisc, icons,
-│               # listbox, combobox, cursor, msgwait, timers, hooks, drawhelp, redraw, focus2
+│               # keyinput, mousein, mousemnu, ncmouse, clipbrd, wsprintf, rects, chars, props,
+│               # wintree, scroll, caret, editctl, edmouse, manywin, desktops, keymap, shell,
+│               # dialog2, winmisc, icons, listbox, combobox, cursor, msgwait, timers, hooks,
+│               # drawhelp, redraw, movepnt, focus2
 ├── gdi32/      # guidc, gditext, ttfont, bitmaps, mapmode, shapes, regions, manygdi, txlayout,
 │               # curves, fills, dcstate, palette, bitmaps2
 ├── advapi32/   # registry, token
-├── ntoskrnl/   # kernel-mode fixtures over ntoskrnl.exe's exports: drvload
+├── ntdll/      # sminfo: the session manager and the system it builds, seen from user mode
+├── ntoskrnl/   # kernel-mode fixtures over ntoskrnl.exe's exports: drvload, mmio
+├── hal/        # kernel-mode fixtures over hal.dll's exports: halvec, halbus, irql, dmabuf, timing
 ├── crt/        # msvcrt.dll's (built with /MD): hellomd, crt, seh, fd, wide, process, strings,
 │               # msvcrt, cxxeh, wmain
 ├── cmd/        # script fixtures, run by cmd.exe: bat*; HAND-CAPTURES.md, the interactive checks
@@ -34,7 +37,7 @@ tests/
                 # and f2kdproto.h, the kernel-mode fixtures' driver and companion sides
 ```
 
-There is no `ntdll/` group: the fixtures that call ntdll directly (`memory`, `files`, `spawn`, `pipe`) reach its exports through `GetProcAddress`, declaring the structures they need themselves, and sit in the group of the DLL whose behaviour they observe.
+The fixtures that call ntdll directly (`memory`, `files`, `spawn`, `pipe`) reach its exports through `GetProcAddress`, declaring the structures they need themselves, and sit in the group of the DLL whose behaviour they observe; `ntdll/` holds the fixtures that observe no DLL's own behaviour but the native system's (`sminfo`).
 msvcrt's group is `crt/`: a `tests/msvcrt/` directory would shadow Python's `msvcrt` module, which `subprocess` imports to detect Windows.
 Inside its group, each test has its own directory, named after the test:
 
@@ -42,8 +45,9 @@ Inside its group, each test has its own directory, named after the test:
 tests/<dll>/<name>/
 ├── <name>.c        # the source, built on the real Windows 2000 machine (<name>.cpp for C++)
 ├── <name>.exe      # the compiled fixture (committed; it is the point)
-├── *.dll           # companion DLLs the program loads, if any (committed, built beside it)
-├── <name>sys.c     # a kernel-mode fixture's driver source (ntoskrnl/)
+├── *.dll           # companion DLLs the program loads, if any (committed, built beside it
+│                   # from their checked-in source and .def)
+├── <name>sys.c     # a kernel-mode fixture's driver source (hal/, ntoskrnl/)
 ├── <name>.sys      # its driver, built from it with the Windows 2000 DDK (committed)
 ├── <other>.exe     # companion programs the program starts, if any (committed)
 ├── build.bat       # the fixture's real-machine build script (tests\build.bat discovers and calls it)
@@ -77,14 +81,14 @@ They follow one set of conventions, from `common/f2kt.h`:
   A section observing an A function calls its W twin on the same inputs right after; a wide string prints through `ws()`/`wsn()` (a unit below 0x100 as its byte, any other as `<U+XXXX>`), which call no API.
 - **Critical paths are covered even where F2K has nothing yet**: a fixture importing an export F2K lacks fails to load until the export lands, which is the point - the fixtures lead the kernel.
 
-The kernel-mode fixtures (ntoskrnl) ground the kernel's driver layer: each is a driver `<name>.sys` plus its companion program `<name>.exe`, a sectioned fixture like any other, whose sections load the driver without the service control manager (a service key under `HKLM\SYSTEM\CurrentControlSet\Services`, `SeLoadDriverPrivilege`, ntdll's `NtLoadDriver` through `GetProcAddress`), send it a buffered `DeviceIoControl` naming the section, print the driver's lines, then unload and delete the key.
+The kernel-mode fixtures (ntoskrnl, hal) ground the kernel's driver layer: each is a driver `<name>.sys` plus its companion program `<name>.exe`, a sectioned fixture like any other, whose sections load the driver without the service control manager (a service key under `HKLM\SYSTEM\CurrentControlSet\Services`, `SeLoadDriverPrivilege`, ntdll's `NtLoadDriver` through `GetProcAddress`), send it a buffered `DeviceIoControl` naming the section, print the driver's lines, then unload and delete the key.
 They follow the same conventions in kernel mode: every call within its documented preconditions, everything changed restored, every loop and wait bounded, no interrupt ever connected.
-The capture needs an administrator's account, so `capture.bat` takes the group last.
+The capture needs an administrator's account, so `capture.bat` takes the groups last.
 Capture `files`, `fswrite` and `fscache` from a local FAT32 volume: F2K's boot volume is FAT32, and file-system details differ elsewhere.
 
 ### Capturing
 
-After `build.bat`, run `capture.bat` on the real machine: with no arguments it runs every fixture that owns a capture, the groups in a fixed order with the kernel-mode group last; each fixture's `output.txt` is written as blocks of `>>> <command line>`, the output, and `<<< exit code=N` (ERRORLEVEL, signed), after a header of the OS build (`ver`) and the binary's source stamp (`<fixture>.exe --source`) - nothing machine- or date-specific, so recapturing gives the same file.
+After `build.bat`, run `capture.bat` on the real machine: with no arguments it runs every fixture that owns a capture, the groups in a fixed order with the kernel-mode groups (ntoskrnl, hal) last; each fixture's `output.txt` is written as blocks of `>>> <command line>`, the output, and `<<< exit code=N` (ERRORLEVEL, signed), after a header of the OS build (`ver`) and the binary's source stamp (`<fixture>.exe --source`) - nothing machine- or date-specific, so recapturing gives the same file.
 Each fixture owns its capture: one with a `capture.bat` beside its program is captured by that script (the special ones); every other fixture is captured by `capture.bat`'s default: its sections if its program lists them (`<name>.exe --list`, for the fixtures built on `common/f2kt.h`), or its one script block if it is a cmd fixture (`<name>.cmd`, run by a cmd.exe of its own).
 The smoke fixtures (`exit0`, `ret0`, `hello`) and the hand-captured `hellogui` are not captured.
 Both scripts take arguments to run only some: a fixture's name (`capture.bat dll`, found in any group) or a group's name (`capture.bat cmd`); an unknown name fails with "no such fixture or group".
@@ -97,9 +101,6 @@ The suite merges it over `output.txt` (a block replaces the captured block with 
 
 ### Running against F2K
 
-Each sectioned fixture's capture runs on the kernel, one pytest test per block (`make test` runs them with everything else; `-m corpus` selects them alone): one boot per fixture (and one per `separate` section), the kernel command line listing the selected blocks' command lines in the capture's order after `--`, separated by ` ;; `, each run as its own process.
-The kernel announces each process's start on COM1 (`F2K: process 2 of 12: CORPUS\runtime.exe env`); the harness splits the boot's log there and compares each block's own part, line for line and exit code.
-The batch boots with the kernel option `redirected`: the programs' standard handles stand for the file capture.bat redirects them to, their writes reaching COM1 alone.
 The first of a fixture's tests to run boots the batch, the others read its log; a run of one block (`uv run pytest tests/kernel32/runtime -k crt`) boots that block alone.
 If the boot stops early, the block it stopped in fails with the reason and every later block fails as not run.
 Each block keeps its `timeout`.

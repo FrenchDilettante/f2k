@@ -1,0 +1,208 @@
+# ncmouse: PREDICTED, not captured. The blocks Windows 2000 is expected to print, in capture.bat's
+# format, written before the first capture (the mouse plan's slice P3). After tests\capture.bat
+# ncmouse, compare: diff predicted.txt output.txt. Then delete this file.
+#
+# Confidence:
+# - high: the hit-test codes' system commands (0xF012 SC_MOVE | HTCAPTION, 0xF002 SC_SIZE +
+#   WMSZ_RIGHT, 0xF093 SC_MOUSEMENU | HTSYSMENU, the caption buttons' SC_CLOSE, SC_MAXIMIZE,
+#   SC_RESTORE, SC_MINIMIZE) with the press's point in lParam; a caption button acting on its
+#   release over it only; WM_MOVING and WM_SIZING (wParam 2) with the new rectangle on the screen
+#   and the window following it at once (full drag); the double-click's SC_MAXIMIZE
+# - medium: SPI_GETDRAGFULLWINDOWS TRUE (Windows 2000's default, the plan's decision 6);
+#   WM_GETMINMAXINFO before WM_ENTERSIZEMOVE; the loop starting at the press, before any move (no
+#   drag threshold); WM_CAPTURECHANGED before WM_EXITSIZEMOVE, and before a caption button's
+#   WM_SYSCOMMAND; the smallest width 112 (SM_CXMINTRACK) already in WM_SIZING's rectangle; the
+#   double-click's first press running the move loop
+# - low: escape's order (the window put back, WM_WINDOWPOSCHANGED, before the capture's release;
+#   no WM_MOVING for it) and the release reaching the window after; sysmenu's second press within
+#   the double-click time closing the window from inside the menu loop, its SC_CLOSE posted (after
+#   the loop's end, before the release's WM_NCLBUTTONUP) with the cursor's point; the system menu's
+#   WM_ENTERMENULOOP FALSE and WM_INITMENUPOPUP position 0
+>>> ncmouse.exe params
+== params
+SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS): ret=1 err=- value=1
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe drag
+== drag
+setup: the class F2KNcmouseDrag and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 14 record(s)
+  -- a press on the caption
+  WM_NCLBUTTONDOWN HTCAPTION at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF012 (SC_MOVE) lParam at the step's point: yes
+  WM_GETMINMAXINFO
+  WM_ENTERSIZEMOVE
+  -- a move by (20, 10)
+  WM_MOVING wParam=0 offset (+20,+10) size 320x200
+  WM_WINDOWPOSCHANGED offset (+20,+10) size 320x200
+  -- a move by (40, 20)
+  WM_MOVING wParam=0 offset (+40,+20) size 320x200
+  WM_WINDOWPOSCHANGED offset (+40,+20) size 320x200
+  -- the release
+  WM_CAPTURECHANGED lParam NULL
+  WM_EXITSIZEMOVE
+the window after: offset (+40,+20) size 320x200; minimized no, maximized no
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe size
+== size
+setup: the class F2KNcmouseSize and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 16 record(s)
+  -- a press on the right sizing border
+  WM_NCLBUTTONDOWN HTRIGHT at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF002 (SC_SIZE) lParam at the step's point: yes
+  WM_GETMINMAXINFO
+  WM_ENTERSIZEMOVE
+  -- a move by 30 to the right
+  WM_SIZING wParam=2 offset (+0,+0) size 350x200
+  WM_WINDOWPOSCHANGED offset (+0,+0) size 350x200
+  WM_SIZE SIZE_RESTORED
+  -- a move by 300 to the left
+  WM_SIZING wParam=2 offset (+0,+0) size 112x200
+  WM_WINDOWPOSCHANGED offset (+0,+0) size 112x200
+  WM_SIZE SIZE_RESTORED
+  -- the release
+  WM_CAPTURECHANGED lParam NULL
+  WM_EXITSIZEMOVE
+the window after: offset (+0,+0) size 112x200; minimized no, maximized no
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe close
+== close
+setup: the class F2KNcmouseClose and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 5 record(s)
+  -- a click on the close button
+  WM_NCLBUTTONDOWN HTCLOSE at the step's point: yes
+  WM_CAPTURECHANGED lParam NULL
+  WM_SYSCOMMAND wParam=0xF060 (SC_CLOSE) lParam at the step's point: yes
+  WM_CLOSE
+the window after: offset (+0,+0) size 320x200; minimized no, maximized no
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe outside
+== outside
+setup: the class F2KNcmouseOutside and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 3 record(s)
+  -- a press on the close button, a move onto the caption, the release there
+  WM_NCLBUTTONDOWN HTCLOSE at the step's point: yes
+  WM_CAPTURECHANGED lParam NULL
+the window after: offset (+0,+0) size 320x200; minimized no, maximized no
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe minmax
+== minmax
+setup: the class F2KNcmouseMinmax and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 15 record(s)
+  -- a click on the maximize button
+  WM_NCLBUTTONDOWN HTMAXBUTTON at the step's point: yes
+  WM_CAPTURECHANGED lParam NULL
+  WM_SYSCOMMAND wParam=0xF030 (SC_MAXIMIZE) lParam at the step's point: yes
+  WM_SIZE SIZE_MAXIMIZED
+  -- a click on the restore button
+  WM_NCLBUTTONDOWN HTMAXBUTTON at the step's point: yes
+  WM_CAPTURECHANGED lParam NULL
+  WM_SYSCOMMAND wParam=0xF120 (SC_RESTORE) lParam at the step's point: yes
+  WM_SIZE SIZE_RESTORED
+  -- a click on the minimize button
+  WM_NCLBUTTONDOWN HTMINBUTTON at the step's point: yes
+  WM_CAPTURECHANGED lParam NULL
+  WM_SYSCOMMAND wParam=0xF020 (SC_MINIMIZE) lParam at the step's point: yes
+  WM_SIZE SIZE_MINIMIZED
+the window after: minimized yes, maximized no
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe dblclk
+== dblclk
+setup: the class F2KNcmouseDblclk and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 11 record(s)
+  -- a double-click on the caption
+  WM_NCLBUTTONDOWN HTCAPTION at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF012 (SC_MOVE) lParam at the step's point: yes
+  WM_GETMINMAXINFO
+  WM_ENTERSIZEMOVE
+  WM_CAPTURECHANGED lParam NULL
+  WM_EXITSIZEMOVE
+  WM_NCLBUTTONDBLCLK HTCAPTION at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF030 (SC_MAXIMIZE) lParam at the step's point: yes
+  WM_SIZE SIZE_MAXIMIZED
+  WM_LBUTTONUP
+the window after: minimized no, maximized yes
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe escape
+== escape
+setup: the class F2KNcmouseEscape and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 14 record(s)
+  -- a press on the caption
+  WM_NCLBUTTONDOWN HTCAPTION at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF012 (SC_MOVE) lParam at the step's point: yes
+  WM_GETMINMAXINFO
+  WM_ENTERSIZEMOVE
+  -- a move by (30, 30)
+  WM_MOVING wParam=0 offset (+30,+30) size 320x200
+  WM_WINDOWPOSCHANGED offset (+30,+30) size 320x200
+  -- Esc
+  WM_WINDOWPOSCHANGED offset (+0,+0) size 320x200
+  WM_CAPTURECHANGED lParam NULL
+  WM_EXITSIZEMOVE
+  -- the release
+  WM_LBUTTONUP
+the window after: offset (+0,+0) size 320x200; minimized no, maximized no
+ncmouse: done
+<<< exit code=0
+>>> ncmouse.exe sysmenu
+== sysmenu
+setup: the class F2KNcmouseSysmenu and a visible WS_OVERLAPPEDWINDOW window: yes
+SendInput and EndMenu exported: yes
+SetForegroundWindow(h): ret=1 err=-
+the foreground window: yes; the focus: yes
+received: 25 record(s)
+  -- a click on the system menu's box
+  WM_NCLBUTTONDOWN HTSYSMENU at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF093 (SC_MOUSEMENU) lParam at the step's point: yes
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the system menu
+  WM_INITMENUPOPUP the system menu position 0 system menu 1
+  -- a click in the client area
+  WM_UNINITMENUPOPUP the system menu
+  WM_CAPTURECHANGED lParam NULL
+  WM_MENUSELECT item 0x0000 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  WM_LBUTTONUP
+  -- 600 ms later, a double-click on the system menu's box
+  WM_NCLBUTTONDOWN HTSYSMENU at the step's point: yes
+  WM_SYSCOMMAND wParam=0xF093 (SC_MOUSEMENU) lParam at the step's point: yes
+  WM_ENTERMENULOOP wParam=0
+  WM_INITMENU the system menu
+  WM_INITMENUPOPUP the system menu position 0 system menu 1
+  WM_UNINITMENUPOPUP the system menu
+  WM_CAPTURECHANGED lParam NULL
+  WM_MENUSELECT item 0x0000 flags 0xFFFF NULL
+  WM_EXITMENULOOP wParam=0
+  WM_SYSCOMMAND wParam=0xF060 (SC_CLOSE) lParam at the step's point: yes
+  WM_CLOSE
+  WM_NCLBUTTONUP HTSYSMENU at the step's point: yes
+the window after: offset (+0,+0) size 320x200; minimized no, maximized no
+ncmouse: done
+<<< exit code=0

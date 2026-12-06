@@ -1,0 +1,54 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+irql F2KT-SOURCE-CRC=0x3F5AB15D
+>>> irql.exe irql
+== irql
+KeGetCurrentIrql at the dispatch: 0
+KeRaiseIrql(APC_LEVEL): old=0, IRQL=1
+KeRaiseIrql(DISPATCH_LEVEL): old=1, IRQL=2
+KeRaiseIrql(DISPATCH_LEVEL), at it: old=2, IRQL=2
+KeRaiseIrql(12): old=2, IRQL=10
+KeRaiseIrql(HIGH_LEVEL): old=10, IRQL=30
+KeLowerIrql back, step by step: 10 2 2 1 0
+KeRaiseIrqlToDpcLevel: old=0, IRQL=2; KeLowerIrql(old): IRQL=0
+KeRaiseIrqlToDpcLevel at APC_LEVEL: old=1, IRQL=2
+KeRaiseIrql(PROFILE_LEVEL=27): old=0, IRQL=27
+KeRaiseIrql(CLOCK2_LEVEL=28): old=0, IRQL=28; back: 0
+irql: done
+<<< exit code=0
+>>> irql.exe spinlock
+== spinlock
+KeInitializeSpinLock: the lock word is 0: yes
+KeAcquireSpinLock at PASSIVE_LEVEL: old=0, IRQL=2
+the lock word while held: nonzero: yes
+KeReleaseSpinLock: IRQL=0, the lock word 0 again: yes
+KeAcquireSpinLock at APC_LEVEL: old=1, IRQL=2; released: IRQL=1
+KeAcquireSpinLock at DISPATCH_LEVEL: old=2, IRQL=2; released: IRQL=2
+KeAcquireSpinLockAtDpcLevel: IRQL=2; KeReleaseSpinLockFromDpcLevel: IRQL=2; lowered: 0
+two locks: old=0 then old=2, IRQL=2; the second released: IRQL=2; the first: IRQL=0
+irql: done
+<<< exit code=0
+>>> irql.exe stall
+== stall
+KeStallExecutionProcessor(0): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(1): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(50): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(1000): at least the time asked: yes, under ten times it and 20 ms: yes
+KeStallExecutionProcessor(10000): at least the time asked: yes, under ten times it and 20 ms: yes
+irql: done
+<<< exit code=0
+>>> irql.exe counter
+== counter
+KeQueryPerformanceCounter: the frequency at least 1 MHz: yes, the same on a second call: yes
+the frequency: 4294910000 Hz
+1000 reads: never backwards: yes
+a 100 ms wait: the counter's time within half and twice the tick count's (two ticks' slack): yes
+irql: done
+<<< exit code=0
+>>> irql.exe ticks
+== ticks
+KeQueryTimeIncrement: in 1-20 ms (10000-200000 units of 100 ns): yes
+the time increment: 156250
+KeQueryTickCount twice at once: at most one tick apart: yes
+KeQueryTickCount across a 100 ms wait: advanced: yes, by 80 ms - 1 s of ticks: yes
+irql: done
+<<< exit code=0

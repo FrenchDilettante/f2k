@@ -17,7 +17,7 @@ The steps, each once the lines before it are on COM1:
 - a click on the close button, now at (500, 170): released over it, SC_CLOSE (the press's point),
   which closes the window and ends menushow with 0.
 
-    uv run pytest tests/screens/menushow/test_ncmouse.py
+    uv run pytest tests/screens/menushow/test_ncdrag.py
 """
 from __future__ import annotations
 

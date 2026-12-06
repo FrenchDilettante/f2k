@@ -1,0 +1,286 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+sminfo F2KT-SOURCE-CRC=0xC13F2A9F
+>>> sminfo.exe procs
+== procs
+System: listed yes, pid 8 yes
+smss.exe: instances 1, parent System, base priority 11, more than one thread yes
+csrss.exe: instances 1, parent smss.exe, base priority 13, more than one thread yes
+winlogon.exe: instances 1, parent smss.exe, base priority 13, more than one thread yes
+Process32 smss.exe: parent System, pcPriClassBase 11, more than one thread yes
+Process32 csrss.exe: parent smss.exe, pcPriClassBase 13, more than one thread yes
+Process32 winlogon.exe: parent smss.exe, pcPriClassBase 13, more than one thread yes
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe cmdline
+== cmdline
+AdjustTokenPrivileges(SeDebugPrivilege enabled): ret=1 err=-
+smss.exe: parameters normalized yes
+smss.exe command line: \SystemRoot\System32\smss.exe
+smss.exe image path: \SystemRoot\System32\smss.exe
+smss.exe current directory: <windir>\
+smss.exe environment: Path yes, SystemRoot yes, windir no, ComSpec no, OS no, NUMBER_OF_PROCESSORS no, PROCESSOR_ARCHITECTURE no, TEMP no, SystemDrive yes
+smss.exe SystemRoot=<windir>
+csrss.exe: parameters normalized yes
+csrss.exe command line: <windir>\system32\csrss.exe ObjectDirectory=\Windows SharedSection=1024,3072,512,512 Windows=On SubSystemType=Windows ServerDll=basesrv,1 ServerDll=winsrv:UserServerDllInitialization,3 ServerDll=winsrv:ConServerDllInitialization,2 ProfileControl=Off MaxRequestThreads=16
+csrss.exe image path: \??\<windir>\system32\csrss.exe
+csrss.exe current directory: <windir>\system32\
+csrss.exe environment: Path yes, SystemRoot yes, windir yes, ComSpec yes, OS yes, NUMBER_OF_PROCESSORS yes, PROCESSOR_ARCHITECTURE yes, TEMP yes, SystemDrive yes
+csrss.exe SystemRoot=<windir>
+winlogon.exe: parameters normalized yes
+winlogon.exe command line: winlogon.exe
+winlogon.exe image path: \??\<windir>\system32\winlogon.exe
+winlogon.exe current directory: <windir>\system32\
+winlogon.exe environment: Path yes, SystemRoot yes, windir yes, ComSpec yes, OS yes, NUMBER_OF_PROCESSORS yes, PROCESSOR_ARCHITECTURE yes, TEMP yes, SystemDrive yes
+winlogon.exe SystemRoot=<windir>
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe access
+== access
+SeDebugPrivilege: held yes, enabled no
+OpenProcess(smss.exe, PROCESS_QUERY_INFORMATION): opened yes err=-
+OpenProcess(smss.exe, PROCESS_TERMINATE): opened no err=5
+OpenProcess(csrss.exe, PROCESS_QUERY_INFORMATION): opened no err=5
+OpenProcess(csrss.exe, PROCESS_TERMINATE): opened no err=5
+AdjustTokenPrivileges(SeDebugPrivilege enabled): ret=1 err=-
+OpenProcess(smss.exe, PROCESS_QUERY_INFORMATION): opened yes err=-
+OpenProcess(smss.exe, PROCESS_TERMINATE): opened yes err=-
+OpenProcess(csrss.exe, PROCESS_QUERY_INFORMATION): opened yes err=-
+OpenProcess(csrss.exe, PROCESS_TERMINATE): opened yes err=-
+AdjustTokenPrivileges(SeDebugPrivilege disabled): ret=1 err=-
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe images
+== images
+smss.exe: subsystem 1, image base 0x48580000
+smss.exe imports: ntdll.dll
+csrss.exe: subsystem 1, image base 0x5FFF0000
+csrss.exe imports: csrsrv.dll ntdll.dll
+winlogon.exe: subsystem 2, image base 0x01000000
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe smkey
+== smkey
+BootExecute: REG_MULTI_SZ "autocheck autochk *"
+CriticalSectionTimeout: REG_DWORD 0x00278D00
+ExcludeFromKnownDlls: REG_MULTI_SZ (empty)
+GlobalFlag: REG_DWORD 0x00000000
+Initial Command: absent ret=2
+ObjectDirectories: REG_MULTI_SZ "\Windows" "\RPC Control"
+PendingFileRenameOperations: absent ret=2
+ProtectionMode: REG_DWORD 0x00000001
+LicensedProcessors: REG_DWORD
+RegisteredProcessors: REG_DWORD
+DOS Devices\AUX: REG_SZ "\DosDevices\COM1"
+DOS Devices\MAILSLOT: REG_SZ "\Device\MailSlot"
+DOS Devices\NUL: REG_SZ "\Device\Null"
+DOS Devices\PIPE: REG_SZ "\Device\NamedPipe"
+DOS Devices\PRN: REG_SZ "\DosDevices\LPT1"
+DOS Devices\UNC: REG_SZ "\Device\Mup"
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe smenv
+== smenv
+ComSpec: REG_EXPAND_SZ "%SystemRoot%\system32\cmd.exe"
+NUMBER_OF_PROCESSORS: REG_SZ "1"
+OS: REG_SZ "Windows_NT"
+Os2LibPath: REG_EXPAND_SZ "%SystemRoot%\system32\os2\dll;"
+PATHEXT: REG_SZ ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH"
+PROCESSOR_ARCHITECTURE: REG_SZ "x86"
+TEMP: REG_EXPAND_SZ "%SystemRoot%\TEMP"
+TMP: REG_EXPAND_SZ "%SystemRoot%\TEMP"
+windir: REG_EXPAND_SZ "%SystemRoot%"
+Path: REG_EXPAND_SZ
+PROCESSOR_IDENTIFIER: REG_SZ
+PROCESSOR_LEVEL: REG_SZ
+PROCESSOR_REVISION: REG_SZ
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe knownkey
+== knownkey
+KnownDLLs: 21 values
+advapi32: REG_SZ "advapi32.dll"
+comdlg32: REG_SZ "comdlg32.dll"
+DllDirectory: REG_EXPAND_SZ "%SystemRoot%\system32"
+gdi32: REG_SZ "gdi32.dll"
+imagehlp: REG_SZ "imagehlp.dll"
+kernel32: REG_SZ "kernel32.dll"
+lz32: REG_SZ "lz32.dll"
+ole32: REG_SZ "ole32.dll"
+oleaut32: REG_SZ "oleaut32.dll"
+olecli32: REG_SZ "olecli32.dll"
+olecnv32: REG_SZ "olecnv32.dll"
+olesvr32: REG_SZ "olesvr32.dll"
+olethk32: REG_SZ "olethk32.dll"
+rpcrt4: REG_SZ "rpcrt4.dll"
+shell32: REG_SZ "shell32.dll"
+url: REG_SZ "url.dll"
+urlmon: REG_SZ "urlmon.dll"
+user32: REG_SZ "user32.dll"
+version: REG_SZ "version.dll"
+wininet: REG_SZ "wininet.dll"
+wldap32: REG_SZ "wldap32.dll"
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe subsys
+== subsys
+Debug: REG_EXPAND_SZ ""
+Kmode: REG_EXPAND_SZ "%SystemRoot%\system32\win32k.sys"
+Optional: REG_MULTI_SZ "Os2" "Posix"
+Os2: REG_EXPAND_SZ "%SystemRoot%\system32\os2ss.exe"
+Posix: REG_EXPAND_SZ "%SystemRoot%\system32\psxss.exe"
+Required: REG_MULTI_SZ "Debug" "Windows"
+Windows: REG_EXPAND_SZ "%SystemRoot%\system32\csrss.exe ObjectDirectory=\Windows SharedSection=1024,3072,512,512 Windows=On SubSystemType=Windows ServerDll=basesrv,1 ServerDll=winsrv:UserServerDllInitialization,3 ServerDll=winsrv:ConServerDllInitialization,2 ProfileControl=Off MaxRequestThreads=16"
+PagingFiles: REG_MULTI_SZ, the first C:\pagefile.sys and two sizes yes
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe startopts
+== startopts
+SystemStartOptions: REG_SZ
+SystemBootDevice: absent ret=2
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe rootdir
+== rootdir
+NtOpenDirectoryObject(\): status 0x00000000
+NtQueryDirectoryObject: the listing ends with 0x8000001A, at least one entry yes
+entry ??: Directory
+entry ArcName: Directory
+entry BaseNamedObjects: Directory
+entry Callback: Directory
+entry DbgSsApiPort: Port
+entry DbgUiApiPort: Port
+entry Device: Directory
+entry DosDevices: SymbolicLink
+entry Driver: Directory
+entry FileSystem: Directory
+entry KnownDlls: Directory
+entry ObjectTypes: Directory
+entry RPC Control: Directory
+entry SmApiPort: Port
+entry SystemRoot: SymbolicLink
+entry Windows: Directory
+link \DosDevices -> \??
+link \SystemRoot: starts \Device\ yes, ends with the Windows directory's name yes
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe knowndir
+== knowndir
+NtOpenDirectoryObject(\KnownDlls): status 0x00000000
+NtQueryDirectoryObject: the listing ends with 0x8000001A, at least one entry yes
+entry advapi32.dll: Section
+entry comdlg32.dll: Section
+entry gdi32.dll: Section
+entry imagehlp.dll: Section
+entry kernel32.dll: Section
+entry ole32.dll: Section
+entry oleaut32.dll: Section
+entry rpcrt4.dll: Section
+entry shell32.dll: Section
+entry user32.dll: Section
+entry version.dll: Section
+entry KnownDllPath: SymbolicLink
+link KnownDllPath -> <windir>\system32
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe knownall
+== knownall
+NtOpenDirectoryObject(\KnownDlls): status 0x00000000
+NtQueryDirectoryObject: the listing ends with 0x8000001A, at least one entry yes
+\KnownDlls: 26 entries
+advapi32.dll: Section
+COMCTL32.DLL: Section
+comdlg32.dll: Section
+gdi32.dll: Section
+imagehlp.dll: Section
+kernel32.dll: Section
+KnownDllPath: SymbolicLink
+lz32.dll: Section
+MPR.dll: Section
+MSVCRT.DLL: Section
+ole32.dll: Section
+oleaut32.dll: Section
+olecli32.dll: Section
+olecnv32.dll: Section
+olesvr32.dll: Section
+olethk32.dll: Section
+rpcrt4.dll: Section
+shell32.dll: Section
+SHLWAPI.DLL: Section
+url.dll: Section
+urlmon.dll: Section
+user32.dll: Section
+version.dll: Section
+wininet.dll: Section
+wldap32.dll: Section
+wow32.dll: Section
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe windir
+== windir
+NtOpenDirectoryObject(\Windows): status 0x00000000
+NtQueryDirectoryObject: the listing ends with 0x8000001A, at least one entry yes
+entry ApiPort: Port
+entry SbApiPort: Port
+entry WindowStations: Directory
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe dosdir
+== dosdir
+NtOpenDirectoryObject(\??): status 0x00000000
+NtQueryDirectoryObject: the listing ends with 0x8000001A, at least one entry yes
+entry AUX: SymbolicLink
+entry C:: SymbolicLink
+entry MAILSLOT: SymbolicLink
+entry NUL: SymbolicLink
+entry PIPE: SymbolicLink
+entry PRN: SymbolicLink
+entry UNC: SymbolicLink
+link C:: starts \Device\HarddiskVolume yes
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe dosdev
+== dosdev
+QueryDosDeviceA(C:): ret=len+2 yes err=-, starts \Device\HarddiskVolume yes
+QueryDosDeviceA(NUL): ret=14 err=- \Device\Null
+QueryDosDeviceA(AUX): ret=18 err=- \DosDevices\COM1
+QueryDosDeviceA(PRN): ret=18 err=- \DosDevices\LPT1
+QueryDosDeviceA(PIPE): ret=19 err=- \Device\NamedPipe
+QueryDosDeviceA(MAILSLOT): ret=18 err=- \Device\MailSlot
+QueryDosDeviceA(UNC): ret=13 err=- \Device\Mup
+QueryDosDeviceA(COM1): ret=0 err=2
+QueryDosDeviceA(LPT1): ret=0 err=2
+QueryDosDeviceA(F2KNONE): ret=0 err=2
+QueryDosDeviceW(NUL): ret=14 err=- \Device\Null
+QueryDosDeviceW(F2KNONE): ret=0 err=2
+QueryDosDeviceA(NUL) into 5 characters: ret=0 err=122
+QueryDosDeviceA(NULL): nonzero no err=234, lists C: no, NUL no, PIPE no
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe native
+== native
+CreateProcessA(smss.exe): ret=0 err=129
+CreateProcessW(smss.exe): ret=0 err=129
+CreateProcessA(csrss.exe): ret=0 err=129
+CreateProcessW(csrss.exe): ret=0 err=129
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe initreg
+== initreg
+NtInitializeRegistry(REG_INIT_BOOT_SM) a second time: status 0xC0000022
+sminfo: done
+<<< exit code=0
+>>> sminfo.exe environ
+== environ
+OS=Windows_NT
+NUMBER_OF_PROCESSORS=1
+PROCESSOR_ARCHITECTURE=x86
+Os2LibPath=<windir>\system32\os2\dll;
+windir=<windir>
+ComSpec=<windir>\system32\cmd.exe
+SystemRoot=<windir>
+SystemDrive=C:
+PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH
+TEMP: present yes
+TMP: present yes
+sminfo: done
+<<< exit code=0

@@ -1,0 +1,105 @@
+# csrinfo: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no csrinfo.exe or output.txt yet): one
+# skipped test until they land (the csrss plan's slice C0, .scratch/plans/csrss.md section 3.1).
+# Built with /MD, linking user32.lib (needs = gui by its imports). The program is named csrinfo.exe,
+# not csrss.exe, so it is never taken for the system's; its own pid stays out of the listing.
+# harderr is named-only (its boxes are pressed by the program itself).
+# F2K runs no csrss until the plan's C2, so the blocks are declared pending ahead, each with the slice
+# that closes it; exports is expected to pass already (F2K's ntdll carries Windows 2000's 13 Csr*
+# exports at their ordinals and none of XP's). Drop a pending entry F2K passes once the capture is in.
+description = "csrinfo - what a Win32 program sees of the Win32 subsystem server: the process listing's smss.exe and csrss.exe, csrss's command line and modules through SeDebugPrivilege (list); ntdll's Csr* exports by name and ordinal (exports); the PEB's read-only shared section, its heap, the servers' static data and BASE_STATIC_SERVER_DATA, csrss's own view (peb); the capture buffer calls (capture); CsrClientCallServer by hand: basesrv's shutdown parameter APIs, unknown API numbers, CsrIdentifyAlertableThread, CsrNewThread (api); the API numbers kernel32 and user32 send, recorded through their import of CsrClientCallServer (sends); GetConsoleWindow's class, process and thread, and a new console's (conwin); NtRaiseHardError and MB_SERVICE_NOTIFICATION boxes, the error mode (harderr, named-only); DefineDosDevice's definition stack, QueryDosDevice and a drive letter's WM_DEVICECHANGE (dosdev)."
+kind = "sectioned"
+gate = true
+
+[pending]
+exports = "ntdll's 13 Csr* exports are catalogued only until the csrss plan's C1"
+list = "no csrss.exe until the csrss plan's C2 (smss starts it), and its listing, priority and modules then"
+peb = "no shared section until the csrss plan's C1 (the connection) and C2 (csrss maps it)"
+capture = "ntdll's capture buffer calls are catalogued only until the csrss plan's C1"
+api = "CsrClientCallServer reaches the kernel's stand-in until the csrss plan's C2 and C3a (basesrv)"
+sends = "kernel32 and user32 send F2K's API numbers until the csrss plan's C3a, C3b, C4a and C7"
+conwin = "GetConsoleWindow names no window until the csrss plan's C5"
+harderr = "NtRaiseHardError and MB_SERVICE_NOTIFICATION are not served until the csrss plan's C8"
+dosdev = "DefineDosDeviceA/W and QueryDosDeviceA/W are catalogued only until the csrss plan's C3b"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, never what the C runtime's startup calls.
+list = [
+    "ntdll.NtQuerySystemInformation",
+    "ntdll.NtQueryInformationProcess",
+    "kernel32.OpenProcess",
+    "kernel32.ReadProcessMemory",
+    "advapi32.OpenProcessToken",
+    "advapi32.AdjustTokenPrivileges",
+]
+exports = ["kernel32.GetProcAddress"]
+peb = [
+    "ntdll.NtQueryInformationProcess",
+    "kernel32.VirtualQuery",
+    "kernel32.VirtualQueryEx",
+    "kernel32.GetWindowsDirectoryW",
+    "kernel32.GetSystemDirectoryW",
+    "kernel32.ReadProcessMemory",
+]
+capture = [
+    "ntdll.CsrAllocateCaptureBuffer",
+    "ntdll.CsrAllocateMessagePointer",
+    "ntdll.CsrCaptureMessageBuffer",
+    "ntdll.CsrCaptureMessageString",
+    "ntdll.CsrFreeCaptureBuffer",
+    "ntdll.CsrCaptureTimeout",
+    "ntdll.CsrProbeForRead",
+    "ntdll.CsrProbeForWrite",
+]
+api = [
+    "ntdll.CsrClientCallServer",
+    "ntdll.CsrIdentifyAlertableThread",
+    "ntdll.CsrNewThread",
+    "kernel32.GetProcessShutdownParameters",
+    "kernel32.SetProcessShutdownParameters",
+]
+sends = [
+    "ntdll.CsrClientCallServer",
+    "kernel32.CreateThread",
+    "kernel32.GetTempFileNameA",
+    "kernel32.SetProcessShutdownParameters",
+    "kernel32.GetProcessShutdownParameters",
+    "kernel32.DefineDosDeviceA",
+    "kernel32.QueryDosDeviceA",
+    "kernel32.CreateFileA",
+    "kernel32.GetConsoleMode",
+    "kernel32.GetConsoleTitleA",
+    "kernel32.CloseHandle",
+    "kernel32.ExitProcess",
+    "user32.EndTask",
+]
+conwin = [
+    "kernel32.GetConsoleWindow",
+    "kernel32.CreateProcessA",
+    "user32.IsWindow",
+    "user32.GetClassNameA",
+    "user32.GetWindowThreadProcessId",
+    "user32.GetDesktopWindow",
+    "user32.FindWindowA",
+]
+harderr = [
+    "ntdll.NtRaiseHardError",
+    "kernel32.SetErrorMode",
+    "user32.MessageBoxA",
+    "user32.EnumWindows",
+    "user32.GetWindowTextA",
+    "user32.SendMessageTimeoutA",
+    "user32.PostMessageA",
+]
+dosdev = [
+    "kernel32.DefineDosDeviceA",
+    "kernel32.DefineDosDeviceW",
+    "kernel32.QueryDosDeviceA",
+    "kernel32.QueryDosDeviceW",
+    "kernel32.GetLogicalDrives",
+    "user32.RegisterClassA",
+    "user32.CreateWindowExA",
+    "user32.PeekMessageA",
+    "user32.DispatchMessageA",
+]
