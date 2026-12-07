@@ -9,8 +9,10 @@
 //! process's shape — a copy of its token of the type asked for, so a create with no object
 //! attributes and valid content pointers succeeds; NtFilterToken makes a copy of the existing
 //! token (with nothing disabled, a plain copy) whose handle takes the existing handle's granted
-//! access; NtOpenThreadToken answers with the thread's process's token, since F2K's threads
-//! never impersonate. The handle checks are the object manager's, as for any object (see
+//! access; NtOpenThreadToken answers with the thread's impersonation token when the thread is
+//! impersonating, and STATUS_NO_TOKEN when it is not (a thread without an impersonation token
+//! has no thread token, whichever way OpenAsSelf asks). The handle checks are the object
+//! manager's, as for any object (see
 //! `nt::token`): NtAdjustGroupsToken needs TOKEN_ADJUST_GROUPS (with TOKEN_QUERY when
 //! PreviousState is given), NtFilterToken TOKEN_DUPLICATE, NtOpenThreadToken
 //! THREAD_QUERY_INFORMATION on the thread.
@@ -28,6 +30,16 @@ pub const TOKEN_ADJUST_GROUPS: u32 = 0x0040;
 pub const DISABLE_ALL_GROUPS: u32 = 0x0001;
 #[allow(dead_code)]
 pub const DISABLE_MAX_PRIVILEGE: u32 = 0x0002;
+
+/// The token NtOpenThreadToken answers for a thread whose impersonation token is
+/// `impersonation`: the impersonation token itself when the thread has one, STATUS_NO_TOKEN when
+/// it has none — a thread that is not impersonating has no thread token, whichever way OpenAsSelf
+/// asks.
+pub(crate) fn thread_token(
+    impersonation: Option<crate::ob::ObjectId>,
+) -> Result<crate::ob::ObjectId, NtStatus> {
+    impersonation.ok_or(STATUS_NO_TOKEN)
+}
 
 /// An attempt to disable a mandatory group (the whole adjustment is refused, nothing changes).
 pub const STATUS_CANT_DISABLE_MANDATORY: NtStatus = NtStatus(0xC000_005D);
@@ -536,10 +548,10 @@ mod services {
         Ok(STATUS_SUCCESS)
     }
 
-    /// NtOpenThreadToken: a handle to the token of the thread `thread` names (opened with
-    /// THREAD_QUERY_INFORMATION), granted the rights asked for (none at all is
-    /// STATUS_ACCESS_DENIED), into TokenHandle. F2K's threads never impersonate, so the
-    /// thread's token is its process's; OpenAsSelf makes no difference.
+    /// NtOpenThreadToken: a handle to the impersonation token of the thread `thread` names
+    /// (opened with THREAD_QUERY_INFORMATION), granted the rights asked for (none at all is
+    /// STATUS_ACCESS_DENIED), into TokenHandle. A thread that is not impersonating has no
+    /// thread token: STATUS_NO_TOKEN, whichever way OpenAsSelf asks.
     #[cfg_attr(not(test), allow(dead_code))] // wired to its export when the spec flips
     pub fn open_thread_token(
         call: &mut NtCall,
@@ -553,23 +565,21 @@ mod services {
         }
         slot.addr().probe(4)?;
         let thread_ref = thread_of(thread, THREAD_QUERY_INFORMATION)?;
-        let process = {
+        let impersonation = {
             let mut dispatch = call.passive().raise::<Dispatch>();
-            let dispatcher = DISPATCHER.get(&mut dispatch);
-            dispatcher
+            let impersonation = DISPATCHER
+                .get(&mut dispatch)
                 .thread(thread_ref.id)
-                .process()
-                .pool_index()
-                .map(crate::process::pool::record)
-                .expect("a thread object's process is a pool record")
-                .object()
+                .impersonation_token;
+            impersonation
         };
+        let token_id = thread_token(impersonation)?;
         drop(thread_ref);
         let access = granted(desired);
         if access == 0 {
             return Err(STATUS_ACCESS_DENIED);
         }
-        let token = ob::reference_process_token(process).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
+        let token = ob::reference(token_id).ok_or(STATUS_INVALID_HANDLE)?;
         let caller = call.process();
         let handle = ob::open(caller, token.id(), access, false)
             .ok_or(STATUS_INSUFFICIENT_RESOURCES)?
@@ -623,6 +633,20 @@ mod tests {
         }
         plan.set_count(count);
         plan
+    }
+
+    /// The token NtOpenThreadToken answers: the thread's impersonation token when it has one,
+    /// STATUS_NO_TOKEN when it has none (a thread that is not impersonating has no thread
+    /// token, whichever way OpenAsSelf asks).
+    #[test]
+    fn a_thread_token_is_its_impersonation_token_or_no_token() {
+        let impersonation = ObjectId {
+            kind: crate::ob::ObjectType::Token,
+            index: 7,
+            generation: 3,
+        };
+        assert_eq!(thread_token(Some(impersonation)), Ok(impersonation));
+        assert_eq!(thread_token(None), Err(STATUS_NO_TOKEN));
     }
 
     /// The adjust-groups right is a specific right: asked for alone it is granted alone, and

@@ -8,10 +8,6 @@ description = "ntsvc - the NT-gate security services called through GetProcAddre
 kind = "sectioned"
 gate = true
 
-# ntthreadtok awaits the next VM re-capture: its .c changed (an OpenAsSelf=TRUE call now follows the FALSE one).
-[pending]
-ntthreadtok = "F2K has no impersonation tokens: the FALSE form answers the process token where Windows errors NO_TOKEN"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only what a section calls itself, through its own helpers too, never what the C runtime's

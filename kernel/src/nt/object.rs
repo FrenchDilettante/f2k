@@ -86,6 +86,7 @@ pub const THREAD_GET_CONTEXT: u32 = 0x0008;
 pub const THREAD_SET_CONTEXT: u32 = 0x0010;
 pub const THREAD_SET_INFORMATION: u32 = 0x0020;
 pub const THREAD_QUERY_INFORMATION: u32 = 0x0040;
+pub const THREAD_SET_THREAD_TOKEN: u32 = 0x0080;
 
 /// The thread access a mask amounts to: its generic rights mapped as the thread type maps them
 /// (read: the context and querying; write: ending, suspending, alerting, setting the context and

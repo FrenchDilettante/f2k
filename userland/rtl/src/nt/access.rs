@@ -118,6 +118,7 @@ pub const KEY_ALL_ACCESS: u32 = 0x000F_003F;
 
 /// The token rights, and the generic rights' mapping onto them.
 pub const TOKEN_DUPLICATE: u32 = 0x0002;
+pub const TOKEN_IMPERSONATE: u32 = 0x0004;
 pub const TOKEN_QUERY: u32 = 0x0008;
 pub const TOKEN_QUERY_SOURCE: u32 = 0x0010;
 pub const TOKEN_ADJUST_PRIVILEGES: u32 = 0x0020;

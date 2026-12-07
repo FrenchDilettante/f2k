@@ -167,6 +167,8 @@ statuses! {
     STATUS_PRIVILEGE_NOT_HELD,
     /// The bytes are no image the loader accepts.
     STATUS_INVALID_IMAGE_FORMAT,
+    /// The thread is not impersonating, so it has no token to open (NtOpenThreadToken).
+    STATUS_NO_TOKEN,
     /// A driver already loaded under the service key's name (NtLoadDriver).
     STATUS_IMAGE_ALREADY_LOADED,
     /// A driver's import its kernel modules do not export.

@@ -24,6 +24,7 @@ use super::object::{
     THREAD_QUERY_INFORMATION,
     THREAD_SET_CONTEXT,
     THREAD_SET_INFORMATION,
+    THREAD_SET_THREAD_TOKEN,
     THREAD_SUSPEND_RESUME,
     THREAD_TERMINATE,
 };
@@ -73,6 +74,8 @@ info_class! {
         BasePriority = 3,
         /// The processors the thread may run on, a KAFFINITY.
         AffinityMask = 4,
+        /// The thread's impersonation token, a HANDLE (a null one stops the impersonation).
+        ImpersonationToken = 5,
         /// A TLS index whose slot every thread of the process loses, a ULONG (the calling
         /// thread's handle only).
         ZeroTlsCell = 10,
@@ -204,6 +207,13 @@ fn exactly(length: u32, size: u32) -> Result<(), NtStatus> {
     } else {
         Err(STATUS_INFO_LENGTH_MISMATCH)
     }
+}
+
+/// The impersonation token a ThreadImpersonationToken set leaves on a thread, from the value the
+/// caller handed: the token the handle names, or none for a null handle (the revert stops the
+/// impersonation).
+pub(crate) fn assigned_impersonation(value: u32) -> Option<u32> {
+    (value != 0).then_some(value)
 }
 
 /// A thread a handle names, referenced for the caller's scope: its object held, and its record's
@@ -679,6 +689,9 @@ pub fn query_information_thread(
 /// processor, and the service boundary delivers the request before the caller returns),
 /// ThreadAffinityMask (a non-empty subset of the started processors, checked; no narrower mask is
 /// kept yet, so the thread stays on every started processor),
+/// ThreadImpersonationToken (the thread's impersonation token, a HANDLE the caller holds
+/// TOKEN_IMPERSONATE on; a null one stops the impersonation — the thread handle needs
+/// THREAD_SET_THREAD_TOKEN, not THREAD_SET_INFORMATION),
 /// ThreadZeroTlsCell (the index's slot zeroed in every thread of the process that has one; the
 /// calling thread's handle only, STATUS_INVALID_PARAMETER otherwise and past the last index) and
 /// ThreadPriorityBoost (disable or re-enable the dynamic boosts). The value is read and checked
@@ -733,6 +746,34 @@ pub fn set_information_thread(
                     .thread_mut(thread.id)
                     .disable_boost = value != 0;
             }
+            SetClass::ImpersonationToken => {
+                use rtl::nt::access::TOKEN_IMPERSONATE;
+
+                let thread = thread_of(thread, THREAD_SET_THREAD_TOKEN)?;
+                let assigned = match assigned_impersonation(value) {
+                    None => None,
+                    Some(token_handle) => {
+                        let (token, _) = super::token::token_of(token_handle, TOKEN_IMPERSONATE)?;
+                        let id = token.id();
+                        // The thread holds its own reference on the token, so the handle that
+                        // named it may be closed while the impersonation lasts.
+                        Some(
+                            crate::ob::locked(|directory| directory.reference(id))
+                                .then_some(id)
+                                .expect("the handle's own reference keeps the token"),
+                        )
+                    }
+                };
+                let old = {
+                    let mut dispatch = call.passive().raise::<Dispatch>();
+                    let mut dispatcher = DISPATCHER.get(&mut dispatch);
+                    let record = dispatcher.thread_mut(thread.id);
+                    core::mem::replace(&mut record.impersonation_token, assigned)
+                };
+                if let Some(old) = old {
+                    crate::ob::release(old);
+                }
+            }
         }
         Ok(STATUS_SUCCESS)
     }
@@ -746,6 +787,15 @@ pub fn set_information_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ThreadImpersonationToken set leaves the token the handle names on the thread; a null
+    /// handle (the revert) leaves none.
+    #[test]
+    fn an_impersonation_token_set_assigns_or_reverts() {
+        assert_eq!(assigned_impersonation(0), None);
+        assert_eq!(assigned_impersonation(0x60), Some(0x60));
+        assert_eq!(SetClass::try_from(5), Ok(SetClass::ImpersonationToken));
+    }
 
     /// The values the threads fixture's priority block sets, as kernel32 converts them: the band
     /// increments and the saturation values pass, anything else is ERROR_INVALID_PARAMETER (3, -3
@@ -817,7 +867,7 @@ mod tests {
     #[test]
     fn the_set_classes_and_the_tls_cell() {
         for class in 0..64u32 {
-            let served = matches!(class, 2 | 3 | 4 | 10 | 14);
+            let served = matches!(class, 2 | 3 | 4 | 5 | 10 | 14);
             assert_eq!(SetClass::try_from(class).is_ok(), served, "{class}");
             if !served {
                 assert_eq!(SetClass::try_from(class), Err(STATUS_INVALID_INFO_CLASS));

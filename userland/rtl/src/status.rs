@@ -182,6 +182,9 @@ pub const STATUS_LOCK_NOT_GRANTED: u32 = 0xC000_0055;
 pub const STATUS_DELETE_PENDING: u32 = 0xC000_0056;
 pub const STATUS_PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
 pub const STATUS_INVALID_IMAGE_FORMAT: u32 = 0xC000_007B;
+/// A thread that is not impersonating has no token to open (NtOpenThreadToken; the Win32
+/// ERROR_NO_TOKEN).
+pub const STATUS_NO_TOKEN: u32 = 0xC000_007C;
 pub const STATUS_RANGE_NOT_LOCKED: u32 = 0xC000_007E;
 pub const STATUS_DISK_FULL: u32 = 0xC000_007F;
 /// A paging file past the system's number of them (NtCreatePagingFile).

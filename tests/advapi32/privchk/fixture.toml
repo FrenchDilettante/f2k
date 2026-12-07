@@ -6,9 +6,6 @@ description = "privchk - privileges and token membership: LookupPrivilegeNameA/W
 kind = "sectioned"
 gate = true
 
-[pending]
-threadtok = "same no-impersonation design: OpenThreadToken succeeds in F2K"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only what a section calls itself, through its own helpers too, never what the C runtime's

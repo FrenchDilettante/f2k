@@ -144,6 +144,12 @@ pub struct Thread {
     /// processor's slots name it by while the thread runs.
     space_index: u16,
 
+    // --- Security ---
+    /// The thread's impersonation token while it is impersonating, none otherwise: the token
+    /// NtOpenThreadToken opens for the thread (which answers STATUS_NO_TOKEN while this is
+    /// none), assigned through NtSetInformationThread's ThreadImpersonationToken.
+    pub(crate) impersonation_token: Option<crate::ob::ObjectId>,
+
     // --- Scheduling state ---
     /// The priority the scheduler queues and preempts by.
     pub(crate) priority: i8,
@@ -351,6 +357,7 @@ impl Thread {
             teb_va: 0,
             space: core::ptr::null(),
             space_index: super::process::NOT_POOLED,
+            impersonation_token: None,
             thread_id: 0,
             win32_start_address: 0,
             ordinal: 0,
