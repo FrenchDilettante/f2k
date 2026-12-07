@@ -12,7 +12,6 @@ kind = "sectioned"
 gate = true
 
 [pending]
-devices = "F2K's EnumDisplayDevices leaves DeviceID/DeviceKey empty and sets DISPLAY_DEVICE_VGA_COMPATIBLE on the primary adapter (flags 0x15 where the real machine reports 0x5 with both strings nonempty); the hardware plan's display slice fills them"
 enum = "mode 0 is the capture machine's display driver's own first mode (VirtualBox's 800x600x8): F2K's VBE driver lists 320x200x32 first"
 metrics = "the capture's taskbar takes 28 pixels off the work area (0 0 1024 740), where F2K's, with no taskbar, is the whole 640x480 screen; and its five-button mouse answers SM_CMOUSEBUTTONS 5, where F2K, with no mouse, answers 0"
 monitors = "the capture's GetMonitorInfoA line holds the taskbar's work area (rcWork 0 0 1024 740), so it stays as captured, its 1024x768 monitor with it: F2K's monitor and work area are both the whole 640x480 screen"

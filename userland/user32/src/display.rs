@@ -804,6 +804,9 @@ mod tests {
             assert_eq!(&device.device_name[..12], display);
             assert_eq!(device.device_name[12], 0);
             assert_ne!(device.device_string[0], 0);
+            assert_ne!(device.device_id[0], 0);
+            assert_ne!(device.device_key[0], 0);
+            assert_eq!(device.state_flags, 0x5);
             assert_eq!(device.cb as usize, size_of::<DisplayDeviceA>());
             assert_eq!(
                 enum_display_devices_a(core::ptr::null(), 1, &mut device, 0),
@@ -821,6 +824,13 @@ mod tests {
             1
         );
         assert_eq!(wide.device_name[4], u16::from(b'D'));
+        assert_ne!(wide.device_id[0], 0);
+        assert_ne!(wide.device_key[0], 0);
+        assert_eq!(
+            wide.state_flags,
+            rtl::display::DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+                | rtl::display::DISPLAY_DEVICE_PRIMARY_DEVICE
+        );
     }
 
     fn count_monitor(_: u32, _: usize, _: Rect, data: usize) -> u32 {

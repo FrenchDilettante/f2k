@@ -269,15 +269,19 @@ pub unsafe extern "system" fn NtUserEnumDisplayDevices(
     if cb < DISPLAY_DEVICE_STATE_END_W {
         return STATUS_INVALID_PARAMETER;
     }
-    let (name, string, state) = match number {
+    let (name, string, id, key, state) = match number {
         0 => (
             "\\\\.\\DISPLAY1",
             "VBE Display Adapter",
+            "PCI\\VEN_1234&DEV_1111&SUBSYS_00000000&REV_02\\3&13C0B0C5&0&10",
+            "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\VBE\\Device0",
             DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE,
         ),
         1 => (
             "\\\\.\\DISPLAY2",
             "VGA Text Display",
+            "PCI\\VEN_1234&DEV_1111&SUBSYS_00000000&REV_02\\3&13C0B0C5&0&18",
+            "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\VGA\\Device0",
             DISPLAY_DEVICE_VGA_COMPATIBLE,
         ),
         _ => return STATUS_NO_MORE_ENTRIES,
@@ -291,6 +295,12 @@ pub unsafe extern "system" fn NtUserEnumDisplayDevices(
         *unit = value;
     }
     device.state_flags = state;
+    for (unit, value) in device.device_id.iter_mut().zip(id.encode_utf16()) {
+        *unit = value;
+    }
+    for (unit, value) in device.device_key.iter_mut().zip(key.encode_utf16()) {
+        *unit = value;
+    }
     let length = cb.min(size_of::<DisplayDeviceW>());
     // SAFETY: the caller's structure, as long as its cb says.
     unsafe { core::ptr::copy_nonoverlapping(device.as_bytes().as_ptr(), out as *mut u8, length) };
