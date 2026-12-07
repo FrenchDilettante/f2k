@@ -1,0 +1,80 @@
+# rawdisk: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no rawdisk.exe or output.txt yet): one
+# skipped test until they land. Captured on the machine's IDE drives only - its VirtualBox exposes
+# an xHCI controller alone (VERR_PDM_NO_USB_PORTS on OHCI/EHCI), which Windows 2000 cannot drive,
+# so no USB key can be attached; the USB LUN's BusType 0x07 (Usb) and INQUIRY answers are pinned on
+# the QEMU usb-storage boot variant instead. Shapes only: geometry numbers, LBAs and vendor/product
+# strings are machine facts, masked below or printed as relations in the source.
+# Gated: F2K exposes no \\.\PhysicalDriveN device names and no raw-disk IOCTL path (the hardware
+# layer's storage slices B4/B5), so every block's open fails on F2K where the capture machine's
+# succeeds.
+description = "rawdisk - the raw-disk surface on the real machine's IDE drives: CreateFileA/W of \\\\.\\PhysicalDrive0/1/9 (open), IOCTL_DISK_GET_DRIVE_GEOMETRY(_EX) shapes (geometry), IOCTL_DISK_GET_PARTITION_INFO(_EX) shapes with the boot flag and type byte (partition), the first sector's 0x55AA signature and four table entries (mbr), IOCTL_STORAGE_QUERY_PROPERTY's device type and bus type (storage), and IOCTL_SCSI_PASS_THROUGH INQUIRY's peripheral device type and vendor/product shapes (scsi). The kernel32 exports are resolved through GetProcAddress."
+kind = "sectioned"
+gate = true
+
+[pending]
+open = "hardware plan B4/B5: F2K names no \\\\.\\PhysicalDriveN devices, every CreateFile fails there"
+geometry = "hardware plan B4/B5: no raw-disk handle on F2K, the geometry IOCTLs never run"
+partition = "hardware plan B4/B5: no raw-disk handle on F2K, the partition IOCTLs never run"
+mbr = "hardware plan B4/B5: no raw-disk handle on F2K, the first-sector read never runs"
+storage = "hardware plan B4/B5: no raw-disk handle on F2K, the storage query never runs"
+scsi = "hardware plan B4: F2K has no SCSI pass-through path, the INQUIRY never runs"
+
+[masks]
+# Geometry, partition and INQUIRY values are the machine's and the key's.
+geometry = [
+    "drive* IOCTL_DISK_GET_DRIVE_GEOMETRY: ret=1 err=- media=* bps-pow2=yes geom=yes",
+]
+mbr = [
+    "drive* entry*: boot=* type=0x* start=* size=*",
+]
+storage = [
+    "drive* IOCTL_STORAGE_QUERY_PROPERTY: ret=1 err=- devtype=0x* removable=* bus=0x*(*)",
+]
+scsi = [
+    "drive* INQUIRY vendor: printable8=* \"********\"",
+]
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Every block resolves the observed kernel32 exports through GetProcAddress and opens the
+# drives with CreateFileA/W; the IOCTLs ride DeviceIoControl over ntdll's NtDeviceIoControlFile.
+open = [
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+    "kernel32.CreateFileA",
+    "kernel32.CreateFileW",
+    "kernel32.CloseHandle",
+    "ntdll.NtCreateFile",
+    "ntdll.NtClose",
+]
+geometry = [
+    "kernel32.CreateFileA",
+    "kernel32.DeviceIoControl",
+    "kernel32.CloseHandle",
+    "ntdll.NtDeviceIoControlFile",
+]
+partition = [
+    "kernel32.CreateFileA",
+    "kernel32.DeviceIoControl",
+    "kernel32.CloseHandle",
+    "ntdll.NtDeviceIoControlFile",
+]
+mbr = [
+    "kernel32.CreateFileA",
+    "kernel32.ReadFile",
+    "kernel32.CloseHandle",
+    "ntdll.NtReadFile",
+]
+storage = [
+    "kernel32.CreateFileA",
+    "kernel32.DeviceIoControl",
+    "kernel32.CloseHandle",
+    "ntdll.NtDeviceIoControlFile",
+]
+scsi = [
+    "kernel32.CreateFileA",
+    "kernel32.DeviceIoControl",
+    "kernel32.CloseHandle",
+    "ntdll.NtDeviceIoControlFile",
+]

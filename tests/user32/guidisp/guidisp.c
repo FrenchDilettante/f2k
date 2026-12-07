@@ -21,15 +21,16 @@
  *
  *   enum      EnumDisplaySettingsA of the current settings, of mode 0,
  *             and of mode 9999 (ret and err only), the DEVMODE fields
- *             with each of the first two; the W twin of the current
- *             settings
+ *             with each of the first two (the current settings also
+ *             carry dmDriverExtra and the frequency); the W twin of
+ *             the current settings
  *   change    ChangeDisplaySettingsA of the current mode with flags 0
  *             and CDS_TEST, of a bogus 1x1x1 mode, and of NULL; the W
  *             twin of the current mode
  *   devices   EnumDisplayDevicesA/W resolved by GetProcAddress (the
  *             MSVC 6-era user32.lib predates them): of device 0
- *             (DeviceName as text, whether DeviceString is nonempty)
- *             and of device 1
+ *             (DeviceName as text, whether DeviceString, DeviceID and
+ *             DeviceKey are nonempty, the state flags) and of device 1
  *   caps      CreateDCA("DISPLAY"), GetDeviceCaps of HORZRES, VERTRES,
  *             BITSPIXEL, PLANES, LOGPIXELSX, NUMCOLORS, then DeleteDC
  *   metrics   GetSystemMetrics of SM_CXSCREEN, SM_CYSCREEN,
@@ -137,9 +138,11 @@ static void sec_enum(void)
     arm();
     r = EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm);
     line("EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm): ret=%d err=%s "
-         "dmSize=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu dmFields=0x%lX",
-         r, leif(r == 0), (unsigned long)dm.dmSize, (unsigned long)dm.dmPelsWidth,
-         (unsigned long)dm.dmPelsHeight, (unsigned long)dm.dmBitsPerPel,
+         "dmSize=%lu dmDriverExtra=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu "
+         "freq=%lu dmFields=0x%lX",
+         r, leif(r == 0), (unsigned long)dm.dmSize, (unsigned long)dm.dmDriverExtra,
+         (unsigned long)dm.dmPelsWidth, (unsigned long)dm.dmPelsHeight,
+         (unsigned long)dm.dmBitsPerPel, (unsigned long)dm.dmDisplayFrequency,
          (unsigned long)dm.dmFields);
 
     memset(&dm, 0, sizeof dm);
@@ -163,9 +166,11 @@ static void sec_enum(void)
     arm();
     r = EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw);
     line("EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw): ret=%d err=%s "
-         "dmSize=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu dmFields=0x%lX",
-         r, leif(r == 0), (unsigned long)dmw.dmSize, (unsigned long)dmw.dmPelsWidth,
-         (unsigned long)dmw.dmPelsHeight, (unsigned long)dmw.dmBitsPerPel,
+         "dmSize=%lu dmDriverExtra=%lu dmPelsWidth=%lu dmPelsHeight=%lu dmBitsPerPel=%lu "
+         "freq=%lu dmFields=0x%lX",
+         r, leif(r == 0), (unsigned long)dmw.dmSize, (unsigned long)dmw.dmDriverExtra,
+         (unsigned long)dmw.dmPelsWidth, (unsigned long)dmw.dmPelsHeight,
+         (unsigned long)dmw.dmBitsPerPel, (unsigned long)dmw.dmDisplayFrequency,
          (unsigned long)dmw.dmFields);
 }
 
@@ -244,8 +249,11 @@ static void sec_devices(void)
         arm();
         r = pfnA(NULL, 0, &dd, 0);
         line("EnumDisplayDevicesA(NULL, 0, &dd, 0): ret=%d err=%s DeviceName=%s "
-             "DeviceString nonempty %s",
-             r, leif(r == 0), dd.DeviceName, yesno(dd.DeviceString[0] != 0));
+             "DeviceString nonempty %s DeviceID nonempty %s DeviceKey nonempty %s "
+             "flags=0x%lX",
+             r, leif(r == 0), dd.DeviceName, yesno(dd.DeviceString[0] != 0),
+             yesno(dd.DeviceID[0] != 0), yesno(dd.DeviceKey[0] != 0),
+             (unsigned long)dd.StateFlags);
 
         memset(&dd, 0, sizeof dd);
         dd.cb = sizeof dd;
@@ -260,8 +268,11 @@ static void sec_devices(void)
         arm();
         r = pfnW(NULL, 0, &ddw, 0);
         line("EnumDisplayDevicesW(NULL, 0, &ddw, 0): ret=%d err=%s DeviceName=%s "
-             "DeviceString nonempty %s",
-             r, leif(r == 0), ws(ddw.DeviceName), yesno(ddw.DeviceString[0] != 0));
+             "DeviceString nonempty %s DeviceID nonempty %s DeviceKey nonempty %s "
+             "flags=0x%lX",
+             r, leif(r == 0), ws(ddw.DeviceName), yesno(ddw.DeviceString[0] != 0),
+             yesno(ddw.DeviceID[0] != 0), yesno(ddw.DeviceKey[0] != 0),
+             (unsigned long)ddw.StateFlags);
     }
 }
 

@@ -1,11 +1,11 @@
 Microsoft Windows 2000 [Version 5.00.2195]
-guidisp F2KT-SOURCE-CRC=0x9C3F709A
+guidisp F2KT-SOURCE-CRC=0x3033DD1A
 >>> guidisp.exe enum
 == enum
-EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm): ret=1 err=- dmSize=124 dmPelsWidth=640 dmPelsHeight=480 dmBitsPerPel=32 dmFields=0x7E0020
+EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm): ret=1 err=- dmSize=124 dmDriverExtra=0 dmPelsWidth=640 dmPelsHeight=480 dmBitsPerPel=32 freq=60 dmFields=0x7E0020
 EnumDisplaySettingsA(NULL, 0, &dm): ret=1 err=- dmSize=124 dmPelsWidth=800 dmPelsHeight=600 dmBitsPerPel=8 dmFields=0x7C0000
 EnumDisplaySettingsA(NULL, 9999, &dm): ret=0 err=-
-EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw): ret=1 err=- dmSize=188 dmPelsWidth=640 dmPelsHeight=480 dmBitsPerPel=32 dmFields=0x7E0020
+EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dmw): ret=1 err=- dmSize=188 dmDriverExtra=0 dmPelsWidth=640 dmPelsHeight=480 dmBitsPerPel=32 freq=60 dmFields=0x7E0020
 guidisp: done
 <<< exit code=0
 >>> guidisp.exe change
@@ -22,9 +22,9 @@ guidisp: done
 GetModuleHandleA("user32.dll"): non-NULL yes err=-
 GetProcAddress(user32, EnumDisplayDevicesA): non-NULL yes err=-
 GetProcAddress(user32, EnumDisplayDevicesW): non-NULL yes err=-
-EnumDisplayDevicesA(NULL, 0, &dd, 0): ret=1 err=- DeviceName=\\.\DISPLAY1 DeviceString nonempty yes
+EnumDisplayDevicesA(NULL, 0, &dd, 0): ret=1 err=- DeviceName=\\.\DISPLAY1 DeviceString nonempty yes DeviceID nonempty yes DeviceKey nonempty yes flags=0x5
 EnumDisplayDevicesA(NULL, 1, &dd, 0): ret=1 err=-
-EnumDisplayDevicesW(NULL, 0, &ddw, 0): ret=1 err=- DeviceName=\\.\DISPLAY1 DeviceString nonempty yes
+EnumDisplayDevicesW(NULL, 0, &ddw, 0): ret=1 err=- DeviceName=\\.\DISPLAY1 DeviceString nonempty yes DeviceID nonempty yes DeviceKey nonempty yes flags=0x5
 guidisp: done
 <<< exit code=0
 >>> guidisp.exe caps

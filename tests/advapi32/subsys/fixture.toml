@@ -1,0 +1,89 @@
+# subsys: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine build and capture (no subsys.exe or output.txt yet): one
+# skipped test until they land. It is the capture worklist's SubSystems item: the shapes only of
+# HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\SubSystems (value names and types, the
+# Required/Optional REG_MULTI_SZ lists, each named entry's REG_EXPAND_SZ image+parameters shape with
+# its %SystemRoot% expansion, Kmode) and of the Session Manager key's Initial Command / BootExecute.
+# cb sizes are install-specific: masked below.
+# Gated: F2K's registry seed has no SubSystems key (the session-manager plan's S2), so the
+# open/values/lists/entries blocks fail on F2K until the seed carries them; smkey is not pending:
+# F2K's seed answers BootExecute and the absent Initial Command exactly as the real machine does.
+description = "subsys - the Session Manager's SubSystems key on the real machine: RegOpenKeyExA/W of the key and its parent (open), RegQueryInfoKey and RegEnumValueA/W over its values (values), RegQueryValueExA/W of Required/Optional/Kmode with each list string (lists), each listed name's REG_EXPAND_SZ data shape - %SystemRoot% expansion, image base name, parameter count (entries), and the Session Manager key's Initial Command and BootExecute presence and shape (smkey)."
+kind = "sectioned"
+gate = true
+
+[pending]
+open = "session-manager plan S2: F2K's registry seed has no SubSystems key, the open fails there"
+values = "session-manager plan S2: F2K's registry seed has no SubSystems key to enumerate"
+lists = "session-manager plan S2: F2K's registry seed has no Required/Optional/Kmode values"
+entries = "session-manager plan S2: F2K's registry seed has no SubSystems entries to resolve"
+
+[masks]
+# A value's byte size is install-specific.
+lists = [
+    "RegQueryValueExA(\"Required\"): ret=0 err=- type=7 cb=*",
+    "RegQueryValueExW(\"Required\"): ret=0 err=- type=7 cb=*",
+    "RegQueryValueExA(\"Optional\"): ret=0 err=- type=7 cb=*",
+    "RegQueryValueExW(\"Optional\"): ret=0 err=- type=7 cb=*",
+    "RegQueryValueExA(\"Kmode\"): ret=0 err=- type=2 cb=*",
+]
+entries = [
+    "entry \"*: ret=0 err=- type=* cb=*",
+    "data: image=* params=* allnamed=*",
+]
+smkey = [
+    "RegQueryValueExA(\"BootExecute\"): ret=0 err=- type=7 cb=*",
+]
+values = [
+    "RegQueryInfoKeyA: ret=0 err=- values=* maxname=*",
+    "RegQueryInfoKeyW: ret=0 err=- values=* maxname=*",
+]
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. The Ex/Enum queries are resolved through GetProcAddress, so the program loads where
+# advapi32 lacks them.
+open = [
+    "advapi32.RegOpenKeyExA",
+    "advapi32.RegOpenKeyExW",
+    "advapi32.RegCloseKey",
+    "ntdll.NtOpenKey",
+    "ntdll.NtClose",
+]
+values = [
+    "advapi32.RegQueryInfoKeyA",
+    "advapi32.RegQueryInfoKeyW",
+    "advapi32.RegEnumValueA",
+    "advapi32.RegEnumValueW",
+    "advapi32.RegOpenKeyExA",
+    "advapi32.RegCloseKey",
+    "ntdll.NtQueryKey",
+    "ntdll.NtEnumerateValueKey",
+    "ntdll.NtOpenKey",
+    "ntdll.NtClose",
+]
+lists = [
+    "advapi32.RegQueryValueExA",
+    "advapi32.RegQueryValueExW",
+    "advapi32.RegOpenKeyExA",
+    "advapi32.RegCloseKey",
+    "ntdll.NtQueryValueKey",
+    "ntdll.NtOpenKey",
+    "ntdll.NtClose",
+]
+entries = [
+    "advapi32.RegQueryValueExA",
+    "advapi32.RegOpenKeyExA",
+    "advapi32.RegCloseKey",
+    "ntdll.NtQueryValueKey",
+    "ntdll.NtOpenKey",
+    "ntdll.NtClose",
+]
+smkey = [
+    "advapi32.RegQueryValueExA",
+    "advapi32.RegOpenKeyExA",
+    "advapi32.RegCloseKey",
+    "ntdll.NtQueryValueKey",
+    "ntdll.NtOpenKey",
+    "ntdll.NtClose",
+]

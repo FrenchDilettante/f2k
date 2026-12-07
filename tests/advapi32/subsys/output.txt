@@ -1,0 +1,78 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+subsystems F2KT-SOURCE-CRC=0x4D99B8E1
+>>> subsys.exe open
+== open
+RegOpenKeyExA(SubSystems): ret=0 err=- open=yes
+RegOpenKeyExW(SubSystems): ret=0 err=- open=yes
+RegOpenKeyExA(Session Manager): ret=0 err=- open=yes
+RegOpenKeyExA(no such subkey): ret=2 err=- open=no
+subsystems: done
+<<< exit code=0
+>>> subsys.exe values
+== values
+open SubSystems: ret=0
+RegQueryInfoKeyA: ret=0 err=- values=7 maxname=8
+RegEnumValueA(0): ret=0 err=- name=Debug type=2
+RegEnumValueA(1): ret=0 err=- name=Kmode type=2
+RegEnumValueA(2): ret=0 err=- name=Optional type=7
+RegEnumValueA(3): ret=0 err=- name=Os2 type=2
+RegEnumValueA(4): ret=0 err=- name=Posix type=2
+RegEnumValueA(5): ret=0 err=- name=Required type=7
+RegEnumValueA(6): ret=0 err=- name=Windows type=2
+RegQueryInfoKeyW: ret=0 err=- values=7 maxname=8
+RegEnumValueW(0): ret=0 err=- name=Debug type=2
+RegEnumValueW(1): ret=0 err=- name=Kmode type=2
+RegEnumValueW(2): ret=0 err=- name=Optional type=7
+RegEnumValueW(3): ret=0 err=- name=Os2 type=2
+RegEnumValueW(4): ret=0 err=- name=Posix type=2
+RegEnumValueW(5): ret=0 err=- name=Required type=7
+RegEnumValueW(6): ret=0 err=- name=Windows type=2
+subsystems: done
+<<< exit code=0
+>>> subsys.exe lists
+== lists
+RegQueryValueExA("Required"): ret=0 err=- type=7 cb=15
+multi[0]: Debug
+multi[1]: Windows
+multi: count=2 end=yes
+RegQueryValueExW("Required"): ret=0 err=- type=7 cb=30
+multi[0]: Debug
+multi[1]: Windows
+multi: count=2 end=yes
+RegQueryValueExA("Optional"): ret=0 err=- type=7 cb=11
+multi[0]: Os2
+multi[1]: Posix
+multi: count=2 end=yes
+RegQueryValueExW("Optional"): ret=0 err=- type=7 cb=22
+multi[0]: Os2
+multi[1]: Posix
+multi: count=2 end=yes
+RegQueryValueExA("Kmode"): ret=0 err=- type=2 cb=33
+data: expand=%SystemRoot% yes
+data: image=win32k.sys params=0 allnamed=yes
+subsystems: done
+<<< exit code=0
+>>> subsys.exe entries
+== entries
+entry "Debug": ret=0 err=- type=2 cb=1
+data: expand=%SystemRoot% no
+data: image= params=0 allnamed=yes
+entry "Windows": ret=0 err=- type=2 cb=275
+data: expand=%SystemRoot% yes
+data: image=csrss.exe params=9 allnamed=yes
+entry "Os2": ret=0 err=- type=2 cb=32
+data: expand=%SystemRoot% yes
+data: image=os2ss.exe params=0 allnamed=yes
+entry "Posix": ret=0 err=- type=2 cb=32
+data: expand=%SystemRoot% yes
+data: image=psxss.exe params=0 allnamed=yes
+subsystems: done
+<<< exit code=0
+>>> subsys.exe smkey
+== smkey
+RegQueryValueExA("Initial Command"): ret=2 err=- type=4076008178 cb=4076008178
+RegQueryValueExA("BootExecute"): ret=0 err=- type=7 cb=21
+multi[0]: autocheck autochk *
+multi: count=1 end=yes
+subsystems: done
+<<< exit code=0
