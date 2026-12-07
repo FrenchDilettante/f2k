@@ -244,6 +244,25 @@ mod target {
         Some(unsafe { core::slice::from_raw_parts_mut(at, count) })
     }
 
+    /// The values of the live pool block a DMA common buffer names — its virtual address `va`
+    /// and element count, as the DMA registry's record holds them — for the bus-master driver
+    /// to fill through this slice rather than a raw pointer of its own. The block lives until
+    /// [`release_block`].
+    ///
+    /// # Panics
+    ///
+    /// `va` lies outside the pool's region or is not aligned for `T`.
+    pub fn block_slice_mut<T>(va: u32, count: usize) -> &'static mut [T] {
+        assert!(
+            layout::NONPAGED_POOL.holds(va) && va as usize % core::mem::align_of::<T>() == 0,
+            "a block address outside the nonpaged pool or misaligned for its values"
+        );
+        // SAFETY: the block is live — the DMA registry owns it by this address and keeps it
+        // until `release_block` — its pages are mapped in every address space, and the slice
+        // covers exactly its `count` values from its start.
+        unsafe { core::slice::from_raw_parts_mut(va as *mut T, count) }
+    }
+
     /// Release the block at virtual address `va` that [`allocate`] handed out for `bytes`:
     /// reconstructs the block and drops it (its pages unmapped, their frames and the pages
     /// themselves given back), as the DMA layer's free path does with a registry record.

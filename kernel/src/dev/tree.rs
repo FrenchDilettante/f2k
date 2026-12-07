@@ -138,6 +138,13 @@ impl Nodes {
         self.nodes[..self.count].iter()
     }
 
+    /// The nodes of one 24-bit class code, in enumeration order: the seam a bus driver claims
+    /// its devices by.
+    pub fn of_class(&self, class_code: u32) -> impl Iterator<Item = &DeviceNode> {
+        self.iter()
+            .filter(move |node| node.class_code == class_code)
+    }
+
     /// Add a node, assigning its id. Returns `None` when the registry is full.
     pub fn push(&mut self, node: DeviceNode) -> Option<NodeId> {
         if self.count >= MAX_NODES {
@@ -159,12 +166,17 @@ impl Default for Nodes {
 static NODES: StaticBuf<Nodes> = StaticBuf::new(Nodes::new());
 static NODES_REF: InitOnce<&'static Nodes> = InitOnce::new();
 
-/// Fill the global node registry from the boot's PCI scan and keep it for the kernel's lifetime.
+/// Fill the global node registry from the boot's PCI scan, bind the built-in drivers to their
+/// nodes (the USB host controller driver claims its class), and keep the registry for the
+/// kernel's lifetime.
 pub fn init_nodes_from_pci() -> &'static Nodes {
     // Filled where it lies: a by-value registry would sit on the boot stack.
     let nodes = NODES.take();
     nodes.fill_from_pci(pci::devices().iter(), pci::routes());
     NODES_REF.set(&*nodes);
+    // The driver binding: the USB host controllers the scan found go to their driver's probe.
+    #[cfg(target_arch = "x86")]
+    crate::hw::usb::init(nodes);
     NODES_REF.get()
 }
 
@@ -301,5 +313,64 @@ mod tests {
         // Without routes, the pins have no lines.
         let unrouted = Nodes::from_pci(&devices, None);
         assert_eq!(unrouted.iter().next().unwrap().interrupt, None);
+    }
+
+    /// The class seam a bus driver claims its devices by: `of_class` yields exactly the nodes of
+    /// the class code, in enumeration order, and none for a class the scan did not find.
+    #[test]
+    fn of_class_yields_the_nodes_of_that_class() {
+        let devices = [
+            pci::Device {
+                bus: 0,
+                dev: 1,
+                func: 0,
+                vendor: 0x8086,
+                device: 0x7000,
+                revision: 0x02,
+                class_code: 0x0601_00,
+                header_type: 0x00,
+                bars: [Bar::None; 6],
+                interrupt_pin: 0,
+                interrupt_line: 0xFF,
+            },
+            pci::Device {
+                bus: 0,
+                dev: 3,
+                func: 0,
+                vendor: 0x8086,
+                device: 0x7020,
+                revision: 0x01,
+                class_code: 0x0C03_00,
+                header_type: 0x00,
+                bars: [Bar::None; 6],
+                interrupt_pin: 1,
+                interrupt_line: 0xFF,
+            },
+            pci::Device {
+                bus: 0,
+                dev: 4,
+                func: 0,
+                vendor: 0x1234,
+                device: 0x1111,
+                revision: 0x02,
+                class_code: 0x0300_00,
+                header_type: 0x00,
+                bars: [Bar::None; 6],
+                interrupt_pin: 0,
+                interrupt_line: 0xFF,
+            },
+        ];
+        let nodes = Nodes::from_pci(&devices, None);
+        let uhci: std::vec::Vec<&DeviceNode> = nodes.of_class(0x0C03_00).collect();
+        assert_eq!(uhci.len(), 1);
+        assert_eq!(uhci[0].address.dev, 3, "the UHCI function");
+        assert_eq!(uhci[0].class_code, 0x0C03_00);
+        assert_eq!(
+            nodes.of_class(0x0C03_10).count(),
+            0,
+            "no OHCI function here"
+        );
+        assert_eq!(nodes.of_class(0x0601_00).count(), 1);
+        assert_eq!(nodes.of_class(0x0200_00).count(), 0);
     }
 }

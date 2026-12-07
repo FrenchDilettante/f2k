@@ -14,7 +14,8 @@
 //! hardware abstraction layer's interface ([`crate::hal`]). Outside that interface and those
 //! modules, the kernel names `portio`, `pic`, `pit`, `rtc`, `vbe` and `gop` only in the exceptions
 //! the layer's audit lists. The device drivers — `ide`, `i8042`, `serial` and `vga` — are called
-//! directly, and reach their registers through the layer's port space.
+//! directly, and reach their registers through the layer's port space. The USB host controller
+//! driver ([`usb`]) is bound to its PCI nodes when the device tree is filled.
 
 pub mod gop;
 pub mod i8042;
@@ -29,5 +30,6 @@ pub mod rtc;
 // The debug port's UART: only a build with the debug port has one (crate::log).
 #[cfg(any(test, feature = "debugport"))]
 pub mod serial;
+pub mod usb;
 pub mod vbe;
 pub mod vga;
