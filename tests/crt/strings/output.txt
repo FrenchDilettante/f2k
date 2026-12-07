@@ -1,5 +1,5 @@
 Microsoft Windows 2000 [Version 5.00.2195]
-strings F2KT-SOURCE-CRC=0x1CD9E74E
+strings F2KT-SOURCE-CRC=0x690D1DD0
 >>> strings.exe itow
 == itow
 _itow(0): 2 [0] 8 [0] 10 [0] 16 [0] 36 [0]; returned the buffer yes
@@ -159,5 +159,40 @@ U+00E9 through %s, "wb": fwprintf 4 errno 0; 8 bytes: 5B 00 E9 00 5D 00 0A 00
 U+03B1 in the format, "wb": fwprintf 4 errno 0; 8 bytes: 5B 00 B1 03 5D 00 0A 00
 U+03B1 through %s, "wb": fwprintf 4 errno 0; 8 bytes: 5B 00 B1 03 5D 00 0A 00
 DeleteFileA at the end: yes
+strings: done
+<<< exit code=0
+>>> strings.exe compare
+== compare
+strchr("haystack", 'k'): +7, ('z'): NULL, ('h'): +0
+strchr("a\0c", 0): +1
+strchr("", 'a'): NULL
+strcspn("haystack", "k"): 7, ("haystack", "xyz"): 2, ("abc", ""): 3, ("", "a"): 0
+strncmp("abc", "abd", 2): sign 0
+strncmp("abc", "abd", 3): sign -1
+strncmp("abc", "ABC", 3): sign 1
+strncmp("a", "b", 0): sign 0
+strncmp("abc", "abcdef", 6): sign -1
+_strnicmp("abc", "ABC", 3): sign 0
+_strnicmp("aBc", "AbC", 3): sign 0
+_strnicmp("abc", "abd", 2): sign 0
+_strnicmp("abc", "abd", 3): sign -1
+_strnicmp("a", "b", 0): sign 0
+strncpy("cdef", 2): [cd########] returns the buffer yes
+strncpy("x", 4): [x\0\0\0######] returns the buffer yes
+strncpy("cdef", 9): [cdef\0\0\0\0\0#] returns the buffer yes
+strncpy("", 3): [\0\0\0#######] returns the buffer yes
+strings: done
+<<< exit code=0
+>>> strings.exe ncase
+== ncase
+0x41: tolower 0x61, toupper 0x41
+0x61: tolower 0x61, toupper 0x41
+0x5A: tolower 0x7A, toupper 0x5A
+0x35: tolower 0x35, toupper 0x35
+0x20: tolower 0x20, toupper 0x20
+0x2E: tolower 0x2E, toupper 0x2E
+0xC9: tolower 0xC9, toupper 0xC9
+0xE9: tolower 0xE9, toupper 0xE9
+0x80: tolower 0x80, toupper 0x80
 strings: done
 <<< exit code=0

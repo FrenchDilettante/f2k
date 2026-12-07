@@ -1,0 +1,121 @@
+# stdio: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
+# with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. Works in a SCRATCH
+# directory beside the program. Every tested export is resolved through GetProcAddress on
+# msvcrt.dll, so the program loads where F2K's msvcrt lacks it.
+description = "stdio - msvcrt.dll's stdio calls under /MD (stdio.c), each through GetProcAddress: fgetc, getc, fputc, putc, getchar, putchar, fgetwc, fputwc, getwchar and putwchar over files, stdout and a piped stdin; gets, puts, _putw and _getw; feof, ferror, rewind, setbuf, fgetpos and fsetpos around a file's end and a stored position; remove, rename, tmpnam, freopen and perror."
+kind = "sectioned"
+gate = true
+
+[pending]
+char = "msvcrt has no fgetc, getc, fputc, putc, getchar, putchar, fgetwc, fputwc, getwchar or putwchar yet: catalogued only in userland/msvcrt/exports.toml"
+line = "msvcrt has no gets, puts, _putw or _getw yet: catalogued only"
+state = "msvcrt has no feof, ferror, rewind, setbuf, fgetpos or fsetpos yet: catalogued only"
+fileops = "msvcrt has no remove, rename, tmpnam, freopen or perror yet: catalogued only"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
+# calls); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "msvcrt.__set_app_type",
+    "msvcrt.__p__fmode",
+    "msvcrt.__p__commode",
+    "msvcrt._controlfp",
+    "msvcrt.__setusermatherr",
+    "msvcrt._initterm",
+    "msvcrt.__getmainargs",
+    "msvcrt.__p___initenv",
+    "msvcrt.exit",
+    "msvcrt._vsnprintf",
+    "msvcrt.strcmp",
+    "msvcrt._stricmp",
+]
+char = [
+    "msvcrt.fgetc",
+    "msvcrt.getc",
+    "msvcrt.fputc",
+    "msvcrt.putc",
+    "msvcrt.getchar",
+    "msvcrt.putchar",
+    "msvcrt.fgetwc",
+    "msvcrt.fputwc",
+    "msvcrt.getwchar",
+    "msvcrt.putwchar",
+    "msvcrt.fopen",
+    "msvcrt.fclose",
+    "msvcrt.fseek",
+    "msvcrt.fputs",
+    "msvcrt.fread",
+    "msvcrt.fflush",
+    "msvcrt.strlen",
+    "msvcrt.sprintf",
+    "msvcrt._pipe",
+    "msvcrt._dup",
+    "msvcrt._dup2",
+    "msvcrt._close",
+    "msvcrt._write",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+    "kernel32.GetModuleFileNameA",
+    "kernel32.CreateDirectoryA",
+    "kernel32.DeleteFileA",
+]
+line = [
+    "msvcrt.gets",
+    "msvcrt.puts",
+    "msvcrt._putw",
+    "msvcrt._getw",
+    "msvcrt.fopen",
+    "msvcrt.fclose",
+    "msvcrt.fputs",
+    "msvcrt.fflush",
+    "msvcrt.strlen",
+    "msvcrt.sprintf",
+    "msvcrt._pipe",
+    "msvcrt._dup",
+    "msvcrt._dup2",
+    "msvcrt._close",
+    "msvcrt._write",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+    "kernel32.GetModuleFileNameA",
+    "kernel32.CreateDirectoryA",
+    "kernel32.DeleteFileA",
+]
+state = [
+    "msvcrt.feof",
+    "msvcrt.ferror",
+    "msvcrt.rewind",
+    "msvcrt.setbuf",
+    "msvcrt.fgetpos",
+    "msvcrt.fsetpos",
+    "msvcrt.clearerr",
+    "msvcrt.fopen",
+    "msvcrt.fclose",
+    "msvcrt.fread",
+    "msvcrt.fseek",
+    "msvcrt.fputs",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+    "kernel32.GetModuleFileNameA",
+    "kernel32.CreateDirectoryA",
+    "kernel32.DeleteFileA",
+]
+fileops = [
+    "msvcrt.remove",
+    "msvcrt.rename",
+    "msvcrt.tmpnam",
+    "msvcrt.freopen",
+    "msvcrt.perror",
+    "msvcrt.fopen",
+    "msvcrt.fclose",
+    "msvcrt.fputs",
+    "msvcrt.strlen",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+    "kernel32.GetModuleFileNameA",
+    "kernel32.CreateDirectoryA",
+    "kernel32.DeleteFileA",
+    "kernel32.GetFileAttributesA",
+]

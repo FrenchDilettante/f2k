@@ -1,0 +1,58 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+math F2KT-SOURCE-CRC=0xE4A385DC
+>>> math.exe trig
+== trig
+msvcrt exports sin yes, cos yes, tan yes, atan yes, atan2 yes, sinh yes, cosh yes, tanh yes
+sin(0 [0000000000000000]): 0 [0000000000000000] errno 0
+sin(1 [3FF0000000000000]): 0.841471 [3FEAED548F090CEE] errno 0
+cos(0 [0000000000000000]): 1 [3FF0000000000000] errno 0
+cos(1 [3FF0000000000000]): 0.540302 [3FE14A280FB5068C] errno 0
+tan(1 [3FF0000000000000]): 1.55741 [3FF8EB245CBEE3A6] errno 0
+atan(1 [3FF0000000000000]): 0.785398 [3FE921FB54442D18] errno 0
+sinh(1 [3FF0000000000000]): 1.1752 [3FF2CD9FC44EB982] errno 0
+cosh(1 [3FF0000000000000]): 1.54308 [3FF8B07551D9F550] errno 0
+tanh(1 [3FF0000000000000]): 0.761594 [3FE85EFAB514F394] errno 0
+atan2(1, 1): 0.785398 [3FE921FB54442D18] errno 0
+atan2(0, -1): 3.14159 [400921FB54442D18] errno 0
+math: done
+<<< exit code=0
+>>> math.exe power
+== power
+msvcrt exports pow yes, sqrt yes, exp yes, log yes, log10 yes, fmod yes, _hypot yes, ldexp yes, frexp yes
+pow(2, 10): 1024 [4090000000000000] errno 0
+pow(2, -1): 0.5 [3FE0000000000000] errno 0
+pow(0, 0): 1 [3FF0000000000000] errno 0
+sqrt(2 [4000000000000000]): 1.41421 [3FF6A09E667F3BCD] errno 0
+sqrt(0 [0000000000000000]): 0 [0000000000000000] errno 0
+sqrt(-1 [BFF0000000000000]): -1.#IND [FFF8000000000000] errno 33
+exp(1 [3FF0000000000000]): 2.71828 [4005BF0A8B145769] errno 0
+log(2.71828 [4005BF0A8B145769]): 1 [3FF0000000000000] errno 0
+log10(100 [4059000000000000]): 2 [4000000000000000] errno 0
+fmod(5.3, 2): 1.3 [3FF4CCCCCCCCCCCC] errno 0
+_hypot(3, 4): 5 [4014000000000000] errno 0
+ldexp(1.5, 3): 12 [4028000000000000] errno 0
+frexp(12.0): 0.75 [3FE8000000000000], exponent 4, errno 0
+math: done
+<<< exit code=0
+>>> math.exe classify
+== classify
+msvcrt exports _isnan yes, _finite yes, _fpclass yes, _copysign yes, _chgsign yes
+_isnan(a NaN): 1, _isnan(1.0): 0
+_finite(1.0): 1, _finite(inf): 0, _finite(NaN): 0
+_fpclass(1.0): 256, _fpclass(inf): 512, _fpclass(NaN): 2
+_copysign(1.0, -1.0): -1 [BFF0000000000000]
+_chgsign(1.0, 1.0): -1 [BFF0000000000000]
+math: done
+<<< exit code=0
+>>> math.exe cvt
+== cvt
+msvcrt exports _ecvt yes, _fcvt yes, _gcvt yes
+_ecvt(123.456 [405EDD2F1A9FBE77], 5): [12346] dec 3 sign 0
+_ecvt(-123.456 [C05EDD2F1A9FBE77], 5): [12346] dec 3 sign 1
+_ecvt(0.5 [3FE0000000000000], 3): [500] dec 0 sign 0
+_fcvt(123.456 [405EDD2F1A9FBE77], 2): [12346] dec 3 sign 0
+_fcvt(-0.25 [BFD0000000000000], 4): [2500] dec 0 sign 1
+_gcvt(123.456, 5): [123.46] returned the buffer yes
+_gcvt(-0.00025, 3): [-2.5e-004] returned the buffer yes
+math: done
+<<< exit code=0

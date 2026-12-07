@@ -1,0 +1,53 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+stdio F2KT-SOURCE-CRC=0x2214CD11
+>>> stdio.exe char
+== char
+msvcrt exports fgetc yes, getc yes, fputc yes, putc yes, getchar yes, putchar yes, fgetwc yes, fputwc yes, getwchar yes, putwchar yes
+fgetc at the start: 0x61 ('a')
+getc next: 0x62 ('b')
+fgetc at the end: -1
+fputc('x', f): 120, putc('y', f): 121
+out.txt after fputc and putc: [yx]
+putchar('P') returned 80
+Pputwchar(L'a') returned 97
+agetchar from the piped stdin: 0x5A ('Z')
+getwchar from the piped stdin: 0x000A
+fputwc(L'a', f): 97, fputwc(U+00E9, f): 233, fputwc(U+03B1, f): 65535
+out.txt wide: [\xE9a]
+fgetwc at the start: 0x0061
+stdio: done
+<<< exit code=0
+>>> stdio.exe line
+== line
+msvcrt exports gets yes, puts yes, _putw yes, _getw yes
+gets from the piped stdin: [hello line]
+puts("puts line") returned 0
+puts line
+_putw(12345, f): 12345
+_getw(f): 12345
+stdio: done
+<<< exit code=0
+>>> stdio.exe state
+== state
+msvcrt exports feof yes, ferror yes, rewind yes, setbuf yes, fgetpos yes, fsetpos yes
+after a read past the end: feof 16, ferror 0 (the read read 0)
+after rewind: feof 0
+setbuf(f, NULL): 0
+fgetpos at offset 1: 0
+fsetpos back to the stored position: 0
+the byte after fsetpos: 0x62 ('b')
+after clearerr: feof 0, ferror 0
+stdio: done
+<<< exit code=0
+>>> stdio.exe fileops
+== fileops
+msvcrt exports remove yes, rename yes, tmpnam yes, freopen yes, perror yes
+rename(in.txt, ren.txt): 0; ren.txt absent
+remove(ren.txt): 0; ren.txt present
+remove(ren.txt) again: -1
+tmpnam(NULL): 5 chars, all printable yes (not printed: its path part)
+freopen(out.txt, "w", f) returned f: yes
+perror tag: No such file or directory
+perror("perror tag") returned
+stdio: done
+<<< exit code=0

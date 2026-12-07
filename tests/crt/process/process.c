@@ -46,6 +46,17 @@
  *            200 ms wait before ResumeThread, the code after the call
  *            never run); a 64 KiB stack; no id pointer; errno set in the
  *            thread and this thread's errno untouched
+ *   spawn    the _spawn family over the program's own image running
+ *            its named-only kid section (which exits 3): _spawnl,
+ *            _spawnle, _spawnv and _spawnve, each _P_WAIT (the return is
+ *            the exit code); _cwait's status word on a _P_NOWAIT child;
+ *            _spawnlp and
+ *            _spawnvp over PATH's cmd.exe ("/c exit 7" and "/c exit
+ *            9"); the red path of a program name that does not exist
+ *   system   system(NULL) (whether a command processor is there) and
+ *            system("exit 3")'s answer
+ *   kid      named-only: the spawned child's own section, one line and
+ *            exit(3)
  *
  * Not tested: _expand growing a block (whether there is room after it
  * depends on the heap's layout), and _msize(NULL) and _expand(NULL),
@@ -59,6 +70,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include <errno.h>
+#include <process.h>
 
 typedef void *(__cdecl *new_fn)(unsigned int size);
 typedef void (__cdecl *delete_fn)(void *block);
@@ -457,11 +469,140 @@ static void sec_beginthread(void)
     }
 }
 
+/* --- spawn, system, kid -------------------------------------------- */
+
+/* The _spawn family and _cwait, through GetProcAddress (cdecl, as
+   process.h declares them). */
+typedef long (__cdecl *spawnl_fn)(int mode, const char *cmd, const char *arg0, ...);
+typedef long (__cdecl *spawnv_fn)(int mode, const char *cmd, char *const argv[]);
+typedef long (__cdecl *spawnve_fn)(int mode, const char *cmd, char *const argv[], char *const envp[]);
+typedef int (__cdecl *cwait_fn)(int *status, long pid, int action);
+
+/* Report a _P_WAIT spawn's return: the child's exit code (a -1 pid is the
+   failure). _cwait is pinned separately, on a _P_NOWAIT child — waiting again
+   on a _P_WAIT child's pid never returns. */
+static void spawn_and_wait(const char *what, long pid)
+{
+    if (pid == -1) {
+        line("%s: pid -1 errno %d", what, errno);
+        return;
+    }
+    line("%s: ret %ld errno %d", what, pid, errno);
+}
+
+/* _cwait's status word, pinned on a _P_NOWAIT child (the kid section exits 3). */
+static void cwait_on_nowait_child(void)
+{
+    cwait_fn p_cwait;
+    char self[MAX_PATH];
+    long pid;
+    int status;
+    int r;
+
+    p_cwait = (cwait_fn)crt_export("_cwait");
+    if (p_cwait == NULL) {
+        return;
+    }
+    GetModuleFileNameA(NULL, self, sizeof self);
+    errno = 0;
+    pid = ((spawnl_fn)crt_export("_spawnl"))(_P_NOWAIT, self, self, "kid", NULL);
+    status = -1;
+    r = p_cwait(&status, pid, _WAIT_CHILD);
+    line("_spawnl(_P_NOWAIT, self, self, \"kid\") then _cwait(_WAIT_CHILD): pid %ld; _cwait: ret=%d, status low byte %d, high byte %d",
+         pid, r, status & 0xFF, (status >> 8) & 0xFF);
+}
+
+static void sec_spawn(void)
+{
+    spawnl_fn p_spawnl = (spawnl_fn)crt_export("_spawnl");
+    spawnl_fn p_spawnlp = (spawnl_fn)crt_export("_spawnlp");
+    spawnl_fn p_spawnle = (spawnl_fn)crt_export("_spawnle");
+    spawnv_fn p_spawnv = (spawnv_fn)crt_export("_spawnv");
+    spawnv_fn p_spawnvp = (spawnv_fn)crt_export("_spawnvp");
+    spawnve_fn p_spawnve = (spawnve_fn)crt_export("_spawnve");
+    char self[MAX_PATH];
+    char *argv[3];
+    char *cmd_argv[5];
+    long pid;
+
+    line("msvcrt exports _spawnl %s, _spawnle %s, _spawnlp %s, _spawnv %s, _spawnve %s, _spawnvp %s, _cwait %s",
+         yesno(p_spawnl != NULL), yesno(p_spawnle != NULL), yesno(p_spawnlp != NULL), yesno(p_spawnv != NULL),
+         yesno(p_spawnve != NULL), yesno(p_spawnvp != NULL), yesno(crt_export("_cwait") != NULL));
+    if (p_spawnl == NULL || p_spawnlp == NULL || p_spawnle == NULL || p_spawnv == NULL || p_spawnve == NULL
+        || p_spawnvp == NULL || crt_export("_cwait") == NULL) {
+        return;
+    }
+
+    GetModuleFileNameA(NULL, self, sizeof self);
+    argv[0] = self;
+    argv[1] = "kid";
+    argv[2] = NULL;
+    cmd_argv[0] = "cmd.exe";
+    cmd_argv[1] = "/c";
+    cmd_argv[2] = "exit";
+    cmd_argv[3] = "7";
+    cmd_argv[4] = NULL;
+
+    errno = 0;
+    pid = p_spawnl(_P_WAIT, self, self, "kid", NULL);
+    spawn_and_wait("_spawnl(_P_WAIT, self, self, \"kid\")", pid);
+
+    errno = 0;
+    pid = p_spawnle(_P_WAIT, self, self, "kid", NULL, NULL);
+    spawn_and_wait("_spawnle(_P_WAIT, self, self, \"kid\", NULL, NULL)", pid);
+
+    errno = 0;
+    pid = p_spawnv(_P_WAIT, self, argv);
+    spawn_and_wait("_spawnv(_P_WAIT, self, {self, \"kid\"})", pid);
+
+    errno = 0;
+    pid = p_spawnve(_P_WAIT, self, argv, NULL);
+    spawn_and_wait("_spawnve(_P_WAIT, self, argv, NULL)", pid);
+
+    errno = 0;
+    pid = p_spawnlp(_P_WAIT, "cmd.exe", "cmd.exe", "/c", "exit", "7", NULL);
+    spawn_and_wait("_spawnlp(_P_WAIT, \"cmd.exe\", ..., \"/c\", \"exit\", \"7\")", pid);
+
+    errno = 0;
+    pid = p_spawnvp(_P_WAIT, "cmd.exe", cmd_argv);
+    spawn_and_wait("_spawnvp(_P_WAIT, \"cmd.exe\", {\"cmd.exe\", \"/c\", \"exit\", \"7\"})", pid);
+
+    cwait_on_nowait_child();
+
+    errno = 0;
+    pid = p_spawnl(_P_WAIT, "no-such-prog-xyz.exe", "no-such-prog-xyz.exe", NULL);
+    spawn_and_wait("_spawnl of a program that does not exist", pid);
+}
+
+static void sec_system(void)
+{
+    int r;
+    int e;
+
+    errno = 0;
+    r = system(NULL);
+    e = errno;
+    line("system(NULL): %d errno %d", r, e);
+    errno = 0;
+    r = system("exit 3");
+    e = errno;
+    line("system(\"exit 3\"): %d errno %d", r, e);
+}
+
+static void sec_kid(void)
+{
+    line("kid: the spawned child ran its own section");
+    exit(3);
+}
+
 static const section_t sections[] = {
     { "cmdline", sec_cmdline, F2KT_ALWAYS },
     { "getenv", sec_getenv, F2KT_ALWAYS },
     { "heap", sec_heap, F2KT_ALWAYS },
     { "beginthread", sec_beginthread, F2KT_ALWAYS },
+    { "spawn", sec_spawn, F2KT_ALWAYS },
+    { "system", sec_system, F2KT_ALWAYS },
+    { "kid", sec_kid, F2KT_NAMED },
     { NULL, NULL, 0 }
 };
 

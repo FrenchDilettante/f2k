@@ -1,5 +1,5 @@
 Microsoft Windows 2000 [Version 5.00.2195]
-fd F2KT-SOURCE-CRC=0x1A9D9BF6
+fd F2KT-SOURCE-CRC=0x6B06C72F
 >>> fd.exe osfhandle
 == osfhandle
 CreateFileA: yes
@@ -239,5 +239,50 @@ CreateFileA(CONIN$): yes
 queued: yes
 fgets "abc^Z", "^Z": a line [abc], feof yes
 clearerr, fgets "xy": a line [xy\n], feof no
+fd: done
+<<< exit code=0
+>>> fd.exe vformat
+== vformat
+vsprintf("%d|%s|%5.2f", 42, "x", 3.14159): ret=10 [42|x| 3.14]
+vsprintf(""): ret=0 []
+vprintf: 42 [x]
+vprintf returned 16
+vfprintf(stderr) returned 20
+vfprintf(file, "%d|%s", 42, "x"): ret=4; the file: [42|x]
+vwprintf: 42 [wide]
+vwprintf returned 20
+vfwprintf(file, L"%d|%s", 42, L"wide"): ret=7; the file: [4\x002\x00|\x00w\x00i\x00d\x00e\x00]
+fd: done
+vfprintf(stderr): 7
+<<< exit code=0
+>>> fd.exe scan
+== scan
+fscanf(f, "%d %s") over "42 abc 3.5": ret=2 i=42 s=[abc]
+fwscanf(f, L"%d %s") over "7 xy": ret=2 i=7 s=[xy]
+scanf("%d %s") from the piped stdin "9 zz": ret=2 i=9 s=[zz]
+wscanf(L"%d %s") from the same stdin: ret=0 i=0 s=[]
+scanf("%d") over "zz": ret=0 i=-1
+fd: done
+<<< exit code=0
+>>> fd.exe unget
+== unget
+ungetc('z', f): ret=0x7A; then read1: 0xFFFFFFFF, 0x62, 0x61, EOF no
+ungetc('y', f) at EOF: ret=0x79; read1: 0x79
+ungetwc(L'z', f): ret=0x007A; then read1: 0x61, 0x7A
+ungetc('x', a write-only stream): ret=0xFFFFFFFF errno 0
+fd: done
+<<< exit code=0
+>>> fd.exe popen
+== popen
+<<< exit code=0
+>>> fd.exe pipe
+== pipe
+msvcrt exports __doserrno yes
+_isatty(0) yes, _isatty(1) no, _isatty(2) no, _isatty(9) no
+_pipe(fds, 256, _O_TEXT): ret=0 errno 0, fds 3 4
+_write("hi") then _read: got=2 [hi]
+_close(fds[0]): ret=0 errno 0
+_close(fds[0]) again: ret=-1 errno 9
+__doserrno after the failed _close: 4294203624
 fd: done
 <<< exit code=0

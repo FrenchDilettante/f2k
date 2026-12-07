@@ -1,0 +1,77 @@
+# math: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
+# with /MD, so it imports the C runtime from msvcrt.dll as calc.exe does. Every tested export is
+# resolved through GetProcAddress on msvcrt.dll, so the program loads where F2K's msvcrt lacks it.
+description = "math - msvcrt.dll's floating-point functions under /MD (math.c), each through GetProcAddress: sin, cos, tan, atan, atan2, sinh, cosh and tanh over 0 and 1; pow, sqrt, exp, log, log10, fmod, _hypot, ldexp and frexp; _isnan, _finite, _fpclass, _copysign and _chgsign; _ecvt, _fcvt and _gcvt. Doubles print as %g and as their bits."
+kind = "sectioned"
+gate = true
+
+[pending]
+trig = "msvcrt has no sin, cos, tan, atan, atan2, sinh, cosh or tanh yet: catalogued only in userland/msvcrt/exports.toml"
+power = "msvcrt has no pow, sqrt, exp, log, log10, fmod, _hypot, ldexp or frexp yet: catalogued only"
+classify = "msvcrt has no _isnan, _finite, _fpclass, _copysign or _chgsign yet: catalogued only"
+cvt = "msvcrt has no _ecvt, _fcvt or _gcvt yet: catalogued only"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
+# calls); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "msvcrt.__set_app_type",
+    "msvcrt.__p__fmode",
+    "msvcrt.__p__commode",
+    "msvcrt._controlfp",
+    "msvcrt.__setusermatherr",
+    "msvcrt._initterm",
+    "msvcrt.__getmainargs",
+    "msvcrt.__p___initenv",
+    "msvcrt.exit",
+    "msvcrt._vsnprintf",
+    "msvcrt.strcmp",
+    "msvcrt._stricmp",
+]
+trig = [
+    "msvcrt.sin",
+    "msvcrt.cos",
+    "msvcrt.tan",
+    "msvcrt.atan",
+    "msvcrt.atan2",
+    "msvcrt.sinh",
+    "msvcrt.cosh",
+    "msvcrt.tanh",
+    "msvcrt._errno",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+power = [
+    "msvcrt.pow",
+    "msvcrt.sqrt",
+    "msvcrt.exp",
+    "msvcrt.log",
+    "msvcrt.log10",
+    "msvcrt.fmod",
+    "msvcrt._hypot",
+    "msvcrt.ldexp",
+    "msvcrt.frexp",
+    "msvcrt._errno",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+classify = [
+    "msvcrt._isnan",
+    "msvcrt._finite",
+    "msvcrt._fpclass",
+    "msvcrt._copysign",
+    "msvcrt._chgsign",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+cvt = [
+    "msvcrt._ecvt",
+    "msvcrt._fcvt",
+    "msvcrt._gcvt",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]

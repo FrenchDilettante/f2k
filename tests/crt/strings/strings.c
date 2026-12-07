@@ -3,7 +3,8 @@
  * and wide formatting under /MD: _itow and its kin, _wtoi and atol,
  * abs and labs, strstr, wcspbrk and wcscspn, _wcsdup, _wcsrev,
  * _strcmpi, strncat and _strdup, _splitpath and _wsplitpath,
- * vswprintf, wprintf and fwprintf.
+ * vswprintf, wprintf and fwprintf; strchr, strcspn, strncmp, _strnicmp
+ * and strncpy; tolower and toupper.
  *
  * Deterministic inputs only. Besides the functions under test, the
  * program calls only exports F2K's msvcrt already has (sprintf,
@@ -30,6 +31,12 @@
  *            (the bytes after it untouched), counts of 0 and past the
  *            source, empty strings; _strdup's copy (equal, a distinct
  *            block)
+ *   compare  strchr (found at an offset, not found, a NUL), strcspn
+ *            (the prefix counts), strncmp and _strnicmp (the sign,
+ *            a count of 0), strncpy (at most `count` characters, the
+ *            NUL padding, the return)
+ *   ncase    tolower and toupper of letters, digits, blanks and the
+ *            Latin-1 bytes 0xC9 and 0xE9 in the "C" locale
  *   split    _splitpath and _wsplitpath over drive, UNC, relative,
  *            dotted and forward-slash paths, and NULL components
  *   wformat  vswprintf (MSVC 6's, without a count); wprintf and
@@ -60,7 +67,7 @@
 #include <io.h>
 #include <fcntl.h>
 
-#pragma function(abs, labs)
+#pragma function(abs, labs, toupper, tolower)
 
 #define TEMP_FILE "strings.tmp"
 
@@ -634,6 +641,88 @@ static void sec_wformat(void)
     line("DeleteFileA at the end: %s", yesno(DeleteFileA(TEMP_FILE)));
 }
 
+/* --- compare ------------------------------------------------------- */
+
+static void show_strncmp(const char *what, const char *a, const char *b, unsigned n)
+{
+    line("%s(\"%s\", \"%s\", %u): sign %d", what, qa(a), qa(b), n,
+         sign((int)strncmp(a, b, n)));
+}
+
+static void show_strnicmp(const char *a, const char *b, unsigned n)
+{
+    line("_strnicmp(\"%s\", \"%s\", %u): sign %d", qa(a), qa(b), n,
+         sign(_strnicmp(a, b, n)));
+}
+
+/* strncpy(dest, src, count) into a 10-byte buffer of '#': every byte
+   of the buffer afterwards. */
+static void show_strncpy(const char *src, unsigned count)
+{
+    char buf[10];
+    char *r;
+    int i;
+
+    for (i = 0; i < (int)sizeof buf; i++) {
+        buf[i] = '#';
+    }
+    r = strncpy(buf, src, count);
+    line("strncpy(\"%s\", %u): [%s] returns the buffer %s", qa(src), count,
+         bytes_of(buf, sizeof buf), yesno(r == buf));
+}
+
+static void sec_compare(void)
+{
+    static const char hay[] = "haystack";
+    static const char with_nul[] = "a\0c";
+    static const char empty[] = "";
+
+    line("strchr(\"haystack\", 'k'): %s, ('z'): %s, ('h'): %s", off_a(hay, strchr(hay, 'k')),
+         off_a(hay, strchr(hay, 'z')), off_a(hay, strchr(hay, 'h')));
+    line("strchr(\"a\\0c\", 0): %s", off_a(with_nul, strchr(with_nul, 0)));
+    line("strchr(\"\", 'a'): %s", off_a(empty, strchr(empty, 'a')));
+
+    line("strcspn(\"haystack\", \"k\"): %u, (\"haystack\", \"xyz\"): %u, (\"abc\", \"\"): %u, (\"\", \"a\"): %u",
+         (unsigned)strcspn(hay, "k"), (unsigned)strcspn(hay, "xyz"), (unsigned)strcspn("abc", ""),
+         (unsigned)strcspn(empty, "a"));
+
+    show_strncmp("strncmp", "abc", "abd", 2);
+    show_strncmp("strncmp", "abc", "abd", 3);
+    show_strncmp("strncmp", "abc", "ABC", 3);
+    show_strncmp("strncmp", "a", "b", 0);
+    show_strncmp("strncmp", "abc", "abcdef", 6);
+    show_strnicmp("abc", "ABC", 3);
+    show_strnicmp("aBc", "AbC", 3);
+    show_strnicmp("abc", "abd", 2);
+    show_strnicmp("abc", "abd", 3);
+    show_strnicmp("a", "b", 0);
+
+    show_strncpy("cdef", 2);
+    show_strncpy("x", 4);
+    show_strncpy("cdef", 9);
+    show_strncpy("", 3);
+}
+
+/* --- ncase --------------------------------------------------------- */
+
+static void show_case(int c)
+{
+    line("0x%02X: tolower 0x%02X, toupper 0x%02X", c, tolower(c), toupper(c));
+}
+
+static void sec_ncase(void)
+{
+    show_case('A');
+    show_case('a');
+    show_case('Z');
+    show_case('5');
+    show_case(' ');
+    show_case('.');
+    show_case(0xC9);
+    show_case(0xE9);
+    show_case(0x80);
+}
+
 static const section_t sections[] = {
     { "itow", sec_itow, F2KT_ALWAYS },
     { "atoi", sec_atoi, F2KT_ALWAYS },
@@ -643,6 +732,8 @@ static const section_t sections[] = {
     { "catdup", sec_catdup, F2KT_ALWAYS },
     { "split", sec_split, F2KT_ALWAYS },
     { "wformat", sec_wformat, F2KT_ALWAYS },
+    { "compare", sec_compare, F2KT_ALWAYS },
+    { "ncase", sec_ncase, F2KT_ALWAYS },
     { NULL, NULL, 0 }
 };
 

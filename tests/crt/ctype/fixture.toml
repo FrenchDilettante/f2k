@@ -1,0 +1,61 @@
+# ctype: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
+# with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. Every tested export is
+# resolved through GetProcAddress on msvcrt.dll, so the program loads where F2K's msvcrt lacks it.
+description = "ctype - msvcrt.dll's character classification and mapping under /MD (ctype.c), each through GetProcAddress: the narrow isalpha, isalnum, iscntrl, isdigit, isgraph, islower, isprint, ispunct, isspace, isupper and isxdigit over the 256 byte values and named probes; _tolower, _toupper, __isascii, __toascii and isleadbyte; is_wctype of fixed wide characters against the _ALPHA, _DIGIT, _SPACE, _PUNCT, _UPPER, _LOWER, _XDIGIT and _CNTRL masks."
+kind = "sectioned"
+gate = true
+
+[pending]
+class = "msvcrt has no isalpha, isalnum, iscntrl, isdigit, isgraph, islower, isprint, ispunct, isspace, isupper or isxdigit yet: catalogued only in userland/msvcrt/exports.toml"
+map = "msvcrt has no _tolower, _toupper, __isascii, __toascii or isleadbyte yet: catalogued only"
+wclass = "msvcrt has no is_wctype yet: catalogued only"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
+# calls); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "msvcrt.__set_app_type",
+    "msvcrt.__p__fmode",
+    "msvcrt.__p__commode",
+    "msvcrt._controlfp",
+    "msvcrt.__setusermatherr",
+    "msvcrt._initterm",
+    "msvcrt.__getmainargs",
+    "msvcrt.__p___initenv",
+    "msvcrt.exit",
+    "msvcrt._vsnprintf",
+    "msvcrt.strcmp",
+    "msvcrt._stricmp",
+]
+class = [
+    "msvcrt.isalpha",
+    "msvcrt.isalnum",
+    "msvcrt.iscntrl",
+    "msvcrt.isdigit",
+    "msvcrt.isgraph",
+    "msvcrt.islower",
+    "msvcrt.isprint",
+    "msvcrt.ispunct",
+    "msvcrt.isspace",
+    "msvcrt.isupper",
+    "msvcrt.isxdigit",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+map = [
+    "msvcrt._tolower",
+    "msvcrt._toupper",
+    "msvcrt.__isascii",
+    "msvcrt.__toascii",
+    "msvcrt.isleadbyte",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+wclass = [
+    "msvcrt.is_wctype",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]

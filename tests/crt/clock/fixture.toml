@@ -1,0 +1,50 @@
+# clock: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
+# with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. The ctime block sets
+# TZ=GMT0 itself (_putenv, _tzset) and converts fixed times only. Every tested export is
+# resolved through GetProcAddress on msvcrt.dll, so the program loads where F2K's msvcrt lacks it.
+description = "clock - msvcrt.dll's time calls under /MD (clock.c), each through GetProcAddress: clock() twice around a bounded loop and difftime of fixed doubles; under TZ=GMT0, ctime of 946684800, 0 and -1, asctime of fixed struct tm values, _time64, _ftime, and _strdate and _strtime's shapes."
+kind = "sectioned"
+gate = true
+
+[pending]
+clock = "msvcrt has no clock or difftime yet: catalogued only in userland/msvcrt/exports.toml"
+ctime = "msvcrt has no ctime, asctime, _time64, _ftime, _strdate or _strtime yet: catalogued only"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
+# calls); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "msvcrt.__set_app_type",
+    "msvcrt.__p__fmode",
+    "msvcrt.__p__commode",
+    "msvcrt._controlfp",
+    "msvcrt.__setusermatherr",
+    "msvcrt._initterm",
+    "msvcrt.__getmainargs",
+    "msvcrt.__p___initenv",
+    "msvcrt.exit",
+    "msvcrt._vsnprintf",
+    "msvcrt.strcmp",
+    "msvcrt._stricmp",
+]
+clock = [
+    "msvcrt.clock",
+    "msvcrt.difftime",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+ctime = [
+    "msvcrt.ctime",
+    "msvcrt.asctime",
+    "msvcrt._time64",
+    "msvcrt._ftime",
+    "msvcrt._strdate",
+    "msvcrt._strtime",
+    "msvcrt._putenv",
+    "msvcrt._tzset",
+    "msvcrt.strlen",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]

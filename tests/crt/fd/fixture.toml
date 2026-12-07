@@ -1,9 +1,12 @@
 # fd: one test per block of the real-machine capture (output.txt); see tests/README.md. Built with
 # /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. Works in a SCRATCH directory
-# beside the program, which each section empties first.
-description = "fd - msvcrt.dll's descriptor layer and stdio under /MD (fd.c): _open_osfhandle and _get_osfhandle, _dup and _dup2 (fd 1 redirected into a file and restored), _close, _setmode's text and binary modes and _tell, _iob's streams with fprintf, printf and fflush, fgets in text and binary mode, fread, fwrite, fseek, ftell and clearerr in text and binary mode, fgetws and fputws, _getch over queued console key events; Ctrl-Z, \"a+\" and ftell in text mode, fopen's mode strings and _O_TEMPORARY, 40 streams at once with _flushall and _fcloseall, and fgets over console lines holding Ctrl-Z."
+# beside the program, which each section empties first. The popen block runs the command processor,
+# so the boot adds F2K's own cmd.exe to \\WINNT\\system32 (system_programs).
+description = "fd - msvcrt.dll's descriptor layer and stdio under /MD (fd.c): _open_osfhandle and _get_osfhandle, _dup and _dup2 (fd 1 redirected into a file and restored), _close, _setmode's text and binary modes and _tell, _iob's streams with fprintf, printf and fflush, fgets in text and binary mode, fread, fwrite, fseek, ftell and clearerr in text and binary mode, fgetws and fputws, _getch over queued console key events; Ctrl-Z, \"a+\" and ftell in text mode, fopen's mode strings and _O_TEMPORARY, 40 streams at once with _flushall and _fcloseall, fgets over console lines holding Ctrl-Z; vprintf, vfprintf, vsprintf, vwprintf and vfwprintf; fscanf, fwscanf, scanf and wscanf; ungetc and ungetwc; _popen and _pclose; _isatty, _pipe and __doserrno."
 kind = "sectioned"
 gate = true
+
+system_programs = ["cmd"]
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
@@ -180,3 +183,30 @@ conctrlz = [
     "kernel32.ReadFile",
     "kernel32.CloseHandle",
 ]
+# The vformat, scan, unget, popen and pipe sections are new in fd.c and await their capture: a pin
+# needs its captured block, so their lists land with the capture trip —
+# vformat = ["msvcrt.vprintf", "msvcrt.vfprintf", "msvcrt.vsprintf", "msvcrt.vwprintf",
+#            "msvcrt.vfwprintf", "msvcrt._iob", "msvcrt.fflush", "msvcrt.fclose",
+#            "msvcrt._open_osfhandle", "msvcrt._fdopen", "msvcrt.sprintf", "kernel32.CreateFileA",
+#            "kernel32.ReadFile", "kernel32.CloseHandle"]
+# scan = ["msvcrt.scanf", "msvcrt.fscanf", "msvcrt.fwscanf", "msvcrt.wscanf", "msvcrt.fopen",
+#         "msvcrt.fclose", "msvcrt.fseek", "msvcrt._open_osfhandle", "msvcrt._fdopen", "msvcrt._pipe",
+#         "msvcrt._dup", "msvcrt._dup2", "msvcrt._close", "msvcrt._write", "msvcrt._read",
+#         "msvcrt.sprintf", "kernel32.CreateFileA", "kernel32.WriteFile", "kernel32.ReadFile",
+#         "kernel32.CloseHandle"]
+# unget = ["msvcrt.ungetc", "msvcrt.ungetwc", "msvcrt.fread", "msvcrt.fputs", "msvcrt.fseek",
+#          "msvcrt.fclose", "msvcrt._open_osfhandle", "msvcrt._fdopen", "msvcrt._errno",
+#          "msvcrt.sprintf", "kernel32.CreateFileA", "kernel32.WriteFile", "kernel32.ReadFile",
+#          "kernel32.CloseHandle"]
+# popen = ["msvcrt._popen", "msvcrt._pclose", "msvcrt.fgets", "msvcrt._errno", "msvcrt.sprintf",
+#          "kernel32.GetModuleFileNameA", "kernel32.CreateDirectoryA", "kernel32.FindFirstFileA",
+#          "kernel32.FindNextFileA", "kernel32.FindClose", "kernel32.SetFileAttributesA",
+#          "kernel32.DeleteFileA"]
+# pipe = ["msvcrt._pipe", "msvcrt._isatty", "msvcrt.__doserrno", "msvcrt._write", "msvcrt._read",
+#         "msvcrt._close", "msvcrt._errno", "msvcrt.sprintf", "kernel32.GetModuleHandleA",
+#         "kernel32.GetProcAddress"]
+
+[pending]
+vformat = "F2K's vfprintf returns the wrong count for stderr (the %d argument, not the 20 chars written): msvcrt format-engine return-value gap"
+pipe = "F2K's _isatty answers yes for the redirected stdout/stderr (handles 1/2), where Windows 2000 answers no: the console-vs-file distinction is missing"
+popen = "the capture's popen block came out empty on the VM (its output was lost); recapture fd on the next trip, then un-pend"

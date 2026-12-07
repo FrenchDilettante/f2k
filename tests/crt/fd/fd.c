@@ -67,6 +67,24 @@
  *              "abc" then Ctrl-Z, a line holding Ctrl-Z alone, then
  *              "xy", two spare lines after so no read waits for the
  *              keyboard
+ *   vformat    vprintf, vfprintf (stdout, stderr and a file) and
+ *              vsprintf through their va_lists, vwprintf and vfwprintf
+ *              beside them: the return counts and the bytes
+ *   scan       fscanf and fwscanf over SCRATCH files, scanf and
+ *              wscanf over a line piped onto descriptor 0, and the
+ *              red path of no digits at all
+ *   unget      ungetc and ungetwc pushing back one character (the
+ *              reads after, a second pushback at EOF, a write-only
+ *              stream refused)
+ *   popen      _popen of "cmd /c echo popen-line" read with fgets and
+ *              _pclose'd, _pclose's answer after "cmd /c exit 7", and
+ *              an unknown mode letter refused (the popen block runs the
+ *              command processor, so the boot adds F2K's cmd.exe:
+ *              system_programs)
+ *   pipe       _isatty of descriptors 0-2 and 9, _pipe with a write
+ *              and a read through it, _close twice (the second's
+ *              errno, and __doserrno's value after it, the data
+ *              export read through GetProcAddress)
  *
  * stdout's buffering depends on what it is (a console: flushed at each
  * call; a file, as on the real machine: when full): the stdio section
@@ -1208,6 +1226,314 @@ static void sec_conctrlz(void)
     CloseHandle(flush);
 }
 
+/* --- vformat ------------------------------------------------------- */
+
+static int vpr(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vprintf(fmt, ap);
+    va_end(ap);
+    fflush(stdout);
+    return n;
+}
+
+static int vfpr(FILE *f, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vfprintf(f, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+static int vspr(char *b, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vsprintf(b, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+static int vwpr(const WCHAR *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vwprintf(fmt, ap);
+    va_end(ap);
+    fflush(stdout);
+    return n;
+}
+
+static int vfwpr(FILE *f, const WCHAR *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vfwprintf(f, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+static void sec_vformat(void)
+{
+    char b[128];
+    FILE *f;
+    int n;
+
+    scratch();
+    n = vspr(b, "%d|%s|%5.2f", 42, "x", 3.14159);
+    line("vsprintf(\"%%d|%%s|%%5.2f\", 42, \"x\", 3.14159): ret=%d [%s]", n, esc(b, n));
+    n = vspr(b, "");
+    line("vsprintf(\"\"): ret=%d [%s]", n, esc(b, n > 0 ? n : 0));
+
+    n = vpr("vprintf: %d [%s]\n", 42, "x");
+    line("vprintf returned %d", n);
+    n = vfpr(stderr, "vfprintf(stderr): %d\n", 7);
+    line("vfprintf(stderr) returned %d", n);
+
+    f = open_stream("vf.txt", GENERIC_READ | GENERIC_WRITE, CREATE_ALWAYS, _O_BINARY, "w+");
+    if (f != NULL) {
+        n = vfpr(f, "%d|%s", 42, "x");
+        fclose(f);
+        line("vfprintf(file, \"%%d|%%s\", 42, \"x\"): ret=%d; the file: [%s]", n, contents("vf.txt"));
+    }
+
+    n = vwpr(L"vwprintf: %d [%s]\n", 42, L"wide");
+    line("vwprintf returned %d", n);
+    f = open_stream("vfw.txt", GENERIC_READ | GENERIC_WRITE, CREATE_ALWAYS, _O_BINARY, "w+");
+    if (f != NULL) {
+        n = vfwpr(f, L"%d|%s", 42, L"wide");
+        fclose(f);
+        line("vfwprintf(file, L\"%%d|%%s\", 42, L\"wide\"): ret=%d; the file: [%s]", n, contents("vfw.txt"));
+    }
+}
+
+/* --- scan ---------------------------------------------------------- */
+
+/* Pipe `text` onto descriptor 0: the saved descriptor, or -1. */
+static int stdin_from(const char *text)
+{
+    int fds[2];
+    int saved;
+
+    if (_pipe(fds, 256, _O_TEXT) == -1) {
+        return -1;
+    }
+    _write(fds[1], text, (unsigned)str_len(text));
+    _close(fds[1]);
+    saved = _dup(0);
+    _dup2(fds[0], 0);
+    _close(fds[0]);
+    return saved;
+}
+
+static void stdin_back(int saved)
+{
+    if (saved != -1) {
+        _dup2(saved, 0);
+        _close(saved);
+    }
+}
+
+static void sec_scan(void)
+{
+    FILE *f;
+    char s[32];
+    WCHAR wbuf[32];
+    int i;
+    int r;
+    int saved;
+
+    scratch();
+    make_file("sc.txt", "42 abc 3.5\n", 11);
+    f = open_stream("sc.txt", GENERIC_READ, OPEN_EXISTING, _O_TEXT, "r");
+    if (f != NULL) {
+        i = 0;
+        s[0] = 0;
+        r = fscanf(f, "%d %s", &i, s);
+        line("fscanf(f, \"%%d %%s\") over \"42 abc 3.5\": ret=%d i=%d s=[%s]", r, i, s);
+        fclose(f);
+    }
+
+    make_file("scw.txt", "7 xy\n", 5);
+    f = open_stream("scw.txt", GENERIC_READ, OPEN_EXISTING, _O_TEXT, "r");
+    if (f != NULL) {
+        i = 0;
+        wbuf[0] = 0;
+        r = fwscanf(f, L"%d %s", &i, wbuf);
+        line("fwscanf(f, L\"%%d %%s\") over \"7 xy\": ret=%d i=%d s=[%s]", r, i, ws(wbuf));
+        fclose(f);
+    }
+
+    saved = stdin_from("9 zz\n");
+    if (saved != -1) {
+        i = 0;
+        s[0] = 0;
+        r = scanf("%d %s", &i, s);
+        line("scanf(\"%%d %%s\") from the piped stdin \"9 zz\": ret=%d i=%d s=[%s]", r, i, s);
+        i = 0;
+        wbuf[0] = 0;
+        r = wscanf(L"%d %s", &i, wbuf);
+        line("wscanf(L\"%%d %%s\") from the same stdin: ret=%d i=%d s=[%s]", r, i, ws(wbuf));
+        stdin_back(saved);
+    }
+
+    /* The red path: no digits at all. */
+    saved = stdin_from("zz\n");
+    if (saved != -1) {
+        i = -1;
+        r = scanf("%d", &i);
+        line("scanf(\"%%d\") over \"zz\": ret=%d i=%d", r, i);
+        stdin_back(saved);
+    }
+}
+
+/* --- unget --------------------------------------------------------- */
+
+/* Read one byte through fread (an export F2K's msvcrt has): the
+   character, or EOF. */
+static int read1(FILE *f)
+{
+    char c;
+
+    return fread(&c, 1, 1, f) == 1 ? (unsigned char)c : -1;
+}
+
+static void sec_unget(void)
+{
+    FILE *f;
+    int c;
+
+    scratch();
+    make_file("ug.txt", "ab", 2);
+    f = open_stream("ug.txt", GENERIC_READ, OPEN_EXISTING, _O_TEXT, "r");
+    if (f != NULL) {
+        c = ungetc('z', f);
+        line("ungetc('z', f): ret=0x%02X; then read1: 0x%02X, 0x%02X, 0x%02X, EOF %s", c, read1(f), read1(f),
+             read1(f), yesno(read1(f) == -1));
+        c = ungetc('y', f);
+        line("ungetc('y', f) at EOF: ret=0x%02X; read1: 0x%02X", c, read1(f));
+        fclose(f);
+    }
+
+    f = open_stream("ug.txt", GENERIC_READ | GENERIC_WRITE, CREATE_ALWAYS, _O_TEXT, "w+");
+    if (f != NULL) {
+        fputs("ab", f);
+        fseek(f, 0, SEEK_SET);
+        c = ungetwc(L'z', f);
+        line("ungetwc(L'z', f): ret=0x%04X; then read1: 0x%02X, 0x%02X", c, read1(f), read1(f));
+        fclose(f);
+    }
+
+    /* The red path: a stream opened for writing only. */
+    f = open_stream("ugw.txt", GENERIC_WRITE, CREATE_ALWAYS, _O_TEXT, "w");
+    if (f != NULL) {
+        errno = 0;
+        c = ungetc('x', f);
+        line("ungetc('x', a write-only stream): ret=0x%02X errno %d", c, errno);
+        fclose(f);
+    }
+}
+
+/* --- popen --------------------------------------------------------- */
+
+static void sec_popen(void)
+{
+    FILE *f;
+    char buf[64];
+    int r;
+    int e;
+
+    scratch();
+    errno = 0;
+    f = _popen("cmd /c echo popen-line", "r");
+    e = errno;
+    line("_popen(\"cmd /c echo popen-line\", \"r\"): a stream %s errno %d", yesno(f != NULL), e);
+    if (f != NULL) {
+        buf[0] = 0;
+        line("fgets over the pipe: [%s]", fgets(buf, sizeof buf, f) == NULL ? "NULL" : esc(buf, str_len(buf)));
+        errno = 0;
+        r = _pclose(f);
+        e = errno;
+        line("_pclose: ret=%d errno %d", r, e);
+    }
+
+    errno = 0;
+    f = _popen("cmd /c exit 7", "r");
+    e = errno;
+    if (f != NULL) {
+        line("_popen(\"cmd /c exit 7\", \"r\"): a stream %s errno %d", yesno(f != NULL), e);
+        errno = 0;
+        r = _pclose(f);
+        e = errno;
+        line("_pclose after \"exit 7\": ret=%d errno %d", r, e);
+    }
+
+    /* The red path: an unknown mode letter. */
+    errno = 0;
+    f = _popen("cmd /c echo x", "q");
+    e = errno;
+    line("_popen(..., \"q\"): a stream %s errno %d", yesno(f != NULL), e);
+    if (f != NULL) {
+        _pclose(f);
+    }
+}
+
+/* --- pipe ---------------------------------------------------------- */
+
+/* __doserrno is a data export: its address is the variable's own. */
+static DWORD *doserrno_var(void)
+{
+    return (DWORD *)GetProcAddress(GetModuleHandleA("msvcrt.dll"), "__doserrno");
+}
+
+static void sec_pipe(void)
+{
+    DWORD *doserrno = doserrno_var();
+    int fds[2];
+    char buf[8];
+    int r;
+    int e;
+    int got;
+
+    line("msvcrt exports __doserrno %s", yesno(doserrno != NULL));
+    line("_isatty(0) %s, _isatty(1) %s, _isatty(2) %s, _isatty(9) %s", yesno(_isatty(0)), yesno(_isatty(1)),
+         yesno(_isatty(2)), yesno(_isatty(9)));
+
+    errno = 0;
+    r = _pipe(fds, 256, _O_TEXT);
+    e = errno;
+    line("_pipe(fds, 256, _O_TEXT): ret=%d errno %d, fds %d %d", r, e, fds[0], fds[1]);
+    if (r == 0) {
+        _write(fds[1], "hi", 2);
+        got = _read(fds[0], buf, sizeof buf);
+        line("_write(\"hi\") then _read: got=%d [%s]", got, esc(buf, got));
+        errno = 0;
+        r = _close(fds[0]);
+        e = errno;
+        line("_close(fds[0]): ret=%d errno %d", r, e);
+        errno = 0;
+        r = _close(fds[0]);
+        e = errno;
+        line("_close(fds[0]) again: ret=%d errno %d", r, e);
+        if (doserrno != NULL) {
+            line("__doserrno after the failed _close: %lu", *doserrno);
+        }
+        _close(fds[1]);
+    }
+}
+
 static const section_t sections[] = {
     { "osfhandle", sec_osfhandle, F2KT_ALWAYS },
     { "dup", sec_dup, F2KT_ALWAYS },
@@ -1221,6 +1547,11 @@ static const section_t sections[] = {
     { "modes", sec_modes, F2KT_ALWAYS },
     { "nfiles", sec_nfiles, F2KT_ALWAYS },
     { "conctrlz", sec_conctrlz, F2KT_ALWAYS },
+    { "vformat", sec_vformat, F2KT_ALWAYS },
+    { "scan", sec_scan, F2KT_ALWAYS },
+    { "unget", sec_unget, F2KT_ALWAYS },
+    { "popen", sec_popen, F2KT_ALWAYS },
+    { "pipe", sec_pipe, F2KT_ALWAYS },
     { NULL, NULL, 0 }
 };
 

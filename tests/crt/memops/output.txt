@@ -1,0 +1,46 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+memops F2KT-SOURCE-CRC=0xB03C1F43
+>>> memops.exe move
+== move
+memcpy(16 bytes): [abcdefghijklmnop] returned the buffer yes
+memmove(buf+2, buf, 10) over "abcdefghijklmnop": [ababcdefghijmnop] returned the buffer yes
+memmove(buf, buf+6, 10) over "abcdefghijklmnop": [ghijklmnopklmnop] returned the buffer yes
+memmove(buf+8, buf, 8) over "abcdefghijklmnop": [abcdefghabcdefgh] returned the buffer yes
+memmove(buf, buf, 16): [abcdefghijklmnop] returned the buffer yes
+memops: done
+<<< exit code=0
+>>> memops.exe cmp
+== cmp
+memcmp("abcdef" = "abcdef", 6): sign 0
+memcmp("abc" vs "abd", 3): sign -1
+memcmp("xbcdef" vs "abcdef", 6): sign 1
+memcmp("abcdex" vs "abcdef", 6): sign 1
+memcmp("b" vs "a", 1): sign 1
+memcmp("a" vs "b", 1): sign -1
+memcmp(NUL-embedded "\0abc" vs "\0abd", 4): sign -1
+memcmp(count 0, 0): sign 0
+memcmp("abc" vs "abcdef", 3, 3): sign 0
+memcmp("abcdef" vs "abc", 6, 6): sign 1
+memops: done
+<<< exit code=0
+>>> memops.exe set
+== set
+memset(buf, 'Z', 5): [ZZZZZfghijklmnop] returned the buffer yes
+memset(buf, 'Z', 0): [abcdefghijklmnop] returned the buffer yes
+memset(buf, 0, 3): [\0\0\0defghijklmnop] returned the buffer yes
+memops: done
+<<< exit code=0
+>>> memops.exe find
+== find
+msvcrt exports memchr yes, _memccpy yes, _memicmp yes
+memchr("abcdef", 'c', 6): +-6
+memchr("abcdef", 'z', 6): NULL
+memchr("a\0c", 0, 3): +-3
+memchr("abc", 'a', 0): NULL
+_memccpy(dst, "abcxd", 'x', 5): [abcx####] returned +4
+_memccpy(dst, "abcdef", 'x', 6): [abcdef##] returned NULL
+_memicmp("ABC", "abc", 3): 0
+_memicmp("aBc", "Abd", 3): sign -1
+_memicmp("\xE9", "e", 1): sign 1
+memops: done
+<<< exit code=0

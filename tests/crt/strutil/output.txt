@@ -1,0 +1,55 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+strutil F2KT-SOURCE-CRC=0x18EA3127
+>>> strutil.exe itoa
+== itoa
+msvcrt exports _itoa yes, _ltoa yes, _i64toa yes, _ui64toa yes
+_itoa(0, 10): [0] returned the buffer yes
+_itoa(-255, 16): [ffffff01] returned the buffer yes
+_itoa(255, 2): [11111111] returned the buffer yes
+_itoa(INT_MIN, 10): [-2147483648] returned the buffer yes
+_ltoa(-1000000, 10): [-1000000] returned the buffer yes
+_ltoa(255, 8): [377] returned the buffer yes
+_i64toa(-1, 10): [-1] returned the buffer yes
+_i64toa(4294967296000, 10): [4294967296000] returned the buffer yes
+_ui64toa(2^64-1, 10): [18446744073709551615] returned the buffer yes
+_ui64toa(2^64-1, 16): [ffffffffffffffff] returned the buffer yes
+strutil: done
+<<< exit code=0
+>>> strutil.exe case
+== case
+msvcrt exports _strrev yes, _strupr yes, _strlwr yes, _strset yes, _strnset yes
+_strrev("abcde"): [edcba\0] returned the argument yes
+_strrev("abcd"): [dcba\0] returned the argument yes
+_strrev(""): [\0] returned the argument yes
+_strupr("aBc\xE9"): [ABC\xE9\0] returned the argument yes
+_strlwr("AbC\xC9"): [abc\xC9\0] returned the argument yes
+_strset(buf, 'x'): [xxxxxxxx\0] returned the argument yes
+_strnset(buf, 'y', 3): [yyydefgh\0] returned the argument yes
+strutil: done
+<<< exit code=0
+>>> strutil.exe span
+== span
+msvcrt exports strpbrk yes, strspn yes, strtok yes
+strpbrk("haystack", "k"): +7
+strpbrk("haystack", "xyz"): +2
+strpbrk("haystack", ""): NULL
+strspn("123abc", "0123456789"): 3
+strspn("abc123", "0123456789"): 0
+strspn("abc", ""): 0
+strtok("a,b,,c", ","): [a]
+strtok(NULL, ","): [b]
+strtok(NULL, ","): [c]
+strtok(NULL, ","): [NULL]
+strtok(NULL, ",") at the end: NULL
+strutil: done
+<<< exit code=0
+>>> strutil.exe err
+== err
+msvcrt exports strerror yes, _strerror yes
+strerror(0): [No error]
+strerror(ENOENT): [No such file or directory]
+strerror(9999): [Unknown error]
+_strerror("custom"): [custom: No error\x0A]
+_strerror(NULL): [No error\x0A]
+strutil: done
+<<< exit code=0

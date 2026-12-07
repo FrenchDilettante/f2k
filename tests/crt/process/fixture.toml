@@ -1,9 +1,13 @@
 # process: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
 # with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. The data exports and the
-# C++ operators are reached through GetProcAddress on msvcrt.dll.
-description = "process - msvcrt.dll's view of its process under /MD (process.c): the data exports _acmdln, _wcmdln, __argc and __argv against GetCommandLineA/W and the __p___ accessors, getenv over variables it sets itself, operator new and delete, _msize and _expand; _beginthreadex's threads, their exit codes through the handle the C runtime leaves open, and _endthreadex."
+# C++ operators are reached through GetProcAddress on msvcrt.dll. The spawn block's _spawnlp and
+# _spawnvp run PATH's cmd.exe, and the system block runs the command processor, so the boot adds
+# F2K's own to \\WINNT\\system32 (system_programs).
+description = "process - msvcrt.dll's view of its process under /MD (process.c): the data exports _acmdln, _wcmdln, __argc and __argv against GetCommandLineA/W and the __p___ accessors, getenv over variables it sets itself, operator new and delete, _msize and _expand; _beginthreadex's threads, their exit codes through the handle the C runtime leaves open, and _endthreadex; the _spawn family over the program's own image (its kid section) and PATH's cmd.exe, _cwait's status word, system; the kid section itself."
 kind = "sectioned"
 gate = true
+
+system_programs = ["cmd"]
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
@@ -43,3 +47,21 @@ heap = [
     "msvcrt.free",
 ]
 beginthread = ["msvcrt._beginthreadex", "msvcrt._endthreadex"]
+# The spawn, system and kid sections are new in process.c and await their capture: a pin needs its
+# captured block, so their lists land with the capture trip —
+# spawn = ["msvcrt._spawnl", "msvcrt._spawnle", "msvcrt._spawnlp", "msvcrt._spawnv", "msvcrt._spawnve",
+#          "msvcrt._spawnvp", "msvcrt._cwait", "msvcrt._errno", "kernel32.GetModuleHandleA",
+#          "kernel32.GetProcAddress", "kernel32.GetModuleFileNameA"]
+# system = ["msvcrt.system", "msvcrt._errno"]
+# kid = ["msvcrt.exit"]
+
+[masks]
+# The spawned child's pid is a handle value, different every run.
+spawn = [
+    "_spawnl(_P_NOWAIT, self, self, \"kid\") then _cwait(_WAIT_CHILD): pid *; _cwait: ret=*, status low byte 3, high byte 0",
+]
+# The real machine's capture.bat leaves a trailing space after the section name.
+cmdline = [
+    "command line tail: [**]",
+    "command line tail (W): [**]",
+]

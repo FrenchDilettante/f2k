@@ -1,0 +1,31 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+lowio F2KT-SOURCE-CRC=0xE6808C7E
+>>> lowio.exe path
+== path
+msvcrt exports _chdir yes, _getcwd yes, _mkdir yes, _rmdir yes, _access yes, _unlink yes
+_mkdir(SCRATCH\sub): 0 errno 0
+_chdir(SCRATCH\sub): 0 errno 0; _getcwd's tail "\sub" is "SUB" case-insensitively: no
+_chdir(SCRATCH\..): 0 errno 0
+_access(the program's own image, 0): 0 errno 0
+_access(SCRATCH\absent.xyz, 0): -1 errno 2
+_unlink(SCRATCH\gone.txt): 0 errno 0
+_unlink of it again: -1 errno 2
+_rmdir(SCRATCH\sub): 0 errno 0
+lowio: done
+<<< exit code=0
+>>> lowio.exe file
+== file
+msvcrt exports _creat yes, _sopen yes, _lseek yes, _commit yes, _eof yes, _filelength yes, _locking yes, _chmod yes, _stat yes, _umask yes
+_creat(SCRATCH\f.txt, _S_IWRITE): fd 3 errno 22
+_commit(fd): 0
+_filelength(fd): 6
+_lseek(fd, 2, SEEK_SET): 2, (fd, 0, SEEK_CUR): 5, (fd, -1, SEEK_END): 5, (fd, 0, 99): -1
+_read to and past the end (6 bytes asked twice): _eof(fd) 1
+_locking(fd, _LK_LOCK, 4): -1 errno 13
+_locking(fd, _LK_UNLCK, 4): 0 errno 0
+_chmod(SCRATCH\f.txt, _S_IREAD): 0 errno 0
+_stat(SCRATCH\f.txt): 0 errno 0, st_size 6
+_umask(_S_IWRITE): the previous mode 0
+_sopen(SCRATCH\f.txt, _O_RDONLY|_O_BINARY, _SH_DENYNO): fd 3 errno 0
+lowio: done
+<<< exit code=0

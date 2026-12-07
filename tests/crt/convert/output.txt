@@ -1,0 +1,81 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+convert F2KT-SOURCE-CRC=0x55708CA5
+>>> convert.exe atoi
+== atoi
+atoi("42"): 42 errno 0
+atoi("\s\t-17"): -17 errno 0
+atoi("+8"): 8 errno 0
+atoi("-0"): 0 errno 0
+atoi(""): 0 errno 0
+atoi("abc123"): 0 errno 0
+atoi("123abc"): 123 errno 0
+atoi("\s\s+-5"): 0 errno 0
+atoi("-\s5"): 0 errno 0
+atoi("+"): 0 errno 0
+atoi("2147483647"): 2147483647 errno 0
+atoi("2147483648"): -2147483648 errno 0
+atoi("-2147483648"): -2147483648 errno 0
+atoi("-2147483649"): 2147483647 errno 0
+atoi("99999999999"): 1215752191 errno 0
+atoi("-99999999999"): -1215752191 errno 0
+convert: done
+<<< exit code=0
+>>> convert.exe double
+== double
+atof("3.5"): 3.5 [400C000000000000] errno 0
+atof("-2.25e2"): -225 [C06C200000000000] errno 0
+atof("\s1.5x"): 1.5 [3FF8000000000000] errno 0
+atof("abc"): 0 [0000000000000000] errno 0
+atof(""): 0 [0000000000000000] errno 0
+atof(".5"): 0.5 [3FE0000000000000] errno 0
+atof("5."): 5 [4014000000000000] errno 0
+atof("0.1"): 0.1 [3FB999999999999A] errno 0
+atof("1e999"): 1.#INF [7FF0000000000000] errno 0
+atof("-1e999"): -1.#INF [FFF0000000000000] errno 0
+atof("1e-999"): 0 [0000000000000000] errno 0
+strtod("3.5"): 3.5 [400C000000000000] errno 0, end at +3
+strtod("-2.25e2"): -225 [C06C200000000000] errno 0, end at +7
+strtod("\s1.5x"): 1.5 [3FF8000000000000] errno 0, end at +4
+strtod("abc"): 0 [0000000000000000] errno 0, end at +0
+strtod(""): 0 [0000000000000000] errno 0, end at +0
+strtod(".5"): 0.5 [3FE0000000000000] errno 0, end at +2
+strtod("5."): 5 [4014000000000000] errno 0, end at +2
+strtod("0.1"): 0.1 [3FB999999999999A] errno 0, end at +3
+strtod("1e999"): 1.#INF [7FF0000000000000] errno 34, end at +5
+strtod("-1e999"): -1.#INF [FFF0000000000000] errno 34, end at +6
+strtod("1e-999"): 0 [0000000000000000] errno 34, end at +6
+convert: done
+<<< exit code=0
+>>> convert.exe long
+== long
+strtol("42", base 10): 42 errno 0, end at +2
+strtol("0x1A", base 10): 0 errno 0, end at +1
+strtol("010", base 10): 10 errno 0, end at +3
+strtol("-42", base 10): -42 errno 0, end at +3
+strtol("\s\s+17zz", base 10): 17 errno 0, end at +5
+strtol("", base 10): 0 errno 0, end at +0
+strtol("abc", base 10): 0 errno 0, end at +0
+strtol("2147483647", base 10): 2147483647 errno 0, end at +10
+strtol("2147483648", base 10): 2147483647 errno 34, end at +10
+strtol("-2147483648", base 10): -2147483648 errno 0, end at +11
+strtol("-2147483649", base 10): -2147483648 errno 34, end at +11
+strtol("99999999999", base 10): 2147483647 errno 34, end at +11
+strtol("42", base 0): 42 errno 0, end at +2
+strtol("0x1A", base 0): 26 errno 0, end at +4
+strtol("010", base 0): 8 errno 0, end at +3
+strtol("-42", base 0): -42 errno 0, end at +3
+strtol("\s\s+17zz", base 0): 17 errno 0, end at +5
+strtol("", base 0): 0 errno 0, end at +0
+strtol("abc", base 0): 0 errno 0, end at +0
+strtol("2147483647", base 0): 2147483647 errno 0, end at +10
+strtol("2147483648", base 0): 2147483647 errno 34, end at +10
+strtol("-2147483648", base 0): -2147483648 errno 0, end at +11
+strtol("-2147483649", base 0): -2147483648 errno 34, end at +11
+strtol("99999999999", base 0): 2147483647 errno 34, end at +11
+strtoul("4294967295", base 0): 4294967295 errno 0, end at +10
+strtoul("-1", base 0): 4294967295 errno 0, end at +2
+strtoul("0xFFFFFFFF", base 0): 4294967295 errno 0, end at +10
+strtoul("99999999999", base 0): 4294967295 errno 34, end at +11
+strtoul("\s\s12q", base 0): 12 errno 0, end at +4
+convert: done
+<<< exit code=0

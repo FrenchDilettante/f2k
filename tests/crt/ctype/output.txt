@@ -1,0 +1,110 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+ctype F2KT-SOURCE-CRC=0x6DC581D3
+>>> ctype.exe class
+== class
+isalpha: 52 of 256 bytes
+  isalpha(0x61): 2
+  isalpha(0x35): 0
+  isalpha(0x20): 0
+  isalpha(0x2E): 0
+  isalpha(0x80): 0
+  isalpha(0xE9): 0
+isalnum: 62 of 256 bytes
+  isalnum(0x61): 2
+  isalnum(0x35): 4
+  isalnum(0x20): 0
+  isalnum(0x2E): 0
+  isalnum(0x80): 0
+  isalnum(0xE9): 0
+iscntrl: 33 of 256 bytes
+  iscntrl(0x61): 0
+  iscntrl(0x35): 0
+  iscntrl(0x20): 0
+  iscntrl(0x2E): 0
+  iscntrl(0x80): 0
+  iscntrl(0xE9): 0
+isdigit: 10 of 256 bytes
+  isdigit(0x61): 0
+  isdigit(0x35): 4
+  isdigit(0x20): 0
+  isdigit(0x2E): 0
+  isdigit(0x80): 0
+  isdigit(0xE9): 0
+isgraph: 94 of 256 bytes
+  isgraph(0x61): 2
+  isgraph(0x35): 4
+  isgraph(0x20): 0
+  isgraph(0x2E): 16
+  isgraph(0x80): 0
+  isgraph(0xE9): 0
+islower: 26 of 256 bytes
+  islower(0x61): 2
+  islower(0x35): 0
+  islower(0x20): 0
+  islower(0x2E): 0
+  islower(0x80): 0
+  islower(0xE9): 0
+isprint: 95 of 256 bytes
+  isprint(0x61): 2
+  isprint(0x35): 4
+  isprint(0x20): 64
+  isprint(0x2E): 16
+  isprint(0x80): 0
+  isprint(0xE9): 0
+ispunct: 32 of 256 bytes
+  ispunct(0x61): 0
+  ispunct(0x35): 0
+  ispunct(0x20): 0
+  ispunct(0x2E): 16
+  ispunct(0x80): 0
+  ispunct(0xE9): 0
+isspace: 6 of 256 bytes
+  isspace(0x61): 0
+  isspace(0x35): 0
+  isspace(0x20): 8
+  isspace(0x2E): 0
+  isspace(0x80): 0
+  isspace(0xE9): 0
+isupper: 26 of 256 bytes
+  isupper(0x61): 0
+  isupper(0x35): 0
+  isupper(0x20): 0
+  isupper(0x2E): 0
+  isupper(0x80): 0
+  isupper(0xE9): 0
+isxdigit: 22 of 256 bytes
+  isxdigit(0x61): 128
+  isxdigit(0x35): 128
+  isxdigit(0x20): 0
+  isxdigit(0x2E): 0
+  isxdigit(0x80): 0
+  isxdigit(0xE9): 0
+ctype: done
+<<< exit code=0
+>>> ctype.exe map
+== map
+msvcrt exports _tolower yes, _toupper yes, __isascii yes, __toascii yes, isleadbyte yes
+_tolower(0x41): 0x61
+_tolower(0x61): 0x81
+_tolower(0x35): 0x55
+_tolower(0xC9): 0xE9
+_toupper(0x61): 0x41
+_toupper(0x41): 0x21
+_toupper(0xE9): 0xC9
+__isascii(0x7F): 0x01
+__isascii(0x80): 0x00
+__toascii(0x141): 0x41
+isleadbyte(0x81): 0x00
+ctype: done
+<<< exit code=0
+>>> ctype.exe wclass
+== wclass
+msvcrt exports is_wctype yes
+is_wctype(<U+0061>): 10000110 (ALPHA DIGIT SPACE PUNCT UPPER LOWER XDIGIT CNTRL)
+is_wctype(<U+0035>): 01000010 (ALPHA DIGIT SPACE PUNCT UPPER LOWER XDIGIT CNTRL)
+is_wctype(<U+0020>): 00100000 (ALPHA DIGIT SPACE PUNCT UPPER LOWER XDIGIT CNTRL)
+is_wctype(<U+002E>): 00010000 (ALPHA DIGIT SPACE PUNCT UPPER LOWER XDIGIT CNTRL)
+is_wctype(<U+00E9>): 00000000 (ALPHA DIGIT SPACE PUNCT UPPER LOWER XDIGIT CNTRL)
+is_wctype(<U+03B1>): 10000100 (ALPHA DIGIT SPACE PUNCT UPPER LOWER XDIGIT CNTRL)
+ctype: done
+<<< exit code=0

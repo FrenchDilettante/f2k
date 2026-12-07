@@ -1,0 +1,25 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+clock F2KT-SOURCE-CRC=0xEA61966C
+>>> clock.exe clock
+== clock
+msvcrt exports clock yes, difftime yes
+clock() twice around a bounded loop: first is not -1: yes, second not before first: yes
+difftime(1000, 997): 3
+difftime(997, 1000): -3
+clock: done
+<<< exit code=0
+>>> clock.exe ctime
+== ctime
+msvcrt exports ctime yes, asctime yes, _time64 yes, _ftime yes, _strdate yes, _strtime yes
+ctime(946684800) under GMT0: [Sat Jan 01 00:00:00 2000\n]
+ctime(0) under GMT0: [Thu Jan 01 00:00:00 1970\n]
+ctime(-1) under GMT0: NULL
+asctime(2000-01-01 00:00:00): [Sun Jan 01 00:00:00 2000\n]
+asctime(2000-01-01 23:59:59): [Sun Jan 01 23:59:59 2000\n]
+_time64(&946684800): 1796653428
+_time64(NULL) is not -1: yes
+_ftime: time in [946684800, now]: yes, timezone 0, dstflag 0
+_strdate: a string, 8 chars, digits and '/' only yes
+_strtime: a string, 8 chars, digits and ':' only yes
+clock: done
+<<< exit code=0

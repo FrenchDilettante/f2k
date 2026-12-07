@@ -1,0 +1,65 @@
+# strutil: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
+# with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. Every tested export is
+# resolved through GetProcAddress on msvcrt.dll, so the program loads where F2K's msvcrt lacks it.
+description = "strutil - msvcrt.dll's string utilities under /MD (strutil.c), each through GetProcAddress: _itoa, _ltoa, _i64toa and _ui64toa in radix 10, 16, 8 and 2 over 0, -1, 255 and the 64-bit limits; _strrev, _strupr, _strlwr, _strset and _strnset; strpbrk, strspn and strtok; strerror and _strerror."
+kind = "sectioned"
+gate = true
+
+[pending]
+itoa = "msvcrt has no _itoa, _ltoa, _i64toa or _ui64toa yet: catalogued only in userland/msvcrt/exports.toml"
+case = "msvcrt has no _strrev, _strupr, _strlwr, _strset or _strnset yet: catalogued only"
+span = "msvcrt has no strpbrk, strspn or strtok yet: catalogued only"
+err = "msvcrt has no strerror or _strerror yet: catalogued only"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
+# calls); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "msvcrt.__set_app_type",
+    "msvcrt.__p__fmode",
+    "msvcrt.__p__commode",
+    "msvcrt._controlfp",
+    "msvcrt.__setusermatherr",
+    "msvcrt._initterm",
+    "msvcrt.__getmainargs",
+    "msvcrt.__p___initenv",
+    "msvcrt.exit",
+    "msvcrt._vsnprintf",
+    "msvcrt.strcmp",
+    "msvcrt._stricmp",
+]
+itoa = [
+    "msvcrt._itoa",
+    "msvcrt._ltoa",
+    "msvcrt._i64toa",
+    "msvcrt._ui64toa",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+case = [
+    "msvcrt._strrev",
+    "msvcrt._strupr",
+    "msvcrt._strlwr",
+    "msvcrt._strset",
+    "msvcrt._strnset",
+    "msvcrt.strcpy",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+span = [
+    "msvcrt.strpbrk",
+    "msvcrt.strspn",
+    "msvcrt.strtok",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]
+err = [
+    "msvcrt.strerror",
+    "msvcrt._strerror",
+    "msvcrt.sprintf",
+    "kernel32.GetModuleHandleA",
+    "kernel32.GetProcAddress",
+]

@@ -1,5 +1,5 @@
 Microsoft Windows 2000 [Version 5.00.2195]
-process F2KT-SOURCE-CRC=0x09D03A1E
+process F2KT-SOURCE-CRC=0x93E8243E
 >>> process.exe cmdline
 == cmdline
 _acmdln resolved: yes, _wcmdln resolved: yes, __argc resolved: yes, __argv resolved: yes
@@ -10,8 +10,8 @@ __argv: *__p___argv() yes, at __p___argv()'s address yes, main's argv yes
 argv[0]'s final component is process.exe: yes
 argv[1]: [cmdline]
 argv[argc] is NULL: yes
-command line tail: [cmdline]
-command line tail (W): [cmdline]
+command line tail: [cmdline ]
+command line tail (W): [cmdline ]
 process: done
 <<< exit code=0
 >>> process.exe getenv
@@ -70,3 +70,36 @@ _beginthreadex(a routine setting errno to ERANGE and returning it): a handle yes
   this thread's errno still 0: yes
 process: done
 <<< exit code=0
+>>> process.exe spawn
+== spawn
+msvcrt exports _spawnl yes, _spawnle yes, _spawnlp yes, _spawnv yes, _spawnve yes, _spawnvp yes, _cwait yes
+== kid
+kid: the spawned child ran its own section
+_spawnl(_P_WAIT, self, self, "kid"): ret 3 errno 0
+== kid
+kid: the spawned child ran its own section
+_spawnle(_P_WAIT, self, self, "kid", NULL, NULL): ret 3 errno 0
+== kid
+kid: the spawned child ran its own section
+_spawnv(_P_WAIT, self, {self, "kid"}): ret 3 errno 0
+== kid
+kid: the spawned child ran its own section
+_spawnve(_P_WAIT, self, argv, NULL): ret 3 errno 0
+_spawnlp(_P_WAIT, "cmd.exe", ..., "/c", "exit", "7"): ret 7 errno 0
+_spawnvp(_P_WAIT, "cmd.exe", {"cmd.exe", "/c", "exit", "7"}): ret 7 errno 0
+== kid
+kid: the spawned child ran its own section
+_spawnl(_P_NOWAIT, self, self, "kid") then _cwait(_WAIT_CHILD): pid 984; _cwait: ret=984, status low byte 3, high byte 0
+_spawnl of a program that does not exist: pid -1 errno 2
+process: done
+<<< exit code=0
+>>> process.exe system
+== system
+system(NULL): 1 errno 0
+system("exit 3"): 3 errno 0
+process: done
+<<< exit code=0
+>>> process.exe kid
+== kid
+kid: the spawned child ran its own section
+<<< exit code=3

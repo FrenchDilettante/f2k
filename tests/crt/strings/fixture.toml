@@ -1,6 +1,6 @@
 # strings: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
 # with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does.
-description = "strings - msvcrt.dll's number conversions, searches, path splitting and wide formatting under /MD (strings.c): _itow, _ltow and _ultow, _wtoi and atol, abs and labs, strstr, wcspbrk and wcscspn, _wcsdup, _wcsrev and _strcmpi, strncat and _strdup, _splitpath and _wsplitpath, vswprintf, wprintf and fwprintf."
+description = "strings - msvcrt.dll's number conversions, searches, path splitting and wide formatting under /MD (strings.c): _itow, _ltow and _ultow, _wtoi and atol, abs and labs, strstr, wcspbrk and wcscspn, _wcsdup, _wcsrev and _strcmpi, strncat and _strdup, _splitpath and _wsplitpath, vswprintf, wprintf and fwprintf; strchr, strcspn, strncmp, _strnicmp and strncpy; tolower and toupper."
 kind = "sectioned"
 gate = true
 
@@ -36,3 +36,8 @@ catdup = [
 ]
 split = ["msvcrt._splitpath", "msvcrt._wsplitpath"]
 wformat = ["msvcrt.vswprintf", "msvcrt.wprintf", "msvcrt.fwprintf"]
+# The compare and ncase sections are new in strings.c and await their capture: a pin needs its
+# captured block, so their lists land with the capture trip —
+# compare = ["msvcrt.strchr", "msvcrt.strcspn", "msvcrt.strncmp", "msvcrt._strnicmp",
+#            "msvcrt.strncpy", "msvcrt.sprintf"]
+# ncase = ["msvcrt.tolower", "msvcrt.toupper"]
