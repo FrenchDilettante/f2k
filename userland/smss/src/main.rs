@@ -7,8 +7,9 @@
 //! (smss.md §2.2, the library's modules), in Windows 2000's order:
 //! 1. the Session Manager key read in one pass: `BootExecute`, `ObjectDirectories`,
 //!    `PendingFileRenameOperations`, `ExcludeFromKnownDlls`, `KnownDLLs` (its DLLs and its
-//!    `DllDirectory`, expanded) and `Memory Management\PagingFiles` into buffers of their own, and
-//!    the processors' variables written into `Environment`;
+//!    `DllDirectory`, expanded), `Memory Management\PagingFiles`, `SubSystems` (its `Required` and
+//!    `Optional` lists and each listed name's entry) and `Initial Command` into buffers of their
+//!    own, and the processors' variables written into `Environment`;
 //! 2. `ObjectDirectories`' directories made, then `DOS Devices`' links in `\??` (permanent: smss
 //!    runs as LocalSystem, whose token holds SeCreatePermanentPrivilege enabled by default);
 //! 3. `BootExecute`'s programs run;
@@ -20,7 +21,8 @@
 //! 7. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
 //! 8. the system environment set from `Environment`.
 //!
-//! The subsystems and the Initial Command (SM4, SM5) come after 7. Then it waits for ever, as
+//! The subsystems' start and the Initial Command (SM4, SM5) come after 7, from what step 1 read.
+//! Then it waits for ever, as
 //! Windows 2000's smss ends its start by waiting on the subsystems it started. A step that fails
 //! ends it with the step's status, which the kernel stops the machine for
 //! (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss raises 0xC000021A, SM7's).
@@ -36,12 +38,18 @@ use smss::config::{
     DOS_DEVICES,
     ENVIRONMENT,
     EXCLUDE_FROM_KNOWN_DLLS,
+    INITIAL_COMMAND,
     KNOWN_DLLS,
     MEMORY_MANAGEMENT,
     OBJECT_DIRECTORIES,
+    OPTIONAL,
     PAGING_FILES,
     PENDING_FILE_RENAME_OPERATIONS,
+    REG_EXPAND_SZ,
     REG_MULTI_SZ,
+    REG_SZ,
+    REQUIRED,
+    SUB_SYSTEMS,
 };
 use smss::knowndll::{self, KnownList};
 use smss::{dosdev, environ, execute, paging, rename};
@@ -56,6 +64,12 @@ const REG_INIT_BOOT_SM: u16 = 0;
 
 /// The room of each list the configuration's reading keeps, in units.
 const LIST: usize = 2048;
+
+/// The room of each subsystem entry's data (its image and parameters) the reading keeps, in units.
+const ENTRY: usize = 512;
+
+/// The most subsystem entries the reading keeps: the Required and Optional lists' names.
+const MAX_ENTRIES: usize = 8;
 
 fn main(startup: &mut Startup) -> Status {
     debug!("smss: command line: {}\n", Wide(startup.command_line()));
@@ -100,6 +114,55 @@ fn paging_files<'o>(
     }
 }
 
+/// A string value (a REG_SZ or REG_EXPAND_SZ) of `key` named `name` (units) read into `out`: its
+/// units, none when absent or of another type (said so).
+fn string<'o>(
+    key: &native::registry::Key,
+    name: &[u16],
+    out: &'o mut [u16],
+) -> Result<Option<&'o [u16]>, Status> {
+    match config::read_named(key, name, out)? {
+        Some((REG_SZ | REG_EXPAND_SZ, units)) => Ok(Some(units)),
+        Some((kind, _)) => {
+            debug!(
+                "smss: {}: type {}, not a string: passed over\n",
+                native::Wide(name),
+                kind
+            );
+            Ok(None)
+        }
+        None => Ok(None),
+    }
+}
+
+/// `SubSystems` read into buffers of their own: the `Required` and `Optional` lists, and each
+/// name they list as an entry (its image and parameters). None when the key is absent.
+fn subsystems<'o>(
+    key: &native::registry::Key,
+    required: &'o mut [u16],
+    optional: &'o mut [u16],
+    entries: &'o mut [[u16; ENTRY]],
+) -> Result<Option<(&'o [u16], &'o [u16], &'o [[u16; ENTRY]])>, Status> {
+    match config::subkey(key, SUB_SYSTEMS) {
+        Ok(subsystems) => {
+            let required_list = list(&subsystems, REQUIRED, required)?.unwrap_or(&[]);
+            let optional_list = list(&subsystems, OPTIONAL, optional)?.unwrap_or(&[]);
+            let mut count = 0;
+            for name in config::strings(required_list).chain(config::strings(optional_list)) {
+                let Some(slot) = entries.get_mut(count) else {
+                    break;
+                };
+                if string(&subsystems, name, slot)?.is_some() {
+                    count += 1;
+                }
+            }
+            Ok(Some((required_list, optional_list, &entries[..count])))
+        }
+        Err(config::STATUS_OBJECT_NAME_NOT_FOUND) => Ok(None),
+        Err(status) => Err(status),
+    }
+}
+
 /// The configuration's work, steps 1 to 8 (see the module notes).
 fn configure(startup: &mut Startup) -> Result<(), Status> {
     let key = config::open()?;
@@ -118,6 +181,15 @@ fn configure(startup: &mut Startup) -> Result<(), Status> {
         Err(config::STATUS_OBJECT_NAME_NOT_FOUND) => None,
         Err(status) => return Err(status),
     };
+    // The Initial Command (absent on a real machine) and the SubSystems key, in the same one
+    // pass; what they hold is acted on after step 7.
+    let mut initial_command = [0; LIST];
+    let initial_command_name = config::wide::<96>(INITIAL_COMMAND);
+    let _initial_command = string(&key, initial_command_name.units(), &mut initial_command)?;
+    let mut required = [0; LIST];
+    let mut optional = [0; LIST];
+    let mut entries = [[0; ENTRY]; MAX_ENTRIES];
+    let _subsystems = subsystems(&key, &mut required, &mut optional, &mut entries)?;
     environ::write_processor_variables(&environment)?;
     dosdev::create_object_directories(directories)?;
     dosdev::define_dos_devices(&config::subkey(&key, DOS_DEVICES)?)?;

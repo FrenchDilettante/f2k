@@ -26,7 +26,12 @@
 //!   (`%SystemRoot%\system32`, a REG_EXPAND_SZ). The list is sminfo's `knownkey` prediction (high
 //!   confidence, uncaptured); F2K's disk carries only some of them, and smss passes over the rest.
 //!
-//! The subsystems (`SubSystems`) come with the smss slice that reads them (SM4).
+//! - `SubSystems`: the subsystem servers, as the capture shows the real machine's key: `Required`
+//!   and `Optional`, REG_MULTI_SZ lists of the value names to start (`Debug` and `Windows`, `Os2`
+//!   and `Posix`), and one REG_EXPAND_SZ per named entry, its image under `%SystemRoot%` (left
+//!   unexpanded in the seed) with its parameters (`csrss.exe` with nine, `win32k.sys` for `Kmode`,
+//!   no parameters for the rest, `Debug` empty). `Kmode` is not in either list: the kernel mode
+//!   subsystem is not started as a process.
 
 use rtl::cstr::ascii_units;
 
@@ -125,8 +130,29 @@ const KNOWN_DLLS: [(&str, Data); 21] = [
     ("wldap32", Data::Sz("wldap32.dll")),
 ];
 
+/// `SubSystems`' values: the lists of the subsystem servers' names, and each named entry's image
+/// and parameters, a REG_EXPAND_SZ with `%SystemRoot%` unexpanded.
+const SUB_SYSTEMS: [(&str, Data); 7] = [
+    ("Debug", Data::Expand("")),
+    ("Kmode", Data::Expand("%SystemRoot%\\System32\\win32k.sys")),
+    ("Optional", Data::Multi(&["Os2", "Posix"])),
+    ("Os2", Data::Expand("%SystemRoot%\\System32\\os2ss.exe")),
+    ("Posix", Data::Expand("%SystemRoot%\\System32\\psxss.exe")),
+    ("Required", Data::Multi(&["Debug", "Windows"])),
+    (
+        "Windows",
+        Data::Expand(
+            "%SystemRoot%\\System32\\csrss.exe ObjectDirectory=\\Windows \
+             SharedSection=1024,3072,512 Windows=On SubSystemType=Windows ServerDll=basesrv,1 \
+             ServerDll=winsrv:UserServerDllInitialization,3 \
+             ServerDll=winsrv:ConServerDllInitialization,2 ProfileControl=Off \
+             MaxRequestThreads=16",
+        ),
+    ),
+];
+
 /// The room a seeded value's data takes at most, in bytes.
-const ROOM: usize = 256;
+const ROOM: usize = 1024;
 
 /// `text`'s units, UTF-16LE, after `at` in `out`: where they end.
 fn put(out: &mut [u8; ROOM], at: usize, text: &str) -> usize {
@@ -181,6 +207,11 @@ impl Registry {
             false,
         );
         self.seed_values(key, &KNOWN_DLLS);
+        let key = self.seed_key(
+            "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\SubSystems",
+            false,
+        );
+        self.seed_values(key, &SUB_SYSTEMS);
     }
 
     /// `values` set on `key`, in order.
@@ -307,6 +338,61 @@ mod tests {
             .take_while(|&index| matches!(r.value_at(open, index), Ok(Some(_))))
             .count();
         assert_eq!(count, 21, "sminfo's knownkey: 21 values");
+    }
+
+    /// `SubSystems`: the seven values of the real-machine capture, in its enumeration order,
+    /// each with its type and its data (%SystemRoot% unexpanded), the Required/Optional lists
+    /// naming their entries, and each entry an image plus its parameters.
+    #[test]
+    fn the_subsystems_key_is_seeded() {
+        let r = registry();
+        let key = "MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\SubSystems";
+        let open = r.open(r.root(), &wide(key)).unwrap();
+        let listed: Vec<(String, u32)> = (0..)
+            .map_while(|index| r.value_at(open, index).unwrap())
+            .map(|value| (text(value.name), value.kind))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Debug".into(), REG_EXPAND_SZ),
+                ("Kmode".into(), REG_EXPAND_SZ),
+                ("Optional".into(), REG_MULTI_SZ),
+                ("Os2".into(), REG_EXPAND_SZ),
+                ("Posix".into(), REG_EXPAND_SZ),
+                ("Required".into(), REG_MULTI_SZ),
+                ("Windows".into(), REG_EXPAND_SZ),
+            ]
+        );
+        let info = r.info(open).unwrap();
+        assert_eq!((info.values, info.max_value_name), (7, 16));
+        assert_eq!(
+            read(r, key, "Required"),
+            (REG_MULTI_SZ, "Debug|Windows".into())
+        );
+        assert_eq!(read(r, key, "Optional"), (REG_MULTI_SZ, "Os2|Posix".into()));
+        assert_eq!(
+            read(r, key, "Kmode"),
+            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\win32k.sys".into())
+        );
+        assert_eq!(
+            read(r, key, "Os2"),
+            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\os2ss.exe".into())
+        );
+        assert_eq!(
+            read(r, key, "Posix"),
+            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\psxss.exe".into())
+        );
+        assert_eq!(read(r, key, "Debug"), (REG_EXPAND_SZ, String::new()));
+        let (kind, windows) = read(r, key, "Windows");
+        assert_eq!(kind, REG_EXPAND_SZ);
+        let mut parts = windows.splitn(2, ' ');
+        let image = parts.next().unwrap();
+        let parameters = parts.next().unwrap();
+        assert!(image.starts_with("%SystemRoot%\\") && image.ends_with("\\csrss.exe"));
+        let parameters: Vec<&str> = parameters.split(' ').collect();
+        assert_eq!(parameters.len(), 9);
+        assert!(parameters.iter().all(|parameter| parameter.contains('=')));
     }
 
     /// The paging files smss creates: F2K's one, 8 MB growing to 64 MB.

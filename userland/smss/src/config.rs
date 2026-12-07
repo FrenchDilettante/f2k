@@ -22,15 +22,21 @@ pub const DOS_DEVICES: &str = "DOS Devices";
 pub const ENVIRONMENT: &str = "Environment";
 pub const KNOWN_DLLS: &str = "KnownDLLs";
 pub const MEMORY_MANAGEMENT: &str = "Memory Management";
+pub const SUB_SYSTEMS: &str = "SubSystems";
 
 /// The key's own values smss reads.
 pub const BOOT_EXECUTE: &str = "BootExecute";
 pub const EXCLUDE_FROM_KNOWN_DLLS: &str = "ExcludeFromKnownDlls";
+pub const INITIAL_COMMAND: &str = "Initial Command";
 pub const OBJECT_DIRECTORIES: &str = "ObjectDirectories";
 pub const PENDING_FILE_RENAME_OPERATIONS: &str = "PendingFileRenameOperations";
 
 /// `Memory Management`'s value smss reads.
 pub const PAGING_FILES: &str = "PagingFiles";
+
+/// `SubSystems`' values smss reads: the lists of the subsystem servers' value names.
+pub const OPTIONAL: &str = "Optional";
+pub const REQUIRED: &str = "Required";
 
 /// A string's text: its units up to its first NUL (a REG_SZ's data holds its terminator).
 pub fn text(units: &[u16]) -> &[u16] {
@@ -105,8 +111,18 @@ mod calls {
         name: &str,
         out: &'o mut [u16],
     ) -> Result<Option<(u32, &'o [u16])>, Status> {
+        let name = wide::<64>(name);
+        read_named(key, name.units(), out)
+    }
+
+    /// [`read`] of the value `name` in units: a name a list held, read as it is spelled there.
+    pub fn read_named<'o>(
+        key: &Key,
+        name: &[u16],
+        out: &'o mut [u16],
+    ) -> Result<Option<(u32, &'o [u16])>, Status> {
         let mut answer = [0u8; ANSWER];
-        let value = match key.value(wide::<64>(name).units(), &mut answer) {
+        let value = match key.value(name, &mut answer) {
             Ok(value) => value,
             Err(STATUS_OBJECT_NAME_NOT_FOUND) => return Ok(None),
             Err(status) => return Err(status),

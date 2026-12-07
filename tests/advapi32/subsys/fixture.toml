@@ -5,18 +5,12 @@
 # Required/Optional REG_MULTI_SZ lists, each named entry's REG_EXPAND_SZ image+parameters shape with
 # its %SystemRoot% expansion, Kmode) and of the Session Manager key's Initial Command / BootExecute.
 # cb sizes are install-specific: masked below.
-# Gated: F2K's registry seed has no SubSystems key (the session-manager plan's S2), so the
-# open/values/lists/entries blocks fail on F2K until the seed carries them; smkey is not pending:
-# F2K's seed answers BootExecute and the absent Initial Command exactly as the real machine does.
+# F2K's registry seed carries the SubSystems key (the session-manager plan's S2), so all blocks
+# run there; smkey answers BootExecute and the absent Initial Command exactly as the real machine
+# does.
 description = "subsys - the Session Manager's SubSystems key on the real machine: RegOpenKeyExA/W of the key and its parent (open), RegQueryInfoKey and RegEnumValueA/W over its values (values), RegQueryValueExA/W of Required/Optional/Kmode with each list string (lists), each listed name's REG_EXPAND_SZ data shape - %SystemRoot% expansion, image base name, parameter count (entries), and the Session Manager key's Initial Command and BootExecute presence and shape (smkey)."
 kind = "sectioned"
 gate = true
-
-[pending]
-open = "session-manager plan S2: F2K's registry seed has no SubSystems key, the open fails there"
-values = "session-manager plan S2: F2K's registry seed has no SubSystems key to enumerate"
-lists = "session-manager plan S2: F2K's registry seed has no Required/Optional/Kmode values"
-entries = "session-manager plan S2: F2K's registry seed has no SubSystems entries to resolve"
 
 [masks]
 # A value's byte size is install-specific.
