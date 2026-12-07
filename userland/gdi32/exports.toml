@@ -2030,7 +2030,7 @@ ordinal = 37
 name = "CreateBitmapIndirect"
 group = "bitmaps"
 args = ["ptr lpbm"]
-impl = { stub = "not yet implemented" }
+impl = { native = "CreateBitmapIndirect" }
 ordinal = 39
 fails = "NULL"
 
@@ -2070,7 +2070,7 @@ fails = "NULL"
 name = "CreateDiscardableBitmap"
 group = "bitmaps"
 args = ["handle hdc", "i32 nWidth", "i32 nHeight"]
-impl = { stub = "not yet implemented" }
+impl = { native = "CreateDiscardableBitmap" }
 ordinal = 51
 fails = "NULL"
 
@@ -2898,7 +2898,7 @@ fails = "FALSE"
 name = "GetBitmapBits"
 group = "bitmaps"
 args = ["handle hbmp", "i32 cbBuffer", "ptr lpvBits"]
-impl = { stub = "not yet implemented" }
+impl = { native = "GetBitmapBits" }
 ordinal = 270
 fails = "0"
 
@@ -2906,7 +2906,7 @@ fails = "0"
 name = "GetBitmapDimensionEx"
 group = "bitmaps"
 args = ["handle hBitmap", "ptr lpDimension"]
-impl = { stub = "not yet implemented" }
+impl = { native = "GetBitmapDimensionEx" }
 ordinal = 271
 fails = "FALSE"
 
@@ -2986,7 +2986,7 @@ ordinal = 299
 name = "GetDIBColorTable"
 group = "bitmaps"
 args = ["handle hdc", "u32 uStartIndex", "u32 cEntries", "ptr pColors"]
-impl = { stub = "not yet implemented" }
+impl = { native = "GetDIBColorTable" }
 ordinal = 300
 fails = "0"
 
@@ -3483,7 +3483,7 @@ fails = "0"
 name = "SetBitmapBits"
 group = "bitmaps"
 args = ["handle hbmp", "u32 cBytes", "ptr lpBits"]
-impl = { stub = "not yet implemented" }
+impl = { native = "SetBitmapBits" }
 ordinal = 467
 fails = "0"
 
@@ -3491,7 +3491,7 @@ fails = "0"
 name = "SetBitmapDimensionEx"
 group = "bitmaps"
 args = ["handle hBitmap", "i32 nWidth", "i32 nHeight", "ptr lpSize"]
-impl = { stub = "not yet implemented" }
+impl = { native = "SetBitmapDimensionEx" }
 ordinal = 468
 fails = "FALSE"
 
@@ -3527,7 +3527,7 @@ ordinal = 476
 name = "SetDIBColorTable"
 group = "bitmaps"
 args = ["handle hdc", "u32 uStartIndex", "u32 cEntries", "ptr pColors"]
-impl = { stub = "not yet implemented" }
+impl = { native = "SetDIBColorTable" }
 ordinal = 477
 fails = "0"
 

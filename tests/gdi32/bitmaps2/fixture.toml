@@ -11,10 +11,6 @@ gate = true
 
 [pending]
 # G2 of .scratch/plans/user32-gdi32-completeness.md: drop each entry once its block passes.
-indirect = "F2K's gdi32 has no CreateBitmapIndirect or Get/SetBitmapBits (stubs; plan G2)"
-discard = "F2K's gdi32 has no CreateDiscardableBitmap (plan G2)"
-dimension = "F2K's gdi32 has no Get/SetBitmapDimensionEx (plan G2)"
-colortable = "F2K's gdi32 has no Get/SetDIBColorTable (plan G2)"
 maskblt = "F2K's gdi32 has no MaskBlt (plan G2)"
 plgblt = "F2K's gdi32 has no PlgBlt (plan G2)"
 alpha = "F2K's gdi32 has no GdiAlphaBlend (plan G2)"

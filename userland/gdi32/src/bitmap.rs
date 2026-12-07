@@ -33,6 +33,10 @@
 //!   is the DC's background color and 0 otherwise;
 //! - SetDIBitsToDevice answers the scan lines from the first it was handed to the top of the
 //!   rectangle it drew; StretchDIBits answers the DIB's height.
+//!
+//! Beside them: a bitmap made from a caller's BITMAP and its rows read and written as whole bytes
+//! ([`bits`]), the dimension a bitmap carries beside its extent ([`dimension`]), and the color
+//! table of the bitmap a DC holds ([`colortable`]).
 
 use core::mem::size_of;
 
@@ -574,8 +578,12 @@ pub(crate) fn get_object(object: usize, size: i32, buffer: usize) -> i32 {
     bytes.len() as i32
 }
 
+mod bits;
+mod colortable;
 mod dibits;
+mod dimension;
 use dibits::set_di_bits;
+pub(crate) use dimension::forget;
 
 // --- Blits ---------------------------------------------------------------------------------------
 
