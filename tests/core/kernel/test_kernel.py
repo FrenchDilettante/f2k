@@ -76,6 +76,14 @@ PCI_ENUMERATION = (
     "F2K: pci: 00:01.3 8086:7113 class 068000 rev 03 pin 1 irq 10",
     "F2K: pci: 00:02.0 1234:1111 class 030000 rev 02 pin 0 irq -",
 )
+# The same scan on a boot that reads its disk by "usb" (F2K_STORAGE=usb): the image is attached
+# through a qemu-xhci controller, which the scan reports as a sixth function, its pin routed to
+# ISA IRQ 11. A Limine boot always reads the IDE disk, so it sees the five whatever the run asks.
+PCI_ENUMERATION_USB = (
+    "F2K: pci: 6 devices",
+    *PCI_ENUMERATION[1:],
+    "F2K: pci: 00:03.0 1b36:000d class 0c0330 rev 01 pin 1 irq 11",
+)
 
 # The ACPI tables of QEMU's `pc` under SeaBIOS, as the HAL's boot walk reports them
 # (kernel/src/hal/acpi/): one processor, one I/O APIC, the ISA overrides (IRQ 0 on GSI 2), ACPI
@@ -631,7 +639,7 @@ CASES = (
     ),
     *both_paths(
         "pci-enumeration",
-        "the boot enumerates the PCI bus through the config ports and reports the development machine's five functions on COM1, the PM function's pin routed to IRQ 10, then a program loads and runs clean",
+        "the boot enumerates the PCI bus through the config ports and reports the development machine's functions on COM1 (five, or six with the USB controller a usb run attaches), the PM function's pin routed to IRQ 10, then a program loads and runs clean",
         cmdline="CORPUS\\hellomd.exe",
         contiguous=PCI_ENUMERATION,
         needs=("pci",),
@@ -1039,6 +1047,27 @@ def case_needs(case: Case) -> frozenset[str]:
     return needs | {"keyboard"} if case.press_on else needs
 
 
+def case_storage(case: Case) -> str:
+    """The storage a case's boot reads its disk by: its declaration, else the run's (F2K_STORAGE,
+    `f2kboot.run_storage`), except a Limine boot's, which always reads the IDE disk (`f2kboot.boot`)."""
+    if case.image != "kernel":
+        return "ide"
+    return case.storage or f2kboot.run_storage()
+
+
+def storage_aware_expectations(case: Case) -> tuple[list[str], list[str]]:
+    """The case's `expects` and `contiguous`, with the PCI enumeration its boot reports in place of
+    PCI_ENUMERATION (the pci-enumeration cases): a boot that reads its disk by "usb" attaches the
+    image through a qemu-xhci controller, which the scan reports as a sixth function."""
+    if case.contiguous != PCI_ENUMERATION:
+        return list(case.expects), list(case.contiguous)
+    enumeration = PCI_ENUMERATION_USB if case_storage(case) == "usb" else PCI_ENUMERATION
+    expects = list(case.expects)
+    first = expects.index(PCI_ENUMERATION[0])
+    expects[first:first + len(PCI_ENUMERATION)] = list(enumeration)
+    return expects, list(enumeration)
+
+
 @pytest.mark.parametrize(
     "case",
     [pytest.param(case, id=case.name, marks=getattr(pytest.mark, case.image)) for case in CASES],
@@ -1046,10 +1075,11 @@ def case_needs(case: Case) -> frozenset[str]:
 def test_kernel(case, builder, log_path, boot_timeout, write_profile):
     """The case's description, as the case states it."""
     build = builder(list(case.features))
+    expects, contiguous = storage_aware_expectations(case)
     expectation = f2kboot.Expectation(
-        expects=list(case.expects),
+        expects=expects,
         ordered=case.ordered,
-        contiguous=list(case.contiguous),
+        contiguous=contiguous,
         forbids=list(DEFAULT_FORBIDS + case.forbids),
     )
     log, stopped = f2kboot.boot(

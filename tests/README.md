@@ -121,6 +121,7 @@ The fixture's declaration, `fixture.toml`, states what its comparison allows:
 The fixture's companion DLLs and programs go into `\CORPUS` beside its program by their uppercase 8.3 names (checked distinct across the fixtures), as they sit beside it on the real machine.
 Every corpus boot goes through QEMU's Multiboot loader (`-kernel`, the command line by `-append`), reading its disk from guest memory (the image a Multiboot module `f2k-disk`, the kernel's RAM disk, 256M), except `core/test_limine.py`'s, which boot from the disk through Limine.
 The IDE disk (a QEMU snapshot) stays with the boots that test it: the kernel cases declaring `storage="ide"`, every Limine boot, every kept disk, and a fixture declaring it; `F2K_STORAGE=ide` boots every test that declares no storage from it, as every boot did before the RAM disk.
+`F2K_STORAGE=usb` boots every test that declares no storage with the disk attached through a `qemu-xhci` + `usb-storage` device — the firmware serves it as an INT 13h drive, as a USB key — while the boot loader still hands the kernel the image as the `f2k-disk` module, since the kernel has no USB driver yet; the guest memory stays `RAM_MEMORY`.
 `--full-system` (or `F2K_FULL_SYSTEM=1`) boots every test with every subsystem as a drift guard, whose results must equal the narrowed run's.
 Every boot's COM1 log stays under `target/qemu/logs/`, a batch's named after its fixture.
 

@@ -9,9 +9,11 @@ Three pieces the test modules share:
   share cargo's target directory);
 - boots: QEMU with COM1 logged to a file, the disk loaded into guest memory as a Multiboot module
   for the kernel's RAM disk (`storage_args`), or attached to the IDE controller as a snapshot (a
-  test declaring `storage = "ide"`, a Limine boot, or a run with F2K_STORAGE=ide), so boots run side
-  by side, or a kept copy of it attached as it is, for a boot whose writes a later boot or the host
-  reads (`kept_disk`, `read_volume`), stopped as soon as the caller's check has its answer;
+  test declaring `storage = "ide"`, a Limine boot, or a run with F2K_STORAGE=ide), or attached
+  through a USB controller as a key while the module carries it to the kernel (a run with
+  F2K_STORAGE=usb), so boots run side by side, or a kept copy of it attached as it is, for a boot
+  whose writes a later boot or the host reads (`kept_disk`, `read_volume`), stopped as soon as the
+  caller's check has its answer;
 - checks: the kernel cases' expected-string rules (`Expectation`, `matches`; a whole line,
   `matches_whole`), and the corpus's capture blocks
   compared against the program output a boot carries (`Block`, `blocks`); a sectioned fixture's
@@ -623,11 +625,15 @@ class FirstProgram:
 
 # Where a kernel boot reads its disk: "ide", the image attached to the IDE controller as a snapshot;
 # "ram", the image loaded into guest memory as a Multiboot module, which the kernel's RAM disk reads
-# in place (kernel/src/block/ramdisk.rs), with no disk attached. A test declares "ide" when it
-# exercises the IDE path (the disk's interrupts, a read that blocks); one declaring nothing boots
-# by the run's storage, F2K_STORAGE: "ram" by default, "ide" for a run that boots everything from
-# the IDE disk, as every boot did before the RAM disk.
-STORAGES = ("ide", "ram")
+# in place (kernel/src/block/ramdisk.rs), with no disk attached; "usb", the boot from a USB key:
+# the same image attached through a qemu-xhci + usb-storage device, which the firmware serves as an
+# INT 13h drive (SeaBIOS enumerates it, and a disk boot's Limine reads the kernel off it), and the
+# module as well, so the boot loader hands the kernel its disk with no USB driver in the kernel. A
+# test declares "ide" when it exercises the IDE path (the disk's interrupts, a read that blocks); one
+# declaring nothing boots by the run's storage, F2K_STORAGE: "ram" by default, "ide" for a run that
+# boots everything from the IDE disk, as every boot did before the RAM disk, "usb" for one that
+# boots with the key attached.
+STORAGES = ("ide", "ram", "usb")
 DEFAULT_STORAGE = "ram"
 # The module's name, a word of its command line: the kernel takes the module so named for its disk
 # (kernel/src/mem/multiboot.rs, DISK_MODULE).
@@ -635,6 +641,8 @@ DISK_MODULE = "f2k-disk"
 # Guest memory for a boot from memory: the 64 MiB image beside the memory the boot itself uses
 # (the frame database is sized from the memory map at boot, up to 4 GiB: kernel/src/mem/bootmem.rs).
 RAM_MEMORY = "256M"
+# The id of the USB drive a "usb" boot attaches its disk as, for the usb-storage device's `drive=`.
+USB_DRIVE = "f2k-usb-disk"
 
 
 def run_storage() -> str:
@@ -647,13 +655,20 @@ def run_storage() -> str:
 
 def storage_args(disk: Path, storage: str, memory: str, *, kept: bool = False) -> list[str]:
     """QEMU's options that give the machine `disk` by `storage` (see STORAGES), and its guest
-    memory: the module and RAM_MEMORY for "ram", the drive (`drive`) and `memory` for "ide"."""
-    if storage == "ram":
+    memory: the module and RAM_MEMORY for "ram" and "usb", the drive (`drive`) and `memory` for
+    "ide". "usb" attaches the image through a qemu-xhci + usb-storage device (`USB_DRIVE`) beside
+    the module, so the firmware serves the key as an INT 13h drive while the boot loader hands the
+    kernel its disk."""
+    if storage == "ram" or storage == "usb":
         if kept:
             raise ValueError("a kept disk boots from the IDE disk: its writes must reach the image")
         if " " in str(disk) or "," in str(disk):
             raise ValueError(f"{disk}: QEMU's -initrd splits a module's path at spaces and commas")
-        return ["-initrd", f"{disk} {DISK_MODULE}", "-m", RAM_MEMORY]
+        args = ["-initrd", f"{disk} {DISK_MODULE}"]
+        if storage == "usb":
+            args += ["-drive", f"if=none,id={USB_DRIVE},file={disk},format=raw,snapshot=on",
+                     "-device", "qemu-xhci", "-device", f"usb-storage,drive={USB_DRIVE}"]
+        return [*args, "-m", RAM_MEMORY]
     if storage == "ide":
         return ["-drive", drive(disk, kept=kept), "-m", memory]
     raise ValueError(f"storage is one of {STORAGES}, not {storage!r}")
@@ -908,8 +923,9 @@ def boot(
     exits, or `timeout` seconds pass on the boot's clock (`clock`, a new one by default: see
     `BootClock`). A kernel boot reads its disk by `storage` (see STORAGES), the test's declaration,
     or the run's (`run_storage`) when it declares none: with "ram" the image is a Multiboot module
-    and the guest has RAM_MEMORY, whatever `memory` says; a disk boot and a kept disk's always read
-    it from the IDE disk. `cmdline` is the user program's command line, passed after the kernel command
+    and the guest has RAM_MEMORY, whatever `memory` says ("usb" the same, with the image also
+    attached through a USB controller); a disk boot and a kept disk's always read it from the IDE
+    disk. `cmdline` is the user program's command line, passed after the kernel command
     line's "--" (`kernel_options`, the kernel's own, before it): by QEMU's -append on a kernel boot,
     by the Limine entry's `cmdline` on a disk boot (a copy of the disk with its configuration
     rewritten, removed after the boot). With `kept` (a `kept_disk` copy), that disk is attached
@@ -2466,9 +2482,9 @@ def fixture_memory(fixture: str, section: str | None = None) -> str | None:
     """The guest memory a fixture's boot runs with, its declaration's `memory` ("32M"; None, the
     run's RAM_MEMORY, by default), or for a `separate` section's boot, that section's own where
     `[section_memory]` names it (`section_memory`). It reaches QEMU's -m only where the disk is
-    the IDE drive (`storage = "ide"`): the RAM-disk boot loads the whole disk image as a module, so
-    it keeps RAM_MEMORY whatever `memory` says, and a fixture declaring `memory` or
-    `[section_memory]` must declare `storage = "ide"` too."""
+    the IDE drive (`storage = "ide"`): the module boots ("ram", "usb") load the whole disk image
+    as a module, so they keep RAM_MEMORY whatever `memory` says, and a fixture declaring `memory`
+    or `[section_memory]` must declare `storage = "ide"` too."""
     declared = declaration(fixture)
     memory = declared.get("memory")
     own = section_memory(fixture)
@@ -2477,8 +2493,8 @@ def fixture_memory(fixture: str, section: str | None = None) -> str | None:
     elif memory is not None:
         check_memory_size(fixture, "memory", memory)
     if (memory is not None or own) and fixture_storage(fixture) != "ide":
-        raise ValueError(f"{fixture}: memory needs storage = \"ide\": the RAM-disk boot loads the"
-                         " whole disk image and keeps RAM_MEMORY")
+        raise ValueError(f"{fixture}: memory needs storage = \"ide\": the \"ram\" and \"usb\" boots"
+                         " load the whole disk image as a module and keep RAM_MEMORY")
     return memory
 
 
