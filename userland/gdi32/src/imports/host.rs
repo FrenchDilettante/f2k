@@ -81,6 +81,8 @@ pub struct HostDc {
     /// How many states are saved, and how many isotropic adjustments were asked for.
     pub saves: u32,
     pub fixes: u32,
+    /// The current position (MoveToEx's).
+    pub current: (i32, i32),
     /// The text layout's attributes, as set.
     pub text_align: u32,
     pub char_extra: u32,
@@ -106,6 +108,7 @@ impl HostDc {
             viewport_ext: (1, 1),
             saves: 0,
             fixes: 0,
+            current: (0, 0),
             text_align: 0,
             char_extra: 0,
             break_extra: 0,
@@ -128,6 +131,11 @@ std::thread_local! {
     pub static BRUSHES: RefCell<std::vec::Vec<(u32, u32)>> = const { RefCell::new(std::vec::Vec::new()) };
     /// The fills NtGdiPatBlt was asked for, in order.
     pub static FILLS: RefCell<std::vec::Vec<Fill>> = const { RefCell::new(std::vec::Vec::new()) };
+    /// The pixels NtGdiSetPixel was asked to set, in order.
+    pub static PIXELS: RefCell<std::vec::Vec<(i32, i32, u32)>> = const { RefCell::new(std::vec::Vec::new()) };
+    /// The polyline draws NtGdiPolyPolyDraw was asked for, in order: the DC, the points, the
+    /// counts and the function.
+    pub static DRAWS: RefCell<std::vec::Vec<(usize, std::vec::Vec<Point>, std::vec::Vec<u32>, u32)>> = const { RefCell::new(std::vec::Vec::new()) };
 }
 
 /// One NtGdiPatBlt call, as the stand-in read it, with the brush the DC had selected.

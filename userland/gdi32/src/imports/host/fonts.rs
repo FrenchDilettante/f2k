@@ -204,6 +204,7 @@ pub unsafe extern "system" fn NtGdiExtGetObjectW(
     });
     let log_brush;
     let log_font;
+    let log_pen;
     let bytes = if let Some(color) = color {
         // The kernel's rule: a solid brush's LOGBRUSH.
         log_brush = rtl::dib::LogBrush {
@@ -215,6 +216,16 @@ pub unsafe extern "system" fn NtGdiExtGetObjectW(
     } else if let Some(font) = font_object(object) {
         log_font = font;
         rtl::pod::Pod::as_bytes(&log_font)
+    } else if object_kind(object as u32).is_some_and(|kind| kind == OBJ_PEN)
+        && rtl::gdi::stock_object(object as u32).is_none()
+    {
+        // A pen's LOGPEN: solid, one pixel, black.
+        log_pen = rtl::gdi::LogPen {
+            style: 0,
+            width: Point { x: 1, y: 0 },
+            color: 0,
+        };
+        rtl::pod::Pod::as_bytes(&log_pen)
     } else {
         return STATUS_INVALID_HANDLE;
     };

@@ -74,18 +74,6 @@ pub unsafe extern "system" fn NtGdiCreateRectRgn(
     STATUS_NOT_IMPLEMENTED
 }
 
-pub unsafe extern "system" fn NtGdiPolyPolyDraw(
-    _: u32,
-    _: *const u8,
-    _: *const u32,
-    _: u32,
-    _: u32,
-    _: *mut u32,
-) -> u32 {
-    served();
-    STATUS_NOT_IMPLEMENTED
-}
-
 // The pens and shapes: none on the host (the kernel's tests drive the rasterizer).
 pub unsafe extern "system" fn NtGdiCreatePen(_: i32, _: i32, _: u32, _: *mut u32) -> u32 {
     served();
@@ -103,11 +91,6 @@ pub unsafe extern "system" fn NtGdiExtCreatePen(
     _: *const u32,
     _: *mut u32,
 ) -> u32 {
-    served();
-    STATUS_NOT_IMPLEMENTED
-}
-
-pub unsafe extern "system" fn NtGdiMoveTo(_: usize, _: i32, _: i32, _: *mut Point) -> u32 {
     served();
     STATUS_NOT_IMPLEMENTED
 }

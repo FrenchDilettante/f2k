@@ -1889,7 +1889,7 @@ ordinal = 7
 name = "AngleArc"
 group = "drawing"
 args = ["handle hdc", "i32 X", "i32 Y", "u32 dwRadius", "u32 eStartAngle", "u32 eSweepAngle"]
-impl = { stub = "not yet implemented" }
+impl = { native = "AngleArc" }
 ordinal = 9
 fails = "FALSE"
 
@@ -1912,7 +1912,7 @@ args = [
     "handle hdc", "i32 nLeftRect", "i32 nTopRect", "i32 nRightRect", "i32 nBottomRect",
     "i32 nXRadial1", "i32 nYRadial1", "i32 nXRadial2", "i32 nYRadial2",
 ]
-impl = { stub = "not yet implemented" }
+impl = { native = "Arc" }
 ordinal = 12
 fails = "FALSE"
 
@@ -1923,7 +1923,7 @@ args = [
     "handle hdc", "i32 nLeftRect", "i32 nTopRect", "i32 nRightRect", "i32 nBottomRect",
     "i32 nXRadial1", "i32 nYRadial1", "i32 nXRadial2", "i32 nYRadial2",
 ]
-impl = { stub = "not yet implemented" }
+impl = { native = "ArcTo" }
 ordinal = 13
 fails = "FALSE"
 
@@ -2882,7 +2882,7 @@ ordinal = 267
 name = "GetArcDirection"
 group = "drawing"
 args = ["handle hdc"]
-impl = { stub = "not yet implemented" }
+impl = { native = "GetArcDirection" }
 ordinal = 268
 fails = "0"
 
@@ -3331,7 +3331,7 @@ fails = "FALSE"
 name = "PolyBezier"
 group = "drawing"
 args = ["handle hdc", "ptr lppt", "u32 cPoints"]
-impl = { stub = "not yet implemented" }
+impl = { native = "PolyBezier" }
 ordinal = 422
 fails = "FALSE"
 
@@ -3339,7 +3339,7 @@ fails = "FALSE"
 name = "PolyBezierTo"
 group = "drawing"
 args = ["handle hdc", "ptr lppt", "u32 cCount"]
-impl = { stub = "not yet implemented" }
+impl = { native = "PolyBezierTo" }
 ordinal = 423
 fails = "FALSE"
 
@@ -3347,7 +3347,7 @@ fails = "FALSE"
 name = "PolyDraw"
 group = "drawing"
 args = ["handle hdc", "ptr lppt", "ptr lpbTypes", "i32 cCount"]
-impl = { stub = "not yet implemented" }
+impl = { native = "PolyDraw" }
 ordinal = 424
 fails = "FALSE"
 
@@ -3367,7 +3367,7 @@ fails = "FALSE"
 name = "PolyPolyline"
 group = "drawing"
 args = ["handle hdc", "ptr lppt", "ptr lpdwPolyPoints", "u32 cCount"]
-impl = { stub = "not yet implemented" }
+impl = { native = "PolyPolyline" }
 ordinal = 427
 fails = "FALSE"
 
@@ -3375,7 +3375,7 @@ fails = "FALSE"
 name = "PolylineTo"
 group = "drawing"
 args = ["handle hdc", "ptr lppt", "u32 cCount"]
-impl = { stub = "not yet implemented" }
+impl = { native = "PolylineTo" }
 ordinal = 432
 fails = "FALSE"
 
@@ -3475,7 +3475,7 @@ ordinal = 465
 name = "SetArcDirection"
 group = "drawing"
 args = ["handle hdc", "i32 ArcDirection"]
-impl = { stub = "not yet implemented" }
+impl = { native = "SetArcDirection" }
 ordinal = 466
 fails = "0"
 

@@ -10,10 +10,6 @@ gate = true
 
 [pending]
 # G3 and G4 of .scratch/plans/user32-gdi32-completeness.md: drop each entry once its block passes.
-bezier = "F2K's gdi32 has no PolyBezier or PolyBezierTo (stubs; plan G4)"
-polyto = "F2K's gdi32 has no PolylineTo or PolyPolyline (plan G4)"
-polydraw = "F2K's gdi32 has no PolyDraw (plan G4)"
-arcs = "F2K's gdi32 has no Arc, ArcTo, AngleArc or GetArcDirection/SetArcDirection (plan G4)"
 linedda = "F2K's gdi32 has no LineDDA (plan G4)"
 miter = "F2K's gdi32 has no GetMiterLimit/SetMiterLimit (plan G4)"
 penind = "F2K's gdi32 has no CreatePenIndirect (plan G3)"

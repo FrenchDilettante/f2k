@@ -88,6 +88,7 @@ pub unsafe extern "system" fn NtGdiCreateSolidBrush(color: u32, brush: *mut u32)
 pub unsafe extern "system" fn NtGdiGetDCPoint(dc: usize, which: u32, point: *mut Point) -> u32 {
     with_dc(dc, |state| {
         let (x, y) = match which {
+            DCPT_CURRENT_POSITION => state.current,
             DCPT_VIEWPORT_EXT => state.viewport_ext,
             DCPT_WINDOW_EXT => state.window_ext,
             DCPT_VIEWPORT_ORG => state.viewport_org,
@@ -217,6 +218,7 @@ pub unsafe extern "system" fn NtGdiGetDCDword(dc: usize, index: u32, value: *mut
         DC_CHAR_EXTRA => answer(value, state.char_extra),
         DC_BREAK_EXTRA => answer(value, state.break_extra),
         DC_BREAK_COUNT => answer(value, state.break_count),
+        DC_OBJECT_TYPE => answer(value, OBJ_DC),
         _ => STATUS_INVALID_PARAMETER,
     })
 }
@@ -269,12 +271,64 @@ pub unsafe extern "system" fn NtGdiSetPixel(
     set: *mut u32,
 ) -> u32 {
     with_dc(dc, |state| {
+        PIXELS.with(|pixels| pixels.borrow_mut().push((x, y, color & RGB_MASK)));
         if (x, y) != (100, 100) {
             return answer(set, CLR_INVALID);
         }
         state.pixel = color & RGB_MASK;
         answer(set, state.pixel)
     })
+}
+
+/// The current position moved, the one it had into the POINT at `previous` (unless null).
+pub unsafe extern "system" fn NtGdiMoveTo(dc: usize, x: i32, y: i32, previous: *mut Point) -> u32 {
+    with_dc(dc, |state| {
+        if !previous.is_null() {
+            // SAFETY: the tests' own POINT.
+            unsafe {
+                previous.write(Point {
+                    x: state.current.0,
+                    y: state.current.1,
+                })
+            };
+        }
+        state.current = (x, y);
+        0
+    })
+}
+
+/// The figures whose point counts are `counts` drawn: recorded; a count below 2 or none at all
+/// is STATUS_INVALID_PARAMETER, as the kernel's.
+pub unsafe extern "system" fn NtGdiPolyPolyDraw(
+    dc: u32,
+    points: *const u8,
+    counts: *const u32,
+    count: u32,
+    function: u32,
+    result: *mut u32,
+) -> u32 {
+    served();
+    if count == 0 || count as usize > 32 {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let counts = core::slice::from_raw_parts(counts, count as usize);
+    let total: usize = counts.iter().map(|&c| c as usize).sum();
+    if counts.iter().any(|&c| c < 2) || total > 4096 {
+        return STATUS_INVALID_PARAMETER;
+    }
+    let points = core::slice::from_raw_parts(points as *const Point, total).to_vec();
+    let counts = counts.to_vec();
+    if dc as usize != DC {
+        return STATUS_INVALID_HANDLE;
+    }
+    DRAWS.with(|draws| {
+        draws
+            .borrow_mut()
+            .push((dc as usize, points, counts, function))
+    });
+    // SAFETY: the tests' own result.
+    unsafe { result.write(1) };
+    0
 }
 
 pub unsafe extern "system" fn NtGdiGetPixel(dc: usize, x: i32, y: i32, color: *mut u32) -> u32 {

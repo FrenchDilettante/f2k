@@ -26,12 +26,14 @@
 pub mod bitmap;
 pub mod brush;
 pub mod charset;
+pub mod curves;
 pub mod dc;
 pub mod draw;
 pub mod font;
 pub mod imports;
 pub mod layout;
 pub mod mapping;
+pub mod path;
 pub mod region;
 pub mod stock;
 pub mod stub;
