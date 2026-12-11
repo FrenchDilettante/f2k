@@ -13,11 +13,14 @@
 //!   Windows 2000's first win32k call makes a thread a GUI thread.
 //!
 //! A service of either table F2K does not serve is STATUS_NOT_IMPLEMENTED; an index past its
-//! table's limit, or tables 2 and 3, STATUS_INVALID_SYSTEM_SERVICE. Two F2K-internal numbers are
+//! table's limit, or tables 2 and 3, STATUS_INVALID_SYSTEM_SERVICE. The F2K-internal numbers are
 //! matched whole, before the tables:
 //!
 //! - [`SYS_CSR_CALL`]: the client-server call, ntdll's CsrClientCallServer (`csr`);
-//! - [`SYS_DEBUG_PRINT`]: the debugger print, ntdll's DbgPrint (`dbgprint`).
+//! - [`SYS_DEBUG_PRINT`]: the debugger print, ntdll's DbgPrint (`dbgprint`);
+//! - [`SYS_SUBSYS_REGISTER`]: the subsystem registration, the session manager's way of marking a
+//!   process as a subsystem (`process::subsys`);
+//! - [`SYS_SUBSYS_QUERY`]: the query of the subsystem registrations (`process::subsys`).
 //!
 //! With the `callback-smoke` feature, NtQuerySystemInformation of the class
 //! `rtl::callback::SMOKE_INFORMATION_CLASS` is the user-mode callback diagnostic's own entry
@@ -63,6 +66,17 @@ pub const SYS_CSR_CALL: u32 = 0x8000_0010;
 /// writes to COM1 ([`crate::dbgprint`]), STATUS_SUCCESS in EAX.
 pub const SYS_DEBUG_PRINT: u32 = 0x8000_0011;
 
+/// The internal subsystem registration (the session manager's way of marking the process it started
+/// as a subsystem): EDX points at its five arguments — the name's pointer and length, the
+/// subsystem type, the image path's pointer and length — which the kernel records in the subsystem
+/// registry and the process's own record ([`crate::process::subsys`]), STATUS_SUCCESS in EAX.
+pub const SYS_SUBSYS_REGISTER: u32 = 0x8000_0012;
+
+/// The internal subsystem query: EDX points at its four arguments — the name's pointer and length,
+/// the answer buffer's pointer and its length in bytes — which the kernel answers from the
+/// subsystem registry ([`crate::process::subsys`]), STATUS_SUCCESS in EAX.
+pub const SYS_SUBSYS_QUERY: u32 = 0x8000_0013;
+
 /// Largest argument block the dispatcher copies onto the kernel stack. Sized up front so the gate
 /// path stays allocation-free: Windows 2000's largest service F2K serves,
 /// NtAccessCheckByTypeResultListAndAuditAlarmByHandle, takes seventeen arguments.
@@ -95,6 +109,12 @@ pub fn find_service(number: u32) -> Result<(u32, ServiceFn), NtStatus> {
     }
     if number == SYS_DEBUG_PRINT {
         return Ok(crate::dbgprint::SERVICE);
+    }
+    if number == SYS_SUBSYS_REGISTER {
+        return Ok(crate::process::subsys::REGISTER_SERVICE);
+    }
+    if number == SYS_SUBSYS_QUERY {
+        return Ok(crate::process::subsys::QUERY_SERVICE);
     }
     let index = number & SERVICE_INDEX_MASK;
     match service_table(number) {
@@ -814,22 +834,47 @@ mod tests {
         assert_eq!(bytes(0x3018), Err(STATUS_INVALID_SYSTEM_SERVICE), "table 3");
         assert_eq!(bytes(SYS_CSR_CALL), Ok(crate::csr::SERVICE.0));
         assert_eq!(bytes(SYS_DEBUG_PRINT), Ok(crate::dbgprint::SERVICE.0));
+        assert_eq!(
+            bytes(SYS_SUBSYS_REGISTER),
+            Ok(crate::process::subsys::REGISTER_SERVICE.0)
+        );
+        assert_eq!(
+            bytes(SYS_SUBSYS_QUERY),
+            Ok(crate::process::subsys::QUERY_SERVICE.0)
+        );
         assert_eq!(service_table(0x119C), WIN32K_TABLE);
         assert_eq!(service_table(0x18), NT_TABLE);
-        for internal in [SYS_CSR_CALL, SYS_DEBUG_PRINT] {
+        for internal in [
+            SYS_CSR_CALL,
+            SYS_DEBUG_PRINT,
+            SYS_SUBSYS_REGISTER,
+            SYS_SUBSYS_QUERY,
+        ] {
             assert_eq!(service_table(internal), NT_TABLE, "no win32k connection");
         }
     }
 
-    /// The ranges do not meet: Windows 2000's services, F2K's internal client-server call and
-    /// debugger print.
+    /// The ranges do not meet: Windows 2000's services, F2K's internal client-server call,
+    /// debugger print and subsystem register and query.
     #[test]
     fn the_service_ranges_do_not_meet() {
-        for internal in [SYS_CSR_CALL, SYS_DEBUG_PRINT] {
+        for internal in [
+            SYS_CSR_CALL,
+            SYS_DEBUG_PRINT,
+            SYS_SUBSYS_REGISTER,
+            SYS_SUBSYS_QUERY,
+        ] {
             assert!(crate::nt::NT_SERVICE_LIMIT < internal & 0xFFFF_0000);
         }
         assert_ne!(SYS_CSR_CALL, SYS_DEBUG_PRINT);
-        assert!((crate::csr::SERVICE.0 as usize) <= MAX_ARG_BYTES);
-        assert!((crate::dbgprint::SERVICE.0 as usize) <= MAX_ARG_BYTES);
+        assert_ne!(SYS_SUBSYS_REGISTER, SYS_SUBSYS_QUERY);
+        for service in [
+            crate::csr::SERVICE,
+            crate::dbgprint::SERVICE,
+            crate::process::subsys::REGISTER_SERVICE,
+            crate::process::subsys::QUERY_SERVICE,
+        ] {
+            assert!((service.0 as usize) <= MAX_ARG_BYTES);
+        }
     }
 }

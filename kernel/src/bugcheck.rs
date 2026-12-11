@@ -35,6 +35,7 @@
 //! | A kernel some other loader started | 0x31 PHASE0_INITIALIZATION_FAILED |
 //! | kernel32.dll unreadable, or without its start thunk | 0x6B PROCESS1_INITIALIZATION_FAILED |
 //! | The boot's program refused (its command line, its image) | 0x6F SESSION3_INITIALIZATION_FAILED |
+//! | A registered subsystem process ended | 0xC000021A STATUS_SYSTEM_PROCESS_TERMINATED |
 //! | No boot volume, or a refused one | 0x7B INACCESSIBLE_BOOT_DEVICE |
 //! | The frame database's page lists found corrupt ([`frames_hold`]) | 0x4E PFN_LIST_CORRUPT |
 
@@ -76,6 +77,7 @@ stop_codes! {
     PROCESS1_INITIALIZATION_FAILED = 0x6B, "The files every program starts from could not be loaded.";
     SESSION3_INITIALIZATION_FAILED = 0x6F, "The program the boot runs could not be started.";
     SESSION5_INITIALIZATION_FAILED = 0x71, "The session manager ended.";
+    SYSTEM_PROCESS_TERMINATED = 0xC000_021A, "A required subsystem process ended.";
     INACCESSIBLE_BOOT_DEVICE = 0x7B, "The boot volume is missing or could not be mounted.";
     UNEXPECTED_KERNEL_MODE_TRAP = 0x7F, "The processor raised a trap the kernel does not expect.";
 }

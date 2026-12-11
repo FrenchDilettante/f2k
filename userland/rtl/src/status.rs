@@ -253,6 +253,8 @@ pub const STATUS_CHILD_MUST_BE_VOLATILE: u32 = 0xC000_0181;
 pub const STATUS_IO_DEVICE_ERROR: u32 = 0xC000_0185;
 /// A write to a volume once it was shut down (dismounted, in the status's own words).
 pub const STATUS_TOO_LATE: u32 = 0xC000_0189;
+/// A required subsystem process ended: the stop code 0xC000021A shares its value.
+pub const STATUS_SYSTEM_PROCESS_TERMINATED: u32 = 0xC000_021A;
 pub const STATUS_MAPPED_ALIGNMENT: u32 = 0xC000_0220;
 pub const STATUS_HANDLE_NOT_CLOSABLE: u32 = 0xC000_0235;
 pub const STATUS_USER_MAPPED_FILE: u32 = 0xC000_0243;

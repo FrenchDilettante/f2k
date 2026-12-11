@@ -290,6 +290,8 @@ statuses! {
     STATUS_CALLBACK_POP_STACK,
     /// A system service number past its table, or of a table that does not exist.
     STATUS_INVALID_SYSTEM_SERVICE,
+    /// A required subsystem process ended; the stop code 0xC000021A shares its value.
+    STATUS_SYSTEM_PROCESS_TERMINATED,
 }
 
 #[cfg(test)]
@@ -317,6 +319,7 @@ mod tests {
         assert_eq!(STATUS_OBJECT_NAME_INVALID.0, 0xC000_0033);
         assert_eq!(STATUS_FILE_CORRUPT_ERROR.0, 0xC000_0102);
         assert_eq!(STATUS_NOT_A_DIRECTORY.0, 0xC000_0103);
+        assert_eq!(STATUS_SYSTEM_PROCESS_TERMINATED.0, 0xC000_021A);
 
         assert!(STATUS_SUCCESS.is_success());
         assert!(STATUS_TIMEOUT.is_success());

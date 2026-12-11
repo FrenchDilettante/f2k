@@ -79,6 +79,10 @@ pub(super) struct ProcessState {
     /// Whether the teardown has run: the reap's, or a deletion's. A reaped process is deleted
     /// with its object's last reference beside its own.
     pub(super) torn_down: bool,
+    /// The subsystem registration the process made (see [`super::subsys`]), kept for the process's
+    /// life so the reap path can stop the machine when a subsystem ends; none when it registered
+    /// none.
+    pub(super) subsystem: Option<super::subsys::Registration>,
 }
 
 impl ProcessState {
@@ -97,6 +101,7 @@ impl ProcessState {
             ending: false,
             deleting: false,
             torn_down: false,
+            subsystem: None,
         }
     }
 }
@@ -321,6 +326,17 @@ impl Process {
     /// Whether the teardown has run.
     pub fn torn_down(&self) -> bool {
         locked(&self.state, |state| state.torn_down)
+    }
+
+    /// The subsystem registration the process made (see [`super::subsys`]); none when it
+    /// registered none.
+    pub fn subsystem(&self) -> Option<super::subsys::Registration> {
+        locked(&self.state, |state| state.subsystem)
+    }
+
+    /// Record the process's subsystem registration.
+    pub fn set_subsystem(&self, registration: super::subsys::Registration) {
+        locked(&self.state, |state| state.subsystem = Some(registration));
     }
 
     /// The process's connection to win32k, once its first win32k service made it.

@@ -1,0 +1,488 @@
+//! The subsystem seam: a user process registered as a subsystem, and the reap path's
+//! "a subsystem ended → stop".
+//!
+//! The session manager registers each subsystem it starts (name, type, image path) through the
+//! internal service [`SYS_SUBSYS_REGISTER`](crate::user::syscall::SYS_SUBSYS_REGISTER), and reads
+//! the registrations back through [`SYS_SUBSYS_QUERY`](crate::user::syscall::SYS_SUBSYS_QUERY).
+//! The registration is kept in two places: the registry ([`REGISTRY`]), which answers queries by
+//! name, and the process record's own state (see [`Process::subsystem`]), which the reap path
+//! reads so a reaped process that is a registered subsystem stops the machine with
+//! STATUS_SYSTEM_PROCESS_TERMINATED (the 0xC000021A stop, [`reaped`]), its exit status the stop's
+//! first parameter — the shape of the session manager's own [`super::smss::ended_stop`].
+//!
+//! The registry is empty until a process registers, and nothing but the reap path reads it, so a
+//! boot that registers no subsystem behaves exactly as before: the reap of an unregistered
+//! process changes nothing. The boot-time table of kernel subsystems
+//! ([`crate::boot::subsys`]) is a separate thing and stays as it is.
+
+use super::{Process, NAME_ROOM};
+use crate::level::{At, Passive};
+use crate::status::NtStatus;
+use crate::sync::ShortLock;
+
+/// The most subsystems a boot can register: a handful on Windows 2000 (the console subsystem,
+/// the logon one, and the optional ones), so a small fixed table holds them.
+pub const MAX_SUBSYSTEMS: usize = 8;
+
+/// The room for a subsystem's image path: Win32's MAX_PATH.
+pub const IMAGE_ROOM: usize = 260;
+
+/// A subsystem registration: the name, the type and the image path a process registered itself
+/// with. Fixed-size, so it rides in the process record and the registry without a heap.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Registration {
+    /// The subsystem's name, NUL-padded.
+    name: [u8; NAME_ROOM],
+    /// The name's length in bytes.
+    name_len: u16,
+    /// The subsystem's type: an image-subsystem value (`rtl::image::SUBSYSTEM_*`, the SubSystems
+    /// key's Type).
+    pub kind: u32,
+    /// The subsystem's image path, NUL-padded.
+    image: [u8; IMAGE_ROOM],
+    /// The image path's length in bytes.
+    image_len: u16,
+}
+
+impl Registration {
+    /// The registration of `name`, `kind`, `image`: STATUS_OBJECT_NAME_INVALID for an empty name or
+    /// image, STATUS_NAME_TOO_LONG for one past its room.
+    pub fn new(name: &[u8], kind: u32, image: &[u8]) -> Result<Registration, NtStatus> {
+        use crate::status::*;
+        if name.is_empty() || image.is_empty() {
+            return Err(STATUS_OBJECT_NAME_INVALID);
+        }
+        if name.len() > NAME_ROOM || image.len() > IMAGE_ROOM {
+            return Err(STATUS_NAME_TOO_LONG);
+        }
+        let mut fixed_name = [0u8; NAME_ROOM];
+        fixed_name[..name.len()].copy_from_slice(name);
+        let mut fixed_image = [0u8; IMAGE_ROOM];
+        fixed_image[..image.len()].copy_from_slice(image);
+        Ok(Registration {
+            name: fixed_name,
+            name_len: name.len() as u16,
+            kind,
+            image: fixed_image,
+            image_len: image.len() as u16,
+        })
+    }
+
+    /// The subsystem's name.
+    pub fn name(&self) -> &str {
+        core::str::from_utf8(&self.name[..self.name_len as usize]).unwrap_or("?")
+    }
+
+    /// The subsystem's image path.
+    pub fn image(&self) -> &[u8] {
+        &self.image[..self.image_len as usize]
+    }
+}
+
+/// Whether two subsystem names are the same: object names compare case-insensitively.
+fn same_name(a: &[u8], b: &[u8]) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+/// One registry entry: a registration and the client id of the process that made it.
+#[derive(Clone, Copy)]
+struct Entry {
+    registration: Registration,
+    process: u32,
+}
+
+/// The subsystem registry: the registrations by name, in a fixed table.
+struct Registry {
+    entries: [Option<Entry>; MAX_SUBSYSTEMS],
+}
+
+impl Registry {
+    /// An empty registry.
+    const fn new() -> Self {
+        Registry {
+            entries: [None; MAX_SUBSYSTEMS],
+        }
+    }
+
+    /// Register `process` `process_id` as the subsystem `name`, `kind`, `image`: the
+    /// registration, or STATUS_OBJECT_NAME_COLLISION for a name registered already,
+    /// STATUS_INSUFFICIENT_RESOURCES for a full table (the name and image checks are
+    /// [`Registration::new`]'s).
+    fn register(
+        &mut self,
+        process_id: u32,
+        name: &[u8],
+        kind: u32,
+        image: &[u8],
+    ) -> Result<Registration, NtStatus> {
+        use crate::status::*;
+        let registration = Registration::new(name, kind, image)?;
+        if self.query(name).is_some() {
+            return Err(STATUS_OBJECT_NAME_COLLISION);
+        }
+        let slot = self.entries.iter_mut().find(|entry| entry.is_none());
+        let Some(slot) = slot else {
+            return Err(STATUS_INSUFFICIENT_RESOURCES);
+        };
+        *slot = Some(Entry {
+            registration,
+            process: process_id,
+        });
+        Ok(registration)
+    }
+
+    /// The registration of the subsystem `name`, with the client id of the process that made it;
+    /// none for a name not registered.
+    fn query(&self, name: &[u8]) -> Option<(u32, Registration)> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|entry| {
+                same_name(
+                    &entry.registration.name[..entry.registration.name_len as usize],
+                    name,
+                )
+            })
+            .map(|entry| (entry.process, entry.registration))
+    }
+}
+
+/// The subsystem registry, behind its lock (held for each registration or query, never across a
+/// wait or a copy of user memory).
+static REGISTRY: ShortLock<Registry> = ShortLock::new(Registry::new());
+
+/// Run `work` on the registry, locked: the bridge for the static, which its callers reach without a
+/// passive token of their own (the same entry the process's parts use, see
+/// [`super::eprocess`]).
+fn with_registry<R>(work: impl FnOnce(&mut Registry) -> R) -> R {
+    assert_eq!(
+        crate::pcr::pcr().current(),
+        crate::interrupt::irql::PASSIVE,
+        "the subsystem registry's lock taken above the passive level"
+    );
+    // SAFETY: a passive entry (see `At::enter`): the ledger reads the passive level, and the token
+    // stays on this thread, dropped with this frame.
+    let mut passive = unsafe { At::<Passive>::enter() };
+    let mut registry = REGISTRY.lock(&mut passive);
+    work(&mut registry)
+}
+
+/// Register the calling `process` as a subsystem (`name`, `kind`, `image`): the registration, kept
+/// in the registry and in the process's own record. STATUS_OBJECT_NAME_COLLISION for a name
+/// registered already, STATUS_INSUFFICIENT_RESOURCES for a full registry.
+pub fn register(
+    process: &Process,
+    name: &[u8],
+    kind: u32,
+    image: &[u8],
+) -> Result<Registration, NtStatus> {
+    let registration =
+        with_registry(|registry| registry.register(process.id(), name, kind, image))?;
+    process.set_subsystem(registration);
+    Ok(registration)
+}
+
+/// The registration of the subsystem `name`, with the client id of the process that made it; none
+/// for a name not registered.
+pub fn query(name: &[u8]) -> Option<(u32, Registration)> {
+    with_registry(|registry| registry.query(name))
+}
+
+/// At a process's reap: when `process` is a registered subsystem and ended (`end`), the machine
+/// stops with STATUS_SYSTEM_PROCESS_TERMINATED (the 0xC000021A stop), its exit status the stop's
+/// first parameter ([`ended_stop`]). An unregistered process changes nothing.
+#[cfg(target_arch = "x86")]
+pub fn reaped(process: &Process, end: super::exit::ProcessEnd) {
+    let Some(registration) = process.subsystem() else {
+        return;
+    };
+    let status = ended_stop(end);
+    crate::stop!(
+        SYSTEM_PROCESS_TERMINATED,
+        [status, 0, 0, 0],
+        "process",
+        "subsystem {} ended in phase 1 (status {status:#010x})",
+        registration.name()
+    )
+}
+
+/// The stop for a registered subsystem's end `end`: STATUS_SYSTEM_PROCESS_TERMINATED's first
+/// parameter, the exit status — the shape of the session manager's own
+/// [`super::smss::ended_stop`].
+pub fn ended_stop(end: super::exit::ProcessEnd) -> u32 {
+    end.exit_status()
+}
+
+/// The service the dispatcher raises SYS_SUBSYS_REGISTER into: its five dword arguments — the
+/// name's pointer and length, the subsystem type, the image path's pointer and length — and its
+/// body.
+pub const REGISTER_SERVICE: (u32, crate::user::syscall::ServiceFn) = (20, register_service);
+
+/// The service the dispatcher raises SYS_SUBSYS_QUERY into: its four dword arguments — the name's
+/// pointer and length, the answer buffer's pointer and its length in bytes — and its body.
+pub const QUERY_SERVICE: (u32, crate::user::syscall::ServiceFn) = (16, query_service);
+
+/// The query's answer, as written to the caller's buffer: the registering process's client id, the
+/// subsystem type, the image path's length in bytes, then the path's bytes.
+pub const QUERY_OUT_HEADER: usize = 12;
+
+/// Register the calling process as a subsystem: read its name, type and image path from its memory
+/// and register it (see the module notes).
+#[cfg(target_arch = "x86")]
+fn register_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut At<Passive>) {
+    use crate::nt::call::{NtCall, UserAddr};
+    let mut call = NtCall::new(frame, passive);
+    let result = register_call(
+        UserAddr(args[0]),
+        args[1],
+        args[2],
+        UserAddr(args[3]),
+        args[4],
+        call.process(),
+    );
+    call.finish(result);
+}
+
+/// Query the registrations by name: write the answer (see [`QUERY_OUT_HEADER`]) into the caller's
+/// buffer, or STATUS_OBJECT_NAME_NOT_FOUND for a name not registered.
+#[cfg(target_arch = "x86")]
+fn query_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut At<Passive>) {
+    use crate::nt::call::{NtCall, UserAddr};
+    let call = NtCall::new(frame, passive);
+    let result = query_call(UserAddr(args[0]), args[1], UserAddr(args[2]), args[3]);
+    call.finish(result);
+}
+
+/// The register call's body: read the name and the image path from the caller's memory and
+/// register the calling `process` (an unreadable range is STATUS_ACCESS_VIOLATION).
+#[cfg(target_arch = "x86")]
+fn register_call(
+    name_at: crate::nt::call::UserAddr,
+    name_len: u32,
+    kind: u32,
+    image_at: crate::nt::call::UserAddr,
+    image_len: u32,
+    process: &Process,
+) -> crate::nt::call::NtResult {
+    use crate::status::*;
+    let mut name_buffer = [0u8; NAME_ROOM];
+    let name = read_counted(name_at, name_len, &mut name_buffer)?;
+    let mut image_buffer = [0u8; IMAGE_ROOM];
+    let image = read_counted(image_at, image_len, &mut image_buffer)?;
+    register(process, name, kind, image)?;
+    Ok(STATUS_SUCCESS)
+}
+
+/// The query call's body: the registration of `name`, written to the caller's buffer at `out` of
+/// `out_len` bytes; STATUS_OBJECT_NAME_NOT_FOUND for a name not registered, STATUS_BUFFER_TOO_SMALL
+/// for a buffer that cannot hold the answer.
+#[cfg(target_arch = "x86")]
+fn query_call(
+    name_at: crate::nt::call::UserAddr,
+    name_len: u32,
+    out: crate::nt::call::UserAddr,
+    out_len: u32,
+) -> crate::nt::call::NtResult {
+    use crate::status::*;
+    let mut name_buffer = [0u8; NAME_ROOM];
+    let name = read_counted(name_at, name_len, &mut name_buffer)?;
+    let Some((process, registration)) = query(name) else {
+        return Err(STATUS_OBJECT_NAME_NOT_FOUND);
+    };
+    let image = registration.image();
+    let needed = (QUERY_OUT_HEADER + image.len()) as u32;
+    if out_len < needed {
+        return Err(STATUS_BUFFER_TOO_SMALL);
+    }
+    let mut answer = [0u8; QUERY_OUT_HEADER];
+    answer[0..4].copy_from_slice(&process.to_ne_bytes());
+    answer[4..8].copy_from_slice(&registration.kind.to_ne_bytes());
+    answer[8..12].copy_from_slice(&(image.len() as u32).to_ne_bytes());
+    crate::user::syscall::write_user(out.0, &answer)?;
+    crate::user::syscall::write_user(out.0 + QUERY_OUT_HEADER as u32, image)?;
+    Ok(STATUS_SUCCESS)
+}
+
+/// Read a counted byte string of `len` bytes at `at` into `buffer`, answering its first `len`
+/// bytes: STATUS_NAME_TOO_LONG past the buffer's room, STATUS_ACCESS_VIOLATION for an unreadable
+/// range.
+#[cfg(target_arch = "x86")]
+fn read_counted(
+    at: crate::nt::call::UserAddr,
+    len: u32,
+    buffer: &mut [u8],
+) -> Result<&[u8], NtStatus> {
+    use crate::status::*;
+    let length = len as usize;
+    if length > buffer.len() {
+        return Err(STATUS_NAME_TOO_LONG);
+    }
+    let bytes = &mut buffer[..length];
+    crate::user::syscall::read_user(at.0, bytes)?;
+    Ok(bytes)
+}
+
+/// Host builds compile the dispatch but never raise it.
+#[cfg(not(target_arch = "x86"))]
+fn register_service(
+    _frame: &mut crate::user::TrapFrame,
+    _args: &[u32],
+    _passive: &mut At<Passive>,
+) {
+    unreachable!("the gate is the target's");
+}
+
+/// Host builds compile the dispatch but never raise it.
+#[cfg(not(target_arch = "x86"))]
+fn query_service(_frame: &mut crate::user::TrapFrame, _args: &[u32], _passive: &mut At<Passive>) {
+    unreachable!("the gate is the target's");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::process::eprocess::tests::fresh_process;
+    use crate::process::exit::{Fault, ProcessEnd};
+    use crate::status::*;
+
+    /// A registry as the tests build it, local to each test.
+    fn registry() -> Registry {
+        Registry::new()
+    }
+
+    /// Register and query round-trip: the registration comes back by name, with the registering
+    /// process's id, name, type and image intact.
+    #[test]
+    fn register_and_query_round_trip() {
+        let mut registry = registry();
+        let registration = registry
+            .register(0x44, b"csrss", 2, b"\\SystemRoot\\System32\\csrss.exe")
+            .unwrap();
+        assert_eq!(registration.name(), "csrss");
+        assert_eq!(registration.kind, 2);
+        assert_eq!(registration.image(), b"\\SystemRoot\\System32\\csrss.exe");
+        let (process, found) = registry.query(b"csrss").unwrap();
+        assert_eq!(process, 0x44);
+        assert_eq!(found, registration);
+        // The name compares case-insensitively, as an object name does.
+        assert_eq!(registry.query(b"CSRSS"), Some((0x44, registration)));
+        // A second name registers beside the first.
+        registry
+            .register(
+                0x88,
+                b"winlogon",
+                2,
+                b"\\SystemRoot\\System32\\winlogon.exe",
+            )
+            .unwrap();
+        assert!(registry.query(b"csrss").is_some());
+        assert_eq!(registry.query(b"winlogon").unwrap().0, 0x88);
+    }
+
+    /// A duplicate registration is refused: the name already registered, whatever its case, and
+    /// the first registration stands.
+    #[test]
+    fn a_duplicate_registration_is_refused() {
+        let mut registry = registry();
+        registry.register(0x44, b"csrss", 2, b"csrss.exe").unwrap();
+        assert_eq!(
+            registry.register(0x88, b"CSRSS", 3, b"other.exe"),
+            Err(STATUS_OBJECT_NAME_COLLISION)
+        );
+        assert_eq!(
+            registry.query(b"csrss"),
+            Some((0x44, Registration::new(b"csrss", 2, b"csrss.exe").unwrap()))
+        );
+    }
+
+    /// A query of an unknown name finds nothing.
+    #[test]
+    fn a_query_of_an_unknown_name_finds_nothing() {
+        let mut registry = registry();
+        assert_eq!(registry.query(b"csrss"), None);
+        registry.register(0x44, b"csrss", 2, b"csrss.exe").unwrap();
+        assert_eq!(registry.query(b"winlogon"), None);
+        assert_eq!(query(b"nosuchsubsystem"), None);
+    }
+
+    /// A name or image out of bounds is refused: empty as invalid, past its room as too long.
+    #[test]
+    fn a_name_or_image_out_of_bounds_is_refused() {
+        let mut registry = registry();
+        assert_eq!(
+            registry.register(1, b"", 2, b"csrss.exe"),
+            Err(STATUS_OBJECT_NAME_INVALID)
+        );
+        assert_eq!(
+            registry.register(1, b"csrss", 2, b""),
+            Err(STATUS_OBJECT_NAME_INVALID)
+        );
+        assert_eq!(
+            registry.register(1, &[b'a'; NAME_ROOM + 1], 2, b"csrss.exe"),
+            Err(STATUS_NAME_TOO_LONG)
+        );
+        assert_eq!(
+            registry.register(1, b"csrss", 2, &[b'a'; IMAGE_ROOM + 1]),
+            Err(STATUS_NAME_TOO_LONG)
+        );
+        // The bounds themselves pass.
+        registry
+            .register(1, &[b'a'; NAME_ROOM], 2, &[b'a'; IMAGE_ROOM])
+            .unwrap();
+    }
+
+    /// A full registry takes no more: the next registration is STATUS_INSUFFICIENT_RESOURCES.
+    #[test]
+    fn a_full_registry_takes_no_more() {
+        let mut registry = registry();
+        for index in 0..MAX_SUBSYSTEMS {
+            let name = [b'a' + index as u8; 4];
+            registry
+                .register(index as u32, &name, 2, b"csrss.exe")
+                .unwrap();
+        }
+        assert_eq!(
+            registry.register(0xFF, b"zzzz", 2, b"csrss.exe"),
+            Err(STATUS_INSUFFICIENT_RESOURCES)
+        );
+    }
+
+    /// The registration rides in the process's own record for its lifetime: a registered process
+    /// carries it, a fresh one none.
+    #[test]
+    fn the_process_record_carries_its_registration() {
+        let process = fresh_process();
+        assert_eq!(
+            process.subsystem(),
+            None,
+            "a fresh process registered nothing"
+        );
+        let registration = register(&process, b"testsrv", 2, b"testsrv.exe").unwrap();
+        assert_eq!(process.subsystem(), Some(registration));
+        assert_eq!(query(b"testsrv"), Some((process.id(), registration)));
+        // Another process's registration does not leak into this one's record.
+        let other = fresh_process();
+        assert_eq!(other.subsystem(), None);
+    }
+
+    /// A registered subsystem's end stops with its exit status as the stop's first parameter: an
+    /// exit code as it is, a fault's exception code.
+    #[test]
+    fn an_end_of_a_registered_subsystem_stops_with_its_status() {
+        assert_eq!(ended_stop(ProcessEnd::Exited(0x2A)), 0x2A);
+        assert_eq!(ended_stop(ProcessEnd::Exited(0)), 0);
+        let fault = Fault {
+            vector: 14,
+            status: STATUS_ACCESS_VIOLATION.0,
+            in_user_copy: false,
+        };
+        assert_eq!(ended_stop(ProcessEnd::Faulted(fault)), 0xC000_0005);
+    }
+
+    /// The reap of an unregistered process finds no subsystem: nothing to stop for.
+    #[test]
+    fn the_reap_of_an_unregistered_process_finds_no_subsystem() {
+        let process = fresh_process();
+        assert_eq!(process.subsystem(), None);
+    }
+}

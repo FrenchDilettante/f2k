@@ -18,6 +18,9 @@ pub fn reap() {
     let leg = process.leg();
     // The session manager's end stops the machine (SESSION5), before its teardown.
     super::smss::reaped(process, end);
+    // A registered subsystem's end stops the machine (STATUS_SYSTEM_PROCESS_TERMINATED), before
+    // its teardown; an unregistered process changes nothing here.
+    super::subsys::reaped(process, end);
     let quiescent = pool::quiescent_after(process);
     teardown(process, quiescent);
     runner::process_reaped(leg, end, quiescent);

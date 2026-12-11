@@ -78,6 +78,10 @@ pub mod runner;
 /// The kernel's hand-off to the session manager, smss.exe (the kernel option `smss`).
 pub mod smss;
 
+/// The subsystem seam: a user process registered as a subsystem, and the reap path's stop when one
+/// ends.
+pub mod subsys;
+
 /// The process pool and the current process.
 pub mod pool;
 
