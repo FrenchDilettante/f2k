@@ -1,23 +1,503 @@
-//! The USB host controller drivers: the functions a PCI scan finds of the USB host controller
-//! classes, claimed and brought up by their driver.
+//! The USB host controller drivers and the seam they share.
 //!
-//! - [`uhci`]: the UHCI driver's skeleton — probe by PCI class 0x0C0300 (and 0x0C0310), take the
-//!   I/O BAR (BAR4), read the capability registers, reset the controller (USBCMD GRESET then
-//!   HCRESET), build the frame list in a common buffer, enable the frame-list interrupt through the
-//!   routed pin, and report each step on COM1 like the PCI enumeration does. No devices, no hub, no
-//!   transfers beyond the frame list running.
+//! - [`HostController`]: the trait every host controller driver implements — bring-up/reset, the
+//!   root hub's port count and per-port status/reset/enable/power operations, URB-shaped transfer
+//!   submission and completion, and the interrupt/status-change entry. The later slices (hub, mass
+//!   storage, HID) consume the controllers only through this seam, like the storage drivers sit
+//!   behind [`crate::block::BlockDevice`] and the interrupt chips behind
+//!   [`crate::interrupt::Controller`].
+//! - [`uhci`]: the UHCI driver (PCI class 0x0C0300/0x0C0310), the first implementation, generic
+//!   over its register access ([`crate::hal::Io`]) so the host tests run it over a simulated
+//!   register file.
+//! - [`hub`]: the root hub's port bring-up — the hub driver's first slice: power on each root-hub
+//!   port, read its status/control, report connect and status-change, then reset and enable.
+//! - the registry of bound controllers ([`registry`]), one per claimed PCI function.
 //!
 //! The binding itself is the device tree's ([`crate::dev`]): when the tree is filled from the
-//! boot's PCI scan, every host-controller node goes to [`init`], which hands it to its driver's
-//! probe in enumeration order.
+//! boot's PCI scan, [`init`] dispatches every node by its class code — 0x0C0300/0x0C0310 to the
+//! UHCI driver. EHCI (0x0C0320) and xHCI (0x0C0330) are documented seams: [`init`] reports a
+//! node of their class on COM1 and claims nothing yet.
 
+// The seam's full surface (the URB-shaped transfer types, the registry's accessors) serves the
+// later slices (hub, mass storage, HID); the target build sees no caller for all of it yet.
+#![cfg_attr(not(test), allow(dead_code))]
+
+pub mod hub;
 pub mod uhci;
 
-/// Bind the host-controller drivers to their nodes of `nodes`: every USB host-controller class
-/// node goes to the UHCI probe. On target only (it drives real ports, a common buffer and the
-/// routed interrupt); the host tests run the driver's register machine over a simulated
-/// register file instead.
+use core::fmt;
+
+use crate::sync::SyncCell;
+
+/// The EHCI class code: base 0x0C, subclass 0x03, prog IF 0x20. A documented seam: no driver yet.
+pub const CLASS_EHCI: u32 = 0x0C_03_20;
+/// The xHCI class code: base 0x0C, subclass 0x03, prog IF 0x30. A documented seam: no driver yet.
+pub const CLASS_XHCI: u32 = 0x0C_03_30;
+
+/// How many host controllers the registry holds: one per claimed PCI function.
+pub const MAX_CONTROLLERS: usize = 4;
+
+// --- The port status/control bits (the hub class's PORTSC semantics) ---------------------------
+
+/// PORTSC bit 0: a device is currently connected to the port.
+pub const PORT_CURRENT_CONNECT: u16 = 1 << 0;
+/// PORTSC bit 1: the connect status changed (write 1 to clear).
+pub const PORT_CONNECT_CHANGE: u16 = 1 << 1;
+/// PORTSC bit 2: the port is enabled.
+pub const PORT_ENABLED: u16 = 1 << 2;
+/// PORTSC bit 3: the enable status changed (write 1 to clear).
+pub const PORT_ENABLE_CHANGE: u16 = 1 << 3;
+/// PORTSC bit 4: the connected device is low speed.
+pub const PORT_LOW_SPEED: u16 = 1 << 4;
+/// PORTSC bit 8: port reset in progress.
+pub const PORT_RESET: u16 = 1 << 8;
+/// PORTSC bit 9: the port is suspended.
+pub const PORT_SUSPEND: u16 = 1 << 9;
+/// PORTSC bit 12: the port is powered.
+pub const PORT_POWER: u16 = 1 << 12;
+/// The write-1-to-clear change bits: a status write carrying them acknowledges the change.
+pub const PORT_CHANGE_BITS: u16 = PORT_CONNECT_CHANGE | PORT_ENABLE_CHANGE;
+
+/// One port's status/control, as the root hub (or a hub port) reports it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PortStatus(u16);
+
+impl PortStatus {
+    /// The raw status/control word.
+    pub const fn from_raw(raw: u16) -> Self {
+        PortStatus(raw)
+    }
+
+    /// The raw status/control word.
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+
+    /// A device is currently connected to the port.
+    pub const fn connected(self) -> bool {
+        self.0 & PORT_CURRENT_CONNECT != 0
+    }
+
+    /// The connect status changed since the change bit was last cleared.
+    pub const fn connect_change(self) -> bool {
+        self.0 & PORT_CONNECT_CHANGE != 0
+    }
+
+    /// The port is enabled (transfers may run on it).
+    pub const fn enabled(self) -> bool {
+        self.0 & PORT_ENABLED != 0
+    }
+
+    /// The enable status changed since the change bit was last cleared.
+    pub const fn enable_change(self) -> bool {
+        self.0 & PORT_ENABLE_CHANGE != 0
+    }
+
+    /// The connected device is a low-speed device.
+    pub const fn low_speed(self) -> bool {
+        self.0 & PORT_LOW_SPEED != 0
+    }
+
+    /// A port reset is in progress.
+    pub const fn resetting(self) -> bool {
+        self.0 & PORT_RESET != 0
+    }
+
+    /// The port is powered.
+    pub const fn powered(self) -> bool {
+        self.0 & PORT_POWER != 0
+    }
+}
+
+// --- The URB-shaped transfer seam ---------------------------------------------------------------
+
+/// One transfer's data and direction.
+pub enum Transfer<'a> {
+    /// Device to host: fill the buffer.
+    In(&'a mut [u8]),
+    /// Host to device: send the buffer's contents.
+    Out(&'a [u8]),
+}
+
+/// A USB transfer request (URB-shaped): the device address, the endpoint, and the data.
+pub struct Urb<'a> {
+    /// The device's address (0 at the root hub's ports before it is assigned one).
+    pub address: u8,
+    /// The endpoint number (bit 7 set for an IN endpoint).
+    pub endpoint: u8,
+    /// The data and direction.
+    pub transfer: Transfer<'a>,
+}
+
+/// Why a transfer could not be submitted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UrbError {
+    /// The controller runs no transfers yet (the schedule carries the frame list only).
+    Unsupported,
+    /// The port the device sits on is not enabled.
+    NotEnabled,
+}
+
+/// How a submitted transfer completed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CompletionStatus {
+    /// The transfer completed.
+    Completed,
+    /// The device stalled the endpoint.
+    Stalled,
+    /// The transfer failed (timeout, CRC, Babble).
+    Error,
+}
+
+/// A submitted transfer's completion.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Completion {
+    /// The device address the transfer ran on.
+    pub address: u8,
+    /// The endpoint it ran on.
+    pub endpoint: u8,
+    /// How it ended.
+    pub status: CompletionStatus,
+    /// How many bytes moved.
+    pub transferred: u32,
+}
+
+// --- The interrupt/status-change entry ----------------------------------------------------------
+
+/// What one interrupt entry found and acknowledged.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct InterruptEvent {
+    /// The controller's latched status as the entry read it (acknowledged by the entry).
+    pub status: u32,
+    /// Bit `port - 1` set for every root-hub port whose change bits the entry acknowledged.
+    pub changed_ports: u32,
+}
+
+// --- The bring-up steps --------------------------------------------------------------------------
+
+/// One bring-up step, reported as the sequence runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The capability registers read at probe: the command and status registers as the function
+    /// left them.
+    Capabilities { command: u16, status: u16 },
+    /// The controller halted (the run bit cleared).
+    Halted,
+    /// The global reset issued.
+    GlobalReset,
+    /// The host controller reset completed or not.
+    HostReset { completed: bool },
+    /// The frame list built and its base register pointed at it.
+    FrameList { bus: u32, entries: usize },
+    /// The interrupt enables written.
+    Interrupts { mask: u16 },
+    /// The controller running, at the frame number it reports.
+    Running { frame_number: u16 },
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Step::Capabilities { command, status } => {
+                write!(f, "usbcmd {command:#06x} usbsts {status:#06x}")
+            }
+            Step::Halted => f.write_str("halted"),
+            Step::GlobalReset => f.write_str("global reset issued"),
+            Step::HostReset { completed } => {
+                write!(
+                    f,
+                    "host controller reset {}",
+                    if *completed { "done" } else { "stuck" }
+                )
+            }
+            Step::FrameList { bus, entries } => {
+                write!(f, "frame list at {bus:#010x}, {entries} terminate entries")
+            }
+            Step::Interrupts { mask } => write!(f, "interrupts enabled {mask:#06x}"),
+            Step::Running { frame_number } => write!(f, "running, frame {frame_number}"),
+        }
+    }
+}
+
+// --- The host controller seam -------------------------------------------------------------------
+
+/// A USB host controller: the seam the hub, mass-storage and HID slices drive, whatever the
+/// controller's register block is. The UHCI driver ([`uhci`]) is the first implementation.
+///
+/// Controllers are bound once at boot and kept for the kernel's lifetime, so the operations
+/// take `&mut self` and the controller may be shared as a static.
+pub trait HostController: Send {
+    /// Bring the controller from "claimed" up to a running (empty) schedule: reset it, build its
+    /// schedule, enable its interrupt sources, start it — each step reported through `report`.
+    /// False when the controller never came up.
+    fn bring_up(&mut self, report: &mut dyn FnMut(Step)) -> bool;
+
+    /// Reset the controller (the host controller reset). False when it never completes.
+    fn reset(&mut self) -> bool;
+
+    /// How many root-hub ports the controller carries.
+    fn port_count(&self) -> u8;
+
+    /// Read one root-hub port's status/control (1-based `port`).
+    fn port_status(&mut self, port: u8) -> PortStatus;
+
+    /// Power one root-hub port on or off.
+    fn port_power(&mut self, port: u8, on: bool);
+
+    /// Reset one root-hub port. False when the reset never completes.
+    fn port_reset(&mut self, port: u8) -> bool;
+
+    /// Enable or disable one root-hub port.
+    fn port_enable(&mut self, port: u8, on: bool);
+
+    /// Submit one transfer. The controller queues it and reports its completion through
+    /// [`HostController::poll_completion`].
+    fn submit(&mut self, urb: &Urb<'_>) -> Result<(), UrbError>;
+
+    /// The next completed transfer, if one is done. None while transfers are outstanding or the
+    /// controller runs none.
+    fn poll_completion(&mut self) -> Option<Completion>;
+
+    /// The interrupt/status-change entry: read the latched status, acknowledge it (the
+    /// status-change path included), and report what was found.
+    fn handle_interrupt(&mut self) -> InterruptEvent;
+}
+
+// --- The registry of bound controllers
+// ------------------------------------------------------------
+
+/// The bound host controllers, one per claimed PCI function. Filled by [`init`] at boot.
+pub struct Registry {
+    slots: SyncCell<[Option<&'static mut dyn HostController>; MAX_CONTROLLERS]>,
+}
+
+// The slots are reached only through the cell's address: the boot binds the controllers
+// single-threaded, and each slot is written once.
+impl Registry {
+    /// An empty registry.
+    pub const fn new() -> Self {
+        Registry {
+            slots: SyncCell::new([None, None, None, None]),
+        }
+    }
+
+    /// Bind one claimed controller. False when the registry is full.
+    pub fn register(&self, controller: &'static mut dyn HostController) -> bool {
+        // SAFETY: the boot binds the controllers single-threaded, once each; a slot is written
+        // only while it is empty, so no reference to a bound controller is aliased.
+        let slots = unsafe { &mut *self.slots.get() };
+        let Some(slot) = slots.iter_mut().find(|slot| slot.is_none()) else {
+            return false;
+        };
+        *slot = Some(controller);
+        true
+    }
+
+    /// How many controllers are bound.
+    pub fn len(&self) -> usize {
+        // SAFETY: read-only walk of the slots; the boot's bind is done before this is called.
+        let slots = unsafe { &*self.slots.get() };
+        slots.iter().filter(|slot| slot.is_some()).count()
+    }
+
+    /// Run `f` on every bound controller, in binding order.
+    pub fn with_each(&self, mut f: impl FnMut(&mut dyn HostController)) {
+        // SAFETY: the boot's bind is done; each bound controller is handed to `f` alone, one at a
+        // time, so no two calls see the same controller.
+        let slots = unsafe { &mut *self.slots.get() };
+        for slot in slots.iter_mut().flatten() {
+            f(&mut **slot);
+        }
+    }
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static REGISTRY: Registry = Registry::new();
+
+/// The registry of bound host controllers, filled by [`init`] when the device tree is filled.
+pub fn registry() -> &'static Registry {
+    &REGISTRY
+}
+
+/// Bind the host-controller drivers to the tree's nodes, dispatching by PCI class code:
+/// 0x0C0300/0x0C0310 go to the UHCI driver, which claims the node and registers the controller
+/// in [`registry`]. EHCI (0x0C0320) and xHCI (0x0C0330) are documented seams, reported and left
+/// unclaimed. On target only (it drives real ports, a common buffer and the routed interrupt);
+/// the host tests run the drivers' register machines over simulated register files instead.
 #[cfg(target_arch = "x86")]
 pub fn init(nodes: &crate::dev::Nodes) {
-    uhci::init(nodes);
+    let mut claimed = 0;
+    for node in nodes.iter() {
+        match node.class_code {
+            uhci::CLASS_UHCI | uhci::CLASS_OHCI => {
+                if uhci::init(node, registry()) {
+                    claimed += 1;
+                }
+            }
+            CLASS_EHCI => crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} class {:#08x} ehci: no driver yet",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                node.class_code
+            ),
+            CLASS_XHCI => crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} class {:#08x} xhci: no driver yet",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                node.class_code
+            ),
+            _ => {}
+        }
+    }
+    crate::klog!(
+        Debug,
+        "usb",
+        sos,
+        "usb: {claimed} host controller(s) claimed"
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fake controller for the registry tests: it records the calls the seam makes on it.
+    struct Fake {
+        ports: u8,
+        powered: [bool; 4],
+    }
+
+    impl HostController for Fake {
+        fn bring_up(&mut self, _report: &mut dyn FnMut(Step)) -> bool {
+            true
+        }
+
+        fn reset(&mut self) -> bool {
+            true
+        }
+
+        fn port_count(&self) -> u8 {
+            self.ports
+        }
+
+        fn port_status(&mut self, port: u8) -> PortStatus {
+            PortStatus::from_raw(if self.powered[port as usize - 1] {
+                PORT_POWER
+            } else {
+                0
+            })
+        }
+
+        fn port_power(&mut self, port: u8, on: bool) {
+            self.powered[port as usize - 1] = on;
+        }
+
+        fn port_reset(&mut self, _port: u8) -> bool {
+            true
+        }
+
+        fn port_enable(&mut self, _port: u8, _on: bool) {}
+
+        fn submit(&mut self, _urb: &Urb<'_>) -> Result<(), UrbError> {
+            Err(UrbError::Unsupported)
+        }
+
+        fn poll_completion(&mut self) -> Option<Completion> {
+            None
+        }
+
+        fn handle_interrupt(&mut self) -> InterruptEvent {
+            InterruptEvent {
+                status: 0,
+                changed_ports: 0,
+            }
+        }
+    }
+
+    /// The port status decodes the bits the hub class defines.
+    #[test]
+    fn port_status_decodes_the_bits() {
+        let status = PortStatus::from_raw(
+            PORT_CURRENT_CONNECT
+                | PORT_CONNECT_CHANGE
+                | PORT_ENABLED
+                | PORT_ENABLE_CHANGE
+                | PORT_LOW_SPEED
+                | PORT_RESET
+                | PORT_POWER,
+        );
+        assert!(status.connected());
+        assert!(status.connect_change());
+        assert!(status.enabled());
+        assert!(status.enable_change());
+        assert!(status.low_speed());
+        assert!(status.resetting());
+        assert!(status.powered());
+        assert_eq!(status.raw(), 0x111F);
+        let empty = PortStatus::from_raw(0);
+        assert!(!empty.connected() && !empty.enabled() && !empty.powered());
+    }
+
+    /// The registry binds one controller per slot, up to its capacity, and hands each bound
+    /// controller to `with_each` in binding order.
+    #[test]
+    fn the_registry_binds_one_controller_per_claimed_function() {
+        let registry = Registry::new();
+        assert_eq!(registry.len(), 0);
+        let mut seen = std::vec::Vec::new();
+        registry.with_each(|_| seen.push(0));
+        assert!(seen.is_empty());
+
+        let first: &'static mut dyn HostController = Box::leak(Box::new(Fake {
+            ports: 2,
+            powered: [false; 4],
+        }));
+        let second: &'static mut dyn HostController = Box::leak(Box::new(Fake {
+            ports: 4,
+            powered: [true; 4],
+        }));
+        assert!(registry.register(first));
+        assert!(registry.register(second));
+        assert_eq!(registry.len(), 2);
+
+        let mut counts = std::vec::Vec::new();
+        registry.with_each(|hc| counts.push(hc.port_count()));
+        assert_eq!(counts, [2, 4], "binding order, one controller at a time");
+
+        // The full registry refuses one more (each attempt a distinct controller).
+        let mut registered = 0;
+        for _ in 0..(MAX_CONTROLLERS + 1) {
+            let extra: &'static mut dyn HostController = Box::leak(Box::new(Fake {
+                ports: 1,
+                powered: [false; 4],
+            }));
+            if registry.register(extra) {
+                registered += 1;
+            }
+        }
+        assert_eq!(registered, MAX_CONTROLLERS - 2);
+        assert_eq!(registry.len(), MAX_CONTROLLERS);
+    }
+
+    /// The EHCI and xHCI class codes are the documented seams, distinct from the UHCI ones.
+    #[test]
+    fn the_class_codes_are_the_pci_serial_bus_usb_codes() {
+        assert_eq!(uhci::CLASS_UHCI, 0x0C_03_00);
+        assert_eq!(uhci::CLASS_OHCI, 0x0C_03_10);
+        assert_eq!(CLASS_EHCI, 0x0C_03_20);
+        assert_eq!(CLASS_XHCI, 0x0C_03_30);
+    }
 }

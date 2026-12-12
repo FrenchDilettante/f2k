@@ -1,0 +1,178 @@
+//! On target: the real ports, the common buffer, the routed pin — the probe that claims one
+//! UHCI node, brings the controller and its root hub's ports up, and registers the controller
+//! in the USB registry ([`crate::hw::usb::registry`]).
+
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use super::*;
+use crate::dev::{routing, DeviceNode};
+use crate::hal::Ports;
+use crate::hw::pci::Bar;
+use crate::hw::usb::{hub, HostController, Registry, Step};
+use crate::interrupt::InterruptObject;
+use crate::mem::dma::{self, CommonBuffer};
+use crate::sync::StaticBuf;
+
+/// One claimed controller's state: the controller itself (registered in the USB registry), its
+/// interrupt object, and its frame list's common buffer (kept for the controller's lifetime).
+struct Slot {
+    controller: Option<Uhci<'static, Ports>>,
+    object: Option<InterruptObject>,
+    frame_list: Option<CommonBuffer>,
+}
+
+const fn empty_slots() -> [Slot; crate::hw::usb::MAX_CONTROLLERS] {
+    [const {
+        Slot {
+            controller: None,
+            object: None,
+            frame_list: None,
+        }
+    }; crate::hw::usb::MAX_CONTROLLERS]
+}
+
+static SLOTS: StaticBuf<[Slot; crate::hw::usb::MAX_CONTROLLERS]> = StaticBuf::new(empty_slots());
+
+/// Interrupts the service routine acknowledged (the latched status it found non-zero).
+static ACKS: AtomicU32 = AtomicU32::new(0);
+/// Port status-change interrupts the service routine acknowledged (the root-hub ports whose
+/// change bits it cleared).
+static PORT_CHANGES: AtomicU32 = AtomicU32::new(0);
+
+/// The service routine: run the controller's interrupt entry over the real ports — acknowledge
+/// the latched status (the frame-list interrupt together with the status-change path) and count
+/// what it found. `context` is the controller's I/O base.
+fn service(_object: &InterruptObject, context: usize) -> bool {
+    let base = context as u16;
+    let mut uhci = Uhci::new(Ports, base);
+    let event = uhci.handle_interrupt();
+    if event.status != 0 {
+        ACKS.fetch_add(1, Ordering::Relaxed);
+    }
+    if event.changed_ports != 0 {
+        PORT_CHANGES.fetch_add(1, Ordering::Relaxed);
+    }
+    true
+}
+
+/// Bind the UHCI driver to one USB host-controller node, reporting each step on COM1 like the
+/// PCI enumeration's; register the controller in `registry` when it is claimed. True when the
+/// node was claimed.
+pub fn init(node: &DeviceNode, registry: &Registry) -> bool {
+    let rest: &'static mut [Slot] = SLOTS.take();
+    // Hand the probe one slot at a time, keeping the 'static tail for the next node.
+    let Some(index) = rest.iter().position(|slot| slot.controller.is_none()) else {
+        return false;
+    };
+    let (_, at_and_after) = rest.split_at_mut(index);
+    let (slot, _after) = at_and_after
+        .split_first_mut()
+        .expect("the index is in range");
+    probe_node(node, slot, registry)
+}
+
+/// Probe one node: take its I/O BAR4, build the frame list in a common buffer, run the
+/// bring-up over the real ports, power up the root hub's ports, and connect the routed pin's
+/// vector (the node's interrupt carries the pin's ISA line, its vector and, through
+/// [`routing::line_irql`], its level). True when the node was claimed.
+fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -> bool {
+    let at = |what: &str| {
+        crate::klog!(
+            Debug,
+            "usb",
+            sos,
+            "usb: {:02x}:{:02x}.{} {what}",
+            node.address.bus,
+            node.address.dev,
+            node.address.func
+        )
+    };
+    let Bar::Io(bar4) = node.bars[4] else {
+        at("has no I/O BAR4, not claimed");
+        return false;
+    };
+    let Ok(base) = u16::try_from(bar4) else {
+        at("BAR4 does not fit the port space, not claimed");
+        return false;
+    };
+    let Some(frame_list) = dma::allocate(FRAME_LIST_BYTES as u32) else {
+        at("no common buffer for the frame list, not claimed");
+        return false;
+    };
+    // The frame list's memory: the common buffer's 4 KiB, page-aligned so the list meets its
+    // 16-byte alignment, handed out by the pool layer (the block lives until `dma::free`).
+    let entries = crate::mem::pool::block_slice_mut::<u32>(frame_list.va, FRAME_LIST_ENTRIES);
+    let mut uhci = Uhci::with_frame_list(Ports, base, frame_list.bus as u32, entries);
+    let mut report = |step: Step| {
+        crate::klog!(
+            Debug,
+            "usb",
+            sos,
+            "usb: {:02x}:{:02x}.{} BAR4 {base:#06x}: {step}",
+            node.address.bus,
+            node.address.dev,
+            node.address.func
+        );
+    };
+    if !HostController::bring_up(&mut uhci, &mut report) {
+        dma::free(frame_list.length, frame_list.bus, frame_list.va);
+        return false;
+    }
+    // The root hub's port bring-up: power each port, read its status/control, report connect and
+    // status-change, reset and enable.
+    let mut port_report = |step: hub::PortStep| {
+        crate::klog!(
+            Debug,
+            "usb",
+            sos,
+            "usb: {:02x}:{:02x}.{} port {}: {step}",
+            node.address.bus,
+            node.address.dev,
+            node.address.func,
+            step.port()
+        );
+    };
+    hub::bring_up_ports(&mut uhci, &mut port_report);
+    // The frame-list interrupt through the routed pin: the node's vector, the line's level.
+    if let Some(interrupt) = node.interrupt {
+        let level = routing::line_irql(interrupt.isa_line);
+        slot.object = Some(InterruptObject::at_level(
+            service,
+            base as usize,
+            interrupt.vector,
+            level,
+            false,
+            false,
+        ));
+        let object: &'static InterruptObject = slot.object.as_ref().unwrap();
+        if crate::interrupt::connect(object) {
+            crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} pin {} irq {} vector {:#04x} connected",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                interrupt.pin,
+                interrupt.isa_line,
+                interrupt.vector
+            );
+        } else {
+            crate::klog!(
+                Debug,
+                "usb",
+                "usb: {:02x}:{:02x}.{} vector {:#04x} connect failed",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                interrupt.vector
+            );
+        }
+    }
+    slot.frame_list = Some(frame_list);
+    let controller: &'static mut dyn HostController = slot.controller.insert(uhci);
+    let bound = registry.register(controller);
+    debug_assert!(bound, "the slot came from the registry's capacity");
+    true
+}

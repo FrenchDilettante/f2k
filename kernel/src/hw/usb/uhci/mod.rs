@@ -1,9 +1,11 @@
-//! The UHCI (Universal Host Controller Interface) driver's skeleton: one PCI function's bring-up
-//! from "found by the scan" to "empty schedule running", with every step reported on COM1.
+//! The UHCI (Universal Host Controller Interface) driver: one PCI function's bring-up from
+//! "found by the scan" to "empty schedule running with the root hub's ports powered", with every
+//! step reported on COM1, and the [`HostController`] implementation the hub, mass-storage and HID
+//! slices drive.
 //!
 //! A UHCI function reports PCI class 0x0C0300 (base 0x0C serial bus, subclass 0x03 USB, prog IF
-//! 0x00); the probe also claims 0x0C0310, the same pair the plan's B2 row names. Its register
-//! block is the I/O BAR (BAR4, base = BAR & 0xFFFC), 32 bytes of 16-bit registers:
+//! 0x00); the probe also claims 0x0C0310. Its register block is the I/O BAR (BAR4, base = BAR &
+//! 0xFFFC), 32 bytes of 16-bit registers:
 //!
 //! - `0x00` USBCMD — bit 0 Run/Stop, bit 1 HostControllerReset, bit 2 GlobalReset, bit 3 MaxPacket
 //!   (0 = 32-byte, 1 = 64-byte max packet), bit 5 ConfigureFlag;
@@ -14,12 +16,13 @@
 //! - `0x06` FRNUM — the 11-bit frame number (bits 0-10), advancing about once per millisecond;
 //! - `0x08` FRLISTBASE — the 32-bit physical base of the frame list: 1024 32-bit entries (4 KiB,
 //!   16-byte aligned);
-//! - `0x0C` SOFMOD, `0x10..` PORTSC1..N — one 16-bit port status/control per root-hub port.
+//! - `0x0C` SOFMOD, `0x10..` PORTSC1..N — one 16-bit port status/control per root-hub port, in the
+//!   hub class's bit layout ([`super::PORT_*`]).
 //!
 //! A frame list entry's low nibble is its type (0 = isochronous TD, 2 = queue head, 4 = TD,
 //! 6/7 = terminate) and its bit 1 is the terminate bit: an entry with bit 1 set points at
-//! nothing. The skeleton's schedule is every entry terminated — no devices, no hub, no
-//! transfers.
+//! nothing. The skeleton's schedule is every entry terminated — no devices, no external hubs,
+//! no transfers beyond the frame list running.
 //!
 //! The register machine is generic over [`Io`], so the host tests run it against a simulated
 //! register file and the target against real port I/O. The bring-up sequence ([`bring_up`]) is
@@ -33,9 +36,21 @@
 // the target build sees no caller for all of it yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
-use core::fmt;
-
 use crate::hal::Io;
+use crate::hw::usb::{
+    Completion,
+    HostController,
+    InterruptEvent,
+    PortStatus,
+    Step,
+    Transfer,
+    Urb,
+    UrbError,
+    PORT_CHANGE_BITS,
+    PORT_ENABLED,
+    PORT_POWER,
+    PORT_RESET,
+};
 
 // --- The register block (the I/O BAR4 base plus these offsets) --------------------------------
 
@@ -53,6 +68,16 @@ pub const FRLISTBASE: u16 = 0x08;
 pub const SOFMOD: u16 = 0x0C;
 /// PORTSC1: one 16-bit port status/control per port from here.
 pub const PORTSC: u16 = 0x10;
+
+/// How many root-hub ports the UHCI function carries: the register block's PORTSC1/PORTSC2 at
+/// `0x10`/`0x12` (the UHCI register map has no port-count register).
+pub const ROOT_HUB_PORTS: u8 = 2;
+
+/// The PORTSC register of root-hub port `port` (1-based): one 16-bit register per port from
+/// [`PORTSC`].
+pub const fn portsc(port: u8) -> u16 {
+    PORTSC + 2 * (port as u16 - 1)
+}
 
 /// USBCMD bit 0: Run/Stop (0 = halted).
 pub const CMD_RUN: u16 = 1 << 0;
@@ -127,16 +152,36 @@ pub fn is_host_controller(class_code: u32) -> bool {
 /// How many times [`Uhci::host_reset`] polls USBCMD for the reset bit to clear before giving up.
 const RESET_POLLS: u32 = 1000;
 
-/// One UHCI function's register block, at the I/O base its BAR4 decodes to.
-pub struct Uhci<IO> {
+/// One UHCI function's register block, at the I/O base its BAR4 decodes to, with the frame list
+/// it runs (the common buffer at bus address `frame_list_bus`, its memory `frame_list`).
+pub struct Uhci<'a, IO> {
     io: IO,
     base: u16,
+    frame_list_bus: u32,
+    frame_list: Option<&'a mut [u32]>,
 }
 
-impl<IO: Io> Uhci<IO> {
-    /// The register block at I/O `base`.
+impl<'a, IO: Io> Uhci<'a, IO> {
+    /// The register block at I/O `base`, running no frame list yet (the register machine's
+    /// tests, and the interrupt entry, need no schedule).
     pub const fn new(io: IO, base: u16) -> Self {
-        Uhci { io, base }
+        Uhci {
+            io,
+            base,
+            frame_list_bus: 0,
+            frame_list: None,
+        }
+    }
+
+    /// The register block at I/O `base`, running the frame list at bus address `bus` whose
+    /// memory is `entries`.
+    pub fn with_frame_list(io: IO, base: u16, bus: u32, entries: &'a mut [u32]) -> Self {
+        Uhci {
+            io,
+            base,
+            frame_list_bus: bus,
+            frame_list: Some(entries),
+        }
     }
 
     /// Read the 16-bit register at `offset` from the base.
@@ -157,6 +202,16 @@ impl<IO: Io> Uhci<IO> {
     /// Write the 32-bit register at `offset` from the base.
     pub fn write32(&mut self, offset: u16, value: u32) {
         self.io.out_dword(self.base + offset, value)
+    }
+
+    /// Read one root-hub port's status/control register.
+    pub fn read_portsc(&mut self, port: u8) -> u16 {
+        self.read(portsc(port))
+    }
+
+    /// Write one root-hub port's status/control register.
+    pub fn write_portsc(&mut self, port: u8, value: u16) {
+        self.write(portsc(port), value)
     }
 
     /// USBCMD.
@@ -227,49 +282,6 @@ impl<IO: Io> Uhci<IO> {
 
 // --- The bring-up ------------------------------------------------------------------------------
 
-/// One bring-up step, reported as the sequence runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// The capability registers read at probe: USBCMD and USBSTS as the function left them.
-    Capabilities { command: u16, status: u16 },
-    /// The controller halted (run bit cleared).
-    Halted,
-    /// The global reset issued (USBCMD GRESET).
-    GlobalReset,
-    /// The host controller reset (USBCMD HCRESET) completed or not.
-    HostReset { completed: bool },
-    /// The frame list built in the common buffer and FRLISTBASE pointed at it.
-    FrameList { bus: u32, entries: usize },
-    /// The interrupt enables written (USBINTR).
-    Interrupts { mask: u16 },
-    /// The controller running, at the frame number it reports.
-    Running { frame_number: u16 },
-}
-
-impl fmt::Display for Step {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Step::Capabilities { command, status } => {
-                write!(f, "usbcmd {command:#06x} usbsts {status:#06x}")
-            }
-            Step::Halted => f.write_str("halted"),
-            Step::GlobalReset => f.write_str("global reset issued"),
-            Step::HostReset { completed } => {
-                write!(
-                    f,
-                    "host controller reset {}",
-                    if *completed { "done" } else { "stuck" }
-                )
-            }
-            Step::FrameList { bus, entries } => {
-                write!(f, "frame list at {bus:#010x}, {entries} terminate entries")
-            }
-            Step::Interrupts { mask } => write!(f, "interrupts enabled {mask:#06x}"),
-            Step::Running { frame_number } => write!(f, "running, frame {frame_number}"),
-        }
-    }
-}
-
 /// What bring-up read and set, for the report and the tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BringUp {
@@ -334,195 +346,138 @@ pub fn bring_up<IO: Io>(
     })
 }
 
-// --- On target: the real ports, the common buffer, the routed pin ------------------------------
+// --- The HostController seam ---------------------------------------------------------------------
 
-#[cfg(target_arch = "x86")]
-pub use target::init;
-
-#[cfg(target_arch = "x86")]
-mod target {
-    use core::sync::atomic::{AtomicU32, Ordering};
-
-    use super::*;
-    use crate::dev::{routing, DeviceNode, Nodes};
-    use crate::hal::Ports;
-    use crate::hw::pci::Bar;
-    use crate::interrupt::InterruptObject;
-    use crate::mem::dma::{self, CommonBuffer};
-    use crate::sync::StaticBuf;
-
-    /// How many host controllers the skeleton drives at once.
-    pub const MAX_CONTROLLERS: usize = 4;
-
-    /// One claimed controller's state: its interrupt object and its frame list's common buffer
-    /// (kept for the controller's lifetime).
-    struct Slot {
-        object: Option<InterruptObject>,
-        frame_list: Option<CommonBuffer>,
+impl<IO: Io + Send> HostController for Uhci<'_, IO> {
+    /// The full bring-up: the pure sequence [`bring_up`] runs over the frame list this
+    /// controller was built with. False when it carries no frame list or the reset never
+    /// completes.
+    fn bring_up(&mut self, report: &mut dyn FnMut(Step)) -> bool {
+        let Some(entries) = self.frame_list.take() else {
+            return false;
+        };
+        let bus = self.frame_list_bus;
+        let up = bring_up(self, bus, &mut *entries, report);
+        self.frame_list = Some(entries);
+        up.is_some()
     }
 
-    const fn empty_slots() -> [Slot; MAX_CONTROLLERS] {
-        [const {
-            Slot {
-                object: None,
-                frame_list: None,
-            }
-        }; MAX_CONTROLLERS]
+    /// The host controller reset alone (USBCMD HCRESET, polled until the controller clears it).
+    fn reset(&mut self) -> bool {
+        self.host_reset()
     }
 
-    static SLOTS: StaticBuf<[Slot; MAX_CONTROLLERS]> = StaticBuf::new(empty_slots());
+    /// The root hub carries [`ROOT_HUB_PORTS`] ports.
+    fn port_count(&self) -> u8 {
+        ROOT_HUB_PORTS
+    }
 
-    /// Interrupts the service routine acknowledged. The skeleton runs no transfers, so this is
-    /// the only count the driver keeps.
-    static ACKS: AtomicU32 = AtomicU32::new(0);
+    fn port_status(&mut self, port: u8) -> PortStatus {
+        PortStatus::from_raw(self.read_portsc(port))
+    }
 
-    /// The service routine: acknowledge the latched status (USBSTS is write-1-to-clear) and
-    /// count. `context` is the controller's I/O base.
-    fn service(_object: &InterruptObject, context: usize) -> bool {
-        let base = context as u16;
-        let mut io = Ports;
-        if io.read_word(base + USBSTS) != 0 {
-            io.out_word(base + USBSTS, STS_ALL);
-            ACKS.fetch_add(1, Ordering::Relaxed);
+    /// Power a port on or off: the power bit set or cleared, the change bits written 0 (a 1 would
+    /// acknowledge them) and the rest of the register preserved.
+    fn port_power(&mut self, port: u8, on: bool) {
+        let status = self.read_portsc(port);
+        let mut value = status & !PORT_CHANGE_BITS & !PORT_POWER;
+        if on {
+            value |= PORT_POWER;
         }
-        true
+        self.write_portsc(port, value);
     }
 
-    /// Bind the UHCI driver to every USB host-controller node of the tree, in enumeration order,
-    /// each step of each probe reported on COM1 like the PCI enumeration's.
-    pub fn init(nodes: &Nodes) {
-        let mut rest: &'static mut [Slot] = SLOTS.take();
-        let mut claimed = 0;
-        for node in nodes.of_class(CLASS_UHCI).chain(nodes.of_class(CLASS_OHCI)) {
-            // Hand the probe one slot at a time, keeping the 'static tail for the next node.
-            let Some(index) = rest.iter().position(|slot| slot.object.is_none()) else {
-                break;
-            };
-            let (_, at_and_after) = rest.split_at_mut(index);
-            let (slot, after) = at_and_after
-                .split_first_mut()
-                .expect("the index is in range");
-            rest = after;
-            if probe_node(node, slot) {
-                claimed += 1;
+    /// Reset a port: the reset bit set (the port kept powered, the change bits written 0),
+    /// polled until the controller clears the bit when the reset completes. False when it
+    /// never completes.
+    fn port_reset(&mut self, port: u8) -> bool {
+        let status = self.read_portsc(port);
+        self.write_portsc(port, status & !PORT_CHANGE_BITS | PORT_RESET);
+        for _ in 0..RESET_POLLS {
+            if self.read_portsc(port) & PORT_RESET == 0 {
+                return true;
             }
         }
-        crate::klog!(
-            Debug,
-            "usb",
-            sos,
-            "usb: {claimed} host controller(s) claimed"
-        );
+        false
     }
 
-    /// Probe one node: take its I/O BAR4, build the frame list in a common buffer, run the
-    /// bring-up over the real ports, and connect the routed pin's vector (the node's interrupt
-    /// carries the pin's ISA line, its vector and, through [`routing::line_irql`], its level).
-    /// True when the node was claimed.
-    fn probe_node(node: &DeviceNode, slot: &'static mut Slot) -> bool {
-        let at = |what: &str| {
-            crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} {what}",
-                node.address.bus,
-                node.address.dev,
-                node.address.func
-            )
-        };
-        let Bar::Io(bar4) = node.bars[4] else {
-            at("has no I/O BAR4, not claimed");
-            return false;
-        };
-        let Ok(base) = u16::try_from(bar4) else {
-            at("BAR4 does not fit the port space, not claimed");
-            return false;
-        };
-        let Some(frame_list) = dma::allocate(FRAME_LIST_BYTES as u32) else {
-            at("no common buffer for the frame list, not claimed");
-            return false;
-        };
-        // The frame list's memory: the common buffer's 4 KiB, page-aligned so the list meets its
-        // 16-byte alignment, handed out by the pool layer (the block lives until `dma::free`).
-        let entries = crate::mem::pool::block_slice_mut::<u32>(frame_list.va, FRAME_LIST_ENTRIES);
-        let mut uhci = Uhci::new(Ports, base);
-        let bus = frame_list.bus as u32;
-        let mut report = |step: Step| {
-            crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} BAR4 {base:#06x}: {step}",
-                node.address.bus,
-                node.address.dev,
-                node.address.func
-            );
-        };
-        if bring_up(&mut uhci, bus, entries, &mut report).is_none() {
-            dma::free(frame_list.length, frame_list.bus, frame_list.va);
-            return false;
+    /// Enable or disable a port: the enable bit set or cleared, the change bits written 0 and
+    /// the rest of the register preserved.
+    fn port_enable(&mut self, port: u8, on: bool) {
+        let status = self.read_portsc(port);
+        let mut value = status & !PORT_CHANGE_BITS & !PORT_ENABLED;
+        if on {
+            value |= PORT_ENABLED;
         }
-        // The frame-list interrupt through the routed pin: the node's vector, the line's level.
-        if let Some(interrupt) = node.interrupt {
-            let level = routing::line_irql(interrupt.isa_line);
-            slot.object = Some(InterruptObject::at_level(
-                service,
-                base as usize,
-                interrupt.vector,
-                level,
-                false,
-                false,
-            ));
-            let object: &'static InterruptObject = slot.object.as_ref().unwrap();
-            if crate::interrupt::connect(object) {
-                crate::klog!(
-                    Debug,
-                    "usb",
-                    sos,
-                    "usb: {:02x}:{:02x}.{} pin {} irq {} vector {:#04x} connected",
-                    node.address.bus,
-                    node.address.dev,
-                    node.address.func,
-                    interrupt.pin,
-                    interrupt.isa_line,
-                    interrupt.vector
-                );
-            } else {
-                crate::klog!(
-                    Debug,
-                    "usb",
-                    "usb: {:02x}:{:02x}.{} vector {:#04x} connect failed",
-                    node.address.bus,
-                    node.address.dev,
-                    node.address.func,
-                    interrupt.vector
-                );
+        self.write_portsc(port, value);
+    }
+
+    /// No transfers yet: the schedule carries the frame list only, so every submission is
+    /// refused (the seam the transfer slices fill).
+    fn submit(&mut self, _urb: &Urb<'_>) -> Result<(), UrbError> {
+        Err(UrbError::Unsupported)
+    }
+
+    /// No completions: no transfers run yet.
+    fn poll_completion(&mut self) -> Option<Completion> {
+        None
+    }
+
+    /// The interrupt entry: acknowledge the latched status (USBSTS is write-1-to-clear — the
+    /// frame-list interrupt and every other latched bit together), then walk the root-hub
+    /// ports and acknowledge each port's change bits (the status-change path), reporting which
+    /// ports changed.
+    fn handle_interrupt(&mut self) -> InterruptEvent {
+        let status = self.status();
+        if status != 0 {
+            self.clear_status();
+        }
+        let mut changed_ports = 0u32;
+        for port in 1..=self.port_count() {
+            let port_status = self.read_portsc(port);
+            if port_status & PORT_CHANGE_BITS != 0 {
+                // Write the register back as read: the change bits go out as 1 (clearing them)
+                // and the rest is preserved.
+                self.write_portsc(port, port_status);
+                changed_ports |= 1 << (port - 1);
             }
         }
-        slot.frame_list = Some(frame_list);
-        true
+        InterruptEvent {
+            status: u32::from(status),
+            changed_ports,
+        }
     }
 }
 
+// --- On target: the real ports, the common buffer, the routed pin ------------------------------
+
+#[cfg(target_arch = "x86")]
+mod target;
+#[cfg(target_arch = "x86")]
+pub use target::init;
+
+/// The simulated register file the host tests run the register machine over (shared with the
+/// hub slice's tests): sixteen 16-bit registers at `base` (the I/O BAR4 block), with every
+/// word/dword write logged. The simulated controller behaves as the real one does: it clears
+/// USBCMD's HCRESET bit itself on the next read (unless `stuck_reset` holds it), a port reset
+/// completes on the next read of the port's register (the reset bit clears, the enable bits
+/// set), and a port status/control write is write-1-to-clear on its change bits.
 #[cfg(test)]
-mod tests {
+pub(crate) mod sim {
     use std::vec::Vec;
 
     use super::*;
+    use crate::hw::usb::{PORT_CHANGE_BITS, PORT_ENABLED, PORT_ENABLE_CHANGE, PORT_RESET};
 
-    /// A simulated UHCI register file: sixteen 16-bit registers at `base` (the I/O BAR4 block),
-    /// with every word/dword write logged. The host controller clears USBCMD's HCRESET bit
-    /// itself on the next read, unless `stuck_reset` holds it.
-    struct Sim {
-        base: u16,
-        regs: [u16; 16],
-        writes: Vec<(u16, u16)>,
-        stuck_reset: bool,
+    pub struct Sim {
+        pub base: u16,
+        pub regs: [u16; 16],
+        pub writes: Vec<(u16, u16)>,
+        pub stuck_reset: bool,
     }
 
     impl Sim {
-        fn new(base: u16) -> Self {
+        pub fn new(base: u16) -> Self {
             Sim {
                 base,
                 regs: [0; 16],
@@ -531,8 +486,17 @@ mod tests {
             }
         }
 
+        /// Preload one root-hub port's status/control register.
+        pub fn set_portsc(&mut self, port: u8, value: u16) {
+            self.regs[portsc(port) as usize / 2] = value;
+        }
+
         fn index(&self, port: u16) -> usize {
             ((port - self.base) / 2) as usize
+        }
+
+        fn is_portsc(&self, port: u16) -> bool {
+            port >= self.base + PORTSC
         }
     }
 
@@ -548,16 +512,32 @@ mod tests {
         }
 
         fn read_word(&mut self, port: u16) -> u16 {
+            let index = self.index(port);
             // The controller clears the reset bit itself once the reset completes.
             if port == self.base + USBCMD && !self.stuck_reset {
                 self.regs[0] &= !CMD_HCRESET;
             }
-            self.regs[self.index(port)]
+            if self.is_portsc(port) && self.regs[index] & PORT_RESET != 0 {
+                // The port reset completes: the reset bit clears, the enable bits set.
+                self.regs[index] &= !PORT_RESET;
+                self.regs[index] |= PORT_ENABLED | PORT_ENABLE_CHANGE;
+            }
+            self.regs[index]
         }
 
         fn out_word(&mut self, port: u16, word: u16) {
             self.writes.push((port - self.base, word));
-            self.regs[self.index(port)] = word;
+            let index = self.index(port);
+            if self.is_portsc(port) {
+                // A port status/control write is write-1-to-clear on its change bits.
+                self.regs[index] =
+                    (self.regs[index] & PORT_CHANGE_BITS & !word) | (word & !PORT_CHANGE_BITS);
+            } else if port == self.base + USBSTS {
+                // The status register is write-1-to-clear as a whole.
+                self.regs[index] &= !word;
+            } else {
+                self.regs[index] = word;
+            }
         }
 
         fn read_dword(&mut self, port: u16) -> u32 {
@@ -574,6 +554,15 @@ mod tests {
             self.regs[index + 1] = (value >> 16) as u16;
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::vec::Vec;
+
+    use super::sim::Sim;
+    use super::*;
+    use crate::hw::usb::{PORT_CONNECT_CHANGE, PORT_CURRENT_CONNECT, PORT_POWER};
 
     /// The probe claims exactly the two class codes the work order names — not EHCI (0x20) or
     /// xHCI (0x30, the controller the test harness's usb storage variant attaches).
@@ -656,13 +645,14 @@ mod tests {
         assert_ne!(sim.regs[USBCMD as usize / 2] & CMD_RUN, 0);
         assert_eq!(
             sim.regs[USBSTS as usize / 2],
-            STS_ALL,
-            "status cleared (W1C write)"
+            0,
+            "status cleared (the W1C write of every bit went out)"
         );
 
         // The global reset went out before the host controller reset, and the run bit only
         // after both.
         let writes = &sim.writes;
+        assert!(writes.contains(&(USBSTS, STS_ALL)));
         let global = writes
             .iter()
             .position(|&(offset, value)| offset == USBCMD && value & CMD_GRESET != 0)
@@ -718,22 +708,171 @@ mod tests {
         );
     }
 
-    /// The register machine's word and dword accesses land at the base plus the offset.
+    /// The register machine's word and dword accesses land at the base plus the offset. (The
+    /// status register is write-1-to-clear, so the round trip uses SOFMOD as the scratch
+    /// register.)
     #[test]
     fn the_register_accesses_address_the_base_plus_offset() {
         let mut sim = Sim::new(0xC080);
         let frame_number = {
             let mut uhci = Uhci::new(&mut sim, 0xC080);
-            uhci.write(USBSTS, 0xAAAA);
-            assert_eq!(uhci.read(USBSTS), 0xAAAA);
+            uhci.write(SOFMOD, 0xAAAA);
+            assert_eq!(uhci.read(SOFMOD), 0xAAAA);
             uhci.write32(FRLISTBASE, 0xDEAD_BEEF);
             assert_eq!(uhci.read32(FRLISTBASE), 0xDEAD_BEEF);
             uhci.write(FRNUM, 0xFFFF);
             uhci.frame_number()
         };
-        assert_eq!(sim.regs[USBSTS as usize / 2], 0xAAAA);
+        assert_eq!(sim.regs[SOFMOD as usize / 2], 0xAAAA);
         assert_eq!(sim.regs[FRLISTBASE as usize / 2], 0xBEEF);
         assert_eq!(sim.regs[FRLISTBASE as usize / 2 + 1], 0xDEAD);
         assert_eq!(frame_number, 0x07FF, "only FRNUM bits 0-10 count");
+    }
+
+    /// The trait's bring-up runs the sequence over the frame list the controller was built
+    /// with; a controller built without one refuses.
+    #[test]
+    fn the_trait_bring_up_runs_the_sequence_over_its_frame_list() {
+        let mut sim = Sim::new(0xC000);
+        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        let mut steps = Vec::new();
+        {
+            let mut uhci = Uhci::with_frame_list(&mut sim, 0xC000, 0x0050_0000, &mut entries);
+            assert!(HostController::bring_up(&mut uhci, &mut |step| {
+                steps.push(step)
+            }));
+            assert_eq!(steps.len(), 7);
+            assert_eq!(steps[6], Step::Running { frame_number: 0 });
+        }
+        assert!(entries.iter().all(|&entry| entry == ENTRY_TERMINATE));
+        assert_eq!(sim.read_dword(0xC000 + FRLISTBASE), 0x0050_0000);
+
+        let mut bare = Uhci::new(&mut sim, 0xC000);
+        assert!(!HostController::bring_up(&mut bare, &mut |_| {}));
+    }
+
+    /// The trait's port operations write the port's status/control: power on and off, enable
+    /// on and off, and the reset (set, then polled until the simulated controller clears it).
+    #[test]
+    fn the_port_operations_write_the_port_status_control() {
+        let mut sim = Sim::new(0xC000);
+        sim.set_portsc(1, PORT_CURRENT_CONNECT | PORT_POWER);
+        let observed = {
+            let mut uhci = Uhci::new(&mut sim, 0xC000);
+            assert_eq!(HostController::port_count(&uhci), ROOT_HUB_PORTS);
+            // Power off, then back on.
+            HostController::port_power(&mut uhci, 1, false);
+            let powered_after_off = uhci.port_status(1).powered();
+            HostController::port_power(&mut uhci, 1, true);
+            let powered_after_on = uhci.port_status(1).powered();
+            // Reset: the reset bit goes out and the simulated controller clears it on the next
+            // read, so the reset completes.
+            let reset_ok = HostController::port_reset(&mut uhci, 1);
+            let status = uhci.port_status(1);
+            let (enabled_after_reset, enable_change) = (status.enabled(), status.enable_change());
+            // Enable off and on again.
+            HostController::port_enable(&mut uhci, 1, false);
+            let enabled_after_off = uhci.port_status(1).enabled();
+            HostController::port_enable(&mut uhci, 1, true);
+            let enabled_after_on = uhci.port_status(1).enabled();
+            (
+                powered_after_off,
+                powered_after_on,
+                reset_ok,
+                enabled_after_reset,
+                enable_change,
+                enabled_after_off,
+                enabled_after_on,
+            )
+        };
+        let (
+            powered_after_off,
+            powered_after_on,
+            reset_ok,
+            enabled_after_reset,
+            enable_change,
+            enabled_after_off,
+            enabled_after_on,
+        ) = observed;
+        assert!(!powered_after_off, "power off cleared the power bit");
+        assert!(powered_after_on);
+        assert!(reset_ok);
+        assert!(
+            enabled_after_reset && enable_change,
+            "the reset enabled the port"
+        );
+        assert!(!enabled_after_off);
+        assert!(enabled_after_on);
+        // The power-off write kept the rest of the register and cleared only the power bit.
+        assert!(sim.writes.contains(&(portsc(1), PORT_CURRENT_CONNECT)));
+        // The reset write carried the power bit and set the reset bit.
+        assert!(sim
+            .writes
+            .contains(&(portsc(1), PORT_CURRENT_CONNECT | PORT_POWER | PORT_RESET)));
+    }
+
+    /// The interrupt entry acknowledges the latched status (the frame-list interrupt) and
+    /// each root-hub port's change bits (the status-change path), and reports both.
+    #[test]
+    fn the_interrupt_entry_acks_the_status_and_the_port_changes() {
+        let mut sim = Sim::new(0xC000);
+        sim.regs[USBSTS as usize / 2] = STS_USBINT;
+        sim.set_portsc(1, PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE);
+        sim.set_portsc(2, 0);
+        let (event, change_cleared, status_after) = {
+            let mut uhci = Uhci::new(&mut sim, 0xC000);
+            let event = HostController::handle_interrupt(&mut uhci);
+            (event, uhci.port_status(1).connect_change(), uhci.status())
+        };
+        assert_eq!(
+            event,
+            InterruptEvent {
+                status: u32::from(STS_USBINT),
+                changed_ports: 0b01,
+            }
+        );
+        // The status went out as a write-1-to-clear of every bit, and port 1's change bit was
+        // acknowledged (written back as read, so it clears); port 2 was left alone.
+        assert!(sim.writes.contains(&(USBSTS, STS_ALL)));
+        assert!(sim
+            .writes
+            .contains(&(portsc(1), PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE)));
+        assert!(!sim.writes.iter().any(|&(offset, _)| offset == portsc(2)));
+        assert!(!change_cleared, "the ack cleared the connect-change bit");
+        assert_eq!(status_after, 0, "the ack cleared the latched status");
+
+        // A quiet entry finds nothing and writes nothing.
+        let before = sim.writes.len();
+        let mut uhci = Uhci::new(&mut sim, 0xC000);
+        let event = uhci.handle_interrupt();
+        assert_eq!(
+            event,
+            InterruptEvent {
+                status: 0,
+                changed_ports: 0
+            }
+        );
+        drop(uhci);
+        assert_eq!(sim.writes.len(), before);
+    }
+
+    /// No transfers run yet: every submission is refused and no completion is ever pending —
+    /// the seam the transfer slices fill.
+    #[test]
+    fn transfers_are_refused_until_the_slices_fill_the_seam() {
+        let mut sim = Sim::new(0xC000);
+        let mut uhci = Uhci::new(&mut sim, 0xC000);
+        let mut buffer = [0u8; 8];
+        let urb = Urb {
+            address: 1,
+            endpoint: 0x81,
+            transfer: Transfer::In(&mut buffer),
+        };
+        assert_eq!(
+            HostController::submit(&mut uhci, &urb),
+            Err(UrbError::Unsupported)
+        );
+        assert_eq!(HostController::poll_completion(&mut uhci), None);
+        assert!(HostController::reset(&mut uhci));
     }
 }
