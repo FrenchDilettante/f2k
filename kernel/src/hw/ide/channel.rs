@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! One channel's registers and the PIO protocols. Data moves in DRQ blocks: one sector, or up to
 //! the SET MULTIPLE count under READ/WRITE MULTIPLE, the last block of a command possibly short.
 //! Data in, per block: wait for the interrupt, check the status the service routine acknowledged,

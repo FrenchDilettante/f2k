@@ -1,3 +1,5 @@
+// Catalogued export surface, consumed as the exports land.
+#![allow(dead_code)]
 //! The SID's string form and its parts, as a program that prints or parses a SID, asks for one
 //! of its fields, copies or compares it, or builds one of the well-known ones makes them:
 //! ConvertSidToStringSidA/W, ConvertStringSidToSidA/W, GetSidIdentifierAuthority,

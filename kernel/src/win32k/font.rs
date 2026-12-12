@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The built-in font: an 8x16 bitmap font of 256 glyphs, the repertoire of code page 437, each
 //! glyph a cell 8 pixels wide and 16 high. It is the one font there is: every DC draws with it
 //! whatever font object it has selected, and the text metrics and extents answer from its fixed

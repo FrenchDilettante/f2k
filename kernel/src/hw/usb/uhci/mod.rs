@@ -49,20 +49,10 @@ pub mod transfer;
 use td::Td;
 
 use crate::hal::Io;
-use crate::hw::usb::{
-    Completion,
-    HostController,
-    InterruptEvent,
-    PortStatus,
-    Step,
-    Transfer,
-    Urb,
-    UrbError,
-    PORT_CHANGE_BITS,
-    PORT_ENABLED,
-    PORT_POWER,
-    PORT_RESET,
-};
+// The test harness drives the seam and the transfer types through `use super::*`.
+#[cfg(test)]
+use crate::hw::usb::{Completion, HostController, InterruptEvent, Transfer, Urb, UrbError};
+use crate::hw::usb::{Step, PORT_CHANGE_BITS, PORT_ENABLED, PORT_POWER, PORT_RESET};
 
 // --- The register block (the I/O BAR4 base plus these offsets) --------------------------------
 

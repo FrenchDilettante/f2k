@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The object namespace: one tree of object directories from the root `\`, as Windows 2000's
 //! object manager keeps it.
 //!

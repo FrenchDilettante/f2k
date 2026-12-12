@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The per-process working set: the pages of one process's address space that are resident in
 //! memory, as a pure structure over plain entry values.
 //!

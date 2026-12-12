@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! 8254 interval timer: channel 0 drives the interval-clock interrupt.
 //!
 //! Channel 0 is programmed once, at boot, in mode 2 (the rate generator, as the platform's

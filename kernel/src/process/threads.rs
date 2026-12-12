@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The thread surface: child-thread creation, the process's thread and event records, and the
 //! thread-exit path.
 //!

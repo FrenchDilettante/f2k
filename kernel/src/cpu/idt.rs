@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! Interrupt Descriptor Table and CPU exception handling.
 //!
 //! Every CPU exception lands in one of 32 generated stubs, which save the register state and hand

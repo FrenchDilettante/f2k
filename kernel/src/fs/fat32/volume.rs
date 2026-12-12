@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! A mounted FAT32 volume: the mount over a block device, its layout, the FAT entry lookup and
 //! update, sector writes, and the volume's dirty mark — and the kernel's boot volume, mounted from
 //! the first registered partition.

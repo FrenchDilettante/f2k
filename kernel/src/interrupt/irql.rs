@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The interrupt request level: the kernel's ranking of "what kind of context is running".
 //!
 //! Levels 0-2 are the software levels (passive, APC, dispatch); 27-31 are the hardware levels

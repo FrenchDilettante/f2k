@@ -33,6 +33,8 @@ fn main() {
     let script = repo.join("scripts/loader.x86");
     println!("cargo:rerun-if-changed={}", script.display());
     println!("cargo:rustc-link-arg-bins=-T{}", script.display());
+    // The kernel image's one LOAD segment is RWX by design; keep ld from warning about it.
+    println!("cargo:rustc-link-arg-bins=--no-warn-rwx-segments");
 
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     // OUT_DIR lies under <target>/<triple>/<profile>/build/: the profile's directory, where the

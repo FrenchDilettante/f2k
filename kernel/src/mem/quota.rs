@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The per-process commit charge: what committing memory costs against the process's commit
 //! limit, as plain arithmetic.
 //!

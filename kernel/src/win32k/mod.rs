@@ -34,6 +34,8 @@
 //! does: NtUserChangeDisplaySettings, whose answer is ChangeDisplaySettingsEx's own DISP_CHANGE
 //! code, which sets no last error ([`display`]).
 
+// Not yet wired into a caller; consumed as the slices land.
+#[allow(dead_code)]
 pub mod accel;
 pub mod bitmap;
 pub mod blit;
@@ -45,6 +47,8 @@ pub mod dc;
 pub mod display;
 pub mod focus;
 pub mod font;
+// Not yet wired into a caller; consumed as the slices land.
+#[allow(dead_code)]
 pub mod fonts;
 pub mod gdi;
 pub mod handle;

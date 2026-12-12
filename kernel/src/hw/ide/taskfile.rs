@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The task file: the registers a command's parameters occupy, and the LBA28 packing into them.
 
 use super::regs::{DEVICE_LBA_MASTER, LBA28_LIMIT, MAX_SECTORS_PER_COMMAND};

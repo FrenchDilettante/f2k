@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! Page-out in frame terms: eviction onto the frame database's Standby/Modified lists, a
 //! threshold-triggered writer policy, and page-out/page-in against a backing-store trait.
 //!

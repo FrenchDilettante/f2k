@@ -1,3 +1,5 @@
+// Catalogued export surface, consumed as the exports land.
+#![allow(dead_code)]
 //! The curve calls: PolyBezier, PolyBezierTo, PolylineTo, PolyPolyline, PolyDraw, Arc, ArcTo and
 //! AngleArc, and the DC's arc direction (GetArcDirection, SetArcDirection).
 //!

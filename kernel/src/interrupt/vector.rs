@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The vector table: the hardware band's vectors, each unconnected, connected to one interrupt
 //! object, or chained to two, and the connect/disconnect discipline that keeps an unconnected line
 //! masked.

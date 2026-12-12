@@ -11,7 +11,6 @@ use rtl::winerror::ERROR_CANNOT_FIND_WND_CLASS;
 
 use super::*;
 use crate::imports::{self, Creation};
-use crate::procedure::{self};
 use crate::{
     answered,
     failed,

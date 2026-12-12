@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The ATA register map: the primary channel's ports and interrupt, the command-block register
 //! offsets, the status/error/control bits, the commands the driver issues, and the transfer sizes.
 

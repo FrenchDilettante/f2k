@@ -1,3 +1,5 @@
+// Catalogued export surface, consumed as the exports land.
+#![allow(dead_code)]
 //! The explicit-access, trustee and ACL-entry entry points: BuildTrusteeWithName and
 //! BuildTrusteeWithSid A and W, BuildExplicitAccessWithName and
 //! BuildImpersonateExplicitAccessWithName A and W ([`builders`]), GetExplicitEntriesFromAcl and

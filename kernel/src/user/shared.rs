@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! KUSER_SHARED_DATA: the page every process maps read-only at 0x7FFE0000, which the kernel keeps
 //! current and user-mode code reads without a kernel transition — the tick count, the interrupt
 //! and system times, the time-zone bias, the version and product facts (Windows 2000's layout,

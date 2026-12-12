@@ -2,18 +2,8 @@
 //! machine in [`super`] — bring-up over the controller's frame list, the root-hub port
 //! operations, control-transfer submission and completion, and the interrupt entry.
 
-use super::td::Td;
 use super::*;
-use crate::hw::usb::{
-    Completion,
-    HostController,
-    InterruptEvent,
-    PortStatus,
-    Step,
-    Transfer,
-    Urb,
-    UrbError,
-};
+use crate::hw::usb::{Completion, HostController, InterruptEvent, PortStatus, Step, Urb, UrbError};
 
 // --- The HostController seam ---------------------------------------------------------------------
 

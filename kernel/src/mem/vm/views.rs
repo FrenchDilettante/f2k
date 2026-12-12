@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The mapped views a space records, each in its region's record.
 
 use super::vads::Mapped;

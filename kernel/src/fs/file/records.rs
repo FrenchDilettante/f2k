@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The open files' shared records (NT's FCBs) and the share check over them.
 
 use super::ranges::RangeLock;

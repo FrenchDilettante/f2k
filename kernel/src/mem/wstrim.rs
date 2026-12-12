@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The working-set trim policy: when free frames run low, how many pages one relieve evicts
 //! from a process's working set, and the orchestration that evicts them.
 //!

@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The interrupt handoff: the latch the service routine fills for the waiting caller, and the
 //! completion wait the caller blocks in.
 

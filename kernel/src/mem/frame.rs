@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! Physical frame allocator.
 //!
 //! The frame database owns one [`FrameEntry`] per physical frame. Frames not in use are linked onto

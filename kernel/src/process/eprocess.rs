@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The process record (Windows 2000's EPROCESS): its parts, each behind what guards it, what is
 //! read from them, and the end state its threads decide.
 

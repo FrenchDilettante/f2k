@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The consistency audit: every invariant the database keeps silently, checked in one walk per
 //! list.
 

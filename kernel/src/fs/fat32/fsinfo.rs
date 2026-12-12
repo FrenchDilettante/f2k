@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The FSInfo sector: FAT32's hints of how many clusters are free and where a search for one should
 //! start, kept in a sector of the reserved area the boot sector names.
 //!

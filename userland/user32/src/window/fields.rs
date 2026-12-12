@@ -6,7 +6,6 @@ use rtl::user::{WM_GETTEXT, WM_GETTEXTLENGTH, WM_SETTEXT};
 use rtl::window::*;
 use rtl::winerror::ERROR_INVALID_INDEX;
 
-use super::*;
 use crate::imports::{self};
 use crate::procedure::{self, Procedure};
 use crate::{answered, failed, failed_with, message, window_error, Out};

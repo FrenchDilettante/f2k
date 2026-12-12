@@ -1,3 +1,5 @@
+// Catalogued export surface, consumed as the exports land.
+#![allow(dead_code)]
 //! The object-security query and set calls: GetNamedSecurityInfoA/W, SetNamedSecurityInfoA/W,
 //! GetNamedSecurityInfoExA/W, SetNamedSecurityInfoExA/W, GetSecurityInfo, SetSecurityInfo,
 //! GetFileSecurityA/W, SetFileSecurityA/W, GetKernelObjectSecurity and SetKernelObjectSecurity,
@@ -634,7 +636,7 @@ fn fail(status: NtStatus) -> u32 {
 
 /// The security info calls' out places for pointers: owner, group, DACL, SACL, and the
 /// descriptor itself.
-struct Outs<'a> {
+pub(crate) struct Outs<'a> {
     owner: Option<Out<'a, usize>>,
     group: Option<Out<'a, usize>>,
     dacl: Option<Out<'a, usize>>,

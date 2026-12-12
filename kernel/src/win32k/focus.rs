@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! Focus, enabling and activation: each thread's queue's focus window and active window, the
 //! foreground thread, and the decisions that move them — SetFocus, SetActiveWindow,
 //! SetForegroundWindow, EnableWindow, the activation the show, position and destroy paths ask for

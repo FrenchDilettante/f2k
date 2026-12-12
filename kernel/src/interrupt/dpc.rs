@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The deferred procedure call queue.
 //!
 //! An interrupt service routine can defer work: instead of doing it at the interrupt level it

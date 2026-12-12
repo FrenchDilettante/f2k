@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! 8259A interrupt controller: the two-chip ISA cascade.
 //!
 //! The boot remaps the chips so ISA IRQ 0-15 arrive as CPU vectors 0x30-0x3F (clear of the syscall

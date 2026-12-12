@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! Allocation: a zeroed frame or any frame, by color preference, falling back to Standby.
 
 use super::super::phys::Pfn;

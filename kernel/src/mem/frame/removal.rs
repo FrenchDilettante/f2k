@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! Taking frames off the lists: a list's head, a specific frame of any list, the head of a color
 //! chain.
 

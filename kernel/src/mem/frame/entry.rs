@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! A frame's entry (Windows 2000's MMPFN): its state, flags, list links, holders and its
 //! back-link to an image segment's frame table.
 

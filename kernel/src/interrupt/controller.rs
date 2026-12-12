@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The controller seam: everything the interrupt core knows about the chip. Claim settles whether
 //! a delivered interrupt is spurious and raises the level; end acknowledges and lowers back;
 //! enable and disable drive the line masks.

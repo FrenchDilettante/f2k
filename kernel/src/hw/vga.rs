@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The VGA text screen: mode 3's grid of character cells, and the hardware cursor.
 //!
 //! The machine boots in text mode 3: [`COLUMNS`] × [`ROWS`] cells, each two bytes (the character,

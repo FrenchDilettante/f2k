@@ -55,8 +55,11 @@ pub(super) struct DrawItemStruct {
     item_data: u32,
 }
 
+// The tests build dialogs to draw their buttons in.
+#[cfg(test)]
+use crate::dialog;
 use crate::draw::{self, BF_RECT, BF_SOFT, DT_CENTER, DT_LEFT, DT_SINGLELINE, DT_VCENTER};
-use crate::{dialog, imports, message, window};
+use crate::{imports, message, window};
 
 /// COLOR_* + 1: a system color as a fill's brush.
 pub(super) fn color(index: u32) -> usize {

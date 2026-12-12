@@ -43,6 +43,10 @@ mod testkit;
 mod units;
 
 pub use consts::*;
+pub(crate) use controls::focus_by_keyboard;
+// The button tests read the flag through this module.
+#[cfg(test)]
+pub(crate) use controls::FOCUS_BY_KEYBOARD;
 pub use controls::{
     child_by_id,
     dialog_code,
@@ -52,7 +56,6 @@ pub use controls::{
     next_tab_item,
     set_dialog_focus,
 };
-pub(crate) use controls::{focus_by_keyboard, FOCUS_BY_KEYBOARD};
 pub use create::{create, Call, Request};
 pub use defdlg::{def_dlg_proc_a, def_dlg_proc_w};
 pub use items::{

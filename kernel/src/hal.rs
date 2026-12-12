@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The hardware abstraction layer: the one interface between the kernel and the platform's system
 //! hardware — the port space, the interrupt controller, the interval timer, the real-time clock,
 //! and the display's mode state.

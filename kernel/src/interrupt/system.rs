@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The kernel's own interrupt wiring on target: its vector table and controller, the IDT stubs'
 //! dispatch, bring-up, driver connect, and the audit.
 

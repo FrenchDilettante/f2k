@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The device tree: the nodes a bus scan finds, with their IDs, resources and routed interrupts.
 
 use super::routing;

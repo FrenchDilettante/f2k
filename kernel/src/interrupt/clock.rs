@@ -1,3 +1,5 @@
+// Not yet wired into a caller; consumed as the slices land.
+#![allow(dead_code)]
 //! The interval clock: tick math and the clock's deferred work.
 //!
 //! The 8254 channel 0 raises the timer interrupt at the programmed rate; this module owns
