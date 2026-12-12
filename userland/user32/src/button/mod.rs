@@ -16,9 +16,9 @@
 //!   automatic check box toggled, an automatic three-state box stepped, an automatic radio button
 //!   checked and its group's others unchecked, and BN_CLICKED sent to the parent, disabled or not;
 //! - Space pushes it and its release clicks it, as BM_CLICK;
-//! - a radio button the keyboard's focus reaches unchecked, other than by a click, is clicked (the
-//!   dialog capture's arrows into an auto radio group send its BN_CLICKED; the dialog's initial
-//!   focus leaves it unchecked);
+//! - a radio button the focus reaches unchecked, other than by a click, is notified BN_CLICKED, and
+//!   the keyboard's focus (the dialog capture's arrows into a radio group) also clicks it, checking
+//!   it; the dialog's initial focus leaves it unchecked;
 //! - BM_SETSTYLE sets the style's low word; BM_SETSTATE the pushed bit;
 //! - WM_LBUTTONDOWN takes the mouse capture and the focus and pushes it; under the capture
 //!   WM_MOUSEMOVE lets it go off the button and pushes it again back over it; WM_LBUTTONUP lets it
@@ -30,11 +30,15 @@
 //! - an owner-drawn button's focus and pushed state are drawn at once, WM_DRAWITEM with ODA_FOCUS
 //!   and ODA_SELECT; the focus leaving redraws it whole too;
 //! - WM_GETDLGCODE: DLGC_BUTTON with DLGC_DEFPUSHBUTTON, DLGC_UNDEFPUSHBUTTON or DLGC_RADIOBUTTON
-//!   by kind, a group box DLGC_STATIC.
+//!   by kind, a group box DLGC_STATIC;
+//! - WM_NCHITTEST: a group box answers HTTRANSPARENT, letting the point through to the windows
+//!   under it in z-order, so a radio below a group box (a dialog template listing the group box
+//!   before its radios) still takes the click; the other kinds get the default answer.
 //!
 //! It paints in [`drawing`], with the drawing calls in the system colors, as Windows 2000's classic
 //! look draws.
 
+use rtl::nonclient::HTTRANSPARENT;
 use rtl::user::*;
 use rtl::window::{WindowLinks, GWL_STYLE};
 
@@ -427,6 +431,10 @@ fn click(window: usize) {
 /// The button's procedure, for a message of the narrow (`ansi`) or wide form.
 fn button(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool) -> i32 {
     match message {
+        // A group box lets the mouse through to the window under it (controls `edges`:
+        // WindowFromPoint finds a radio below a group box listed before it in a dialog
+        // template); the other kinds get the default procedure's answer.
+        WM_NCHITTEST if kind(window) == BS_GROUPBOX => HTTRANSPARENT as i32,
         WM_GETDLGCODE => {
             (match kind(window) {
                 BS_PUSHBUTTON => DLGC_BUTTON | DLGC_UNDEFPUSHBUTTON,
@@ -487,14 +495,16 @@ fn button(window: usize, message: u32, wparam: u32, lparam: i32, ansi: bool) -> 
                 notify(window, BN_SETFOCUS);
             }
             let state = state_of(window);
-            // Only the keyboard's focus clicks an unchecked radio (the dialog `radiotab`
-            // capture's arrows); the dialog's initial focus leaves it unchecked (the dialog2
-            // `radioclick` capture).
-            if radio(kind(window))
-                && state & (BST_CHECKMASK | CLICKING) == 0
-                && dialog::focus_by_keyboard()
-            {
-                activate(window);
+            // An unchecked radio the focus reaches notifies BN_CLICKED where it lands, without
+            // checking; only the keyboard's focus clicks it (the dialog `radiotab` capture's
+            // arrows), the dialog's initial focus leaves it unchecked (the dialog2 `radioclick`
+            // capture).
+            if radio(kind(window)) && state & (BST_CHECKMASK | CLICKING) == 0 {
+                if dialog::focus_by_keyboard() {
+                    activate(window);
+                } else {
+                    notify(window, BN_CLICKED);
+                }
             }
             0
         }
@@ -755,6 +765,55 @@ mod tests {
         assert_eq!(checks(dialog, &ids), [0, 0, 1, 0, 0, 0]);
         click(dialog::child_by_id(dialog, 312));
         assert_eq!(checks(dialog, &ids), [0, 0, 1, 0, 0, 0]);
+    }
+
+    /// WM_NCHITTEST: a group box answers HTTRANSPARENT, letting the point through to the windows
+    /// under it in z-order — a radio below a group box (as in a dialog template that lists the
+    /// group box before its radios, each child stacking at the bottom of the z-order) still
+    /// receives the mouse click; the other kinds get the default procedure's answer, HTCLIENT in
+    /// the client area.
+    ///
+    /// Pins: user32.CreateWindowExA
+    #[test]
+    fn a_group_box_lets_the_point_through_its_hit_test() {
+        use rtl::nonclient::{HTCLIENT, HTTRANSPARENT};
+        use rtl::user::WM_NCHITTEST;
+
+        SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
+        let make = |style: u32| {
+            // SAFETY: a class name of the test's own and no name.
+            unsafe {
+                crate::window::create_window_ex_a(
+                    0,
+                    c"Button".as_ptr().cast(),
+                    core::ptr::null(),
+                    rtl::user::WS_POPUP | WS_VISIBLE | style,
+                    10,
+                    10,
+                    100,
+                    40,
+                    0,
+                    0,
+                    0,
+                    0,
+                )
+            }
+        };
+        let group_box = make(BS_GROUPBOX);
+        let radio = make(BS_RADIOBUTTON);
+        assert_ne!(group_box, 0);
+        assert_ne!(radio, 0);
+        let at = 15 | 15 << 16;
+        assert_eq!(
+            button_proc_w(group_box, WM_NCHITTEST, 0, at),
+            HTTRANSPARENT as i32,
+            "a group box lets the point through to the windows under it"
+        );
+        assert_eq!(
+            button_proc_w(radio, WM_NCHITTEST, 0, at),
+            HTCLIENT as i32,
+            "a radio's hit test is the default one"
+        );
     }
 
     /// The focus alone does not check an unchecked radio: the dialog's initial focus leaves it

@@ -384,8 +384,8 @@ fn read_queue(
 enum MouseStep {
     /// The read's answer: the message, or its preparation.
     Found(Taken),
-    /// The entry changed in place (a window that lets the point through gave it to its parent):
-    /// look at it again.
+    /// The entry changed in place (a window that lets the point through gave it to the next
+    /// window under the point): look at it again.
     Again,
     /// The filter does not take it: it stays.
     Skipped,
@@ -444,17 +444,22 @@ fn read_mouse(
         }
     };
     if crate::win32k::mouse::lets_through(prepared.hit) {
-        // HTTRANSPARENT: the point goes through to the parent, when it is the thread's.
-        let parent = windows
-            .parent_of(window)
-            .filter(|_| windows.window_style(window) & rtl::user::WS_CHILD != 0)
-            .filter(|&p| windows.window_thread(p) == caller);
-        let Some(parent) = parent else {
+        // HTTRANSPARENT: the point goes through the window to the next one under it in z-order,
+        // the sibling below it holding the point (as the hit test's sibling walk does), and to
+        // the parent when no sibling does — when it is the thread's.
+        let through =
+            crate::win32k::mouse::sibling_under(windows, window, msg.pt, caller).or_else(|| {
+                windows
+                    .parent_of(window)
+                    .filter(|_| windows.window_style(window) & rtl::user::WS_CHILD != 0)
+                    .filter(|&p| windows.window_thread(p) == caller)
+            });
+        let Some(through) = through else {
             return discard(windows);
         };
-        let parent = windows.handle_of(parent);
+        let through = windows.handle_of(through);
         let posted = windows.queues.posted.get_mut(entry);
-        posted.msg.hwnd = parent;
+        posted.msg.hwnd = through;
         posted.prepared = None;
         return MouseStep::Again;
     }

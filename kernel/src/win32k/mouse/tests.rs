@@ -602,3 +602,100 @@ fn a_move_posts_its_extra_information() {
     rig.pump();
     assert_eq!(message_extra_info(&rig.m.windows, rig.t), 0x5A5A_0002);
 }
+
+/// A press over a child whose procedure answers HTTRANSPARENT (a group box above a radio in
+/// z-order, as a dialog template that lists the group box before its radios makes: each new child
+/// stacks at the bottom of the z-order) goes to the next sibling under the point, not to the
+/// transparent window nor to the parent: the hit test passes HTTRANSPARENT windows over and
+/// continues down the z-order.
+#[test]
+fn a_press_over_a_transparent_child_goes_to_the_sibling_below_it() {
+    let (m, atom) = manager();
+    let t = thread(m, 1, 0x40);
+    let parent = window_at(
+        m,
+        atom,
+        t,
+        rtl::user::WS_POPUP | WS_VISIBLE,
+        0,
+        160,
+        120,
+        320,
+        240,
+    );
+    // The group box, made first so above the radio in z-order; both hold the parent's client
+    // point (40, 40), at the screen point (200, 160).
+    let group = window_at(m, atom, t, WS_CHILD | WS_VISIBLE, parent, 20, 20, 100, 60);
+    let radio = window_at(m, atom, t, WS_CHILD | WS_VISIBLE, parent, 30, 30, 50, 20);
+    let id = m.windows.window_from_handle(parent).unwrap();
+    let WindowManager {
+        windows, classes, ..
+    } = &mut *m;
+    assert!(set_foreground_window(
+        &mut QueueSession::new(windows, classes),
+        t,
+        id
+    ));
+    let group_id = m.windows.window_from_handle(group).unwrap();
+    let radio_id = m.windows.window_from_handle(radio).unwrap();
+    // SendInput: an absolute move to (200, 160), then the left button's press.
+    let pt = Point { x: 200, y: 160 };
+    mouse_event(
+        &mut m.windows,
+        &MouseInput {
+            dx: normalise(pt.x, SCREEN.width()),
+            dy: normalise(pt.y, SCREEN.height()),
+            flags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+            ..MouseInput::default()
+        },
+        SCREEN,
+        0,
+    );
+    mouse_event(&mut m.windows, &button(MOUSEEVENTF_LEFTDOWN), SCREEN, 0);
+    // Read, answering HTTRANSPARENT for the group box (as the button class's procedure does
+    // for BS_GROUPBOX), HTCLIENT elsewhere in a client area.
+    let input = crate::win32k::queue::Filter::new(
+        0,
+        0,
+        0,
+        rtl::user::PM_QS_INPUT | rtl::user::PM_QS_SENDMESSAGE,
+    );
+    let mut presses = Vec::new();
+    loop {
+        match read(m, t, &input, 0) {
+            Taken::Sent(_) => assert!(end_sent(&mut m.windows, t, 0)),
+            Taken::Prepare {
+                entry,
+                window,
+                pt,
+                captured,
+            } => {
+                let hit = if window == group_id {
+                    HTTRANSPARENT
+                } else if captured || m.windows.client_rect(window).contains(pt.x, pt.y) {
+                    HTCLIENT
+                } else {
+                    HTCAPTION
+                };
+                let p = prepared(&m.windows, &m.classes, window, pt, hit);
+                keep_prepared(&mut m.windows, t, entry, p);
+            }
+            Taken::Mouse(mouse_read) => {
+                if mouse_read.msg.message == WM_LBUTTONDOWN {
+                    presses.push(mouse_read.msg.hwnd);
+                }
+            }
+            Taken::Message(_) => {}
+            Taken::Nothing { .. } => break,
+        }
+        if !presses.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        presses,
+        [radio],
+        "the press goes to the radio below the transparent group box, not to the box nor the parent"
+    );
+    let _ = radio_id;
+}

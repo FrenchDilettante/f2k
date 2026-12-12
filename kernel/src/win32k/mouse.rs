@@ -41,18 +41,19 @@
 //! with the capture its own, the message goes to the capture window, a client message whatever the
 //! point (HTCLIENT); otherwise the window's procedure is asked where the point is (WM_NCHITTEST, by
 //! callback: the read's preparation, [`super::queue::Taken::Prepare`]), a disabled window being
-//! HTERROR and an HTTRANSPARENT one letting the point through to its parent. HTCLIENT gives the
-//! client message, its lParam the point in the window's client coordinates, wParam the MK_ flags;
-//! any other code the non-client message (WM_NCMOUSEMOVE...), wParam the code, lParam the screen
-//! point. A button's press becomes its double-click when the same button was pressed on the same
-//! window within the double-click time (SetDoubleClickTime's, 500 ms at first, [`settings`]) and
-//! rectangle (SM_CXDOUBLECLK by SM_CYDOUBLECLK, 4 by 4, about the first press), the window's class
-//! having CS_DBLCLKS or the press being non-client ([`Click`]). The read filters the converted
-//! message. A message read out, without the capture ([`after_read`]): a press on a window whose
-//! top-level window is not the active one sends WM_MOUSEACTIVATE first, its answer activating the
-//! window (MA_ACTIVATE, MA_ACTIVATEANDEAT) and eating the press (MA_ACTIVATEANDEAT,
-//! MA_NOACTIVATEANDEAT); then WM_SETCURSOR (the window, the code and the message); an HTERROR
-//! message is eaten after it.
+//! HTERROR and an HTTRANSPARENT one letting the point through to the next window under it in
+//! z-order — the sibling below it holding the point, else its parent ([`sibling_under`]).
+//! HTCLIENT gives the client message, its lParam the point in the window's client coordinates,
+//! wParam the MK_ flags; any other code the non-client message (WM_NCMOUSEMOVE...), wParam the
+//! code, lParam the screen point. A button's press becomes its double-click when the same button
+//! was pressed on the same window within the double-click time (SetDoubleClickTime's, 500 ms at
+//! first, [`settings`]) and rectangle (SM_CXDOUBLECLK by SM_CYDOUBLECLK, 4 by 4, about the first
+//! press), the window's class having CS_DBLCLKS or the press being non-client ([`Click`]). The read
+//! filters the converted message. A message read out, without the capture ([`after_read`]): a press
+//! on a window whose top-level window is not the active one sends WM_MOUSEACTIVATE first, its
+//! answer activating the window (MA_ACTIVATE, MA_ACTIVATEANDEAT) and eating the press
+//! (MA_ACTIVATEANDEAT, MA_NOACTIVATEANDEAT); then WM_SETCURSOR (the window, the code and the
+//! message); an HTERROR message is eaten after it.
 //!
 //! The capture ([`super::focus`]'s SetCapture and ReleaseCapture) is each thread's, as Windows
 //! 2000's is each queue's. SetCursor's cursor is each queue's too, every queue's first the
@@ -396,8 +397,15 @@ pub fn target(windows: &Windows, pt: Point) -> Option<WindowId> {
 /// disabled child found gives way to its parent, which then has the message (Windows 2000 hands a
 /// disabled control's clicks to its dialog). None when no window holds the point.
 pub fn window_at(windows: &Windows, parent: WindowId, pt: Point) -> Option<WindowId> {
+    let found = walk(windows, windows.first_child(parent), pt)?;
+    Some(gives_way_when_disabled(windows, found))
+}
+
+/// The window under the screen point `pt` among the siblings from `at` on (a child list walked in
+/// z-order), descending into a found window's children the same way while the point is in its
+/// client area: the deepest found. None when no sibling from `at` on holds the point.
+fn walk(windows: &Windows, mut at: Option<WindowId>, pt: Point) -> Option<WindowId> {
     let mut found = None;
-    let mut at = windows.first_child(parent);
     while let Some(window) = at {
         let style = windows.window_style(window);
         if style & WS_VISIBLE != 0 && windows.window_rect(window).contains(pt.x, pt.y) {
@@ -410,11 +418,47 @@ pub fn window_at(windows: &Windows, parent: WindowId, pt: Point) -> Option<Windo
         }
         at = windows.next_sibling(window);
     }
-    let mut window = found?;
+    found
+}
+
+/// A disabled child gives way to its parent, which then has the message.
+fn gives_way_when_disabled(windows: &Windows, mut window: WindowId) -> WindowId {
     while windows.window_style(window) & (WS_CHILD | WS_DISABLED) == WS_CHILD | WS_DISABLED {
-        window = windows.parent_of(window)?;
+        match windows.parent_of(window) {
+            Some(parent) => window = parent,
+            None => break,
+        }
     }
-    Some(window)
+    window
+}
+
+/// The window under the screen point `pt` among the siblings below `window` in its parent's
+/// z-order, descending into their children as [`window_at`] does: where the hit test goes on when
+/// `window` lets the point through (HTTRANSPARENT) — the next sibling holding the point, not the
+/// parent. Only windows of `thread` are considered. None when no sibling below holds the point.
+pub fn sibling_under(
+    windows: &Windows,
+    window: WindowId,
+    pt: Point,
+    thread: ThreadId,
+) -> Option<WindowId> {
+    if windows.window_style(window) & WS_CHILD == 0 {
+        return None;
+    }
+    windows.parent_of(window)?;
+    let mut at = windows.next_sibling(window);
+    while let Some(candidate) = at {
+        let style = windows.window_style(candidate);
+        if windows.window_thread(candidate) == thread
+            && style & WS_VISIBLE != 0
+            && windows.window_rect(candidate).contains(pt.x, pt.y)
+        {
+            let found = walk(windows, windows.first_child(candidate), pt).unwrap_or(candidate);
+            return Some(gives_way_when_disabled(windows, found));
+        }
+        at = windows.next_sibling(candidate);
+    }
+    None
 }
 
 // --- The read ------------------------------------------------------------------------------------
@@ -586,7 +630,8 @@ pub fn hit_test(s: &mut dyn Session, window: WindowId, pt: Point, captured: bool
     ) as u32
 }
 
-/// Whether a window answered HTTRANSPARENT: the point goes through it to its parent.
+/// Whether a window answered HTTRANSPARENT: the point goes through it to the next window under
+/// it in z-order, not to it.
 pub fn lets_through(hit: u32) -> bool {
     hit == HTTRANSPARENT
 }

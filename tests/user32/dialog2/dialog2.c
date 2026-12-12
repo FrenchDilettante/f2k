@@ -82,6 +82,14 @@
  *             return, the WM_COMMAND notifications the dialog receives
  *             (BN_CLICKED, BN_SETFOCUS, BN_KILLFOCUS, and whether lParam
  *             is the control), the radios' checks and the focus after
+ *   radiogrp  the same clicks on radio groups overlapped by a group box
+ *             or a static in z-order, in both creation orders (the box
+ *             created after its radios, as calc's Hex..Bin group, and
+ *             before them, as its Degrees/Radians/Grads group): a group
+ *             box and a plain static answer WM_NCHITTEST HTTRANSPARENT,
+ *             so WindowFromPoint and the clicks reach the radio under
+ *             them; clicks on a radio's mark and its label, a push
+ *             button's click, and a double-click's BN_DBLCLK
  *   msgboxex  MessageBoxExW and A with language 0, English (US) and
  *             French (Windows 2000's user32 carries English strings
  *             only): the return, the last error, the box's controls
@@ -261,9 +269,9 @@ static void tpl_begin(int ex, DWORD style, DWORD exstyle, DWORD help, const WCHA
     }
 }
 
-/* One control: by class atom (cls NULL) or class name. */
-static void tpl_item(DWORD style, DWORD exstyle, DWORD help, short y, DWORD id, WORD atom,
-                     const WCHAR *cls, const WCHAR *text)
+/* One control at (`x`, `y`), `cx` by `cy`: by class atom (cls NULL) or class name. */
+static void tpl_item_at(DWORD style, DWORD exstyle, DWORD help, short x, short y, short cx,
+                        short cy, DWORD id, WORD atom, const WCHAR *cls, const WCHAR *text)
 {
     align4();
     if (tex) {
@@ -274,10 +282,10 @@ static void tpl_item(DWORD style, DWORD exstyle, DWORD help, short y, DWORD id, 
         put_dw(style);
         put_dw(exstyle);
     }
-    put_w(4);                    /* x */
+    put_w((WORD)x);
     put_w((WORD)y);
-    put_w(60);                   /* cx */
-    put_w(8);                    /* cy */
+    put_w((WORD)cx);
+    put_w((WORD)cy);
     if (tex) {
         put_dw(id);
     } else {
@@ -292,6 +300,13 @@ static void tpl_item(DWORD style, DWORD exstyle, DWORD help, short y, DWORD id, 
     put_str(text);
     put_w(0);                    /* no creation data */
     tw[tcount_at]++;
+}
+
+/* One control at the default spot: by class atom (cls NULL) or class name. */
+static void tpl_item(DWORD style, DWORD exstyle, DWORD help, short y, DWORD id, WORD atom,
+                     const WCHAR *cls, const WCHAR *text)
+{
+    tpl_item_at(style, exstyle, help, 4, y, 60, 8, id, atom, cls, text);
 }
 
 static LPCDLGTEMPLATEW tpl(void)
@@ -1322,6 +1337,218 @@ static void sec_radioclick(void)
     close_dialog(dlg);
 }
 
+/* --- the radiogrp section: radio groups under group boxes and statics in z-order ---
+ *
+ * The calc.exe scientific view's pattern: a dialog template lists a
+ * group box before its radios (the Degrees/Radians/Grads box), so the
+ * box is ABOVE the radios in z-order (each new child stacks at the
+ * bottom); another group lists its box after its radios (the
+ * Hex/Dec/Oct/Bin box), the opposite order. A group box and a plain
+ * static answer WM_NCHITTEST HTTRANSPARENT, so the hit test passes them
+ * over and a mouse click reaches the radio under them; this section
+ * pins that for WindowFromPoint and for SendInput's clicks.
+ *
+ * The dialog: auto radios 401 (WS_GROUP) and 402 at (4,4) and (38,4),
+ * their group box 410 at (2,2,70,14) created AFTER them; group box 420
+ * at (2,20,70,14) created BEFORE the plain radios 421 (WS_GROUP) and 422
+ * at (4,22) and (38,22); a static 430 at (2,36,70,14) created BEFORE the
+ * plain radio 431 (WS_GROUP) at (4,38); a push button 440 at (4,52).
+ */
+#define RG_AUTO1 401
+#define RG_AUTO2 402
+#define RG_BOXA 410
+#define RG_BOXB 420
+#define RG_PLAIN1 421
+#define RG_PLAIN2 422
+#define RG_STATIC 430
+#define RG_PLAIN3 431
+#define RG_PUSH 440
+
+static void rg_print_checks(HWND dlg)
+{
+    line("  checks: 401=%ld 402=%ld 421=%ld 422=%ld 431=%ld",
+         (long)SendMessageW(GetDlgItem(dlg, RG_AUTO1), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RG_AUTO2), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RG_PLAIN1), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RG_PLAIN2), BM_GETCHECK, 0, 0),
+         (long)SendMessageW(GetDlgItem(dlg, RG_PLAIN3), BM_GETCHECK, 0, 0));
+}
+
+/* A click on the control `id` at `off` pixels from its window's left edge
+ * (the mark at the left, the label at the right): a move, a press and a
+ * release in one SendInput call; then the records, the checks, the
+ * focus. */
+static void rg_click(HWND dlg, int id, int off)
+{
+    HWND c;
+    HWND w;
+    RECT rc;
+    POINT at;
+    f2k_input in[3];
+    UINT sent;
+
+    c = GetDlgItem(dlg, id);
+    GetWindowRect(c, &rc);
+    at.x = rc.left + off;
+    at.y = (rc.top + rc.bottom) / 2;
+    arm();
+    w = WindowFromPoint(at);
+    line("click %ld at +%d: WindowFromPoint %s err=%s", (long)id, off, who(dlg, w), leif(w == NULL));
+    ZeroMemory(in, sizeof in);
+    in[0].type = INPUT_MOUSE;
+    in[0].u.mi.dx = rc_normalise(at.x, GetSystemMetrics(SM_CXSCREEN));
+    in[0].u.mi.dy = rc_normalise(at.y, GetSystemMetrics(SM_CYSCREEN));
+    in[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    in[1].type = INPUT_MOUSE;
+    in[1].u.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    in[2].type = INPUT_MOUSE;
+    in[2].u.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    rc_reset_records();
+    drain();
+    arm();
+    sent = send_input(3, in, (int)sizeof(f2k_input));
+    line("click %ld at +%d: SendInput(3 events) ret=%u err=%s", (long)id, off, sent, leif(sent == 0));
+    rc_pump();
+    rc_print_records();
+    rg_print_checks(dlg);
+    line("  the focus: %s", who(dlg, GetFocus()));
+}
+
+/* A double-click on the control `id`: a move, a press, a release, a
+ * press and a release in one SendInput call. */
+static void rg_dblclick(HWND dlg, int id)
+{
+    HWND c;
+    RECT rc;
+    POINT centre;
+    f2k_input in[5];
+    UINT sent;
+
+    c = GetDlgItem(dlg, id);
+    GetWindowRect(c, &rc);
+    centre.x = (rc.left + rc.right) / 2;
+    centre.y = (rc.top + rc.bottom) / 2;
+    ZeroMemory(in, sizeof in);
+    in[0].type = INPUT_MOUSE;
+    in[0].u.mi.dx = rc_normalise(centre.x, GetSystemMetrics(SM_CXSCREEN));
+    in[0].u.mi.dy = rc_normalise(centre.y, GetSystemMetrics(SM_CYSCREEN));
+    in[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    in[1].type = INPUT_MOUSE;
+    in[1].u.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    in[2].type = INPUT_MOUSE;
+    in[2].u.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    in[3].type = INPUT_MOUSE;
+    in[3].u.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    in[4].type = INPUT_MOUSE;
+    in[4].u.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    rc_reset_records();
+    drain();
+    arm();
+    sent = send_input(5, in, (int)sizeof(f2k_input));
+    line("dblclick %ld: SendInput(5 events) ret=%u err=%s", (long)id, sent, leif(sent == 0));
+    rc_pump();
+    rc_print_records();
+    rg_print_checks(dlg);
+    line("  the focus: %s", who(dlg, GetFocus()));
+}
+
+static void sec_radiogrp(void)
+{
+    HMODULE user;
+    HWND dlg;
+    HWND w;
+    RECT rc;
+    POINT at;
+
+    drain();
+    user = GetModuleHandleA("user32.dll");
+    send_input = user != NULL ? (send_input_fn)GetProcAddress(user, "SendInput") : NULL;
+    if (send_input == NULL) {
+        line("SendInput: not exported by user32, no input sent");
+        return;
+    }
+    tpl_begin(0, WS_POPUP | WS_CAPTION | WS_VISIBLE | DS_SETFONT, 0, 0, L"F2K dialog2 radiogrp",
+              L"MS Sans Serif");
+    /* The auto group, its box created after the radios (the box below them). */
+    tpl_item_at(CHILD | WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, 0, 0, 4, 4, 30, 8, RG_AUTO1,
+                ATOM_BUTTON, NULL, L"a1");
+    tpl_item_at(CHILD | BS_AUTORADIOBUTTON, 0, 0, 38, 4, 30, 8, RG_AUTO2, ATOM_BUTTON, NULL, L"a2");
+    tpl_item_at(CHILD | BS_GROUPBOX, 0, 0, 2, 2, 70, 14, RG_BOXA, ATOM_BUTTON, NULL, L"boxA");
+    /* The plain group, its box created before the radios (calc's angle group). */
+    tpl_item_at(CHILD | BS_GROUPBOX, 0, 0, 2, 20, 70, 14, RG_BOXB, ATOM_BUTTON, NULL, L"boxB");
+    tpl_item_at(CHILD | WS_GROUP | BS_RADIOBUTTON, 0, 0, 4, 22, 30, 8, RG_PLAIN1, ATOM_BUTTON, NULL,
+                L"p1");
+    tpl_item_at(CHILD | BS_RADIOBUTTON, 0, 0, 38, 22, 30, 8, RG_PLAIN2, ATOM_BUTTON, NULL, L"p2");
+    /* A static created before a radio under it. */
+    tpl_item_at(CHILD | SS_LEFT, 0, 0, 2, 36, 70, 14, RG_STATIC, ATOM_STATIC, NULL, L"static");
+    tpl_item_at(CHILD | WS_GROUP | BS_RADIOBUTTON, 0, 0, 4, 38, 30, 8, RG_PLAIN3, ATOM_BUTTON, NULL,
+                L"p3");
+    tpl_item_at(CHILD | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 4, 52, 30, 8, RG_PUSH, ATOM_BUTTON,
+                NULL, L"push");
+    arm();
+    dlg = CreateDialogIndirectParamW(instance(), tpl(), NULL, (DLGPROC)rc_recorder, 0);
+    line("the radiogrp dialog (box after its radios: 401-402, 410; box before: 420, 421-422; "
+         "static before: 430, 431; push 440): made %s err=%s", yesno(dlg != NULL), leif(dlg == NULL));
+    if (dlg == NULL) {
+        return;
+    }
+    line("  the dialog visible: %s", yesno(IsWindowVisible(dlg)));
+    SetForegroundWindow(dlg);
+    drain();
+    line("SetForegroundWindow(the dialog): the foreground %s", yesno(GetForegroundWindow() == dlg));
+    if (GetForegroundWindow() != dlg) {
+        line("the dialog is not the foreground window: no input sent");
+        close_dialog(dlg);
+        return;
+    }
+    /* WindowFromPoint over the boxes' own area (no radio there): the hit
+     * test passes the transparent box over for the dialog. */
+    GetWindowRect(GetDlgItem(dlg, RG_BOXB), &rc);
+    at.x = rc.right - 5;
+    at.y = rc.bottom - 2;
+    arm();
+    w = WindowFromPoint(at);
+    line("WindowFromPoint(the boxB-only corner) %s err=%s", who(dlg, w), leif(w == NULL));
+    GetWindowRect(GetDlgItem(dlg, RG_STATIC), &rc);
+    at.x = rc.right - 5;
+    at.y = rc.bottom - 2;
+    arm();
+    w = WindowFromPoint(at);
+    line("WindowFromPoint(the static-only corner) %s err=%s", who(dlg, w), leif(w == NULL));
+    /* WindowFromPoint over each radio's centre: the radio, however the
+     * box above it is ordered. */
+    {
+        static const int ids[5] = { RG_AUTO1, RG_AUTO2, RG_PLAIN1, RG_PLAIN2, RG_PLAIN3 };
+        int i;
+
+        for (i = 0; i < 5; i++) {
+            GetWindowRect(GetDlgItem(dlg, ids[i]), &rc);
+            at.x = (rc.left + rc.right) / 2;
+            at.y = (rc.top + rc.bottom) / 2;
+            arm();
+            w = WindowFromPoint(at);
+            line("WindowFromPoint(the centre of %ld) %s err=%s", (long)ids[i], who(dlg, w),
+                 leif(w == NULL));
+        }
+    }
+    /* The clicks: the auto group under its after-created box; the plain
+     * group under its before-created box, on the mark and on the label; a
+     * radio under the static; the push button; a double-click on a radio. */
+    SetFocus(GetDlgItem(dlg, RG_PUSH));
+    rc_pump();
+    rc_print_records();
+    rg_print_checks(dlg);
+    rg_click(dlg, RG_AUTO1, 15);
+    rg_click(dlg, RG_AUTO2, 15);
+    rg_click(dlg, RG_PLAIN1, 3);
+    rg_click(dlg, RG_PLAIN1, 27);
+    rg_click(dlg, RG_PLAIN2, 15);
+    rg_click(dlg, RG_PLAIN3, 15);
+    rg_click(dlg, RG_PUSH, 15);
+    rg_dblclick(dlg, RG_PLAIN2);
+    close_dialog(dlg);
+}
+
 static const section_t sections[] = {
     { "indirect", sec_indirect, F2KT_ALWAYS },
     { "ex", sec_ex, F2KT_ALWAYS },
@@ -1332,6 +1559,7 @@ static const section_t sections[] = {
     { "senditem", sec_senditem, F2KT_ALWAYS },
     { "alias", sec_alias, F2KT_ALWAYS },
     { "radioclick", sec_radioclick, F2KT_ALWAYS },
+    { "radiogrp", sec_radiogrp, F2KT_ALWAYS },
     { "msgboxex", sec_msgboxex, F2KT_ALWAYS },
     { "msgboxind", sec_msgboxind, F2KT_ALWAYS },
     { NULL, NULL, 0 },

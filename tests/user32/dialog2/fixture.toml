@@ -2,7 +2,7 @@
 # Built and captured on the 2026-11-27 VM trip (tests\build.bat dialog2, tests\capture.bat dialog2).
 # Its templates are built in memory; the exports F2K lacks are reached through
 # GetProcAddress, so a missing one prints "<Name>: absent" and fails its own block only.
-description = "dialog2 - in-memory dialog templates and the dialog manager's remaining exports: CreateDialogIndirectParamW/A over DLGTEMPLATE without and with DS_SETFONT, an unregistered control class with and without DS_NOFAILCREATE (indirect), a DLGTEMPLATEEX (ex), the undocumented CreateDialogIndirectParamAorW and DialogBoxIndirectParamAorW's flags (aorw), DialogBoxIndirectParamW/A (modal), GetNextDlgTabItem (tabs) and GetNextDlgGroupItem (groups) over tab stops, groups, disabled and hidden controls, SendDlgItemMessageA (senditem), the unsuffixed IsDialogMessage (alias), mouse clicks by SendInput on a shown dialog's auto and plain radio groups, a disabled radio and a push button with the BN_CLICKED/BN_SETFOCUS/BN_KILLFOCUS notifications, the checks and the focus (radioclick), MessageBoxExW/A's language (msgboxex) and MessageBoxIndirectW/A (msgboxind)."
+description = "dialog2 - in-memory dialog templates and the dialog manager's remaining exports: CreateDialogIndirectParamW/A over DLGTEMPLATE without and with DS_SETFONT, an unregistered control class with and without DS_NOFAILCREATE (indirect), a DLGTEMPLATEEX (ex), the undocumented CreateDialogIndirectParamAorW and DialogBoxIndirectParamAorW's flags (aorw), DialogBoxIndirectParamW/A (modal), GetNextDlgTabItem (tabs) and GetNextDlgGroupItem (groups) over tab stops, groups, disabled and hidden controls, SendDlgItemMessageA (senditem), the unsuffixed IsDialogMessage (alias), mouse clicks by SendInput on a shown dialog's auto and plain radio groups, a disabled radio and a push button with the BN_CLICKED/BN_SETFOCUS/BN_KILLFOCUS notifications, the checks and the focus (radioclick), mouse clicks on radio groups overlapped by a group box or a static in both creation orders, on the mark and the label, and a double-click (radiogrp), MessageBoxExW/A's language (msgboxex) and MessageBoxIndirectW/A (msgboxind)."
 kind = "sectioned"
 gate = true
 # msgboxex and msgboxind each wait out the watcher's 2 s grace three times (an MB_OK box given
@@ -16,6 +16,10 @@ timeout = 60
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers around them (the watcher thread, the
 # printing of a dialog's controls).
+radiogrp = ["user32.SendInput", "user32.CreateDialogIndirectParamW", "user32.SetForegroundWindow",
+  "user32.GetForegroundWindow", "user32.SetFocus", "user32.GetFocus", "user32.WindowFromPoint",
+  "user32.SendMessageW", "user32.GetDlgItem", "user32.GetWindowRect", "user32.IsWindowVisible",
+  "user32.PeekMessageW"]
 indirect = [
     "user32.CreateDialogIndirectParamW",
     "user32.CreateDialogIndirectParamA",
