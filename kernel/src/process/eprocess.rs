@@ -504,6 +504,13 @@ pub(in crate::process) mod tests {
         Box::new(record_at(0x0090_0000))
     }
 
+    /// A fresh record with the serial `serial` (the fresh ones all have serial 0).
+    pub(in crate::process) fn fresh_process_with_serial(serial: u32) -> Box<Process> {
+        let mut process = fresh_process();
+        process.identity.get_mut().serial = serial;
+        process
+    }
+
     /// A fresh record: no end under way, none recorded.
     #[test]
     fn a_fresh_process_is_not_ending() {

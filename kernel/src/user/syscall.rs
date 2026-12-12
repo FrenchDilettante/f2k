@@ -67,9 +67,11 @@ pub const SYS_CSR_CALL: u32 = 0x8000_0010;
 pub const SYS_DEBUG_PRINT: u32 = 0x8000_0011;
 
 /// The internal subsystem registration (the session manager's way of marking the process it started
-/// as a subsystem): EDX points at its five arguments — the name's pointer and length, the
-/// subsystem type, the image path's pointer and length — which the kernel records in the subsystem
-/// registry and the process's own record ([`crate::process::subsys`]), STATUS_SUCCESS in EAX.
+/// as a subsystem): EDX points at its six arguments — the name's pointer and length, the subsystem
+/// type, the image path's pointer and length, and the client id of the process to register — which
+/// the kernel records in the subsystem registry and the process's own record
+/// ([`crate::process::subsys`]), STATUS_SUCCESS in EAX. Only the boot's session manager's call is
+/// served; any other caller is refused.
 pub const SYS_SUBSYS_REGISTER: u32 = 0x8000_0012;
 
 /// The internal subsystem query: EDX points at its four arguments — the name's pointer and length,

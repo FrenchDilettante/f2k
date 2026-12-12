@@ -24,6 +24,11 @@ pub const STATUS_NAME_TOO_LONG: Status = 0xC000_0106;
 const CURRENT_PROCESS: u32 = 0xFFFF_FFFF;
 const CURRENT_THREAD: u32 = 0xFFFF_FFFE;
 
+/// The system-call gate's vector (int 0x2E) and the internal subsystem-registration service it
+/// dispatches (the kernel's own, beside the NT and win32k tables).
+const SYSCALL_VECTOR: u32 = 0x2E;
+const SYS_SUBSYS_REGISTER: u32 = 0x8000_0012;
+
 /// OBJ_CASE_INSENSITIVE: a name compares without regard to case, as smss opens its names.
 pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
@@ -450,6 +455,40 @@ pub fn create_thread(
         handle: Handle(handle),
         client_id,
     })
+}
+
+/// Register the process of client id `process_id` as the subsystem `name` (its `SubSystems` key's
+/// value name, bytes) of the image-subsystem type `kind`, running the image at the path `image`
+/// (bytes): the kernel's subsystem registration, STATUS_SUCCESS or its refusal (only the session
+/// manager's call is served).
+pub fn register_subsystem(
+    name: &[u8],
+    kind: u32,
+    image: &[u8],
+    process_id: u32,
+) -> Result<(), Status> {
+    let args = [
+        name.as_ptr() as u32,
+        name.len() as u32,
+        kind,
+        image.as_ptr() as u32,
+        image.len() as u32,
+        process_id,
+    ];
+    let status: u32;
+    // SAFETY: the gate's protocol: EAX the service number, EDX the argument block, the NTSTATUS
+    // back in EAX. The name and image are borrowed for the call, which reads them; the process
+    // id is the one create_process answered.
+    unsafe {
+        core::arch::asm!(
+            "int {vector}",
+            vector = const SYSCALL_VECTOR,
+            inlateout("eax") SYS_SUBSYS_REGISTER => status,
+            inlateout("edx") args.as_ptr() => _,
+            lateout("ecx") _
+        );
+    }
+    checked(status)
 }
 
 /// The bytes one debugger line holds, its terminator included: DbgPrint's own buffer.

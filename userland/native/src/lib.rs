@@ -13,8 +13,8 @@
 //! - the debugger's channel, DbgPrint ([`debug!`]): a native program has no console;
 //! - the calls a native program makes first, wrapped safely (src/sys.rs): handles that close
 //!   themselves, a process made with RtlCreateUserProcess and its first thread resumed, a thread of
-//!   its own with RtlCreateUserThread, waits, delays, exit statuses, and the process's and a
-//!   thread's end;
+//!   its own with RtlCreateUserThread, waits, delays, exit statuses, the process's and a thread's
+//!   end, and the subsystem registration of a process it started ([`register_subsystem`]);
 //! - the calls smss's configuration makes: object directories and symbolic links (src/object.rs),
 //!   registry keys and values and NtInitializeRegistry (src/registry.rs, its answers' parsing
 //!   host-tested), files renamed and deleted (src/file.rs), image sections made and views read
@@ -62,6 +62,7 @@ pub use sys::{
     delay,
     exit_thread,
     print,
+    register_subsystem,
     terminate_process,
     wait,
     ClientId,

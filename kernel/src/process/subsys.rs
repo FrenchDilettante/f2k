@@ -10,6 +10,12 @@
 //! STATUS_SYSTEM_PROCESS_TERMINATED (the 0xC000021A stop, [`reaped`]), its exit status the stop's
 //! first parameter — the shape of the session manager's own [`super::smss::ended_stop`].
 //!
+//! Only the boot's session manager may register ([`super::smss::is_session_manager`]): the service
+//! refuses any other caller with STATUS_ACCESS_DENIED, so no user process can mark a process as a
+//! subsystem and stop the machine by ending. The registered process is the one the call's last
+//! argument names by its client id — the subsystem the session manager just started — not
+//! necessarily the caller.
+//!
 //! The registry is empty until a process registers, and nothing but the reap path reads it, so a
 //! boot that registers no subsystem behaves exactly as before: the reap of an unregistered
 //! process changes nothing. The boot-time table of kernel subsystems
@@ -167,18 +173,24 @@ fn with_registry<R>(work: impl FnOnce(&mut Registry) -> R) -> R {
     work(&mut registry)
 }
 
-/// Register the calling `process` as a subsystem (`name`, `kind`, `image`): the registration, kept
-/// in the registry and in the process's own record. STATUS_OBJECT_NAME_COLLISION for a name
-/// registered already, STATUS_INSUFFICIENT_RESOURCES for a full registry.
+/// Register the `target` process as a subsystem (`name`, `kind`, `image`): the registration, kept
+/// in the registry and in the target's own record. Only the boot's session manager may make the
+/// call: STATUS_ACCESS_DENIED for any other `caller` (see [`super::smss::is_session_manager`]),
+/// STATUS_OBJECT_NAME_COLLISION for a name registered already, STATUS_INSUFFICIENT_RESOURCES for
+/// a full registry.
 pub fn register(
-    process: &Process,
+    caller: &Process,
+    target: &Process,
     name: &[u8],
     kind: u32,
     image: &[u8],
 ) -> Result<Registration, NtStatus> {
-    let registration =
-        with_registry(|registry| registry.register(process.id(), name, kind, image))?;
-    process.set_subsystem(registration);
+    use crate::status::STATUS_ACCESS_DENIED;
+    if !super::smss::is_session_manager(caller) {
+        return Err(STATUS_ACCESS_DENIED);
+    }
+    let registration = with_registry(|registry| registry.register(target.id(), name, kind, image))?;
+    target.set_subsystem(registration);
     Ok(registration)
 }
 
@@ -213,10 +225,10 @@ pub fn ended_stop(end: super::exit::ProcessEnd) -> u32 {
     end.exit_status()
 }
 
-/// The service the dispatcher raises SYS_SUBSYS_REGISTER into: its five dword arguments — the
-/// name's pointer and length, the subsystem type, the image path's pointer and length — and its
-/// body.
-pub const REGISTER_SERVICE: (u32, crate::user::syscall::ServiceFn) = (20, register_service);
+/// The service the dispatcher raises SYS_SUBSYS_REGISTER into: its six dword arguments — the
+/// name's pointer and length, the subsystem type, the image path's pointer and length, and the
+/// client id of the process to register (the subsystem the caller just started) — and its body.
+pub const REGISTER_SERVICE: (u32, crate::user::syscall::ServiceFn) = (24, register_service);
 
 /// The service the dispatcher raises SYS_SUBSYS_QUERY into: its four dword arguments — the name's
 /// pointer and length, the answer buffer's pointer and its length in bytes — and its body.
@@ -226,8 +238,9 @@ pub const QUERY_SERVICE: (u32, crate::user::syscall::ServiceFn) = (16, query_ser
 /// subsystem type, the image path's length in bytes, then the path's bytes.
 pub const QUERY_OUT_HEADER: usize = 12;
 
-/// Register the calling process as a subsystem: read its name, type and image path from its memory
-/// and register it (see the module notes).
+/// Register a process as a subsystem: read its name, type and image path from the caller's memory,
+/// resolve the process the last argument names by its client id, and register it (see the module
+/// notes).
 #[cfg(target_arch = "x86")]
 fn register_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut At<Passive>) {
     use crate::nt::call::{NtCall, UserAddr};
@@ -238,6 +251,7 @@ fn register_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &
         args[2],
         UserAddr(args[3]),
         args[4],
+        args[5],
         call.process(),
     );
     call.finish(result);
@@ -253,8 +267,10 @@ fn query_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut
     call.finish(result);
 }
 
-/// The register call's body: read the name and the image path from the caller's memory and
-/// register the calling `process` (an unreadable range is STATUS_ACCESS_VIOLATION).
+/// The register call's body: read the name and the image path from the caller's memory, resolve the
+/// process of client id `target_id` (the subsystem the caller started), and register it — the
+/// caller must be the boot's session manager (see [`register`]). An unreadable range is
+/// STATUS_ACCESS_VIOLATION; an id naming no live process is STATUS_INVALID_PARAMETER.
 #[cfg(target_arch = "x86")]
 fn register_call(
     name_at: crate::nt::call::UserAddr,
@@ -262,14 +278,18 @@ fn register_call(
     kind: u32,
     image_at: crate::nt::call::UserAddr,
     image_len: u32,
-    process: &Process,
+    target_id: u32,
+    caller: &Process,
 ) -> crate::nt::call::NtResult {
     use crate::status::*;
     let mut name_buffer = [0u8; NAME_ROOM];
     let name = read_counted(name_at, name_len, &mut name_buffer)?;
     let mut image_buffer = [0u8; IMAGE_ROOM];
     let image = read_counted(image_at, image_len, &mut image_buffer)?;
-    register(process, name, kind, image)?;
+    let object = crate::process::pool::by_client_id(target_id)
+        .and_then(crate::process::pool::of_object)
+        .ok_or(STATUS_INVALID_PARAMETER)?;
+    register(caller, object, name, kind, image)?;
     Ok(STATUS_SUCCESS)
 }
 
@@ -340,10 +360,15 @@ fn query_service(_frame: &mut crate::user::TrapFrame, _args: &[u32], _passive: &
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
-    use crate::process::eprocess::tests::fresh_process;
+    use crate::process::eprocess::tests::{fresh_process, fresh_process_with_serial};
     use crate::process::exit::{Fault, ProcessEnd};
     use crate::status::*;
+
+    /// The tests that record a session-manager serial share it, so they run one at a time.
+    static SERIAL_LOCK: Mutex<()> = Mutex::new(());
 
     /// A registry as the tests build it, local to each test.
     fn registry() -> Registry {
@@ -447,22 +472,68 @@ mod tests {
         );
     }
 
-    /// The registration rides in the process's own record for its lifetime: a registered process
-    /// carries it, a fresh one none.
+    /// The registration rides in the registered process's own record for its lifetime: the
+    /// session manager registers the process it started, which then carries the registration; a
+    /// fresh process carries none.
     #[test]
     fn the_process_record_carries_its_registration() {
-        let process = fresh_process();
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let process = fresh_process_with_serial(8);
         assert_eq!(
             process.subsystem(),
             None,
             "a fresh process registered nothing"
         );
-        let registration = register(&process, b"testsrv", 2, b"testsrv.exe").unwrap();
+        let registration = register(&smss, &process, b"testsrv", 2, b"testsrv.exe").unwrap();
         assert_eq!(process.subsystem(), Some(registration));
         assert_eq!(query(b"testsrv"), Some((process.id(), registration)));
+        // The caller's own record is not marked: it started the subsystem, it is not one.
+        assert_eq!(smss.subsystem(), None);
         // Another process's registration does not leak into this one's record.
         let other = fresh_process();
         assert_eq!(other.subsystem(), None);
+    }
+
+    /// Only the boot's session manager may register: any other caller is refused with
+    /// STATUS_ACCESS_DENIED, and nothing is recorded — neither in the registry nor in the
+    /// target's record.
+    #[test]
+    fn a_caller_that_is_not_the_session_manager_is_refused() {
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let caller = fresh_process_with_serial(9);
+        let target = fresh_process_with_serial(10);
+        assert_eq!(
+            register(&caller, &target, b"csrss", 2, b"csrss.exe"),
+            Err(STATUS_ACCESS_DENIED)
+        );
+        assert_eq!(target.subsystem(), None);
+        assert_eq!(query(b"csrss"), None);
+        // Nothing recorded either (no session manager started at all): same refusal.
+        super::super::smss::set_recorded_serial_for_test(0);
+        assert_eq!(
+            register(&smss, &target, b"csrss", 2, b"csrss.exe"),
+            Err(STATUS_ACCESS_DENIED)
+        );
+        assert_eq!(query(b"csrss"), None);
+    }
+
+    /// The session manager's own call registers the process it names: the registration lands in the
+    /// registry under the target's id and in the target's record.
+    #[test]
+    fn the_session_manager_registers_the_process_it_names() {
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let target = fresh_process_with_serial(11);
+        let registration = register(&smss, &target, b"Windows", 2, b"csrss.exe").unwrap();
+        assert_eq!(registration.name(), "Windows");
+        assert_eq!(target.subsystem(), Some(registration));
+        assert_eq!(query(b"windows"), Some((target.id(), registration)));
+        assert_eq!(smss.subsystem(), None, "the caller is not marked");
     }
 
     /// A registered subsystem's end stops with its exit status as the stop's first parameter: an

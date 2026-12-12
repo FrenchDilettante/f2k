@@ -25,6 +25,10 @@
 //!   end is book question B2, and until it is answered F2K stops the same way, saying so on the
 //!   stop screen's last line ([`ended_stop`]). The check runs at smss's reap.
 //!
+//! The kernel tells smss from any other process by the serial it records when it starts it
+//! ([`is_session_manager`]): the subsystem registration service
+//! ([`super::subsys`]'s register) refuses any caller that is not it.
+//!
 //! A boot without smss has the kernel make smss's NtInitializeRegistry call itself before its first
 //! program ([`initialize_registry_without_smss`]), so a program finds it made (a second call
 //! STATUS_ACCESS_DENIED), as every Windows 2000 program does.
@@ -32,10 +36,10 @@
 //! Windows 2000's 0x70 SESSION4 (the first thread not resumed) has no counterpart: the kernel's
 //! start readies the main thread, which cannot fail.
 
-#[cfg(target_arch = "x86")]
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use super::exit::ProcessEnd;
+use super::Process;
 
 /// The kernel option that starts smss instead of the boot's programs.
 pub const OPTION: &[u8] = b"smss";
@@ -63,7 +67,6 @@ pub const BOOT_DEVICE: &[u8] = b"multi(0)disk(0)rdisk(0)partition(1)";
 
 /// One past smss's process serial (its place in the order of creation, which no other process
 /// shares: the first process's is 0), once it is started; zero before.
-#[cfg(target_arch = "x86")]
 static SERIAL: AtomicU32 = AtomicU32::new(0);
 
 /// The interrupt time at smss's start, in milliseconds (wrapping).
@@ -156,11 +159,31 @@ fn now_ms() -> u32 {
     (crate::interrupt::clock::interrupt_time() / 10_000) as u32
 }
 
+/// Whether `process` is the boot's session-manager process: the one `start` started and whose
+/// serial it recorded. Before the start (nothing recorded) no process is it. This is how the
+/// kernel tells smss from any other process — the runner starts it, and nothing else is it.
+pub fn is_session_manager(process: &Process) -> bool {
+    is_session_manager_serial(process.serial(), SERIAL.load(Ordering::Relaxed))
+}
+
+/// The predicate behind [`is_session_manager`]: whether the process of serial `serial` is the one
+/// the recorded serial `recorded` names (one past the process's; zero records no process).
+pub fn is_session_manager_serial(serial: u32, recorded: u32) -> bool {
+    recorded != 0 && recorded == serial.wrapping_add(1)
+}
+
+/// The host tests' way to record a session-manager serial: the target's `start` records it (as one
+/// past the process's serial).
+#[cfg(test)]
+pub fn set_recorded_serial_for_test(recorded: u32) {
+    SERIAL.store(recorded, Ordering::Relaxed);
+}
+
 /// At a process's reap: when `process` is smss, it ended (`end`), and the machine stops with
 /// SESSION5_INITIALIZATION_FAILED ([`ended_stop`]).
 #[cfg(target_arch = "x86")]
 pub fn reaped(process: &super::Process, end: ProcessEnd) {
-    if SERIAL.load(Ordering::Relaxed) != process.serial() + 1 {
+    if !is_session_manager(process) {
         return;
     }
     let elapsed = now_ms().wrapping_sub(STARTED_MS.load(Ordering::Relaxed));
@@ -208,5 +231,23 @@ mod tests {
             .to_ascii_lowercase()
             .replace("\\systemroot", "winnt");
         assert_eq!(image, named.trim_start_matches('\\'));
+    }
+
+    /// The session-manager predicate: the recorded serial (one past the process's) names the
+    /// process; before the start (zero) it names none, and no other serial is it.
+    #[test]
+    fn the_recorded_serial_names_the_session_manager() {
+        assert!(is_session_manager_serial(0, 1));
+        assert!(is_session_manager_serial(41, 42));
+        assert!(
+            !is_session_manager_serial(0, 0),
+            "nothing recorded: no process"
+        );
+        assert!(!is_session_manager_serial(0, 2), "another process's serial");
+        assert!(!is_session_manager_serial(41, 0));
+        assert!(
+            !is_session_manager_serial(u32::MAX, 0),
+            "wraps to zero: none"
+        );
     }
 }
