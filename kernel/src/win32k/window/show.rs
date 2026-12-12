@@ -53,6 +53,18 @@ impl Windows {
         window: WindowId,
         command: i32,
     ) -> Result<bool, Failure> {
+        Windows::show_window_with(s, window, command, 0)
+    }
+
+    /// [`Windows::show_window`] with `extra` SWP bits on the visibility-only position change
+    /// (the owned-popups walk passes [`SWP_SHOWWINDOW_OWNED`]: its show invalidates the window
+    /// like any other but paints no frame at once).
+    pub fn show_window_with(
+        s: &mut dyn Session,
+        window: WindowId,
+        command: i32,
+        extra: u32,
+    ) -> Result<bool, Failure> {
         let windows = s.windows();
         if !(SW_HIDE..=SW_MAX).contains(&command) {
             return Err(Failure::InvalidParameter);
@@ -104,7 +116,8 @@ impl Windows {
                 } else {
                     SWP_HIDEWINDOW
                 }
-                | if activate { 0 } else { SWP_NOACTIVATE };
+                | if activate { 0 } else { SWP_NOACTIVATE }
+                | extra;
             Windows::set_window_pos(s, window, InsertAfter::Top, 0, 0, 0, 0, flags)?;
         } else if show && activate {
             s.activate(window, Activate::Try);

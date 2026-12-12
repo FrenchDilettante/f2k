@@ -141,6 +141,11 @@ pub struct HostWindow {
     pub ex_style: u32,
     /// The parent's handle: the desktop window for a top-level window, 0 for the boot's.
     pub parent: u32,
+    /// The owner's handle: the top-level window a pop-up or owned window was given, 0 for none.
+    pub owner: u32,
+    /// Hidden by ShowOwnedPopups rather than by the application: only such a window is shown
+    /// back by ShowOwnedPopups.
+    pub hidden_popup: bool,
     pub visible: bool,
     pub alive: bool,
     /// The update region's box and whether its erase is pending.

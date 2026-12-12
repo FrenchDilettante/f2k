@@ -198,9 +198,18 @@ pub unsafe extern "system" fn NtUserCreateWindowEx(
             ex_style: ex_style & !0x8000_0000,
             parent: if parent == 0 {
                 DESKTOP_WINDOW
-            } else {
+            } else if style & 0x4000_0000 != 0 {
                 parent as u32
+            } else {
+                // A top-level window's parent is the desktop; the one it was given is its owner.
+                DESKTOP_WINDOW
             },
+            owner: if style & 0x4000_0000 == 0 && parent != 0 && parent != MESSAGE_WINDOW as usize {
+                parent as u32
+            } else {
+                0
+            },
+            hidden_popup: false,
             visible: style & WS_VISIBLE != 0,
             alive: true,
             update: None,
@@ -407,7 +416,7 @@ pub unsafe extern "system" fn NtUserQueryWindow(
                 .map_or(0, |c| c.handle);
             WindowLinks {
                 parent: w.parent,
-                owner: 0,
+                owner: w.owner,
                 child,
                 next: siblings.get(at + 1).copied().unwrap_or(0),
                 previous: at.checked_sub(1).map_or(0, |p| siblings[p]),
@@ -876,6 +885,19 @@ pub unsafe extern "system" fn NtUserShowWindow(
         wm.window(window).map(|w| {
             let was = w.visible;
             w.visible = command != 0;
+            // The min/max commands carry their style bits, as the kernel's decision sets them.
+            match command {
+                SW_SHOWMINIMIZED | SW_MINIMIZE | SW_SHOWMINNOACTIVE | SW_FORCEMINIMIZE => {
+                    w.style = (w.style | WS_MINIMIZE) & !WS_MAXIMIZE;
+                }
+                SW_SHOWMAXIMIZED => {
+                    w.style = (w.style | WS_MAXIMIZE) & !WS_MINIMIZE;
+                }
+                SW_SHOWNORMAL | SW_RESTORE | SW_SHOWDEFAULT => {
+                    w.style &= !(WS_MINIMIZE | WS_MAXIMIZE);
+                }
+                _ => {}
+            }
             if was {
                 16
             } else {

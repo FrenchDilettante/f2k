@@ -1,6 +1,13 @@
 //! The window tree, enumeration, showing and placement: part of [`crate::window`].
 
-use rtl::user::{WS_CHILD, WS_MAXIMIZE, WS_MINIMIZE, WS_POPUP};
+use rtl::user::{
+    HWND_PARAM_LOCK_SHOW_OWNED_POPUPS,
+    WS_CHILD,
+    WS_MAXIMIZE,
+    WS_MINIMIZE,
+    WS_POPUP,
+    WS_VISIBLE,
+};
 use rtl::window::*;
 
 use super::*;
@@ -174,6 +181,54 @@ pub extern "system" fn is_zoomed(window: usize) -> u32 {
     answered(window_info(window)).is_some_and(|info| info.style & WS_MAXIMIZE != 0) as u32
 }
 
+/// CloseWindow: the window minimized — a show of SW_SHOWMINIMIZED — unless it is already; TRUE,
+/// or FALSE with 1400 for a handle naming no window.
+#[unsafe(export_name = "f2k_export_CloseWindow")]
+pub extern "system" fn close_window(window: usize) -> u32 {
+    let Some(info) = answered(window_info(window)) else {
+        return 0;
+    };
+    if info.style & WS_MINIMIZE == 0 {
+        let _ = imports::show_window(window, SW_SHOWMINIMIZED);
+    }
+    1
+}
+
+/// OpenIcon: the minimized window restored — a show of SW_SHOWNORMAL — unless it is not
+/// minimized; TRUE, or FALSE with 1400 for a handle naming no window.
+#[unsafe(export_name = "f2k_export_OpenIcon")]
+pub extern "system" fn open_icon(window: usize) -> u32 {
+    let Some(info) = answered(window_info(window)) else {
+        return 0;
+    };
+    if info.style & WS_MINIMIZE != 0 {
+        let _ = imports::show_window(window, SW_SHOWNORMAL);
+    }
+    1
+}
+
+/// AnyPopup: whether any top-level window with an owner is visible; FALSE when none is.
+#[unsafe(export_name = "f2k_export_AnyPopup")]
+pub extern "system" fn any_popup() -> u32 {
+    let desktop = get_desktop_window();
+    children(desktop).any(|window| {
+        links(window).map_or(false, |links| links.owner != 0)
+            && window_info(window).map_or(false, |info| info.style & WS_VISIBLE != 0)
+    }) as u32
+}
+
+/// ShowOwnedPopups: every pop-up the window owns hidden (`show` 0) or shown back, the messages
+/// they sent received; TRUE, or FALSE with 1400 for a handle naming no window.
+#[unsafe(export_name = "f2k_export_ShowOwnedPopups")]
+pub extern "system" fn show_owned_popups(window: usize, show: u32) -> u32 {
+    answered(imports::call_hwnd_param_lock(
+        window,
+        show,
+        HWND_PARAM_LOCK_SHOW_OWNED_POPUPS,
+    ))
+    .is_some() as u32
+}
+
 /// GetWindowPlacement: the window's show state and places into the caller's WINDOWPLACEMENT, its
 /// length set to the structure's whatever the caller's said (the guigeo capture's length of 0 is
 /// answered); TRUE, or FALSE with 1400 for a handle naming no window.
@@ -214,4 +269,178 @@ pub unsafe extern "system" fn set_window_placement(
     let placement = unsafe { rtl::edge::In::new(placement) }.read();
     let answer = imports::set_window_placement(window, &placement);
     answered(answer).is_some() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use rtl::user::{WM_SHOWWINDOW, WS_BORDER, WS_OVERLAPPEDWINDOW, WS_POPUP};
+    use rtl::window::SW_SHOWNA;
+    use rtl::winerror::ERROR_INVALID_WINDOW_HANDLE;
+
+    use super::*;
+    use crate::class::{register_class_a, WndClass};
+    use crate::imports::host::{procedure, LAST_ERROR};
+
+    const UNSET: u32 = 0xF2F2_F2F2;
+
+    std::thread_local! {
+        static SEEN: core::cell::RefCell<std::vec::Vec<(u32, u32, u32, i32)>> =
+            const { core::cell::RefCell::new(std::vec::Vec::new()) };
+    }
+
+    fn recorder(window: u32, message: u32, wparam: u32, lparam: i32) -> i32 {
+        SEEN.with(|seen| seen.borrow_mut().push((window, message, wparam, lparam)));
+        0
+    }
+
+    /// The messages a window was sent, as (message, wparam, lparam).
+    fn sent_to(window: usize) -> std::vec::Vec<(u32, u32, i32)> {
+        SEEN.with(|seen| {
+            seen.borrow()
+                .iter()
+                .filter(|&&(w, _, _, _)| w as usize == window)
+                .map(|&(_, m, wp, lp)| (m, wp, lp))
+                .collect()
+        })
+    }
+
+    fn last_error() -> u32 {
+        LAST_ERROR.with(|error| error.get())
+    }
+
+    fn arm() {
+        LAST_ERROR.with(|error| error.set(UNSET));
+        SEEN.with(|seen| seen.borrow_mut().clear());
+    }
+
+    fn register() {
+        let class = WndClass {
+            wnd_proc: procedure(recorder) as usize,
+            instance: 0x40_0000,
+            class_name: c"F2KWinTree".as_ptr() as usize,
+            ..WndClass::default()
+        };
+        // SAFETY: a WNDCLASSA of the tests' own.
+        assert_ne!(unsafe { register_class_a(&class) }, 0);
+    }
+
+    /// A window of the class, through the narrow form, with the given style and parent.
+    fn make(style: u32, parent: usize) -> usize {
+        // SAFETY: the tests' own NUL-terminated names.
+        unsafe {
+            create_window_ex_a(
+                0,
+                c"F2KWinTree".as_ptr().cast(),
+                c"t".as_ptr().cast(),
+                style,
+                10,
+                20,
+                320,
+                200,
+                parent,
+                0,
+                0x40_0000,
+                0,
+            )
+        }
+    }
+
+    /// CloseWindow and OpenIcon, as the winmisc capture's iconic block runs them: a hidden
+    /// window is minimized and thereby shown, an already minimized one is left as it is, a child
+    /// is minimized all the same, and a destroyed handle fails with 1400.
+    ///
+    /// Pins: user32.CloseWindow, user32.OpenIcon, user32.IsIconic, user32.IsWindowVisible,
+    /// user32.IsZoomed
+    #[test]
+    fn close_window_minimizes_and_open_icon_restores() {
+        register();
+        let w = make(WS_OVERLAPPEDWINDOW, 0);
+        let c = make(0x4000_0000, w);
+        let gone = w + 0x1000;
+
+        arm();
+        assert_eq!(is_iconic(w), 0);
+        assert_eq!(is_window_visible(w), 0);
+        assert_eq!(close_window(w), 1);
+        assert_eq!(last_error(), UNSET);
+        assert_eq!(is_iconic(w), 1);
+        assert_eq!(is_window_visible(w), 1);
+        assert_eq!(is_zoomed(w), 0);
+
+        arm();
+        assert_eq!(close_window(w), 1);
+        assert_eq!(is_iconic(w), 1);
+        assert_eq!(is_window_visible(w), 1);
+
+        arm();
+        assert_eq!(open_icon(w), 1);
+        assert_eq!(is_iconic(w), 0);
+        assert_eq!(is_window_visible(w), 1);
+
+        arm();
+        assert_eq!(open_icon(w), 1);
+        assert_eq!(is_iconic(w), 0);
+
+        arm();
+        assert_eq!(close_window(c), 1);
+        assert_eq!(is_iconic(c), 1);
+        assert_eq!(is_window_visible(c), 1);
+
+        arm();
+        assert_eq!(close_window(gone), 0);
+        assert_eq!(last_error(), ERROR_INVALID_WINDOW_HANDLE);
+        arm();
+        assert_eq!(open_icon(gone), 0);
+        assert_eq!(last_error(), ERROR_INVALID_WINDOW_HANDLE);
+    }
+
+    /// AnyPopup and ShowOwnedPopups, as the winmisc capture's popups block runs them: a shown
+    /// owned pop-up makes AnyPopup answer, hiding the owner's pop-ups sends each the reason in
+    /// WM_SHOWWINDOW's lParam and leaves it hidden, showing brings back only the one the walk
+    /// hid, and a destroyed owner fails with 1400.
+    ///
+    /// Pins: user32.AnyPopup, user32.ShowOwnedPopups, user32.IsWindowVisible
+    #[test]
+    fn owned_popups_are_shown_and_hidden_as_a_walk() {
+        register();
+        let owner = make(WS_OVERLAPPEDWINDOW, 0);
+        let shown = make(WS_POPUP | WS_BORDER, owner);
+        let hidden = make(WS_POPUP | WS_BORDER, owner);
+        let gone = owner + 0x1000;
+        arm();
+        assert_eq!(show_window(shown, SW_SHOWNA), 0);
+        assert_eq!(is_window_visible(shown), 1);
+        assert_eq!(is_window_visible(hidden), 0);
+        assert_eq!(any_popup(), 1);
+
+        arm();
+        assert_eq!(show_owned_popups(owner, 0), 1);
+        assert_eq!(last_error(), UNSET);
+        assert_eq!(is_window_visible(shown), 0);
+        assert_eq!(is_window_visible(hidden), 0);
+        assert_eq!(any_popup(), 0);
+        assert_eq!(
+            sent_to(shown),
+            [(WM_SHOWWINDOW, 0, 1)] // the owner closing, before the hide's own message
+        );
+
+        arm();
+        assert_eq!(show_owned_popups(owner, 1), 1);
+        assert_eq!(is_window_visible(shown), 1);
+        assert_eq!(is_window_visible(hidden), 0);
+        assert_eq!(any_popup(), 1);
+        assert_eq!(
+            sent_to(shown),
+            [(WM_SHOWWINDOW, 1, 3)] // the owner opening
+        );
+        assert!(sent_to(hidden).is_empty());
+
+        arm();
+        assert_eq!(show_owned_popups(owner, 1), 1);
+        assert!(sent_to(shown).is_empty());
+
+        arm();
+        assert_eq!(show_owned_popups(gone, 0), 0);
+        assert_eq!(last_error(), ERROR_INVALID_WINDOW_HANDLE);
+    }
 }

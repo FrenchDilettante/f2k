@@ -392,6 +392,42 @@ pub unsafe extern "system" fn NtUserCallHwndParamLock(
     result: *mut u32,
 ) -> u32 {
     let status = wm(|wm| {
+        if routine == HWND_PARAM_LOCK_SHOW_OWNED_POPUPS {
+            if let Err(status) = wm.window(window) {
+                return status;
+            }
+            let show = param != 0;
+            let reason = if show {
+                SW_PARENTOPENING
+            } else {
+                SW_PARENTCLOSING
+            };
+            // The pop-ups the window owns, taken before any is shown or hidden: a handler may
+            // destroy one meanwhile.
+            let owned: Vec<u32> = wm
+                .windows
+                .iter()
+                .filter(|w| w.alive && w.parent == DESKTOP_WINDOW && w.owner == window as u32)
+                .map(|w| w.handle)
+                .collect();
+            for handle in owned {
+                let (visible, hidden_popup) = match wm.windows.iter().find(|w| w.handle == handle) {
+                    Some(w) => (w.visible, w.hidden_popup),
+                    None => continue,
+                };
+                if !((!show && visible) || (show && !visible && hidden_popup)) {
+                    continue;
+                }
+                wm.send(handle, WM_SHOWWINDOW, show as u32, reason);
+                if let Some(w) = wm.windows.iter_mut().find(|w| w.handle == handle) {
+                    w.hidden_popup = !show;
+                    w.visible = show;
+                }
+            }
+            // SAFETY: the caller's out-pointer.
+            unsafe { result.write(1) };
+            return STATUS_SUCCESS;
+        }
         if routine == HWND_PARAM_LOCK_SET_REDRAW {
             return match wm.window(window) {
                 Ok(w) => {

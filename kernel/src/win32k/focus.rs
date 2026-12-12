@@ -656,6 +656,7 @@ mod services {
     use rtl::user::{
         HWND_PARAM_LOCK_ENABLE_WINDOW,
         HWND_PARAM_LOCK_SET_REDRAW,
+        HWND_PARAM_LOCK_SHOW_OWNED_POPUPS,
         HWND_PARAM_LOCK_WINDOW_POS_CHANGING,
         THREAD_STATE_ACTIVE_WINDOW,
         THREAD_STATE_CAPTURE_WINDOW,
@@ -781,7 +782,8 @@ mod services {
     /// ([`Windows::set_redraw`], `param` its wParam), 0; the default procedure's
     /// WM_WINDOWPOSCHANGING ([`Windows::window_pos_changing`], `param` the WINDOWPOS's address:
     /// read before the lock is taken, its size written back after it is let go; WM_GETMINMAXINFO
-    /// goes to the window meanwhile), 0; STATUS_INVALID_PARAMETER for another routine.
+    /// goes to the window meanwhile), 0; ShowOwnedPopups ([`Windows::show_owned_popups`], `param`
+    /// its fShow), 1; STATUS_INVALID_PARAMETER for another routine.
     pub fn call_hwnd_param_lock(
         call: &mut NtCall,
         window: Handle,
@@ -827,6 +829,9 @@ mod services {
                     s.windows().set_redraw(id, param != 0);
                     Ok(0)
                 }
+                HWND_PARAM_LOCK_SHOW_OWNED_POPUPS => Windows::show_owned_popups(s, id, param != 0)
+                    .map(|_| 1)
+                    .map_err(|failure| failure.status()),
                 _ => Err(STATUS_INVALID_PARAMETER),
             }
         })?;

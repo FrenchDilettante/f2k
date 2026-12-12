@@ -47,6 +47,9 @@ pub const WM_QUIT: u32 = 0x0012;
 pub const WM_ERASEBKGND: u32 = 0x0014;
 pub const WM_ENDSESSION: u32 = 0x0016;
 pub const WM_SHOWWINDOW: u32 = 0x0018;
+/// WM_SHOWWINDOW's lParam reasons (winuser.h's SW_*): the owner is closing, the owner is opening.
+pub const SW_PARENTCLOSING: i32 = 1;
+pub const SW_PARENTOPENING: i32 = 3;
 pub const WM_SETTINGCHANGE: u32 = 0x001A;
 pub const WM_DEVMODECHANGE: u32 = 0x001B;
 pub const WM_ACTIVATEAPP: u32 = 0x001C;
@@ -848,11 +851,13 @@ pub const HWND_LOCK_ACTIVATE_FOCUS: u32 = 2;
 /// WM_WINDOWPOSCHANGING (the parameter is the WINDOWPOS's address: a resize's size clamped into
 /// the window's tracking sizes, as WM_GETMINMAXINFO answers them, in place; the result 0);
 /// ValidateRgn (the parameter is the region's handle, 0 for all of the update region: Windows
-/// 2000's SFI_XXXVALIDATERGN; the result 0).
+/// 2000's SFI_XXXVALIDATERGN; the result 0); ShowOwnedPopups (the parameter is its fShow: every
+/// pop-up the window owns shown or hidden, the result 1).
 pub const HWND_PARAM_LOCK_ENABLE_WINDOW: u32 = 0;
 pub const HWND_PARAM_LOCK_SET_REDRAW: u32 = 1;
 pub const HWND_PARAM_LOCK_WINDOW_POS_CHANGING: u32 = 2;
 pub const HWND_PARAM_LOCK_VALIDATE_RGN: u32 = 3;
+pub const HWND_PARAM_LOCK_SHOW_OWNED_POPUPS: u32 = 4;
 
 /// NtUserGetThreadState's routines: the calling thread's focus window (GetFocus) and its active
 /// window (GetActiveWindow); the time and the cursor position (x in the low word, y in the high

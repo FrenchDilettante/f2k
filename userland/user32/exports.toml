@@ -659,6 +659,24 @@ fails = "0"
 # --- windows --------------------------------------------------------------------------------------
 
 [[export]]
+name = "AnyPopup"
+group = "window"
+args = []
+impl = { native = "AnyPopup" }
+ordinal = 7
+fails = "FALSE"
+note = "whether any top-level window with an owner is visible"
+
+[[export]]
+name = "CloseWindow"
+group = "window"
+args = ["handle hWnd"]
+impl = { native = "CloseWindow" }
+ordinal = 64
+fails = "FALSE"
+note = "the window minimized (a show of SW_SHOWMINIMIZED) unless it already is"
+
+[[export]]
 name = "CreateWindowExA"
 group = "window"
 args = [
@@ -1209,12 +1227,30 @@ ordinal = 408
 fails = "FALSE"
 
 [[export]]
+name = "OpenIcon"
+group = "window"
+args = ["handle hWnd"]
+impl = { native = "OpenIcon" }
+ordinal = 476
+fails = "FALSE"
+note = "the minimized window restored (a show of SW_SHOWNORMAL) unless it is not minimized"
+
+[[export]]
 name = "SetWindowPlacement"
 group = "window"
 args = ["handle hWnd", "ptr lpwndpl"]
 impl = { native = "SetWindowPlacement" }
 ordinal = 608
 fails = "FALSE"
+
+[[export]]
+name = "ShowOwnedPopups"
+group = "window"
+args = ["handle hWnd", "u32 fShow"]
+impl = { native = "ShowOwnedPopups" }
+ordinal = 621
+fails = "FALSE"
+note = "every pop-up the window owns hidden or shown back, the messages they sent received"
 
 # --- resources ------------------------------------------------------------------------------------
 
@@ -4096,10 +4132,6 @@ ordinal = 5
 name = "AnimateWindow"
 ordinal = 6
 
-[[export]]
-name = "AnyPopup"
-ordinal = 7
-
 
 
 [[export]]
@@ -4226,10 +4258,6 @@ note = "cut to the screen; every cursor move stays in it; an inverted rectangle 
 [[export]]
 name = "CloseDesktop"
 ordinal = 63
-
-[[export]]
-name = "CloseWindow"
-ordinal = 64
 
 [[export]]
 name = "CloseWindowStation"
@@ -5197,10 +5225,6 @@ name = "OpenDesktopW"
 ordinal = 475
 
 [[export]]
-name = "OpenIcon"
-ordinal = 476
-
-[[export]]
 name = "OpenInputDesktop"
 ordinal = 477
 
@@ -5579,10 +5603,6 @@ impl = { native = "ShowCursor" }
 ordinal = 620
 fails = "0"
 note = "the display count kept each thread's queue, from 0 with a mouse and -1 without one"
-
-[[export]]
-name = "ShowOwnedPopups"
-ordinal = 621
 
 [[export]]
 name = "ShowStartGlass"

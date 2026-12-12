@@ -47,7 +47,8 @@ impl Windows {
     ) -> Result<(), Failure> {
         let windows = s.windows();
         let show_call = flags & SWP_SHOWWINDOW_CALL;
-        let mut flags = flags & !SWP_SHOWWINDOW_CALL;
+        let owned_show = flags & SWP_SHOWWINDOW_OWNED;
+        let mut flags = flags & !(SWP_SHOWWINDOW_CALL | SWP_SHOWWINDOW_OWNED);
         if windows.at(window).parent.is_none() {
             flags |= SWP_NOZORDER;
         }
@@ -96,7 +97,7 @@ impl Windows {
                 }
                 pos = WindowPos {
                     hwnd: pos.hwnd,
-                    flags: changed.flags & !SWP_SHOWWINDOW_CALL,
+                    flags: changed.flags & !(SWP_SHOWWINDOW_CALL | SWP_SHOWWINDOW_OWNED),
                     ..changed
                 };
             }
@@ -215,6 +216,7 @@ impl Windows {
         // would draw over it.
         if windows.pool.is_live(window)
             && (sized || reframe || flags & (SWP_SHOWWINDOW | SWP_FRAMECHANGED) != 0)
+            && owned_show == 0
             && crate::win32k::paint::is_shown(windows, window)
             && windows.has_frame(window)
             && crate::win32k::paint::frame_now(windows, window)

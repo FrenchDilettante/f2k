@@ -43,6 +43,11 @@ pub(super) const CW_USEDEFAULT_ALT: i32 = 0x8000;
 /// carry it (inferred: the capture logs only WM_WINDOWPOSCHANGED).
 pub const SWP_SHOWWINDOW_CALL: u32 = 0x1000_0000;
 
+/// F2K's private bit marking a show the owned-popups walk carries out: like any show it
+/// invalidates the window, but its frame's WM_NCPAINT is left to the painting (the winmisc
+/// capture's popups block), so no frame paints at once. Never reported in a WINDOWPOS's flags.
+pub const SWP_SHOWWINDOW_OWNED: u32 = 0x2000_0000;
+
 /// Where a minimized window without a minimized position of its own goes: off the screen, where
 /// Windows 2000's desktop with its taskbar (ARW_HIDE) hides minimized windows (the guigeo
 /// capture's ptMinPosition).

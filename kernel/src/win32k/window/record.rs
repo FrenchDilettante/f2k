@@ -63,6 +63,9 @@ pub(super) struct Flags {
     /// The session's end asked the window WM_QUERYENDSESSION and has not sent it WM_ENDSESSION
     /// yet (see [`Windows::session_next_to_ask`]).
     pub(super) session_asked: bool,
+    /// The window was hidden because its owner was hidden or minimized (ShowOwnedPopups did
+    /// it, not the application): only such a window is shown back by ShowOwnedPopups.
+    pub(super) hidden_popup: bool,
 }
 
 /// The window procedure a record points at.
@@ -193,6 +196,7 @@ impl Window {
             bottommost: false,
             has_palette: false,
             session_asked: false,
+            hidden_popup: false,
         },
         parent: None,
         child: None,
