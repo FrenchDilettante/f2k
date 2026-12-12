@@ -5,10 +5,7 @@ use rtl::gdi::Rect;
 use rtl::user::{
     CS_CLASSDC,
     CS_OWNDC,
-    CS_PARENTDC,
     WS_CAPTION,
-    WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS,
     WS_DLGFRAME,
     WS_EX_DLGMODALFRAME,
     WS_EX_LAYERED,
@@ -326,17 +323,6 @@ impl Windows {
             windows.at_mut(id).parent = Some(p);
         }
 
-        // The CS_PARENTDC compat hack (skipped for pre-4.0 windows): the class style overrides
-        // the clip bits unless the parent clips children.
-        if !windows.at(id).flags.win31_compat && info.style & CS_PARENTDC != 0 {
-            if let Some(p) = parent {
-                if windows.at(p).style & WS_CLIPCHILDREN == 0 {
-                    let w = windows.at_mut(id);
-                    w.style &= !(WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
-                }
-            }
-        }
-
         // A child of another thread's parent shares input state.
         if child {
             if let Some(p) = parent {
@@ -436,7 +422,15 @@ impl Windows {
 #[cfg(test)]
 mod tests {
     use rtl::testing::wide;
-    use rtl::user::{WM_NCCREATE, WS_CHILD, WS_OVERLAPPED, WS_POPUP};
+    use rtl::user::{
+        CS_PARENTDC,
+        WM_NCCREATE,
+        WS_CHILD,
+        WS_CLIPCHILDREN,
+        WS_CLIPSIBLINGS,
+        WS_OVERLAPPED,
+        WS_POPUP,
+    };
 
     use super::*;
     use crate::win32k::window::testkit::*;
@@ -846,10 +840,12 @@ mod tests {
         assert_eq!(w.at(id).menu, Menu::Handle(0x9000));
     }
 
-    /// The CS_PARENTDC hack: a class with CS_PARENTDC clears the window's clip bits when the
-    /// parent does not clip children (skipped for pre-4.0 windows).
+    /// The CS_PARENTDC hack clears only the window's internal clip flags, never the style bits:
+    /// a child of a CS_PARENTDC class created with the clip bits under a parent without
+    /// WS_CLIPCHILDREN keeps them in its style, so GetWindowLong reads them back and the DC's
+    /// DCX_USESTYLE clipping still cuts by them (a pre-4.0 window keeps them too).
     #[test]
-    fn the_parentdc_hack_clears_the_clip_bits() {
+    fn the_parentdc_hack_keeps_the_style_clip_bits() {
         let (w, c, t, _atom, _, _) = setup();
         let mut wc = wnd_class();
         wc.style = CS_PARENTDC;
@@ -859,8 +855,10 @@ mod tests {
         let mut a = args(atom, WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
         a.parent = Some(parent);
         let id = Windows::create_window_ex(&mut pump.on(w, c), t, &a).unwrap();
-        assert_eq!(w.at(id).style & (WS_CLIPCHILDREN | WS_CLIPSIBLINGS), 0);
-        // A pre-4.0 window keeps them.
+        assert_eq!(
+            w.at(id).style & (WS_CLIPCHILDREN | WS_CLIPSIBLINGS),
+            WS_CLIPCHILDREN | WS_CLIPSIBLINGS
+        );
         let mut a = args(atom, WS_CHILD | WS_CLIPSIBLINGS);
         a.parent = Some(parent);
         a.version = 0x0003_0000;

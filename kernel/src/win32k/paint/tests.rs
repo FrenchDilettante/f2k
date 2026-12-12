@@ -1,7 +1,7 @@
 //! The painting layer's tests.
 
 use rtl::gdi::COMPLEXREGION;
-use rtl::user::{WS_CHILD, WS_CLIPCHILDREN, WS_POPUP};
+use rtl::user::{WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_POPUP};
 
 use super::*;
 use crate::win32k::class;
@@ -51,7 +51,8 @@ fn update_regions_grow_past_the_old_table() {
 
 /// The invalidate, subrect and beginend captures: a hidden window takes no update region —
 /// GetUpdateRect then answers none with a zero rectangle, and BeginPaint's PAINTSTRUCT has no
-/// erase and a zero rcPaint.
+/// erase and a zero rcPaint; its visible region is empty too, so its DC answers CLR_INVALID
+/// everywhere.
 #[test]
 fn a_hidden_window_has_no_update_region() {
     let (m, atom) = manager();
@@ -71,7 +72,7 @@ fn a_hidden_window_has_no_update_region() {
             frame: false,
             update: OwnedRegion::empty(),
             client: m.windows.client_rect(w),
-            visible: OwnedRegion::rect(m.windows.client_rect(w)),
+            visible: OwnedRegion::empty(),
         }
     );
     assert_eq!(read(m, t, &all(), 0), Taken::Nothing { due: None });
@@ -718,4 +719,68 @@ fn redraw_window_flags_as_captured() {
     );
     assert_eq!(state(m, top), (client, Some((false, false)), false));
     assert_eq!(state(m, child), child_all, "RDW_NOCHILDREN");
+}
+
+/// Two overlapping children of a shown parent, the first created above the second (child
+/// creation puts each at the bottom of the z-order): their ids, upper first.
+fn overlapping_siblings(
+    m: &mut WindowManager,
+    atom: class::Atom,
+    t: ThreadId,
+    parent: Hwnd,
+) -> (WindowId, WindowId) {
+    let upper = child_of(m, atom, t, parent, 0, (10, 10, 40, 30), 0);
+    let lower = child_of(m, atom, t, parent, 0, (20, 15, 60, 45), 0);
+    (upper, lower)
+}
+
+/// A shown sibling above another: the lower one's BeginPaint visible region is cut by the upper
+/// one's rectangle only with WS_CLIPSIBLINGS on the lower one. Without the style the lower one
+/// paints over the upper one's area when its WM_PAINT is dispatched after it (and the WM_PAINT
+/// search takes the siblings topmost first, so the upper one paints again over it after).
+#[test]
+fn a_lower_siblings_paint_dc_is_cut_by_the_shown_sibling_above_it_only_with_clipsiblings() {
+    let (m, atom) = manager();
+    let t = thread(m, 1, 0x100);
+    let (_parent, ph) = shown(m, atom, t, 0, 0);
+    let (upper, lower) = overlapping_siblings(m, atom, t, ph);
+    invalidate(&mut m.windows, upper, None, false);
+    invalidate(&mut m.windows, lower, None, false);
+    let area = paint_area(&m.windows, lower);
+    assert!(
+        super::super::region::contains(area.visible.rects(), 25, 20),
+        "without WS_CLIPSIBLINGS the lower sibling's paint DC is not cut: vis {:?}",
+        area.visible.bounds()
+    );
+    // With WS_CLIPSIBLINGS on the lower sibling, the shown sibling above cuts its paint DC.
+    let (m, atom) = manager();
+    let t = thread(m, 1, 0x100);
+    let (_parent, ph) = shown(m, atom, t, 0, 0);
+    let upper = child_of(m, atom, t, ph, 0, (10, 10, 40, 30), 0);
+    let lower = child_of(m, atom, t, ph, WS_CLIPSIBLINGS, (20, 15, 60, 45), 0);
+    invalidate(&mut m.windows, upper, None, false);
+    invalidate(&mut m.windows, lower, None, false);
+    let area = paint_area(&m.windows, lower);
+    assert!(
+        !super::super::region::contains(area.visible.rects(), 25, 20),
+        "with WS_CLIPSIBLINGS the lower sibling's paint DC is cut: vis {:?}",
+        area.visible.bounds()
+    );
+}
+
+/// The WM_PAINT search takes siblings in z-order, the topmost first, however their update
+/// records were taken (as it takes a parent before its children).
+#[test]
+fn the_wm_paint_search_takes_siblings_topmost_first() {
+    let (m, atom) = manager();
+    let t = thread(m, 1, 0x100);
+    let (_parent, ph) = shown(m, atom, t, 0, 0);
+    let (upper, lower) = overlapping_siblings(m, atom, t, ph);
+    invalidate(&mut m.windows, lower, None, false);
+    invalidate(&mut m.windows, upper, None, false);
+    assert_eq!(
+        next_paint(&m.windows, t, &all()),
+        Some(m.windows.handle_of(upper)),
+        "the topmost sibling's WM_PAINT comes first"
+    );
 }

@@ -1,0 +1,107 @@
+# btnpaint: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Built and captured on the VM (tests\build.bat btnpaint, tests\capture.bat btnpaint). No handle
+# or address prints: the pixels print as relations (ink or not over a strip, a color by its
+# system color's name), so the fonts F2K stands in with need not match. Every export is reached
+# through GetProcAddress(LoadLibraryA("<dll>.dll") first, GetModuleHandleA as the fallback, ...),
+# so each block still runs where F2K lacks an export (it prints "exported no" and stops).
+description = "btnpaint - the built-in Button controls' WM_PAINT as screen pixels, read with GetPixel on the controls' window DCs after the parent is shown: a check box's and a radio button's mark box and interior and their label strips, with a group box overlapping them in calc.exe's creation order (buttons first, box last) and in the opposite order (box first), with WS_CLIPSIBLINGS on the box or the parent, with a hidden sibling, with the Degrees/Radians/Grads radio labels and a titled group box, with BM_SETCHECK state changes and InvalidateRect/UpdateWindow repaints under the overlapping box (W and A forms), and the red paths (unknown class err 1407, NULL hwnd err 1400)."
+kind = "sectioned"
+gate = true
+# The controls' text is read on the screen, so the batch boots under FiSH, which sets the
+# graphics mode (GetPixel answers CLR_INVALID before it), with the system's fonts.
+system_fonts = true
+boot_under = "WINNT\\system32\\fish.exe"
+
+[pending]
+# The four remaining paint-behavior blocks pass on F2K except for look deviations the fixture's
+# own design tolerates but its single-pixel probes still hit: the radio mark's bitmap shape
+# (f2k draws it 12 wide, the system's is 13), the label text's width (f2k's font stands in), and
+# boxfirst's WindowFromPoint (a group box is hit-test transparent). Each drops out of pending
+# once its block passes on F2K. The errors block is not pending: the 1407/1400 red paths are
+# already pinned green by btnctl's blocks, and it passes on F2K.
+groupbox = "the calc.exe paint bug itself: the group box created after the buttons overlapping them, its paint dispatched over their marks and labels (kernel paint dispatch order + BeginPaint vis-region clipping)"
+boxfirst = "the opposite creation order: which sibling's pixels own the overlap (WindowFromPoint and the window DCs), the mirror case of the paint bug"
+labels = "the Degrees/Radians/Grads radio label strips and the titled group box's title strip and border pixels"
+setcheck = "BM_SETCHECK/InvalidateRect/UpdateWindow repaints of a control under the overlapping group box, its mark's pixels re-read after each step (W and A forms)"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section calls itself and observes (through its own helpers too), never
+# the loader's calls (LoadLibraryA/GetModuleHandleA/GetProcAddress) or the C runtime's.
+groupbox = [
+    "user32.CreateWindowExW",
+    "user32.ShowWindow",
+    "user32.SendMessageW",
+    "user32.GetClientRect",
+    "user32.GetWindowDC",
+    "user32.ReleaseDC",
+    "user32.GetSysColor",
+    "gdi32.GetPixel",
+]
+boxfirst = [
+    "user32.CreateWindowExW",
+    "user32.ShowWindow",
+    "user32.SendMessageW",
+    "user32.GetClientRect",
+    "user32.GetWindowRect",
+    "user32.GetWindowDC",
+    "user32.ReleaseDC",
+    "user32.GetSysColor",
+    "user32.WindowFromPoint",
+    "gdi32.GetPixel",
+]
+clipsib = [
+    "user32.CreateWindowExW",
+    "user32.ShowWindow",
+    "user32.SendMessageW",
+    "user32.GetWindowLongW",
+    "user32.GetClientRect",
+    "user32.GetWindowDC",
+    "user32.ReleaseDC",
+    "user32.GetSysColor",
+    "gdi32.GetPixel",
+]
+hidden = [
+    "user32.CreateWindowExW",
+    "user32.ShowWindow",
+    "user32.IsWindowVisible",
+    "user32.GetClientRect",
+    "user32.GetWindowDC",
+    "user32.ReleaseDC",
+    "user32.GetSysColor",
+    "gdi32.GetPixel",
+]
+labels = [
+    "user32.CreateWindowExW",
+    "user32.ShowWindow",
+    "user32.GetClientRect",
+    "user32.GetWindowDC",
+    "user32.ReleaseDC",
+    "user32.GetSysColor",
+    "gdi32.GetPixel",
+]
+setcheck = [
+    "user32.CreateWindowExW",
+    "user32.CreateWindowExA",
+    "user32.ShowWindow",
+    "user32.SendMessageW",
+    "user32.SendMessageA",
+    "user32.InvalidateRect",
+    "user32.UpdateWindow",
+    "user32.GetClientRect",
+    "user32.GetWindowDC",
+    "user32.ReleaseDC",
+    "user32.GetSysColor",
+    "gdi32.GetPixel",
+]
+errors = [
+    "user32.CreateWindowExW",
+    "user32.CreateWindowExA",
+    "user32.SendMessageW",
+    "user32.SendMessageA",
+    "user32.GetClientRect",
+    "user32.GetWindowRect",
+    "user32.IsWindowVisible",
+    "user32.GetWindowLongW",
+    "user32.GetWindowLongA",
+]

@@ -184,7 +184,10 @@ pub(super) fn draw_button(window: usize, dc: usize) {
             }
         }
         BS_GROUPBOX => {
-            draw::fill(dc, client, brush);
+            // No background fill: the group box paints its frame under its label only, so a
+            // repaint dispatched after a sibling above it in the z-order (its dialog's check
+            // boxes and radio buttons, which the template creates first) cannot erase their
+            // marks and labels.
             let height = imports::text_metrics(dc).map_or(16, |metrics| metrics.height);
             let frame = Rect {
                 top: client.top + height / 2,
@@ -386,30 +389,64 @@ mod tests {
         message::default_procedure(window as usize, message, wparam, lparam, false)
     }
 
-    /// A dialog holding one shown button of id 7 and the BS_* `kind`: the dialog and the button.
-    fn dialog_with_button(kind: u32) -> (usize, usize) {
-        SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
+    /// A dialog template's words begun: the DIALOG header (WS_POPUP, no menu, the dialog class
+    /// #32770, no title) with `count` controls, DWORD-aligned.
+    fn template_words(count: u16) -> std::vec::Vec<u16> {
         let mut words: std::vec::Vec<u16> = std::vec::Vec::new();
         let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
             words.push(value as u16);
             words.push((value >> 16) as u16);
         };
-        // DIALOG: WS_POPUP, no menu, the dialog class (#32770), no title; one control.
         dword(&mut words, WS_POPUP);
         dword(&mut words, 0);
-        words.extend([1, 10, 20, 200, 100, 0, 0xFFFF, 0x8002, 0]);
+        words.extend([count, 10, 20, 200, 100, 0, 0xFFFF, 0x8002, 0]);
         if words.len() % 2 != 0 {
             words.push(0);
         }
-        // The control: a button (class ordinal 0x80) of the kind, id 7.
-        dword(&mut words, WS_CHILD | WS_VISIBLE | kind);
-        dword(&mut words, 0);
-        words.extend([5, 5, 60, 20, 7, 0xFFFF, 0x80, 0, 0]);
-        // DWORD-aligned, as a template is.
-        let template: std::vec::Vec<u32> = words
+        words
+    }
+
+    /// A template's control appended to `words`: a button (class ordinal 0x80) of `style`, id
+    /// `id`, the rectangle, the NUL-terminated title, no creation data, DWORD-aligned.
+    fn template_control(
+        words: &mut std::vec::Vec<u16>,
+        style: u32,
+        rect: [u16; 4],
+        id: u16,
+        title: &[u16],
+    ) {
+        let dword = |words: &mut std::vec::Vec<u16>, value: u32| {
+            words.push(value as u16);
+            words.push((value >> 16) as u16);
+        };
+        if words.len() % 2 != 0 {
+            words.push(0);
+        }
+        dword(words, WS_CHILD | WS_VISIBLE | style);
+        dword(words, 0);
+        words.extend([rect[0], rect[1], rect[2], rect[3], id, 0xFFFF, 0x80]);
+        words.extend_from_slice(title);
+        words.extend([0]);
+        if words.len() % 2 != 0 {
+            words.push(0);
+        }
+    }
+
+    /// The words of `words` as a DWORD-aligned template.
+    fn template_of(words: std::vec::Vec<u16>) -> std::vec::Vec<u32> {
+        words
             .chunks(2)
             .map(|pair| u32::from(pair[0]) | u32::from(*pair.get(1).unwrap_or(&0)) << 16)
-            .collect();
+            .collect()
+    }
+
+    /// A dialog holding one shown button of id 7 and the BS_* `kind`: the dialog and the button.
+    fn dialog_with_button(kind: u32) -> (usize, usize) {
+        SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
+        // DIALOG: one control, a button of the kind, id 7.
+        let mut words = template_words(1);
+        template_control(&mut words, kind, [5, 5, 60, 20], 7, &[0]);
+        let template = template_of(words);
         // SAFETY: the template above, whole.
         let dialog = unsafe {
             dialog::create_dialog_indirect_param_w(
@@ -458,6 +495,59 @@ mod tests {
                 right: client.right - client.left,
                 bottom: client.bottom - client.top,
             }
+        );
+    }
+
+    /// calc.exe's scientific view pins this: a BS_GROUPBOX created after the check boxes and
+    /// radio buttons of its dialog is below them in the z-order, but when its WM_PAINT is
+    /// dispatched after theirs, its paint fills its whole client with the face brush over their
+    /// marks and labels, and the check boxes render as empty rectangles. This paints a check box
+    /// and then the overlapping group box into one DC, as the paint DC the kernel hands out
+    /// uncut by the sibling above, and pins what of the check box survives.
+    #[test]
+    fn a_group_box_painted_after_a_check_box_covers_it() {
+        use rtl::testing::wide_z;
+
+        use crate::imports::host::canvas::{canvas, reset_canvas, CANVAS_DC};
+        SYSTEM_CLASSES_WANTED.with(|wanted| wanted.set(true));
+        // The check box first, the group box after it (so the box is below it in the z-order).
+        let mut words = template_words(2);
+        template_control(
+            &mut words,
+            BS_AUTOCHECKBOX,
+            [4, 4, 40, 20],
+            140,
+            &wide_z("Inv"),
+        );
+        template_control(&mut words, BS_GROUPBOX, [0, 0, 40, 30], 0xFFFF, &[0]);
+        let template = template_of(words);
+        // SAFETY: the template above, whole.
+        let dialog = unsafe {
+            dialog::create_dialog_indirect_param_w(
+                0x40_0000,
+                template.as_ptr().cast(),
+                0,
+                procedure(recorder) as usize,
+                0,
+            )
+        };
+        assert_ne!(dialog, 0);
+        let check_box = dialog::child_by_id(dialog, 140);
+        let group_box = dialog::child_by_id(dialog, 0xFFFF);
+        assert_ne!(check_box, 0);
+        assert_ne!(group_box, 0);
+        let text = wide_z("Inv");
+        // SAFETY: the test's own NUL-terminated text.
+        let _ = imports::def_set_text(check_box, text.as_ptr() as usize);
+        reset_canvas();
+        draw_button(check_box, CANVAS_DC);
+        draw_button(group_box, CANVAS_DC);
+        // The check box's sunken inner edge at (2, 14): COLOR_3DDKSHADOW, unless the group box's
+        // fill covered it.
+        assert_eq!(
+            canvas(|canvas| canvas.at(2, 14)),
+            0x0040_4040,
+            "the check box's box survives the group box's repaint over it"
         );
     }
 

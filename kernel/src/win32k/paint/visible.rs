@@ -38,6 +38,10 @@ impl Clipping {
 /// When the pool has no room for a cut, the region is left without it (the window may draw more
 /// than it should, never less).
 pub fn visible_region(windows: &Windows, window: WindowId, clip: Clipping) -> OwnedRegion {
+    // A window that is not shown has no visible region: its DC answers CLR_INVALID everywhere.
+    if !is_shown(windows, window) {
+        return OwnedRegion::empty();
+    }
     let (desktop, message) = windows.desktop_roots(window);
     let own = if clip.whole {
         windows.window_rect(window)

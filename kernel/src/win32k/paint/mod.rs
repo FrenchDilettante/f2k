@@ -653,7 +653,9 @@ pub fn update_rect(windows: &mut Windows, window: WindowId, erase: bool) -> (Rec
 /// The next window of `thread`'s the filter takes a WM_PAINT for: one with an update region, its
 /// outermost ancestor with one of `thread`'s the filter takes before it, so that a parent paints
 /// before the children its painting covers (the redraw capture: the window's WM_PAINT, then the
-/// child's).
+/// child's). Among a child's siblings, the topmost with one the filter takes comes first, however
+/// their update records were taken: a sibling below another paints after it, so an opaque one
+/// (a group box under its check boxes, as a dialog's controls stack) cannot erase it.
 pub fn next_paint(windows: &Windows, thread: ThreadId, filter: &Filter) -> Option<Hwnd> {
     let takes = |w: WindowId| {
         windows
@@ -683,6 +685,24 @@ pub fn next_paint(windows: &Windows, thread: ThreadId, filter: &Filter) -> Optio
             best = w;
         }
         at = windows.parent_of(w);
+    }
+    // Among `best`'s siblings, the topmost one above it that takes comes first. Top-level windows
+    // keep the record order: every one clips its siblings in its visible region anyway, so the
+    // order between them cannot erase anything.
+    if windows.window_style(best) & WS_CHILD != 0 {
+        if let Some(parent) = windows.parent_of(best) {
+            let mut above = windows.first_child(parent);
+            while let Some(s) = above {
+                if s == best {
+                    break;
+                }
+                if takes(s) {
+                    best = s;
+                    break;
+                }
+                above = windows.next_sibling(s);
+            }
+        }
     }
     Some(windows.handle_of(best))
 }

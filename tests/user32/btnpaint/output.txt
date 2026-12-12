@@ -1,0 +1,348 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+btnpaint F2KT-SOURCE-CRC=0xBF4E5CF1
+>>> btnpaint.exe groupbox
+== groupbox
+RegisterClassW: exported yes
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+DefWindowProcW: exported yes
+PostQuitMessage: exported yes
+PeekMessageW: exported yes
+TranslateMessage: exported yes
+DispatchMessageW: exported yes
+LoadCursorW: exported yes
+ShowWindow: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+GetWindowDC: exported yes
+ReleaseDC: exported yes
+GetSysColor: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+InvalidateRect: exported yes
+UpdateWindow: exported yes
+WindowFromPoint: exported yes
+GetPixel: exported yes
+RegisterClassW(F2KBtnPaintParent): atom nonzero yes err=-
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "Inv", id 140, 68x20 at (8,41)): non-NULL yes err=-
+CreateWindowExW("Button", "Degrees", id 314, 82x20 at (150,41)): non-NULL yes err=-
+CreateWindowExW("Button", "", id -1, 240x34 at (4,34)): non-NULL yes err=-
+SendMessageW(the Inv check box, BM_SETCHECK, 0): ret=0 err=-
+  SendMessageW(the Inv check box, BM_GETCHECK): ret=0 err=-
+SendMessageW(the Degrees radio, BM_SETCHECK, 1): ret=0 err=-
+  SendMessageW(the Degrees radio, BM_GETCHECK): ret=1 err=-
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+GetWindowDC(the Inv check box): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink no; (0,9) BTNSHADOW; (6,9) BTNHIGHLIGHT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+GetWindowDC(the Degrees radio): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink yes; (0,9) BTNFACE; (6,9) BTNTEXT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink yes; (4,9) BTNHIGHLIGHT; (6,9) BTNTEXT; (8,9) BTNTEXT
+  the label strip (17,0)-(82,20): ink yes; (17,10) BTNFACE; (49,10) BTNFACE; (81,10) BTNFACE
+GetWindowDC(the group box): non-NULL yes err=-
+  the mark's box (0,10)-(13,23): ink no; (0,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (12,16) BTNHIGHLIGHT
+  the mark's centre (4,14)-(9,19): ink no; (4,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (8,16) BTNHIGHLIGHT
+  the label strip (17,0)-(240,34): ink yes; (17,17) BTNFACE; (128,17) BTNFACE; (239,17) BTNHIGHLIGHT
+btnpaint: done
+<<< exit code=0
+>>> btnpaint.exe boxfirst
+== boxfirst
+RegisterClassW: exported yes
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+DefWindowProcW: exported yes
+PostQuitMessage: exported yes
+PeekMessageW: exported yes
+TranslateMessage: exported yes
+DispatchMessageW: exported yes
+LoadCursorW: exported yes
+ShowWindow: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+GetWindowDC: exported yes
+ReleaseDC: exported yes
+GetSysColor: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+InvalidateRect: exported yes
+UpdateWindow: exported yes
+WindowFromPoint: exported yes
+GetPixel: exported yes
+RegisterClassW(F2KBtnPaintParent): atom nonzero yes err=-
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "", id -1, 240x34 at (4,34)): non-NULL yes err=-
+CreateWindowExW("Button", "Inv", id 140, 68x20 at (8,41)): non-NULL yes err=-
+CreateWindowExW("Button", "Degrees", id 314, 82x20 at (150,41)): non-NULL yes err=-
+SendMessageW(the Inv check box, BM_SETCHECK, 1): ret=0 err=-
+  SendMessageW(the Inv check box, BM_GETCHECK): ret=1 err=-
+SendMessageW(the Degrees radio, BM_SETCHECK, 1): ret=0 err=-
+  SendMessageW(the Degrees radio, BM_GETCHECK): ret=1 err=-
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+GetWindowDC(the Inv check box): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink yes; (0,9) BTNSHADOW; (6,9) BTNTEXT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink yes; (4,9) BTNTEXT; (6,9) BTNTEXT; (8,9) BTNTEXT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+  WindowFromPoint(the Inv check box's centre): the group box no, the check box yes, the parent no
+GetWindowDC(the Degrees radio): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink yes; (0,9) BTNFACE; (6,9) BTNTEXT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink yes; (4,9) BTNHIGHLIGHT; (6,9) BTNTEXT; (8,9) BTNTEXT
+  the label strip (17,0)-(82,20): ink yes; (17,10) BTNFACE; (49,10) BTNFACE; (81,10) BTNFACE
+GetWindowDC(the group box): non-NULL yes err=-
+  the mark's box (0,10)-(13,23): ink yes; (0,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (12,16) BTNTEXT
+  the mark's centre (4,14)-(9,19): ink yes; (4,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (8,16) BTNTEXT
+  the label strip (17,0)-(240,34): ink yes; (17,17) BTNFACE; (128,17) BTNFACE; (239,17) BTNHIGHLIGHT
+btnpaint: done
+<<< exit code=0
+>>> btnpaint.exe clipsib
+== clipsib
+RegisterClassW: exported yes
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+DefWindowProcW: exported yes
+PostQuitMessage: exported yes
+PeekMessageW: exported yes
+TranslateMessage: exported yes
+DispatchMessageW: exported yes
+LoadCursorW: exported yes
+ShowWindow: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+GetWindowDC: exported yes
+ReleaseDC: exported yes
+GetSysColor: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+InvalidateRect: exported yes
+UpdateWindow: exported yes
+WindowFromPoint: exported yes
+GetPixel: exported yes
+RegisterClassW(F2KBtnPaintParent): atom nonzero yes err=-
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "Inv", id 140, 68x20 at (8,41)): non-NULL yes err=-
+CreateWindowExW("Button", "", id -1, 240x34 at (4,34)): non-NULL yes err=-
+SendMessageW(the Inv check box, BM_SETCHECK, 1): ret=0 err=-
+  SendMessageW(the Inv check box, BM_GETCHECK): ret=1 err=-
+WS_CLIPSIBLINGS on the group box: the group box style=0x54010007 WS_CLIPSIBLINGS yes
+WS_CLIPSIBLINGS on the group box: the parent style=0x84800000 WS_CLIPSIBLINGS yes
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+GetWindowDC(the Inv check box): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink yes; (0,9) BTNSHADOW; (6,9) BTNTEXT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink yes; (4,9) BTNTEXT; (6,9) BTNTEXT; (8,9) BTNTEXT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+GetWindowDC(the group box): non-NULL yes err=-
+  the mark's box (0,10)-(13,23): ink no; (0,16) BTNSHADOW; (6,16) CLR_INVALID; (12,16) CLR_INVALID
+  the mark's centre (4,14)-(9,19): ink no; (4,16) CLR_INVALID; (6,16) CLR_INVALID; (8,16) CLR_INVALID
+  the label strip (17,0)-(240,34): ink no; (17,17) CLR_INVALID; (128,17) BTNFACE; (239,17) BTNHIGHLIGHT
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "Inv", id 140, 68x20 at (8,41)): non-NULL yes err=-
+CreateWindowExW("Button", "", id -1, 240x34 at (4,34)): non-NULL yes err=-
+SendMessageW(the Inv check box, BM_SETCHECK, 1): ret=0 err=-
+  SendMessageW(the Inv check box, BM_GETCHECK): ret=1 err=-
+WS_CLIPSIBLINGS on the parent: the group box style=0x50010007 WS_CLIPSIBLINGS no
+WS_CLIPSIBLINGS on the parent: the parent style=0x84800000 WS_CLIPSIBLINGS yes
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+GetWindowDC(the Inv check box): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink yes; (0,9) BTNSHADOW; (6,9) BTNTEXT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink yes; (4,9) BTNTEXT; (6,9) BTNTEXT; (8,9) BTNTEXT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+GetWindowDC(the group box): non-NULL yes err=-
+  the mark's box (0,10)-(13,23): ink yes; (0,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (12,16) BTNTEXT
+  the mark's centre (4,14)-(9,19): ink yes; (4,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (8,16) BTNTEXT
+  the label strip (17,0)-(240,34): ink yes; (17,17) BTNFACE; (128,17) BTNFACE; (239,17) BTNHIGHLIGHT
+btnpaint: done
+<<< exit code=0
+>>> btnpaint.exe hidden
+== hidden
+RegisterClassW: exported yes
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+DefWindowProcW: exported yes
+PostQuitMessage: exported yes
+PeekMessageW: exported yes
+TranslateMessage: exported yes
+DispatchMessageW: exported yes
+LoadCursorW: exported yes
+ShowWindow: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+GetWindowDC: exported yes
+ReleaseDC: exported yes
+GetSysColor: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+InvalidateRect: exported yes
+UpdateWindow: exported yes
+WindowFromPoint: exported yes
+GetPixel: exported yes
+RegisterClassW(F2KBtnPaintParent): atom nonzero yes err=-
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "Inv", id 140, 68x20 at (8,41)): non-NULL yes err=-
+CreateWindowExW("Button", "", id -1, 240x34 at (4,34)): non-NULL yes err=-
+IsWindowVisible(the hidden check box): ret=0 err=-
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+IsWindowVisible(the check box, parent shown): ret=0 err=-
+GetWindowDC(the group box): non-NULL yes err=-
+  the box over the hidden check box (4,7)-(72,27): ink no; (4,17) BTNFACE; (38,17) BTNFACE; (71,17) BTNFACE
+GetWindowDC(the hidden check box): non-NULL yes err=-
+  the hidden check box's client: ink no; (6,10) CLR_INVALID
+ShowWindow(the check box, SW_SHOW): ret=0 err=-
+IsWindowVisible(the shown check box): ret=1 err=-
+GetWindowDC(the shown check box): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink no; (0,9) BTNSHADOW; (6,9) BTNHIGHLIGHT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+btnpaint: done
+<<< exit code=0
+>>> btnpaint.exe labels
+== labels
+RegisterClassW: exported yes
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+DefWindowProcW: exported yes
+PostQuitMessage: exported yes
+PeekMessageW: exported yes
+TranslateMessage: exported yes
+DispatchMessageW: exported yes
+LoadCursorW: exported yes
+ShowWindow: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+GetWindowDC: exported yes
+ReleaseDC: exported yes
+GetSysColor: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+InvalidateRect: exported yes
+UpdateWindow: exported yes
+WindowFromPoint: exported yes
+GetPixel: exported yes
+RegisterClassW(F2KBtnPaintParent): atom nonzero yes err=-
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "Degrees", id 314, 82x20 at (8,8)): non-NULL yes err=-
+CreateWindowExW("Button", "Radians", id 315, 82x20 at (8,30)): non-NULL yes err=-
+CreateWindowExW("Button", "Grads", id 316, 82x20 at (8,52)): non-NULL yes err=-
+CreateWindowExW("Button", "Angle", id -1, 200x70 at (110,8)): non-NULL yes err=-
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+GetWindowDC(the Degrees radio): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink no; (0,9) BTNFACE; (6,9) BTNHIGHLIGHT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+  the label strip (17,0)-(82,20): ink yes; (17,10) BTNFACE; (49,10) BTNFACE; (81,10) BTNFACE
+GetWindowDC(the Radians radio): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink no; (0,9) BTNFACE; (6,9) BTNHIGHLIGHT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+  the label strip (17,0)-(82,20): ink yes; (17,10) BTNFACE; (49,10) BTNFACE; (81,10) BTNFACE
+GetWindowDC(the Grads radio): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink no; (0,9) BTNFACE; (6,9) BTNHIGHLIGHT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+  the label strip (17,0)-(82,20): ink yes; (17,10) BTNFACE; (49,10) BTNFACE; (81,10) BTNFACE
+GetWindowDC(the titled group box): non-NULL yes err=-
+  the mark's box (0,28)-(13,41): ink no; (0,34) BTNSHADOW; (6,34) BTNFACE; (12,34) BTNFACE
+  the mark's centre (4,32)-(9,37): ink no; (4,34) BTNFACE; (6,34) BTNFACE; (8,34) BTNFACE
+  the label strip (17,0)-(200,70): ink yes; (17,35) BTNFACE; (108,35) BTNFACE; (199,35) BTNHIGHLIGHT
+  the title strip (2,0)-(100,10): ink yes; (2,5) BTNFACE; (51,5) BTNFACE; (99,5) BTNFACE
+  the top border (0,0)-(200,2): ink no; (0,1) BTNFACE; (100,1) BTNFACE; (199,1) BTNFACE
+btnpaint: done
+<<< exit code=0
+>>> btnpaint.exe setcheck
+== setcheck
+RegisterClassW: exported yes
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+DefWindowProcW: exported yes
+PostQuitMessage: exported yes
+PeekMessageW: exported yes
+TranslateMessage: exported yes
+DispatchMessageW: exported yes
+LoadCursorW: exported yes
+ShowWindow: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+GetWindowDC: exported yes
+ReleaseDC: exported yes
+GetSysColor: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+InvalidateRect: exported yes
+UpdateWindow: exported yes
+WindowFromPoint: exported yes
+GetPixel: exported yes
+RegisterClassW(F2KBtnPaintParent): atom nonzero yes err=-
+CreateWindowExW(F2KBtnPaintParent, hidden): non-NULL yes err=-
+CreateWindowExW("Button", "Inv", id 140, 68x20 at (8,41)): non-NULL yes err=-
+CreateWindowExW("Button", "", id -1, 240x34 at (4,34)): non-NULL yes err=-
+CreateWindowExA("BUTTON", "A box", id 141, at (8,70)): non-NULL yes err=-
+ShowWindow(the parent, SW_SHOW): ret=0 err=-
+GetWindowDC(the Inv check box, unchecked): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink no; (0,9) BTNSHADOW; (6,9) BTNHIGHLIGHT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+SendMessageW(the Inv check box, BM_SETCHECK, 1): ret=0 err=-
+  SendMessageW(the Inv check box, BM_GETCHECK): ret=1 err=-
+  the mark's centre after BM_SETCHECK(BST_CHECKED) (4,7)-(9,12): ink yes; (4,9) BTNTEXT; (6,9) BTNTEXT; (8,9) BTNTEXT
+InvalidateRect(the Inv check box, NULL, TRUE): ret=1 err=-
+UpdateWindow(the Inv check box): ret=1 err=-
+  the mark's centre after InvalidateRect/UpdateWindow (4,7)-(9,12): ink yes; (4,9) BTNTEXT; (6,9) BTNTEXT; (8,9) BTNTEXT
+SendMessageW(the Inv check box, BM_SETCHECK, 0): ret=0 err=-
+  SendMessageW(the Inv check box, BM_GETCHECK): ret=0 err=-
+  the mark's centre after BM_SETCHECK(BST_UNCHECKED) (4,7)-(9,12): ink no; (4,9) BTNHIGHLIGHT; (6,9) BTNHIGHLIGHT; (8,9) BTNHIGHLIGHT
+SendMessageA(the A check box, WM_GETTEXT): ret=5 text="A box"
+SendMessageA(the A check box, BM_SETCHECK, BST_CHECKED): ret=0 err=-
+  SendMessageA(the A check box, BM_GETCHECK): ret=1
+GetWindowDC(the A check box, checked): non-NULL yes err=-
+  the mark's box (0,3)-(13,16): ink yes; (0,9) BTNSHADOW; (6,9) BTNTEXT; (12,9) BTNHIGHLIGHT
+  the mark's centre (4,7)-(9,12): ink yes; (4,9) BTNTEXT; (6,9) BTNTEXT; (8,9) BTNTEXT
+  the label strip (17,0)-(68,20): ink yes; (17,10) BTNFACE; (42,10) BTNFACE; (67,10) BTNFACE
+GetWindowDC(the group box): non-NULL yes err=-
+  the mark's box (0,10)-(13,23): ink no; (0,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (12,16) BTNHIGHLIGHT
+  the mark's centre (4,14)-(9,19): ink no; (4,16) BTNSHADOW; (6,16) BTNHIGHLIGHT; (8,16) BTNHIGHLIGHT
+  the label strip (17,0)-(240,34): ink yes; (17,17) BTNFACE; (128,17) BTNFACE; (239,17) BTNHIGHLIGHT
+btnpaint: done
+<<< exit code=0
+>>> btnpaint.exe errors
+== errors
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetClientRect: exported yes
+GetWindowRect: exported yes
+IsWindowVisible: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+CreateWindowExW("NoSuchClassHere"): non-NULL no err=1407
+CreateWindowExA("NoSuchClassHere"): non-NULL no err=1407
+SendMessageW(NULL, BM_GETCHECK): ret=0 err=1400
+SendMessageA(NULL, BM_GETCHECK): ret=0 err=1400
+GetClientRect(NULL): ret=0 err=1400
+GetWindowRect(NULL): ret=0 err=1400
+IsWindowVisible(NULL): ret=0 err=1400
+GetWindowLongW(NULL, GWL_STYLE): ret=0 err=1400
+GetWindowLongA(NULL, GWL_STYLE): ret=0 err=1400
+btnpaint: done
+<<< exit code=0
