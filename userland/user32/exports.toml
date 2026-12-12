@@ -1448,6 +1448,25 @@ args = [
 impl = { syscall = "crate::win32k::window::find_window_ex" }
 internal = true
 
+# The tree services, behind SetParent and GetAncestor: SetParent reparents a window over the
+# window tree (a NULL parent names the desktop, HWND_MESSAGE the message window) and answers its
+# old parent's handle through the last pointer; GetAncestor answers one of the window's
+# ancestors (a GA_* flag) through the last pointer.
+
+[[export]]
+name = "NtUserSetParent"
+group = "window"
+args = ["handle Window", "handle NewParent", "ptr<u32> OldParent"]
+impl = { syscall = "crate::win32k::window::set_parent" }
+internal = true
+
+[[export]]
+name = "NtUserGetAncestor"
+group = "window"
+args = ["handle Window", "u32 Flags", "ptr<u32> Ancestor"]
+impl = { syscall = "crate::win32k::window::get_ancestor" }
+internal = true
+
 [[export]]
 name = "LoadBitmapW"
 group = "resources"
@@ -4700,7 +4719,11 @@ ordinal = 227
 
 [[export]]
 name = "GetAncestor"
+group = "window"
+args = ["handle hWnd", "u32 gaFlags"]
+impl = { native = "GetAncestor" }
 ordinal = 228
+fails = "NULL"
 
 [[export]]
 name = "GetAppCompatFlags2"
@@ -5441,7 +5464,11 @@ ordinal = 579
 
 [[export]]
 name = "SetParent"
+group = "window"
+args = ["handle hWndChild", "handle hWndNewParent"]
+impl = { native = "SetParent" }
 ordinal = 580
+fails = "NULL"
 
 [[export]]
 name = "SetProcessWindowStation"

@@ -9,7 +9,6 @@ kind = "sectioned"
 gate = true
 
 [pending]
-setparent = "F2K's user32 lacks SetParent and GetAncestor (catalogued only)"
 ancestor = "F2K's user32 lacks GetAncestor (catalogued only)"
 findwin = "F2K's user32 lacks FindWindowExA/W (catalogued only; FindWindowW runs over NtUserFindWindowEx already)"
 realclass = "F2K's user32 lacks RealGetWindowClass/A/W and RealChildWindowFromPoint (catalogued only)"

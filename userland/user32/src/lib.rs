@@ -80,6 +80,7 @@ pub mod ncmouse;
 pub mod nonclient;
 pub mod obm;
 pub mod paint;
+pub mod parent;
 pub mod procedure;
 pub mod prop;
 pub mod records;

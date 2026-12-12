@@ -397,6 +397,13 @@ unsafe extern "system" {
         name: usize,
         found: *mut u32,
     ) -> u32;
+    /// NtUserSetParent: the window `window` reparented to `new_parent` (0 the desktop,
+    /// HWND_MESSAGE the message window), its old parent's handle into `old_parent`.
+    #[link_name = "\u{1}_f2k_nt_NtUserSetParent"]
+    pub fn NtUserSetParent(window: usize, new_parent: usize, old_parent: *mut u32) -> u32;
+    /// NtUserGetAncestor: one of `window`'s ancestors (a GA_* flag) into `ancestor` (0 for none).
+    #[link_name = "\u{1}_f2k_nt_NtUserGetAncestor"]
+    pub fn NtUserGetAncestor(window: usize, flags: u32, ancestor: *mut u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserSetProp"]
     pub fn NtUserSetProp(window: usize, atom: u32, data: u32) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserRemoveProp"]

@@ -496,6 +496,128 @@ pub unsafe extern "system" fn NtUserFindWindowEx(
     STATUS_SUCCESS
 }
 
+/// SetParent's stand-in: the window reparented (`new_parent` 0 the desktop, MESSAGE_WINDOW the
+/// message window), its old parent's handle answered; a loop in the new parent's chain refused
+/// with STATUS_INVALID_PARAMETER, an unknown handle with STATUS_INVALID_HANDLE.
+pub unsafe extern "system" fn NtUserSetParent(
+    window: usize,
+    new_parent: usize,
+    old_parent: *mut u32,
+) -> u32 {
+    let answer = wm(|wm| {
+        if wm.window(window).is_err() {
+            return Err(STATUS_INVALID_HANDLE);
+        }
+        let message_window = MESSAGE_WINDOW as usize;
+        let new = match new_parent {
+            0 => DESKTOP_WINDOW,
+            handle if handle == message_window => MESSAGE_WINDOW,
+            handle => {
+                if wm.window(handle).is_err() {
+                    return Err(STATUS_INVALID_HANDLE);
+                }
+                handle as u32
+            }
+        };
+        let mut current = new;
+        while current != 0 {
+            if current as usize == window {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
+            current = wm
+                .windows
+                .iter()
+                .find(|w| w.alive && w.handle == current)
+                .map_or(0, |w| w.parent);
+        }
+        let old = wm.window(window).unwrap().parent;
+        wm.window(window).unwrap().parent = new;
+        Ok(old)
+    });
+    match answer {
+        Ok(old) => {
+            // SAFETY: the caller's out-pointer.
+            unsafe { old_parent.write(old) };
+            STATUS_SUCCESS
+        }
+        Err(status) => status,
+    }
+}
+
+/// GetAncestor's stand-in: GA_PARENT the window's real parent, GA_ROOT the top of its parent
+/// chain (the walk stops at the desktop's and the message window's children), GA_ROOTOWNER the
+/// end of its GetParent chain; the desktop answers 0, an unknown handle STATUS_INVALID_HANDLE, a
+/// flag outside the GA_* range STATUS_INVALID_PARAMETER.
+pub unsafe extern "system" fn NtUserGetAncestor(
+    window: usize,
+    flags: u32,
+    ancestor: *mut u32,
+) -> u32 {
+    let answer = wm(|wm| {
+        let Some(w) = wm
+            .windows
+            .iter()
+            .find(|w| w.alive && w.handle as usize == window && window != 0)
+        else {
+            return Err(STATUS_INVALID_HANDLE);
+        };
+        if !(GA_PARENT..=GA_ROOTOWNER).contains(&flags) {
+            return Err(STATUS_INVALID_PARAMETER);
+        }
+        if w.handle == DESKTOP_WINDOW {
+            return Ok(0);
+        }
+        let parent_of = |wm: &Wm, handle: u32| {
+            wm.windows
+                .iter()
+                .find(|w| w.alive && w.handle == handle)
+                .map(|w| w.parent)
+                .unwrap_or(0)
+        };
+        let answer = if flags == GA_PARENT {
+            w.parent
+        } else if flags == GA_ROOT {
+            let mut current = w.handle;
+            loop {
+                let parent = parent_of(wm, current);
+                if parent == 0 || parent == DESKTOP_WINDOW || parent == MESSAGE_WINDOW {
+                    break current;
+                }
+                current = parent;
+            }
+        } else {
+            // GA_ROOTOWNER: the stand-ins hold no owners, so the GetParent chain is the parent
+            // chain of a child and ends at any other window.
+            let mut current = w.handle;
+            loop {
+                let window = wm
+                    .windows
+                    .iter()
+                    .find(|x| x.alive && x.handle == current)
+                    .unwrap();
+                let next = if window.style & WS_CHILD != 0 {
+                    window.parent
+                } else {
+                    0
+                };
+                if next == 0 {
+                    break current;
+                }
+                current = next;
+            }
+        };
+        Ok(answer)
+    });
+    match answer {
+        Ok(answer) => {
+            // SAFETY: the caller's out-pointer.
+            unsafe { ancestor.write(answer) };
+            STATUS_SUCCESS
+        }
+        Err(status) => status,
+    }
+}
+
 pub unsafe extern "system" fn NtUserSetTimer(
     _window: usize,
     id: u32,

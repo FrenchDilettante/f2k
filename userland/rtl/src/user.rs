@@ -53,6 +53,7 @@ pub const WM_ACTIVATEAPP: u32 = 0x001C;
 pub const WM_CANCELMODE: u32 = 0x001F;
 pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_MOUSEACTIVATE: u32 = 0x0021;
+pub const WM_CHILDACTIVATE: u32 = 0x0022;
 pub const WM_GETMINMAXINFO: u32 = 0x0024;
 pub const WM_NEXTDLGCTL: u32 = 0x0028;
 pub const WM_DRAWITEM: u32 = 0x002B;
@@ -180,6 +181,15 @@ pub const WA_ACTIVE: u32 = 1;
 
 /// PostMessage's window that names every top-level window (HWND_BROADCAST).
 pub const HWND_BROADCAST: u32 = 0xFFFF;
+
+// --- GetAncestor's flags (winuser.h's GA_*) ------------------------------------------------------
+
+/// GetAncestor's flag: the window's parent (the real one, not its owner).
+pub const GA_PARENT: u32 = 0x0001;
+/// GetAncestor's flag: the root of the window's parent chain (the top-level window).
+pub const GA_ROOT: u32 = 0x0002;
+/// GetAncestor's flag: the owner of the root window.
+pub const GA_ROOTOWNER: u32 = 0x0003;
 
 // --- PeekMessage's flags (winuser.h's PM_*) ------------------------------------------------------
 

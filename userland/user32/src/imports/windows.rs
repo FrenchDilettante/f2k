@@ -183,6 +183,20 @@ pub fn find_window_ex(
     written(|found| unsafe { raw::NtUserFindWindowEx(parent, after, class, name, found) })
 }
 
+/// NtUserSetParent: `window` reparented to `new_parent` (0 the desktop, HWND_MESSAGE the message
+/// window): its old parent's handle, 0 for none.
+pub fn set_parent(window: usize, new_parent: usize) -> Result<u32, NtStatus> {
+    // SAFETY: the kernel writes the local.
+    written(|old| unsafe { raw::NtUserSetParent(window, new_parent, old) })
+}
+
+/// NtUserGetAncestor: one of `window`'s ancestors (a rtl::user GA_* flag): its handle, 0 for
+/// none.
+pub fn get_ancestor(window: usize, flags: u32) -> Result<u32, NtStatus> {
+    // SAFETY: the kernel writes the local.
+    written(|ancestor| unsafe { raw::NtUserGetAncestor(window, flags, ancestor) })
+}
+
 /// NtUserSetProp: the window's property `atom` set to `data`.
 pub fn set_prop(window: usize, atom: u16, data: u32) -> Result<(), NtStatus> {
     // SAFETY: no pointers.

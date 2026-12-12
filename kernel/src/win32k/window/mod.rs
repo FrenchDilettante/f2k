@@ -36,6 +36,8 @@
 //!   fields, text), by an index of F2K's own ([`rtl::window`]);
 //! - NtUserSetWindowLong (0x120D), NtUserSetWindowWord (0x1214) ([`Windows::set_window_long`]);
 //! - NtUserDefSetText (0x1153): DefWindowProc's change of the window's text.
+//! - NtUserSetParent (0x11FE), NtUserGetAncestor (0x1173): reparenting a window
+//!   ([`Windows::set_parent`]) and the ancestry walks ([`Windows::ancestor`]).
 //!
 //! A window's text is a block of the registry's text store ([`super::text`]) and its extra bytes
 //! a block of [`ExtraBytes`], as Windows 2000 allocates both from the desktop's heap.
@@ -66,6 +68,7 @@ mod end;
 mod free;
 mod manager;
 mod minmax;
+mod parent;
 mod placement;
 mod pos;
 mod pos_calls;

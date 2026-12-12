@@ -1,6 +1,12 @@
 //! SetWindowPos's decision (its repaint: [`super::repaint`]).
 
-use rtl::user::{WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_MINIMIZE, WS_VISIBLE};
+use rtl::user::{
+    WM_CHILDACTIVATE,
+    WM_WINDOWPOSCHANGED,
+    WM_WINDOWPOSCHANGING,
+    WS_MINIMIZE,
+    WS_VISIBLE,
+};
 use rtl::window::{
     SWP_FRAMECHANGED,
     SWP_HIDEWINDOW,
@@ -180,12 +186,23 @@ impl Windows {
         );
         let reframe = windows.repaint_after(window, shown_before, shift, sized, flags);
 
-        // The activation.
-        if flags & SWP_NOACTIVATE == 0
-            && !windows.at(window).is_child()
-            && windows.at(window).is_visible()
-        {
-            s.activate(window, Activate::Try);
+        // The activation. A child asked to activate is told so (WM_CHILDACTIVATE) and becomes
+        // none's active window; any other window is activated when visible.
+        if flags & SWP_NOACTIVATE == 0 {
+            let windows = s.windows();
+            if windows.at(window).is_child() {
+                s.send(
+                    window,
+                    &mut Message {
+                        message: WM_CHILDACTIVATE,
+                        wparam: 0,
+                        lparam: 0,
+                        payload: Payload::None,
+                    },
+                );
+            } else if windows.at(window).is_visible() {
+                s.activate(window, Activate::Try);
+            }
             let windows = s.windows();
             if !windows.pool.is_live(window) {
                 return Err(Failure::InvalidWindowHandle);

@@ -483,6 +483,62 @@ pub fn find_window_ex(
     Ok(STATUS_SUCCESS)
 }
 
+/// NtUserGetAncestor(Window, Flags, Ancestor): GetAncestor's answer ([`Windows::ancestor`]) into
+/// `ancestor` (0 for none, the desktop's answer for every flag); STATUS_INVALID_HANDLE for a
+/// handle naming no window, STATUS_INVALID_PARAMETER for a flag outside the GA_* range (the
+/// window is resolved first, as Windows 2000's answers).
+#[cfg(target_arch = "x86")]
+pub fn get_ancestor(
+    call: &mut NtCall,
+    window: Handle,
+    flags: u32,
+    ancestor: UserPtr<u32>,
+) -> NtResult {
+    crate::win32k::winsta::gui_thread(call)?;
+    let answer = crate::win32k::queue::with_session(call.passive(), |s| {
+        let windows = s.windows();
+        let window = windows.window_of(window.raw())?;
+        if !(rtl::user::GA_PARENT..=rtl::user::GA_ROOTOWNER).contains(&flags) {
+            return Err(Failure::InvalidParameter);
+        }
+        Ok(windows
+            .ancestor(window, flags)
+            .map_or(0, |id| windows.handle_of(id)))
+    })
+    .map_err(Failure::status)?;
+    ancestor.write(answer)?;
+    Ok(STATUS_SUCCESS)
+}
+
+/// NtUserSetParent(Window, NewParent, OldParent): SetParent's decision
+/// ([`Windows::set_parent`]): the window reparented (`new_parent` 0 names the desktop, HWND_MESSAGE
+/// the message window), its old parent's handle into `old_parent`; the decision's failure as its
+/// status (STATUS_INVALID_HANDLE for a handle naming no window, STATUS_INVALID_PARAMETER for a
+/// parentage loop, STATUS_ACCESS_DENIED for the desktop or the message window as the window).
+#[cfg(target_arch = "x86")]
+pub fn set_parent(
+    call: &mut NtCall,
+    window: Handle,
+    new_parent: Handle,
+    old_parent: UserPtr<u32>,
+) -> NtResult {
+    crate::win32k::winsta::gui_thread(call)?;
+    let old = crate::win32k::queue::with_session(call.passive(), |s| {
+        let windows = s.windows();
+        let window = windows.window_of(window.raw())?;
+        let (desktop, message) = windows.desktop_roots(window);
+        let new_parent = match new_parent.raw() {
+            0 => desktop.ok_or(Failure::InvalidWindowHandle)?,
+            HWND_MESSAGE => message.ok_or(Failure::InvalidWindowHandle)?,
+            handle => windows.window_of(handle)?,
+        };
+        Windows::set_parent(s, window, new_parent)
+    })
+    .map_err(Failure::status)?;
+    old_parent.write(old)?;
+    Ok(STATUS_SUCCESS)
+}
+
 // The host builds have no processes and no user memory: the services answer nothing (the host
 // tests drive the window manager itself).
 
@@ -612,5 +668,15 @@ pub fn find_window_ex(
     _: UserAddr,
     _: UserPtr<u32>,
 ) -> NtResult {
+    Err(STATUS_NOT_IMPLEMENTED)
+}
+
+#[cfg(not(target_arch = "x86"))]
+pub fn get_ancestor(_: &mut NtCall, _: Handle, _: u32, _: UserPtr<u32>) -> NtResult {
+    Err(STATUS_NOT_IMPLEMENTED)
+}
+
+#[cfg(not(target_arch = "x86"))]
+pub fn set_parent(_: &mut NtCall, _: Handle, _: Handle, _: UserPtr<u32>) -> NtResult {
     Err(STATUS_NOT_IMPLEMENTED)
 }
