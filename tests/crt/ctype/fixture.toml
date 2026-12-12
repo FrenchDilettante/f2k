@@ -6,7 +6,6 @@ kind = "sectioned"
 gate = true
 
 [pending]
-class = "msvcrt has no isalpha, isalnum, iscntrl, isdigit, isgraph, islower, isprint, ispunct, isspace, isupper or isxdigit yet: catalogued only in userland/msvcrt/exports.toml"
 map = "msvcrt has no _tolower, _toupper, __isascii, __toascii or isleadbyte yet: catalogued only"
 wclass = "msvcrt has no is_wctype yet: catalogued only"
 

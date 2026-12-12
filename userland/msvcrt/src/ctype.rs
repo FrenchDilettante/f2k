@@ -1,6 +1,6 @@
-//! The locale and the character functions: setlocale, the `isw*` classes, the `tow*` mappings,
-//! toupper and tolower, and the conversions between a narrow character and a wide one the formatter
-//! and the scanner use.
+//! The locale and the character functions: setlocale, the `is*` and `isw*` classes, the `tow*`
+//! mappings, toupper and tolower, and the conversions between a narrow character and a wide one the
+//! formatter and the scanner use.
 //!
 //! As wide's capture shows them:
 //!
@@ -632,6 +632,82 @@ pub extern "C" fn tolower(c: i32) -> i32 {
     }
 }
 
+/// A narrow character's classes, masked: the classes of `mask` that `c` is in, as the is* functions
+/// answer (the class bits found, 0 when `c` is in none); 0 when `c` is not a byte's (EOF among
+/// them). The is* functions are each this of one mask.
+fn byte_masked(c: i32, mask: u16) -> i32 {
+    match u8::try_from(c) {
+        Ok(byte) => (byte_class(byte) & mask) as i32,
+        Err(_) => 0,
+    }
+}
+
+/// isalnum: a letter or a digit.
+#[unsafe(export_name = "f2k_export_isalnum")]
+pub extern "C" fn isalnum(c: i32) -> i32 {
+    byte_masked(c, ALPHA | DIGIT)
+}
+
+/// isalpha: a letter (`_ALPHA`'s classes).
+#[unsafe(export_name = "f2k_export_isalpha")]
+pub extern "C" fn isalpha(c: i32) -> i32 {
+    byte_masked(c, ALPHA)
+}
+
+/// iscntrl: a control character.
+#[unsafe(export_name = "f2k_export_iscntrl")]
+pub extern "C" fn iscntrl(c: i32) -> i32 {
+    byte_masked(c, CONTROL)
+}
+
+/// isdigit: a decimal digit.
+#[unsafe(export_name = "f2k_export_isdigit")]
+pub extern "C" fn isdigit(c: i32) -> i32 {
+    byte_masked(c, DIGIT)
+}
+
+/// isgraph: a printable character but a space.
+#[unsafe(export_name = "f2k_export_isgraph")]
+pub extern "C" fn isgraph(c: i32) -> i32 {
+    byte_masked(c, ALPHA | DIGIT | PUNCT)
+}
+
+/// islower: a small letter.
+#[unsafe(export_name = "f2k_export_islower")]
+pub extern "C" fn islower(c: i32) -> i32 {
+    byte_masked(c, LOWER)
+}
+
+/// isprint: a printable character (a space included).
+#[unsafe(export_name = "f2k_export_isprint")]
+pub extern "C" fn isprint(c: i32) -> i32 {
+    byte_masked(c, ALPHA | DIGIT | PUNCT | BLANK)
+}
+
+/// ispunct: a printable character that is neither a letter, a digit nor a space.
+#[unsafe(export_name = "f2k_export_ispunct")]
+pub extern "C" fn ispunct(c: i32) -> i32 {
+    byte_masked(c, PUNCT)
+}
+
+/// isspace: a space character.
+#[unsafe(export_name = "f2k_export_isspace")]
+pub extern "C" fn isspace(c: i32) -> i32 {
+    byte_masked(c, SPACE)
+}
+
+/// isupper: a capital letter.
+#[unsafe(export_name = "f2k_export_isupper")]
+pub extern "C" fn isupper(c: i32) -> i32 {
+    byte_masked(c, UPPER)
+}
+
+/// isxdigit: a hexadecimal digit.
+#[unsafe(export_name = "f2k_export_isxdigit")]
+pub extern "C" fn isxdigit(c: i32) -> i32 {
+    byte_masked(c, HEX)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -767,6 +843,52 @@ pub(crate) mod tests {
         set(LC_ALL, b"");
         assert_eq!(toupper(0xE9), 0xC9);
         assert_eq!(toupper(b'q' as i32), b'Q' as i32);
+        set(LC_ALL, b"C");
+    }
+
+    /// The narrow is* functions over the 256 byte values, in the "C" locale: how many bytes each
+    /// accepts, and its answer for 'a', '5', ' ', '.', 0x80 and 0xE9 (the class bits found).
+    #[test]
+    fn narrow_classes_as_captured() {
+        let _locale = LOCALE.lock().unwrap();
+        set(LC_ALL, b"C");
+        let functions: [(&str, extern "C" fn(i32) -> i32, usize); 11] = [
+            ("isalpha", isalpha, 52),
+            ("isalnum", isalnum, 62),
+            ("iscntrl", iscntrl, 33),
+            ("isdigit", isdigit, 10),
+            ("isgraph", isgraph, 94),
+            ("islower", islower, 26),
+            ("isprint", isprint, 95),
+            ("ispunct", ispunct, 32),
+            ("isspace", isspace, 6),
+            ("isupper", isupper, 26),
+            ("isxdigit", isxdigit, 22),
+        ];
+        // The probes' answers, in the order above: 'a', '5', ' ', '.', 0x80, 0xE9.
+        let probes: [[i32; 6]; 11] = [
+            [2, 0, 0, 0, 0, 0],
+            [2, 4, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0],
+            [0, 4, 0, 0, 0, 0],
+            [2, 4, 0, 16, 0, 0],
+            [2, 0, 0, 0, 0, 0],
+            [2, 4, 64, 16, 0, 0],
+            [0, 0, 0, 16, 0, 0],
+            [0, 0, 8, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0],
+            [128, 128, 0, 0, 0, 0],
+        ];
+        let named = [b'a', b'5', b' ', b'.', 0x80, 0xE9];
+        for (i, &(name, function, count)) in functions.iter().enumerate() {
+            let accepted = (0..=255).filter(|&c| function(c) != 0).count();
+            assert_eq!(accepted, count, "{name}");
+            for (j, &c) in named.iter().enumerate() {
+                assert_eq!(function(i32::from(c)), probes[i][j], "{name}(0x{c:02X})");
+            }
+            assert_eq!(function(-1), 0, "{name}(EOF)");
+            assert_eq!(function(0x141), 0, "{name}(out of range)");
+        }
         set(LC_ALL, b"C");
     }
 

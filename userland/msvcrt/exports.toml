@@ -1423,6 +1423,94 @@ impl = { native = "iswctype" }
 ordinal = 661
 fails = "never"
 
+[[export]]
+name = "isalnum"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isalnum" }
+ordinal = 646
+fails = "never"
+
+[[export]]
+name = "isalpha"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isalpha" }
+ordinal = 647
+fails = "never"
+
+[[export]]
+name = "iscntrl"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "iscntrl" }
+ordinal = 648
+fails = "never"
+
+[[export]]
+name = "isdigit"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isdigit" }
+ordinal = 649
+fails = "never"
+
+[[export]]
+name = "isgraph"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isgraph" }
+ordinal = 650
+fails = "never"
+
+[[export]]
+name = "islower"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "islower" }
+ordinal = 652
+fails = "never"
+
+[[export]]
+name = "isprint"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isprint" }
+ordinal = 653
+fails = "never"
+
+[[export]]
+name = "ispunct"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "ispunct" }
+ordinal = 654
+fails = "never"
+
+[[export]]
+name = "isspace"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isspace" }
+ordinal = 655
+fails = "never"
+
+[[export]]
+name = "isupper"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isupper" }
+ordinal = 656
+fails = "never"
+
+[[export]]
+name = "isxdigit"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isxdigit" }
+ordinal = 670
+fails = "never"
+
 # --- memory ---------------------------------------------------------------------------------------
 
 [[export]]
@@ -3864,48 +3952,8 @@ name = "is_wctype"
 ordinal = 645
 
 [[export]]
-name = "isalnum"
-ordinal = 646
-
-[[export]]
-name = "isalpha"
-ordinal = 647
-
-[[export]]
-name = "iscntrl"
-ordinal = 648
-
-[[export]]
-name = "isdigit"
-ordinal = 649
-
-[[export]]
-name = "isgraph"
-ordinal = 650
-
-[[export]]
 name = "isleadbyte"
 ordinal = 651
-
-[[export]]
-name = "islower"
-ordinal = 652
-
-[[export]]
-name = "isprint"
-ordinal = 653
-
-[[export]]
-name = "ispunct"
-ordinal = 654
-
-[[export]]
-name = "isspace"
-ordinal = 655
-
-[[export]]
-name = "isupper"
-ordinal = 656
 
 [[export]]
 name = "iswalnum"
@@ -3938,10 +3986,6 @@ ordinal = 666
 [[export]]
 name = "iswupper"
 ordinal = 668
-
-[[export]]
-name = "isxdigit"
-ordinal = 670
 
 [[export]]
 name = "ldexp"
