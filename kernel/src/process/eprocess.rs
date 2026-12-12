@@ -334,9 +334,21 @@ impl Process {
         locked(&self.state, |state| state.subsystem)
     }
 
-    /// Record the process's subsystem registration.
-    pub fn set_subsystem(&self, registration: super::subsys::Registration) {
-        locked(&self.state, |state| state.subsystem = Some(registration));
+    /// Record the process's subsystem registration, but only while the process is still live:
+    /// the liveness check and the set hold the state lock together, so the process cannot end
+    /// between them. STATUS_INVALID_PARAMETER for one that has ended or whose deletion has begun
+    /// (its reap is due or done, and a registration set then would never be read by it).
+    pub fn try_set_subsystem(
+        &self,
+        registration: super::subsys::Registration,
+    ) -> Result<(), crate::status::NtStatus> {
+        locked(&self.state, |state| {
+            if state.end.is_some() || state.deleting {
+                return Err(crate::status::STATUS_INVALID_PARAMETER);
+            }
+            state.subsystem = Some(registration);
+            Ok(())
+        })
     }
 
     /// The process's connection to win32k, once its first win32k service made it.

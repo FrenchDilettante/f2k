@@ -66,7 +66,8 @@ pub const EARLY_MS: u32 = 5000;
 pub const BOOT_DEVICE: &[u8] = b"multi(0)disk(0)rdisk(0)partition(1)";
 
 /// One past smss's process serial (its place in the order of creation, which no other process
-/// shares: the first process's is 0), once it is started; zero before.
+/// shares: the first process's is 0), once it is started; zero before. The addition wraps, so a
+/// serial of u32::MAX records zero — which names no process, on both the store and the compare.
 static SERIAL: AtomicU32 = AtomicU32::new(0);
 
 /// The interrupt time at smss's start, in milliseconds (wrapping).
@@ -147,7 +148,7 @@ pub fn start() {
         )
     }
     process.set_priority_by_class(false, Some(BASE_PRIORITY));
-    SERIAL.store(process.serial() + 1, Ordering::Relaxed);
+    SERIAL.store(process.serial().wrapping_add(1), Ordering::Relaxed);
     STARTED_MS.store(now_ms(), Ordering::Relaxed);
     super::threads::start_main_thread(process, crate::user::boot_thread_start(process, entry));
     super::threads::ready_main_thread(process);
@@ -167,7 +168,8 @@ pub fn is_session_manager(process: &Process) -> bool {
 }
 
 /// The predicate behind [`is_session_manager`]: whether the process of serial `serial` is the one
-/// the recorded serial `recorded` names (one past the process's; zero records no process).
+/// the recorded serial `recorded` names — one past the process's, added with wrapping on both the
+/// store and this compare, so they agree at the wrap; zero records no process.
 pub fn is_session_manager_serial(serial: u32, recorded: u32) -> bool {
     recorded != 0 && recorded == serial.wrapping_add(1)
 }
@@ -233,8 +235,10 @@ mod tests {
         assert_eq!(image, named.trim_start_matches('\\'));
     }
 
-    /// The session-manager predicate: the recorded serial (one past the process's) names the
-    /// process; before the start (zero) it names none, and no other serial is it.
+    /// The session-manager predicate: the recorded serial (one past the process's, added with
+    /// wrapping, as the store does) names the process; before the start (zero) it names none, and
+    /// no other serial is it — including at the wrap, where u32::MAX records zero and names no
+    /// process on both sides.
     #[test]
     fn the_recorded_serial_names_the_session_manager() {
         assert!(is_session_manager_serial(0, 1));
@@ -245,9 +249,13 @@ mod tests {
         );
         assert!(!is_session_manager_serial(0, 2), "another process's serial");
         assert!(!is_session_manager_serial(41, 0));
-        assert!(
-            !is_session_manager_serial(u32::MAX, 0),
-            "wraps to zero: none"
-        );
+        // The wrap: the store and the compare agree — serial u32::MAX records 0, which is no
+        // process, not serial 0's.
+        assert_eq!(u32::MAX.wrapping_add(1), 0);
+        assert!(!is_session_manager_serial(
+            u32::MAX,
+            u32::MAX.wrapping_add(1)
+        ));
+        assert!(!is_session_manager_serial(0, u32::MAX.wrapping_add(1)));
     }
 }

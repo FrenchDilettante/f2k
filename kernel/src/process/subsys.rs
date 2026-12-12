@@ -151,6 +151,21 @@ impl Registry {
             })
             .map(|entry| (entry.process, entry.registration))
     }
+
+    /// Remove the registration of the subsystem `name`: none when it is not registered.
+    fn unregister(&mut self, name: &[u8]) {
+        let slot = self.entries.iter_mut().find(|entry| {
+            entry.as_ref().is_some_and(|entry| {
+                same_name(
+                    &entry.registration.name[..entry.registration.name_len as usize],
+                    name,
+                )
+            })
+        });
+        if let Some(slot) = slot {
+            *slot = None;
+        }
+    }
 }
 
 /// The subsystem registry, behind its lock (held for each registration or query, never across a
@@ -177,7 +192,9 @@ fn with_registry<R>(work: impl FnOnce(&mut Registry) -> R) -> R {
 /// in the registry and in the target's own record. Only the boot's session manager may make the
 /// call: STATUS_ACCESS_DENIED for any other `caller` (see [`super::smss::is_session_manager`]),
 /// STATUS_OBJECT_NAME_COLLISION for a name registered already, STATUS_INSUFFICIENT_RESOURCES for
-/// a full registry.
+/// a full registry, STATUS_INVALID_PARAMETER for a target that has ended (its reap is due or
+/// done: the liveness check and the set hold the target's state lock together, so it cannot end
+/// between them, and the registry entry is rolled back then).
 pub fn register(
     caller: &Process,
     target: &Process,
@@ -190,7 +207,12 @@ pub fn register(
         return Err(STATUS_ACCESS_DENIED);
     }
     let registration = with_registry(|registry| registry.register(target.id(), name, kind, image))?;
-    target.set_subsystem(registration);
+    if let Err(status) = target.try_set_subsystem(registration) {
+        // The target ended between its lookup and the set: drop the registry entry again, so a
+        // reaped process is never left registered.
+        with_registry(|registry| registry.unregister(name));
+        return Err(status);
+    }
     Ok(registration)
 }
 
@@ -267,10 +289,11 @@ fn query_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut
     call.finish(result);
 }
 
-/// The register call's body: read the name and the image path from the caller's memory, resolve the
-/// process of client id `target_id` (the subsystem the caller started), and register it — the
-/// caller must be the boot's session manager (see [`register`]). An unreadable range is
-/// STATUS_ACCESS_VIOLATION; an id naming no live process is STATUS_INVALID_PARAMETER.
+/// The register call's body: refuse any caller that is not the boot's session manager first (see
+/// [`register`]), then read the name and the image path from the caller's memory, resolve the
+/// process of client id `target_id` (the subsystem the caller started), and register it. An
+/// unreadable range is STATUS_ACCESS_VIOLATION; an id naming no live process is
+/// STATUS_INVALID_PARAMETER.
 #[cfg(target_arch = "x86")]
 fn register_call(
     name_at: crate::nt::call::UserAddr,
@@ -282,6 +305,13 @@ fn register_call(
     caller: &Process,
 ) -> crate::nt::call::NtResult {
     use crate::status::*;
+    // The caller check first: only the boot's session manager registers, and any other caller is
+    // refused before anything else — before its memory is read or the target id resolved — so a
+    // non-smss caller always gets STATUS_ACCESS_DENIED, whatever it points at (no live-id
+    // oracle). `register` checks it again, where the host tests reach it.
+    if !super::smss::is_session_manager(caller) {
+        return Err(STATUS_ACCESS_DENIED);
+    }
     let mut name_buffer = [0u8; NAME_ROOM];
     let name = read_counted(name_at, name_len, &mut name_buffer)?;
     let mut image_buffer = [0u8; IMAGE_ROOM];
@@ -534,6 +564,48 @@ mod tests {
         assert_eq!(target.subsystem(), Some(registration));
         assert_eq!(query(b"windows"), Some((target.id(), registration)));
         assert_eq!(smss.subsystem(), None, "the caller is not marked");
+    }
+
+    /// A target that has ended takes no registration: STATUS_INVALID_PARAMETER, the target's
+    /// record is unchanged, and the registry entry is rolled back — a reaped process is never
+    /// left registered (the 0xC000021A stop would never fire for one). The check and the set hold
+    /// the target's state lock together, so the end cannot slip between them.
+    #[test]
+    fn a_target_that_has_ended_is_refused_and_rolled_back() {
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let target = fresh_process_with_serial(12);
+        let first = register(&smss, &target, b"Raced", 2, b"csrss.exe").unwrap();
+        assert_eq!(target.subsystem(), Some(first));
+        // The target ends (its reap is due): a second registration of another name is refused.
+        target.set_end(ProcessEnd::Exited(0x2A));
+        assert_eq!(
+            register(&smss, &target, b"Posix", 2, b"psxss.exe"),
+            Err(STATUS_INVALID_PARAMETER)
+        );
+        assert_eq!(target.subsystem(), Some(first), "the record is unchanged");
+        assert_eq!(query(b"Posix"), None, "the registry entry is rolled back");
+        assert_eq!(query(b"Raced"), Some((target.id(), first)));
+    }
+
+    /// The caller check comes before the target's liveness: a non-smss caller naming an ended (or
+    /// unknown) target gets STATUS_ACCESS_DENIED, not STATUS_INVALID_PARAMETER — the refusal does
+    /// not depend on any id being live.
+    #[test]
+    fn a_non_session_manager_caller_is_refused_before_the_target_is_looked_at() {
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let caller = fresh_process_with_serial(13);
+        let target = fresh_process_with_serial(14);
+        target.set_end(ProcessEnd::Exited(0));
+        assert_eq!(
+            register(&caller, &target, b"csrss", 2, b"csrss.exe"),
+            Err(STATUS_ACCESS_DENIED)
+        );
+        assert_eq!(target.subsystem(), None);
+        assert_eq!(query(b"csrss"), None);
     }
 
     /// A registered subsystem's end stops with its exit status as the stop's first parameter: an
