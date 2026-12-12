@@ -28,13 +28,25 @@
 //! register file and the target against real port I/O. The bring-up sequence ([`bring_up`]) is
 //! pure over the register block, the frame list's bus address and memory, and a step reporter;
 //! the target's probe ([`target::init`]) supplies the real ports, a common buffer from
-//! [`crate::mem::dma`] for the frame list, and the node's routed interrupt (the pin's ISA line,
-//! its vector and its level through [`crate::dev::routing`]) for the controller's frame-list
-//! interrupt.
+//! [`crate::mem::dma`] for the frame list and the schedule's TD/data area, and the node's
+//! routed interrupt (the pin's ISA line, its vector and its level through
+//! [`crate::dev::routing`]) for the controller's frame-list interrupt.
+//!
+//! Transfers: [`td`] is the 16-byte transfer descriptor and its bit layout, [`transfer`] builds
+//! the control-transfer TD chain (SETUP/DATA/STATUS) in the common buffer and reads its
+//! completion off the retired TDs, and the [`HostController`] implementation's
+//! submit/poll_completion run that seam. [`sim`] is the simulated register file the host tests
+//! run the whole machine over, schedule walking included.
 
-// The register map's full bit set and the target probe serve the later slices (hub, transfers);
-// the target build sees no caller for all of it yet.
+// The register map's full bit set, the transfer seam's helpers and the target probe serve the
+// later slices (bulk/interrupt transfers, hub, mass storage, HID); the target build sees no
+// caller for all of it yet.
 #![cfg_attr(not(test), allow(dead_code))]
+
+pub mod td;
+pub mod transfer;
+
+use td::Td;
 
 use crate::hal::Io;
 use crate::hw::usb::{
@@ -126,6 +138,16 @@ pub const FRAME_LIST_ENTRIES: usize = 1024;
 /// The frame list's size in bytes: 4 KiB, so a page-aligned common buffer holds it.
 pub const FRAME_LIST_BYTES: usize = FRAME_LIST_ENTRIES * 4;
 
+/// The schedule's TD slots in the common buffer: enough for one outstanding control transfer's
+/// chain (SETUP/DATA/STATUS) with room to spare.
+pub const TD_SLOTS: usize = 8;
+/// The TD area's size in bytes, right after the frame list in the common buffer (the frame
+/// list's 4 KiB keeps the TDs 16-byte aligned).
+pub const TD_AREA_BYTES: usize = TD_SLOTS * td::TD_BYTES;
+/// The packet staging buffer's size in bytes (SETUP packet plus the control DATA stage), after
+/// the TD area in the common buffer.
+pub const DATA_BYTES: usize = 1024;
+
 /// A frame list entry with its terminate bit (bit 1) set: type 6, a terminate marker. The
 /// skeleton's empty schedule is every entry this value.
 pub const ENTRY_TERMINATE: u32 = 0x0000_0006;
@@ -152,24 +174,36 @@ pub fn is_host_controller(class_code: u32) -> bool {
 /// How many times [`Uhci::host_reset`] polls USBCMD for the reset bit to clear before giving up.
 const RESET_POLLS: u32 = 1000;
 
-/// One UHCI function's register block, at the I/O base its BAR4 decodes to, with the frame list
-/// it runs (the common buffer at bus address `frame_list_bus`, its memory `frame_list`).
+/// One UHCI function's register block, at the I/O base its BAR4 decodes to, with the schedule
+/// it runs: the frame list (the common buffer at bus address `frame_list_bus`, its memory
+/// `frame_list`), the TD array (at `tds_bus`, memory `tds`) and the packet staging buffer (at
+/// `data_bus`, memory `data`), plus the one outstanding transfer, if any.
 pub struct Uhci<'a, IO> {
     io: IO,
     base: u16,
     frame_list_bus: u32,
     frame_list: Option<&'a mut [u32]>,
+    tds_bus: u32,
+    tds: Option<&'a mut [Td]>,
+    data_bus: u32,
+    data: Option<&'a mut [u8]>,
+    pending: Option<transfer::Pending>,
 }
 
 impl<'a, IO: Io> Uhci<'a, IO> {
-    /// The register block at I/O `base`, running no frame list yet (the register machine's
-    /// tests, and the interrupt entry, need no schedule).
+    /// The register block at I/O `base`, running no schedule yet (the register machine's
+    /// tests, and the interrupt entry, need none).
     pub const fn new(io: IO, base: u16) -> Self {
         Uhci {
             io,
             base,
             frame_list_bus: 0,
             frame_list: None,
+            tds_bus: 0,
+            tds: None,
+            data_bus: 0,
+            data: None,
+            pending: None,
         }
     }
 
@@ -181,6 +215,37 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             base,
             frame_list_bus: bus,
             frame_list: Some(entries),
+            tds_bus: 0,
+            tds: None,
+            data_bus: 0,
+            data: None,
+            pending: None,
+        }
+    }
+
+    /// The register block at I/O `base`, running the full schedule out of one common buffer:
+    /// the frame list at bus address `frame_list_bus` (memory `entries`), the TD array at
+    /// `tds_bus` (memory `tds`), the packet staging buffer at `data_bus` (memory `data`).
+    pub fn with_schedule(
+        io: IO,
+        base: u16,
+        frame_list_bus: u32,
+        entries: &'a mut [u32],
+        tds_bus: u32,
+        tds: &'a mut [Td],
+        data_bus: u32,
+        data: &'a mut [u8],
+    ) -> Self {
+        Uhci {
+            io,
+            base,
+            frame_list_bus,
+            frame_list: Some(entries),
+            tds_bus,
+            tds: Some(tds),
+            data_bus,
+            data: Some(data),
+            pending: None,
         }
     }
 
@@ -202,6 +267,12 @@ impl<'a, IO: Io> Uhci<'a, IO> {
     /// Write the 32-bit register at `offset` from the base.
     pub fn write32(&mut self, offset: u16, value: u32) {
         self.io.out_dword(self.base + offset, value)
+    }
+
+    /// The register access itself (the tests run the simulated controller's frame between
+    /// submit and poll through it).
+    pub fn io_mut(&mut self) -> &mut IO {
+        &mut self.io
     }
 
     /// Read one root-hub port's status/control register.
@@ -346,108 +417,7 @@ pub fn bring_up<IO: Io>(
     })
 }
 
-// --- The HostController seam ---------------------------------------------------------------------
-
-impl<IO: Io + Send> HostController for Uhci<'_, IO> {
-    /// The full bring-up: the pure sequence [`bring_up`] runs over the frame list this
-    /// controller was built with. False when it carries no frame list or the reset never
-    /// completes.
-    fn bring_up(&mut self, report: &mut dyn FnMut(Step)) -> bool {
-        let Some(entries) = self.frame_list.take() else {
-            return false;
-        };
-        let bus = self.frame_list_bus;
-        let up = bring_up(self, bus, &mut *entries, report);
-        self.frame_list = Some(entries);
-        up.is_some()
-    }
-
-    /// The host controller reset alone (USBCMD HCRESET, polled until the controller clears it).
-    fn reset(&mut self) -> bool {
-        self.host_reset()
-    }
-
-    /// The root hub carries [`ROOT_HUB_PORTS`] ports.
-    fn port_count(&self) -> u8 {
-        ROOT_HUB_PORTS
-    }
-
-    fn port_status(&mut self, port: u8) -> PortStatus {
-        PortStatus::from_raw(self.read_portsc(port))
-    }
-
-    /// Power a port on or off: the power bit set or cleared, the change bits written 0 (a 1 would
-    /// acknowledge them) and the rest of the register preserved.
-    fn port_power(&mut self, port: u8, on: bool) {
-        let status = self.read_portsc(port);
-        let mut value = status & !PORT_CHANGE_BITS & !PORT_POWER;
-        if on {
-            value |= PORT_POWER;
-        }
-        self.write_portsc(port, value);
-    }
-
-    /// Reset a port: the reset bit set (the port kept powered, the change bits written 0),
-    /// polled until the controller clears the bit when the reset completes. False when it
-    /// never completes.
-    fn port_reset(&mut self, port: u8) -> bool {
-        let status = self.read_portsc(port);
-        self.write_portsc(port, status & !PORT_CHANGE_BITS | PORT_RESET);
-        for _ in 0..RESET_POLLS {
-            if self.read_portsc(port) & PORT_RESET == 0 {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Enable or disable a port: the enable bit set or cleared, the change bits written 0 and
-    /// the rest of the register preserved.
-    fn port_enable(&mut self, port: u8, on: bool) {
-        let status = self.read_portsc(port);
-        let mut value = status & !PORT_CHANGE_BITS & !PORT_ENABLED;
-        if on {
-            value |= PORT_ENABLED;
-        }
-        self.write_portsc(port, value);
-    }
-
-    /// No transfers yet: the schedule carries the frame list only, so every submission is
-    /// refused (the seam the transfer slices fill).
-    fn submit(&mut self, _urb: &Urb<'_>) -> Result<(), UrbError> {
-        Err(UrbError::Unsupported)
-    }
-
-    /// No completions: no transfers run yet.
-    fn poll_completion(&mut self) -> Option<Completion> {
-        None
-    }
-
-    /// The interrupt entry: acknowledge the latched status (USBSTS is write-1-to-clear — the
-    /// frame-list interrupt and every other latched bit together), then walk the root-hub
-    /// ports and acknowledge each port's change bits (the status-change path), reporting which
-    /// ports changed.
-    fn handle_interrupt(&mut self) -> InterruptEvent {
-        let status = self.status();
-        if status != 0 {
-            self.clear_status();
-        }
-        let mut changed_ports = 0u32;
-        for port in 1..=self.port_count() {
-            let port_status = self.read_portsc(port);
-            if port_status & PORT_CHANGE_BITS != 0 {
-                // Write the register back as read: the change bits go out as 1 (clearing them)
-                // and the rest is preserved.
-                self.write_portsc(port, port_status);
-                changed_ports |= 1 << (port - 1);
-            }
-        }
-        InterruptEvent {
-            status: u32::from(status),
-            changed_ports,
-        }
-    }
-}
+mod controller;
 
 // --- On target: the real ports, the common buffer, the routed pin ------------------------------
 
@@ -456,105 +426,8 @@ mod target;
 #[cfg(target_arch = "x86")]
 pub use target::init;
 
-/// The simulated register file the host tests run the register machine over (shared with the
-/// hub slice's tests): sixteen 16-bit registers at `base` (the I/O BAR4 block), with every
-/// word/dword write logged. The simulated controller behaves as the real one does: it clears
-/// USBCMD's HCRESET bit itself on the next read (unless `stuck_reset` holds it), a port reset
-/// completes on the next read of the port's register (the reset bit clears, the enable bits
-/// set), and a port status/control write is write-1-to-clear on its change bits.
 #[cfg(test)]
-pub(crate) mod sim {
-    use std::vec::Vec;
-
-    use super::*;
-    use crate::hw::usb::{PORT_CHANGE_BITS, PORT_ENABLED, PORT_ENABLE_CHANGE, PORT_RESET};
-
-    pub struct Sim {
-        pub base: u16,
-        pub regs: [u16; 16],
-        pub writes: Vec<(u16, u16)>,
-        pub stuck_reset: bool,
-    }
-
-    impl Sim {
-        pub fn new(base: u16) -> Self {
-            Sim {
-                base,
-                regs: [0; 16],
-                writes: Vec::new(),
-                stuck_reset: false,
-            }
-        }
-
-        /// Preload one root-hub port's status/control register.
-        pub fn set_portsc(&mut self, port: u8, value: u16) {
-            self.regs[portsc(port) as usize / 2] = value;
-        }
-
-        fn index(&self, port: u16) -> usize {
-            ((port - self.base) / 2) as usize
-        }
-
-        fn is_portsc(&self, port: u16) -> bool {
-            port >= self.base + PORTSC
-        }
-    }
-
-    impl Io for Sim {
-        fn out(&mut self, port: u16, byte: u8) {
-            let index = self.index(port);
-            let shift = (port & 1) * 8;
-            self.regs[index] = (self.regs[index] & !(0xFF << shift)) | ((byte as u16) << shift);
-        }
-
-        fn read(&mut self, port: u16) -> u8 {
-            (self.regs[self.index(port)] >> ((port & 1) * 8)) as u8
-        }
-
-        fn read_word(&mut self, port: u16) -> u16 {
-            let index = self.index(port);
-            // The controller clears the reset bit itself once the reset completes.
-            if port == self.base + USBCMD && !self.stuck_reset {
-                self.regs[0] &= !CMD_HCRESET;
-            }
-            if self.is_portsc(port) && self.regs[index] & PORT_RESET != 0 {
-                // The port reset completes: the reset bit clears, the enable bits set.
-                self.regs[index] &= !PORT_RESET;
-                self.regs[index] |= PORT_ENABLED | PORT_ENABLE_CHANGE;
-            }
-            self.regs[index]
-        }
-
-        fn out_word(&mut self, port: u16, word: u16) {
-            self.writes.push((port - self.base, word));
-            let index = self.index(port);
-            if self.is_portsc(port) {
-                // A port status/control write is write-1-to-clear on its change bits.
-                self.regs[index] =
-                    (self.regs[index] & PORT_CHANGE_BITS & !word) | (word & !PORT_CHANGE_BITS);
-            } else if port == self.base + USBSTS {
-                // The status register is write-1-to-clear as a whole.
-                self.regs[index] &= !word;
-            } else {
-                self.regs[index] = word;
-            }
-        }
-
-        fn read_dword(&mut self, port: u16) -> u32 {
-            let index = self.index(port);
-            u32::from(self.regs[index]) | (u32::from(self.regs[index + 1]) << 16)
-        }
-
-        fn out_dword(&mut self, port: u16, value: u32) {
-            let index = self.index(port);
-            self.writes.push((port - self.base, value as u16));
-            self.writes
-                .push((port - self.base + 2, (value >> 16) as u16));
-            self.regs[index] = value as u16;
-            self.regs[index + 1] = (value >> 16) as u16;
-        }
-    }
-}
+pub(crate) mod sim;
 
 #[cfg(test)]
 mod tests {
@@ -856,10 +729,11 @@ mod tests {
         assert_eq!(sim.writes.len(), before);
     }
 
-    /// No transfers run yet: every submission is refused and no completion is ever pending —
-    /// the seam the transfer slices fill.
+    /// Unsupported submissions stay refused: a non-control endpoint (bulk/interrupt/isochronous
+    /// are the later slices), a second submit while one transfer is outstanding, and a
+    /// controller built without a schedule all return [`UrbError::Unsupported`].
     #[test]
-    fn transfers_are_refused_until_the_slices_fill_the_seam() {
+    fn unsupported_transfers_are_refused() {
         let mut sim = Sim::new(0xC000);
         let mut uhci = Uhci::new(&mut sim, 0xC000);
         let mut buffer = [0u8; 8];
@@ -870,9 +744,161 @@ mod tests {
         };
         assert_eq!(
             HostController::submit(&mut uhci, &urb),
-            Err(UrbError::Unsupported)
+            Err(UrbError::Unsupported),
+            "endpoint 1 is not the control endpoint"
         );
         assert_eq!(HostController::poll_completion(&mut uhci), None);
         assert!(HostController::reset(&mut uhci));
+
+        // A control transfer on a controller without a schedule is refused too.
+        let mut buffer = [0u8; 8];
+        let urb = Urb {
+            address: 1,
+            endpoint: 0x00,
+            transfer: Transfer::Out(&buffer),
+        };
+        assert_eq!(
+            HostController::submit(&mut uhci, &urb),
+            Err(UrbError::Unsupported)
+        );
+    }
+
+    /// The full transfer seam over the simulated controller: submit links the control
+    /// transfer's TD chain into the frame list at the current frame, the simulated controller
+    /// retires the chain on the next frame (latching USBSTS), the interrupt entry acknowledges
+    /// it, and poll_completion reports the completion exactly once.
+    #[test]
+    fn a_control_transfer_completes_through_the_frame_list() {
+        let mut sim = Sim::new(0xC000);
+        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        let mut tds = [Td::default(); TD_SLOTS];
+        let mut data = [0u8; DATA_BYTES];
+        sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
+        sim.regs[FRNUM as usize / 2] = 3;
+        const TDS_BUS: u32 = 0x0050_1000;
+        const DATA_BUS: u32 = 0x0050_2000;
+
+        let mut uhci = Uhci::with_schedule(
+            &mut sim,
+            0xC000,
+            0x0050_0000,
+            &mut entries,
+            TDS_BUS,
+            &mut tds,
+            DATA_BUS,
+            &mut data,
+        );
+        let mut buffer = [0u8; 8 + 4];
+        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x04, 0x00]);
+        let urb = Urb {
+            address: 1,
+            endpoint: 0x80,
+            transfer: Transfer::In(&mut buffer),
+        };
+        HostController::submit(&mut uhci, &urb).expect("the control transfer is accepted");
+        // The chain is linked at the current frame (3), the other entries untouched.
+        assert_eq!(uhci.io_mut().frame_entry(3), TDS_BUS | td::ENTRY_TD);
+        assert_eq!(uhci.io_mut().frame_entry(2), 0);
+        // A second submit while one is outstanding is refused.
+        assert_eq!(
+            HostController::submit(&mut uhci, &urb),
+            Err(UrbError::Unsupported)
+        );
+        assert_eq!(
+            HostController::poll_completion(&mut uhci),
+            None,
+            "still active"
+        );
+
+        // The simulated controller runs the frame: the chain retires, USBSTS latches.
+        uhci.io_mut().run_frame();
+        assert_eq!(
+            uhci.io_mut().read_word(0xC000 + USBSTS),
+            STS_USBINT,
+            "the IOC TD latched USBINT"
+        );
+
+        // The interrupt entry acknowledges the latched status.
+        let event = HostController::handle_interrupt(&mut uhci);
+        assert_eq!(event.status, u32::from(STS_USBINT));
+        assert_eq!(uhci.io_mut().read_word(0xC000 + USBSTS), 0, "acked (W1C)");
+        // The completion is reported once.
+        let completion =
+            HostController::poll_completion(&mut uhci).expect("the retired chain completed");
+        assert_eq!(
+            HostController::poll_completion(&mut uhci),
+            None,
+            "reported once"
+        );
+        drop(uhci);
+
+        assert_eq!(
+            completion,
+            Completion {
+                address: 1,
+                endpoint: 0x80,
+                status: crate::hw::usb::CompletionStatus::Completed,
+                transferred: 4,
+            }
+        );
+        // The chain was unlinked from the frame list.
+        assert_eq!(entries[3], ENTRY_TERMINATE);
+        // The SETUP packet was staged at the buffer's start.
+        assert_eq!(
+            &data[..8],
+            &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x04, 0x00]
+        );
+    }
+
+    /// The error mapping end to end: a stalled, babbled and CRC/timeout TD chain each complete
+    /// with the matching status (and the error interrupt latched for the interrupt entry).
+    #[test]
+    fn retired_error_tds_map_to_the_completion_status() {
+        for (fault, expected) in [
+            (sim::Fault::Stall, crate::hw::usb::CompletionStatus::Stalled),
+            (sim::Fault::Babble, crate::hw::usb::CompletionStatus::Error),
+            (
+                sim::Fault::CrcTimeout,
+                crate::hw::usb::CompletionStatus::Error,
+            ),
+        ] {
+            let mut sim = Sim::new(0xC000);
+            let mut entries = [0u32; FRAME_LIST_ENTRIES];
+            let mut tds = [Td::default(); TD_SLOTS];
+            let mut data = [0u8; DATA_BYTES];
+            sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
+            const TDS_BUS: u32 = 0x0050_1000;
+            const DATA_BUS: u32 = 0x0050_2000;
+            let mut uhci = Uhci::with_schedule(
+                &mut sim,
+                0xC000,
+                0x0050_0000,
+                &mut entries,
+                TDS_BUS,
+                &mut tds,
+                DATA_BUS,
+                &mut data,
+            );
+            let mut buffer = [0u8; 8];
+            buffer.copy_from_slice(&[0x00, 0x05, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00]);
+            let urb = Urb {
+                address: 7,
+                endpoint: 0x00,
+                transfer: Transfer::Out(&buffer),
+            };
+            HostController::submit(&mut uhci, &urb).expect("accepted");
+            uhci.io_mut().set_fault(Some(fault));
+            uhci.io_mut().run_frame();
+            assert_eq!(
+                uhci.io_mut().read_word(0xC000 + USBSTS),
+                STS_USBERR,
+                "the fault latched the error interrupt"
+            );
+            let completion =
+                HostController::poll_completion(&mut uhci).expect("the faulted chain completed");
+            assert_eq!(completion.status, expected, "{fault:?}");
+            assert_eq!(completion.address, 7);
+            assert_eq!(HostController::poll_completion(&mut uhci), None);
+        }
     }
 }

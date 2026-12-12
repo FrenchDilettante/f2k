@@ -95,14 +95,34 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
         at("BAR4 does not fit the port space, not claimed");
         return false;
     };
-    let Some(frame_list) = dma::allocate(FRAME_LIST_BYTES as u32) else {
+    let Some(frame_list) = dma::allocate((FRAME_LIST_BYTES + TD_AREA_BYTES + DATA_BYTES) as u32)
+    else {
         at("no common buffer for the frame list, not claimed");
         return false;
     };
-    // The frame list's memory: the common buffer's 4 KiB, page-aligned so the list meets its
-    // 16-byte alignment, handed out by the pool layer (the block lives until `dma::free`).
+    // The schedule's common buffer: the frame list's 4 KiB at its start (page-aligned, so the
+    // list meets its 16-byte alignment), then the TD array, then the packet staging buffer —
+    // the block lives until `dma::free` and is handed out by the pool layer.
+    let frame_list_bus = frame_list.bus as u32;
     let entries = crate::mem::pool::block_slice_mut::<u32>(frame_list.va, FRAME_LIST_ENTRIES);
-    let mut uhci = Uhci::with_frame_list(Ports, base, frame_list.bus as u32, entries);
+    let tds = crate::mem::pool::block_slice_mut::<td::Td>(
+        frame_list.va + FRAME_LIST_BYTES as u32,
+        TD_SLOTS,
+    );
+    let data = crate::mem::pool::block_slice_mut::<u8>(
+        frame_list.va + (FRAME_LIST_BYTES + TD_AREA_BYTES) as u32,
+        DATA_BYTES,
+    );
+    let mut uhci = Uhci::with_schedule(
+        Ports,
+        base,
+        frame_list_bus,
+        entries,
+        frame_list_bus + FRAME_LIST_BYTES as u32,
+        tds,
+        frame_list_bus + (FRAME_LIST_BYTES + TD_AREA_BYTES) as u32,
+        data,
+    );
     let mut report = |step: Step| {
         crate::klog!(
             Debug,
