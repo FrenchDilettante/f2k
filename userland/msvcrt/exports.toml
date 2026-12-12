@@ -3841,10 +3841,16 @@ ordinal = 590
 
 [[export]]
 name = "atan"
+group = "math"
+args = ["u64 x"]
+impl = { native = "atan" }
 ordinal = 591
 
 [[export]]
 name = "atan2"
+group = "math"
+args = ["u64 y", "u64 x"]
+impl = { native = "atan2" }
 ordinal = 592
 
 [[export]]
@@ -3861,10 +3867,16 @@ ordinal = 601
 
 [[export]]
 name = "cos"
+group = "math"
+args = ["u64 x"]
+impl = { native = "cos" }
 ordinal = 602
 
 [[export]]
 name = "cosh"
+group = "math"
+args = ["u64 x"]
+impl = { native = "cosh" }
 ordinal = 603
 
 [[export]]
@@ -4077,10 +4089,16 @@ ordinal = 709
 
 [[export]]
 name = "sin"
+group = "math"
+args = ["u64 x"]
+impl = { native = "sin" }
 ordinal = 710
 
 [[export]]
 name = "sinh"
+group = "math"
+args = ["u64 x"]
+impl = { native = "sinh" }
 ordinal = 711
 
 [[export]]
@@ -4117,10 +4135,16 @@ ordinal = 736
 
 [[export]]
 name = "tan"
+group = "math"
+args = ["u64 x"]
+impl = { native = "tan" }
 ordinal = 740
 
 [[export]]
 name = "tanh"
+group = "math"
+args = ["u64 x"]
+impl = { native = "tanh" }
 ordinal = 741
 
 [[export]]

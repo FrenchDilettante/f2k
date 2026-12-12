@@ -6,7 +6,6 @@ kind = "sectioned"
 gate = true
 
 [pending]
-trig = "msvcrt has no sin, cos, tan, atan, atan2, sinh, cosh or tanh yet: catalogued only in userland/msvcrt/exports.toml"
 power = "msvcrt has no pow, sqrt, exp, log, log10, fmod, _hypot, ldexp or frexp yet: catalogued only"
 classify = "msvcrt has no _isnan, _finite, _fpclass, _copysign or _chgsign yet: catalogued only"
 cvt = "msvcrt has no _ecvt, _fcvt or _gcvt yet: catalogued only"
