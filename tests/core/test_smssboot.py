@@ -229,7 +229,9 @@ def disk_with_smss(build: f2kboot.Build, image: Path | None, path: Path,
                *sorted((program, name) for name, program in (extras or {}).items())]
               if source is not None]
     for source, target in copies:
-        subprocess.run(["mcopy", "-i", volume, str(source), target],
+        # -o: a target the disk already carries (csrss.exe since it joined the system programs)
+        # must be overwritten, not prompted for — on a controlling tty the prompt blocks forever.
+        subprocess.run(["mcopy", "-o", "-i", volume, str(source), target],
                        check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return path
 
