@@ -191,8 +191,10 @@ fn with_registry<R>(work: impl FnOnce(&mut Registry) -> R) -> R {
 /// Register the `target` process as a subsystem (`name`, `kind`, `image`): the registration, kept
 /// in the registry and in the target's own record. Only the boot's session manager may make the
 /// call: STATUS_ACCESS_DENIED for any other `caller` (see [`super::smss::is_session_manager`]),
-/// STATUS_OBJECT_NAME_COLLISION for a name registered already, STATUS_INSUFFICIENT_RESOURCES for
-/// a full registry, STATUS_INVALID_PARAMETER for a target that has ended (its reap is due or
+/// STATUS_OBJECT_NAME_COLLISION for a name registered already or for a target that registered
+/// already — the first registration stands, and the target check runs before the registry is
+/// touched, so the two records can never diverge — STATUS_INSUFFICIENT_RESOURCES for a full
+/// registry, STATUS_INVALID_PARAMETER for a target that has ended (its reap is due or
 /// done: the liveness check and the set hold the target's state lock together, so it cannot end
 /// between them, and the registry entry is rolled back then).
 pub fn register(
@@ -202,9 +204,15 @@ pub fn register(
     kind: u32,
     image: &[u8],
 ) -> Result<Registration, NtStatus> {
-    use crate::status::STATUS_ACCESS_DENIED;
+    use crate::status::{STATUS_ACCESS_DENIED, STATUS_OBJECT_NAME_COLLISION};
     if !super::smss::is_session_manager(caller) {
         return Err(STATUS_ACCESS_DENIED);
+    }
+    if target.subsystem().is_some() && target.end().is_none() {
+        // A live process registers at most once: refuse before the registry is touched, so the
+        // registry and the process record can never diverge and no rollback is needed. An ended
+        // target falls through to the set below, which refuses it and rolls the entry back.
+        return Err(STATUS_OBJECT_NAME_COLLISION);
     }
     let registration = with_registry(|registry| registry.register(target.id(), name, kind, image))?;
     if let Err(status) = target.try_set_subsystem(registration) {
@@ -606,6 +614,36 @@ mod tests {
         );
         assert_eq!(target.subsystem(), None);
         assert_eq!(query(b"csrss"), None);
+    }
+
+    /// A target already registered cannot register again: the second registration is refused
+    /// with STATUS_OBJECT_NAME_COLLISION before the registry is touched, the first registration
+    /// stands in the registry and in the target's record, and a different process registering a
+    /// different name is still fine.
+    #[test]
+    fn a_second_registration_by_a_registered_process_is_refused() {
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let target = fresh_process_with_serial(20);
+        let first = register(&smss, &target, b"dupesrv", 2, b"dupesrv.exe").unwrap();
+        assert_eq!(target.subsystem(), Some(first));
+        // The same target under another name: refused, before the registry is touched.
+        assert_eq!(
+            register(&smss, &target, b"othersrv", 3, b"other.exe"),
+            Err(STATUS_OBJECT_NAME_COLLISION)
+        );
+        assert_eq!(target.subsystem(), Some(first));
+        assert_eq!(query(b"dupesrv"), Some((target.id(), first)));
+        assert_eq!(query(b"othersrv"), None);
+        // A different process registering a different name still works.
+        let other = fresh_process_with_serial(21);
+        let second = register(&smss, &other, b"othersrv", 3, b"other.exe").unwrap();
+        assert_eq!(other.subsystem(), Some(second));
+        assert_eq!(query(b"othersrv"), Some((other.id(), second)));
+        // And the first registration is unchanged.
+        assert_eq!(target.subsystem(), Some(first));
+        assert_eq!(query(b"dupesrv"), Some((target.id(), first)));
     }
 
     /// A registered subsystem's end stops with its exit status as the stop's first parameter: an
