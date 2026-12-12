@@ -19,10 +19,10 @@
 //! - `0x0C` SOFMOD, `0x10..` PORTSC1..N — one 16-bit port status/control per root-hub port, in the
 //!   hub class's bit layout ([`super::PORT_*`]).
 //!
-//! A frame list entry's low nibble is its type (0 = isochronous TD, 2 = queue head, 4 = TD,
-//! 6/7 = terminate) and its bit 1 is the terminate bit: an entry with bit 1 set points at
-//! nothing. The skeleton's schedule is every entry terminated — no devices, no external hubs,
-//! no transfers beyond the frame list running.
+//! A frame list entry's low bits are its flags: bit 0 set means terminate (the entry points at
+//! nothing), bit 1 set means the entry points at a queue head, both clear means a TD. The
+//! skeleton's schedule is every entry terminated — no devices, no external hubs, no transfers
+//! beyond the frame list running.
 //!
 //! The register machine is generic over [`Io`], so the host tests run it against a simulated
 //! register file and the target against real port I/O. The bring-up sequence ([`bring_up`]) is
@@ -138,9 +138,9 @@ pub const TD_AREA_BYTES: usize = TD_SLOTS * td::TD_BYTES;
 /// the TD area in the common buffer.
 pub const DATA_BYTES: usize = 1024;
 
-/// A frame list entry with its terminate bit (bit 1) set: type 6, a terminate marker. The
-/// skeleton's empty schedule is every entry this value.
-pub const ENTRY_TERMINATE: u32 = 0x0000_0006;
+/// A frame list entry with its terminate bit (bit 0) set: a terminate marker pointing at
+/// nothing. The skeleton's empty schedule is every entry this value.
+pub const ENTRY_TERMINATE: u32 = td::LINK_TERMINATE;
 
 /// Fill `entries` with the terminate marker: the empty schedule every frame points at.
 pub fn fill_frame_list(entries: &mut [u32]) {
@@ -446,8 +446,8 @@ mod tests {
     fn the_frame_list_is_1024_terminate_entries() {
         assert_eq!(FRAME_LIST_ENTRIES, 1024);
         assert_eq!(FRAME_LIST_BYTES, 4096);
-        assert_ne!(ENTRY_TERMINATE & 0x2, 0, "bit 1 is the terminate bit");
-        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        assert_ne!(ENTRY_TERMINATE & 0x1, 0, "bit 0 is the terminate bit");
+        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         fill_frame_list(&mut entries);
         assert!(entries.iter().all(|&entry| entry == ENTRY_TERMINATE));
     }
@@ -464,7 +464,7 @@ mod tests {
         sim.regs[FRNUM as usize / 2] = 0x0123;
 
         let mut uhci = Uhci::new(&mut sim, 0xC000);
-        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut steps = Vec::new();
         let up = bring_up(&mut uhci, 0x0050_0000, &mut entries, &mut |step| {
             steps.push(step)
@@ -541,7 +541,7 @@ mod tests {
         let mut sim = Sim::new(0xC000);
         sim.stuck_reset = true;
         let mut uhci = Uhci::new(&mut sim, 0xC000);
-        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        let mut entries = [0xAAAA_AAAA; FRAME_LIST_ENTRIES];
         let mut steps = Vec::new();
         let up = bring_up(&mut uhci, 0x0050_0000, &mut entries, &mut |step| {
             steps.push(step)
@@ -561,7 +561,7 @@ mod tests {
             "the sequence stops at the stuck reset"
         );
         assert!(
-            entries.iter().all(|&entry| entry == 0),
+            entries.iter().all(|&entry| entry == 0xAAAA_AAAA),
             "the frame list was not built"
         );
         assert_eq!(
@@ -597,7 +597,7 @@ mod tests {
     #[test]
     fn the_trait_bring_up_runs_the_sequence_over_its_frame_list() {
         let mut sim = Sim::new(0xC000);
-        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut steps = Vec::new();
         {
             let mut uhci = Uhci::with_frame_list(&mut sim, 0xC000, 0x0050_0000, &mut entries);
@@ -760,7 +760,7 @@ mod tests {
     #[test]
     fn a_control_transfer_completes_through_the_frame_list() {
         let mut sim = Sim::new(0xC000);
-        let mut entries = [0u32; FRAME_LIST_ENTRIES];
+        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut tds = [Td::default(); TD_SLOTS];
         let mut data = [0u8; DATA_BYTES];
         sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
@@ -786,9 +786,10 @@ mod tests {
             transfer: Transfer::In(&mut buffer),
         };
         HostController::submit(&mut uhci, &urb).expect("the control transfer is accepted");
-        // The chain is linked at the current frame (3), the other entries untouched.
-        assert_eq!(uhci.io_mut().frame_entry(3), TDS_BUS | td::ENTRY_TD);
-        assert_eq!(uhci.io_mut().frame_entry(2), 0);
+        // The chain is linked at the next frame (4, the current is 3), the other entries
+        // untouched.
+        assert_eq!(uhci.io_mut().frame_entry(4), TDS_BUS | td::ENTRY_TD);
+        assert_eq!(uhci.io_mut().frame_entry(3), ENTRY_TERMINATE);
         // A second submit while one is outstanding is refused.
         assert_eq!(
             HostController::submit(&mut uhci, &urb),
@@ -800,7 +801,14 @@ mod tests {
             "still active"
         );
 
-        // The simulated controller runs the frame: the chain retires, USBSTS latches.
+        // The simulated controller runs the current frame (3, a terminate entry), then the
+        // next (4): the chain retires, USBSTS latches.
+        uhci.io_mut().run_frame();
+        assert_eq!(
+            HostController::poll_completion(&mut uhci),
+            None,
+            "the chain's frame has not run yet"
+        );
         uhci.io_mut().run_frame();
         assert_eq!(
             uhci.io_mut().read_word(0xC000 + USBSTS),
@@ -832,11 +840,87 @@ mod tests {
             }
         );
         // The chain was unlinked from the frame list.
-        assert_eq!(entries[3], ENTRY_TERMINATE);
+        assert_eq!(entries[4], ENTRY_TERMINATE);
         // The SETUP packet was staged at the buffer's start.
         assert_eq!(
             &data[..8],
             &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x04, 0x00]
+        );
+    }
+
+    /// A control IN transfer copies the data stage back into the caller's URB buffer when the
+    /// completion is polled: the simulated device's response lands in the staging buffer, and
+    /// poll_completion fills the buffer's bytes after the SETUP packet. A short response moves
+    /// only the bytes that arrived.
+    #[test]
+    fn control_in_copies_the_data_stage_back_to_the_caller() {
+        let mut sim = Sim::new(0xC000);
+        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
+        let mut tds = [Td::default(); TD_SLOTS];
+        let mut data = [0u8; DATA_BYTES];
+        sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
+        sim.attach_data(&mut data, 0x0050_2000);
+        const TDS_BUS: u32 = 0x0050_1000;
+        const DATA_BUS: u32 = 0x0050_2000;
+        let mut uhci = Uhci::with_schedule(
+            &mut sim,
+            0xC000,
+            0x0050_0000,
+            &mut entries,
+            TDS_BUS,
+            &mut tds,
+            DATA_BUS,
+            &mut data,
+        );
+
+        // Run one 18-byte control-IN GET_DESCRIPTOR device against the queued response.
+        let mut run_in = |response: &[u8]| {
+            uhci.io_mut().queue_response(response);
+            let mut buffer = [0xAAu8; 8 + 18];
+            buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
+            let urb = Urb {
+                address: 0,
+                endpoint: 0x80,
+                transfer: Transfer::In(&mut buffer),
+            };
+            HostController::submit(&mut uhci, &urb).expect("accepted");
+            // The chain is linked at the next frame: run the current, then the next.
+            uhci.io_mut().run_frame();
+            uhci.io_mut().run_frame();
+            let completion =
+                HostController::poll_completion(&mut uhci).expect("the chain completed");
+            (completion, buffer)
+        };
+
+        // The device answers the 18-byte device-descriptor request with 18 bytes.
+        let response: [u8; 18] = [
+            0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0x6B, 0x1D, 0x01, 0x00, 0x02, 0x03,
+            0x01, 0x02, 0x00, 0x01,
+        ];
+        let (completion, buffer) = run_in(&response);
+        assert_eq!(completion.transferred, 18);
+        assert_eq!(
+            &buffer[8..],
+            &response,
+            "the data stage landed in the caller's buffer"
+        );
+        assert_eq!(
+            &buffer[..8],
+            &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00],
+            "the SETUP packet is untouched"
+        );
+
+        // A short response (8 of the requested 18 bytes) moves only the 8 bytes that arrived.
+        let short: [u8; 8] = [0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40];
+        let (completion, buffer) = run_in(&short);
+        assert_eq!(
+            completion.transferred, 8,
+            "the short packet's actual length"
+        );
+        assert_eq!(&buffer[8..16], &short);
+        assert!(
+            buffer[16..].iter().all(|&b| b == 0xAA),
+            "only the arrived bytes were copied"
         );
     }
 
@@ -853,7 +937,7 @@ mod tests {
             ),
         ] {
             let mut sim = Sim::new(0xC000);
-            let mut entries = [0u32; FRAME_LIST_ENTRIES];
+            let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
             let mut tds = [Td::default(); TD_SLOTS];
             let mut data = [0u8; DATA_BYTES];
             sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
@@ -878,6 +962,9 @@ mod tests {
             };
             HostController::submit(&mut uhci, &urb).expect("accepted");
             uhci.io_mut().set_fault(Some(fault));
+            // The chain is linked at the next frame: run the current (a terminate entry),
+            // then the next, where the faulted chain retires.
+            uhci.io_mut().run_frame();
             uhci.io_mut().run_frame();
             assert_eq!(
                 uhci.io_mut().read_word(0xC000 + USBSTS),

@@ -8,7 +8,7 @@ use super::*;
 use crate::dev::{routing, DeviceNode};
 use crate::hal::Ports;
 use crate::hw::pci::Bar;
-use crate::hw::usb::{hub, HostController, Registry, Step};
+use crate::hw::usb::{hub, r#enum as usb_enum, HostController, Registry, Step};
 use crate::interrupt::InterruptObject;
 use crate::mem::dma::{self, CommonBuffer};
 use crate::sync::StaticBuf;
@@ -152,7 +152,37 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
             step.port()
         );
     };
-    hub::bring_up_ports(&mut uhci, &mut port_report);
+    let up = hub::bring_up_ports(&mut uhci, &mut port_report);
+    // Enumerate the device on each connected, enabled port: GET_DESCRIPTOR/SET_ADDRESS/
+    // SET_CONFIGURATION over the control seam, each step reported, each device assigned the
+    // next free address.
+    let mut next_address = 1u8;
+    for port in 1..=up.ports {
+        let status = HostController::port_status(&mut uhci, port);
+        if !status.connected() || !status.enabled() {
+            continue;
+        }
+        let mut enum_report = |step: usb_enum::EnumStep| {
+            crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} port {}: {step}",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                port
+            );
+        };
+        // On target the controller runs by itself; the pump between completion polls is a
+        // no-op.
+        let mut pump = |_: &mut Uhci<'static, Ports>| {};
+        if usb_enum::enumerate_device(&mut uhci, port, next_address, &mut enum_report, &mut pump)
+            .is_some()
+        {
+            next_address += 1;
+        }
+    }
     // The frame-list interrupt through the routed pin: the node's vector, the line's level.
     if let Some(interrupt) = node.interrupt {
         let level = routing::line_irql(interrupt.isa_line);

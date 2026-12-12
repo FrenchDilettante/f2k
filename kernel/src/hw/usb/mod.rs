@@ -11,6 +11,8 @@
 //!   register file.
 //! - [`hub`]: the root hub's port bring-up — the hub driver's first slice: power on each root-hub
 //!   port, read its status/control, report connect and status-change, then reset and enable.
+//! - [`r#enum`]: device enumeration on a connected root-hub port — GET_DESCRIPTOR/SET_ADDRESS/
+//!   SET_CONFIGURATION over the control seam, the hub driver's second slice.
 //! - the registry of bound controllers ([`registry`]), one per claimed PCI function.
 //!
 //! The binding itself is the device tree's ([`crate::dev`]): when the tree is filled from the
@@ -22,6 +24,7 @@
 // later slices (hub, mass storage, HID); the target build sees no caller for all of it yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
+pub mod r#enum;
 pub mod hub;
 pub mod uhci;
 

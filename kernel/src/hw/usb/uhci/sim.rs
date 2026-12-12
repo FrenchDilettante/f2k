@@ -11,6 +11,7 @@
 //! token, latching USBSTS when the TD carries IOC or faulted), and advances FRNUM. A scripted
 //! [`Fault`] makes the next retired TD fail, so the tests can pin the error mapping.
 
+use std::collections::VecDeque;
 use std::vec::Vec;
 
 use super::td::{self, Td};
@@ -36,6 +37,11 @@ struct Schedule {
     tds: *mut Td,
     tds_bus: u32,
     td_count: usize,
+    /// The packet staging buffer's raw view and bus base, when attached: the simulated device
+    /// writes its IN responses here, at the TD's buffer pointer.
+    data: *mut u8,
+    data_bus: u32,
+    data_len: usize,
 }
 
 // The Sim is a host-test type whose schedule views point at the test's own arrays, valid for
@@ -52,6 +58,9 @@ pub struct Sim {
     /// The actual length the simulated device moves on the next DATA TD (None = the full
     /// max length; a short packet writes back fewer bytes than the TD's max length).
     short_packet: Option<u32>,
+    /// The responses the simulated device sends back on the IN DATA TDs, in order: each retired
+    /// IN data-stage TD consumes the next one and gets its bytes written into the TD's buffer.
+    responses: VecDeque<Vec<u8>>,
 }
 
 // The schedule's raw views are test-only: the test owns the arrays for the Sim's whole
@@ -67,6 +76,7 @@ impl Sim {
             sched: None,
             fault: None,
             short_packet: None,
+            responses: VecDeque::new(),
         }
     }
 
@@ -85,7 +95,37 @@ impl Sim {
             tds: tds.as_mut_ptr(),
             tds_bus,
             td_count: tds.len(),
+            data: core::ptr::null_mut(),
+            data_bus: 0,
+            data_len: 0,
         });
+    }
+
+    /// Attach the packet staging buffer at bus address `data_bus`, so the simulated device can
+    /// write its IN responses into the TDs' buffer pointers and the tests can read the staged
+    /// SETUP packet back.
+    pub fn attach_data(&mut self, data: &mut [u8], data_bus: u32) {
+        let sched = self.sched.as_mut().expect("attach the schedule first");
+        sched.data = data.as_mut_ptr();
+        sched.data_bus = data_bus;
+        sched.data_len = data.len();
+    }
+
+    /// Queue the bytes the simulated device sends back on the next IN DATA TD (in order).
+    pub fn queue_response(&mut self, bytes: &[u8]) {
+        self.responses.push_back(bytes.to_vec());
+    }
+
+    /// Read `len` bytes the driver staged at `offset` in the packet staging buffer (the SETUP
+    /// packet sits at offset 0).
+    pub fn staged(&self, offset: usize, len: usize) -> Vec<u8> {
+        let sched = self.sched.as_ref().expect("no schedule attached");
+        assert!(!sched.data.is_null(), "no data buffer attached");
+        assert!(offset + len <= sched.data_len);
+        // SAFETY: the test owns the array for the Sim's lifetime (see above).
+        (0..len)
+            .map(|i| unsafe { *sched.data.add(offset + i) })
+            .collect()
     }
 
     /// Script how the simulated device answers the next TD it retires (None = success).
@@ -135,7 +175,7 @@ impl Sim {
         };
         // SAFETY: the test owns the arrays for the Sim's lifetime (see above).
         let entry = unsafe { *frame_list.add(frame % entries) };
-        if entry & 0x6 != td::ENTRY_TD {
+        if entry & td::LINK_TERMINATE != 0 {
             // The frame's entry points at nothing (terminate).
             return;
         }
@@ -162,13 +202,35 @@ impl Sim {
 
     /// Retire one active TD: clear the active bit, write the actual length back into the
     /// token, and latch USBSTS (the error interrupt on a fault, the IOC interrupt on a clean
-    /// retire of an IOC TD). False when the TD faulted and the chain stops there.
+    /// retire of an IOC TD). An IN data-stage TD also gets the next queued device response
+    /// written into its buffer, as the real device's data lands in the TD's buffer pointer.
+    /// False when the TD faulted and the chain stops there.
     fn retire(&mut self, td: &mut Td) -> bool {
         let mut control = td.control & !td::CTL_ACTIVE;
         let maxlen = td::maxlen_field(td.token);
         if maxlen != td::MAXLEN_ZERO {
-            // The actual length: the scripted short packet, else the full max length.
-            let actual = self.short_packet.take().unwrap_or(maxlen + 1);
+            // The actual length: the queued device response, else the scripted short packet,
+            // else the full max length.
+            let mut actual = self.short_packet.take().unwrap_or(maxlen + 1);
+            if td.token & 0xFF == td::PID_IN {
+                if let Some(response) = self.responses.pop_front() {
+                    let len = response.len().min((maxlen + 1) as usize);
+                    if let Some(sched) = self.sched.as_ref() {
+                        let offset = td.buffer.wrapping_sub(sched.data_bus) as usize;
+                        if offset + len <= sched.data_len {
+                            // SAFETY: the test owns the array for the Sim's lifetime (see above).
+                            unsafe {
+                                core::ptr::copy_nonoverlapping(
+                                    response.as_ptr(),
+                                    sched.data.add(offset),
+                                    len,
+                                )
+                            };
+                        }
+                    }
+                    actual = len as u32;
+                }
+            }
             let field = if actual == 0 {
                 td::MAXLEN_ZERO
             } else {

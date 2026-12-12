@@ -34,7 +34,18 @@ pub struct Pending {
     pub last: usize,
     /// The DATA stage's length in bytes.
     pub data_len: u32,
+    /// The IN data stage's destination in the caller's URB buffer (the buffer's bytes after the
+    /// SETUP packet), null for an OUT or no-data transfer. The controller copies the staged
+    /// data here when it reports the completion.
+    pub dest: *mut u8,
+    /// The destination's capacity in bytes.
+    pub dest_len: u32,
 }
+
+// SAFETY: the destination pointer is only dereferenced when the transfer's completion is polled,
+// in the same single-threaded context that submitted the transfer (one is outstanding at a
+// time), so the raw pointer may cross the HostController trait's Send bound.
+unsafe impl Send for Pending {}
 
 /// Whether the URB is a control transfer this slice runs: endpoint number 0. Bulk, interrupt
 /// and isochronous endpoints are the later slices.
@@ -66,6 +77,19 @@ pub fn build_control_chain(
         return Err(UrbError::Unsupported);
     }
     let data_len = stage as u32;
+    // The IN destination: the URB buffer's bytes after the SETUP packet. The buffer outlives the
+    // transfer (one is outstanding at a time and the caller polls its completion before the
+    // next submit), so the raw pointer stays valid until the copy-back.
+    let (dest, dest_len) = match &urb.transfer {
+        // The slice inside the URB is a `&mut [u8]` the caller handed over, so its pointer may
+        // be written through at the copy-back; the shared borrow of the URB only prevents
+        // reborrowing it as `&mut`, not reading the pointer itself.
+        Transfer::In(buffer) => {
+            let dest_stage = &buffer[SETUP_BYTES..];
+            (dest_stage.as_ptr().cast_mut(), dest_stage.len() as u32)
+        }
+        Transfer::Out(_) => (core::ptr::null_mut(), 0),
+    };
 
     // The DATA stage's direction and whether there is one at all; the STATUS handshake runs
     // the opposite direction, or IN when there is no data stage.
@@ -129,6 +153,8 @@ pub fn build_control_chain(
         data_td,
         last,
         data_len,
+        dest,
+        dest_len,
     })
 }
 
@@ -174,6 +200,27 @@ pub fn completion(tds: &[td::Td], pending: &Pending) -> Option<Completion> {
         status,
         transferred,
     })
+}
+
+/// Copy a completed IN transfer's data stage from the staging buffer back into the caller's
+/// URB buffer: `transferred` bytes from the staging buffer's data area (right after the SETUP
+/// packet) into the destination [`Pending`] retains. No-op for an OUT or no-data transfer, or
+/// when nothing moved.
+pub fn copy_back_in(data: &[u8], pending: &Pending, completion: &Completion) {
+    if pending.data_td.is_none() || pending.dest.is_null() {
+        return;
+    }
+    let len = completion.transferred.min(pending.dest_len) as usize;
+    if len == 0 || completion.status != CompletionStatus::Completed {
+        return;
+    }
+    let start = SETUP_BYTES.min(data.len());
+    let src = &data[start..(start + len).min(data.len())];
+    // SAFETY: `dest` came from the submitted URB's buffer, which the caller keeps alive until
+    // it polls this transfer's completion (one transfer is outstanding at a time), and the
+    // source and destination do not overlap: the staging buffer is the schedule's, the
+    // destination is the caller's.
+    unsafe { core::ptr::copy_nonoverlapping(src.as_ptr(), pending.dest, src.len()) };
 }
 
 #[cfg(test)]

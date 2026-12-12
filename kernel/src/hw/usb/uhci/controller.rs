@@ -82,7 +82,11 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         if !transfer::is_control(urb) || self.pending.is_some() {
             return Err(UrbError::Unsupported);
         }
-        let frame = usize::from(self.frame_number());
+        // Link at the next frame, not the current one: the controller may already be past the
+        // current frame's entry, and the 1024-entry frame list wraps only about once per
+        // second, so the current frame's entry might not be walked again within the poll
+        // bound. The next frame's entry is walked within a millisecond.
+        let frame = (usize::from(self.frame_number()) + 1) % FRAME_LIST_ENTRIES;
         if self.tds.is_none() || self.data.is_none() || self.frame_list.is_none() {
             return Err(UrbError::Unsupported);
         }
@@ -101,14 +105,18 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
 
     /// The next completed transfer, if the outstanding one's chain is done: the STATUS TD
     /// retired, or any TD in the chain retired with an error bit
-    /// ([`transfer::completion`]). The chain is unlinked from the frame list and the
-    /// completion is reported exactly once.
+    /// ([`transfer::completion`]). A completed IN transfer's data stage is copied back into
+    /// the caller's URB buffer ([`transfer::copy_back_in`]). The chain is unlinked from the
+    /// frame list and the completion is reported exactly once.
     fn poll_completion(&mut self) -> Option<Completion> {
-        let pending = self.pending.as_ref()?;
+        let pending = *self.pending.as_ref()?;
         let tds = self.tds.as_deref()?;
-        let completion = transfer::completion(tds, pending)?;
+        let completion = transfer::completion(tds, &pending)?;
+        if let Some(data) = self.data.as_deref() {
+            transfer::copy_back_in(data, &pending, &completion);
+        }
         if let Some(frame_list) = self.frame_list.as_deref_mut() {
-            transfer::unlink(frame_list, self.pending.as_ref().expect("checked above"));
+            transfer::unlink(frame_list, &pending);
         }
         self.pending = None;
         Some(completion)

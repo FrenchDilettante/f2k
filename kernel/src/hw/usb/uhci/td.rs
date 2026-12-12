@@ -1,4 +1,4 @@
-//! The UHCI transfer descriptor (TD): the 16-byte schedule element, its link/token/control
+//! The UHCI transfer descriptor (TD): the 16-byte schedule element, its link/control/token
 //! bit layout, and the helpers that read a retired TD back (the actual length the controller
 //! writes into the token, the error bits it sets in the control word).
 //!
@@ -9,19 +9,19 @@
 
 use crate::hw::usb::CompletionStatus;
 
-/// One transfer descriptor: link pointer, token, control/status, buffer pointer (4 dwords).
+/// One transfer descriptor: link pointer, control/status, token, buffer pointer (4 dwords).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Td {
     /// Dword 0: the next schedule element's bus address in bits 31:4, the flag bits in 3:0.
     pub link: u32,
-    /// Dword 1: the packet identification — PID, device address, endpoint, data toggle, and
+    /// Dword 1: the control bits the driver sets (active, IOC, retry count) and the status
+    /// bits the controller sets when it retires the TD (the error bits, active cleared).
+    pub control: u32,
+    /// Dword 2: the packet identification — PID, device address, endpoint, data toggle, and
     /// the maximum length (field = bytes - 1; the controller writes the actual length - 1
     /// back into the field when it retires the TD).
     pub token: u32,
-    /// Dword 2: the control bits the driver sets (active, IOC, retry count) and the status
-    /// bits the controller sets when it retires the TD (the error bits, active cleared).
-    pub control: u32,
     /// Dword 3: the data buffer's bus address.
     pub buffer: u32,
 }
@@ -32,19 +32,19 @@ pub const TD_BYTES: usize = 16;
 
 // --- The link pointer's flag bits (dword 0) ------------------------------------------------------
 
-/// Link bit 1: terminate — the TD is the chain's last.
-pub const LINK_TERMINATE: u32 = 1 << 1;
-/// Link bit 2: the link points at a queue head instead of a TD.
-pub const LINK_QUEUE_HEAD: u32 = 1 << 2;
-/// A frame list entry pointing at a TD (type select 4 in the entry's low nibble).
-pub const ENTRY_TD: u32 = 0x4;
+/// Link bit 0: terminate — the link points at nothing (the TD is the chain's last).
+pub const LINK_TERMINATE: u32 = 1 << 0;
+/// Link bit 1: the link points at a queue head instead of a TD.
+pub const LINK_QUEUE_HEAD: u32 = 1 << 1;
+/// A frame list entry pointing at a TD (both low flag bits clear).
+pub const ENTRY_TD: u32 = 0x0;
 
 /// The link pointer to `next_bus`, terminated or not.
 pub const fn link(next_bus: u32, terminate: bool) -> u32 {
     next_bus | if terminate { LINK_TERMINATE } else { 0 }
 }
 
-// --- The token (dword 1)
+// --- The token (dword 2)
 // --------------------------------------------------------------------------
 
 /// PID field (bits 7:0): the SETUP packet.
@@ -92,7 +92,7 @@ pub const fn actual_len(token: u32) -> u32 {
     }
 }
 
-// --- The control/status word (dword 2)
+// --- The control/status word (dword 1)
 // ------------------------------------------------------------
 
 /// Bit 23: active — set by the driver, cleared by the controller when the TD retires.
@@ -167,7 +167,10 @@ mod tests {
 
         assert_eq!(link(0x0050_0010, false), 0x0050_0010);
         assert_eq!(link(0, true), LINK_TERMINATE);
-        assert_eq!(ENTRY_TD, 0x4, "a frame list entry pointing at a TD");
+        assert_eq!(
+            ENTRY_TD, 0x0,
+            "a frame list entry pointing at a TD: both flag bits clear"
+        );
     }
 
     /// A retired TD's control word maps to the completion status: stalled, error, completed.
