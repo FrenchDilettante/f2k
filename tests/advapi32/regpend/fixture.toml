@@ -1,0 +1,32 @@
+# regpend: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine files: tests\build.bat regpend and tests\capture.bat regpend
+# land regpend.exe and output.txt together on the VM trip; until then the suite skips the
+# fixture (f2kboot.awaited).
+#
+# Both blocks pin exports that are imported by tracked executables: RegCreateKeyA (ordinal 399)
+# by Nthandle.exe and Winobj.exe, MapGenericMask (ordinal 350) by Winobj.exe (tests/compat/
+# nthandle.toml, winobj.toml). The blocks pin their real-Windows-2000 behavior; the program
+# resolves everything through GetProcAddress on LoadLibraryA("advapi32.dll"), so where F2K
+# lacks the export the section prints "not found" and the block fails.
+description = "regpend - the advapi32 exports the tracked executables import, pinned for their real-Windows-2000 behavior: RegCreateKeyA under HKEY_CURRENT_USER\\Software\\F2K (nested subkey creation a\\b\\c, reopening the existing leaf, RegQueryInfoKeyA subkey/value counts, a trailing backslash, an empty subkey, 255- and 300-char names, deleting a key with a subkey, a bogus root handle, a NULL subkey, a NULL result pointer in __try, cleanup with RegDeleteKeyA/RegCloseKey) (regcreate); MapGenericMask over a fixed GENERIC_MAPPING (each generic right individually and combined, a mask with extra non-generic bits, a zero mask, a zero mapping, NULL mask and NULL mapping in __try) (genmask)."
+kind = "sectioned"
+gate = true
+
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, through its own helpers too, never what the C runtime's
+# startup calls.
+regcreate = [
+    "advapi32.RegCreateKeyA",
+    "advapi32.RegDeleteKeyA",
+    "advapi32.RegCloseKey",
+    "advapi32.RegQueryInfoKeyA",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+genmask = [
+    "advapi32.MapGenericMask",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]

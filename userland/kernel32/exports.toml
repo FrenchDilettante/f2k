@@ -3296,7 +3296,11 @@ ordinal = 35
 
 [[export]]
 name = "ConnectNamedPipe"
+group = "pipes"
+args = ["handle hNamedPipe", "ptr lpOverlapped"]
+impl = { stub = "not yet implemented" }
 ordinal = 39
+fails = "FALSE"
 
 [[export]]
 name = "ConsoleMenuControl"
@@ -3375,7 +3379,11 @@ ordinal = 67
 
 [[export]]
 name = "CreateNamedPipeA"
+group = "pipes"
+args = ["strA lpName", "u32 dwOpenMode", "u32 dwPipeMode", "u32 nMaxInstances", "u32 nOutBufferSize", "u32 nInBufferSize", "u32 nDefaultTimeOut", "ptr lpSecurityAttributes"]
+impl = { stub = "not yet implemented" }
 ordinal = 70
+fails = "INVALID_HANDLE_VALUE"
 
 [[export]]
 name = "CreateNamedPipeW"

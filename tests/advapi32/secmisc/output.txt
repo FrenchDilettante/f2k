@@ -1,0 +1,115 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+secmisc F2KT-SOURCE-CRC=0x10C4191D
+>>> secmisc.exe luid
+== luid
+AllocateLocallyUniqueId: ret=1 err=- luid=nonzero
+AllocateLocallyUniqueId again: ret=1 err=- same=no
+AllocateLocallyUniqueId(NULL): ret=0 err=998
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe sidq
+== sidq
+GetSidLengthRequired(0): ret=8
+GetSidLengthRequired(1): ret=12
+GetSidLengthRequired(2): ret=16
+GetSidSubAuthorityCount(S-1-5-32-544): ret=2 err=-
+GetSidSubAuthorityCount(S-1-1-0): ret=1 err=-
+GetSidSubAuthority(S-1-5-32-544, 0): ret=32 err=-
+GetSidSubAuthority(S-1-5-32-544, 1): ret=544 err=-
+GetSidSubAuthority(S-1-5-32-544, 5) past the end: ret=a pointer err=-
+GetSidSubAuthorityCount(NULL): ret=a pointer err=-
+GetSidIdentifierAuthority(S-1-5-32-544): authority=5 err=-
+GetSidIdentifierAuthority(NULL): err=-
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe strsid
+== strsid
+ConvertStringSidToSidA("S-1-1-0"): ret=1 err=- sid=S-1-1-0
+ConvertStringSidToSidW(L"S-1-5-32-544"): ret=1 err=- sid=S-1-5-32-544
+ConvertStringSidToSidA("bogus"): ret=0 err=1337
+ConvertStringSidToSidW(L"bogus"): ret=0 err=1337
+ConvertStringSidToSidA(NULL): ret=0 err=87
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe expacl
+== expacl
+BuildExplicitAccessWithNameA(Everyone, 0x000F01FF, GRANT, objects): ret=3 err=-
+  the entry: perms=0x000F01FF mode=1 inh=0x3 form=1 type=0 name=Everyone
+BuildExplicitAccessWithNameW(L"Everyone", ...): ret=3 err=-
+  the entry: perms=0x000F01FF mode=1 inh=0x3 form=1 type=0 name=Everyone
+BuildExplicitAccessWithNameA(NULL name): ret=0 err=-
+GetExplicitEntriesFromAclA(two entries): ret=0 err=- count=2
+  entry 0: fault=0xC0000005
+  entry 1: fault=0xC0000005
+GetExplicitEntriesFromAclW(two entries): ret=0 err=- count=2
+GetExplicitEntriesFromAclA(NULL acl, NULL list): ret=87 err=0 count=0
+GetExplicitEntriesFromAclA(two entries, NULL list): ret=87 err=0 count=0
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe setacl
+== setacl
+BuildExplicitAccessWithNameA(Everyone, 0x001F01FF, GRANT, objects): ret=3 err=0
+SetEntriesInAclA(1 entry, two-entry ACL): ret=0 err=- newacl=yes
+GetAclInformation(new ACL, size): ret=1 err=- aces=3 inuse=68 free=0
+SetEntriesInAclW(1 entry, two-entry ACL): ret=1332 err=1332 newacl=no
+SetEntriesInAclA(1 entry, NULL new-ACL): ret=87 err=1332
+SetEntriesInAclA(NULL entries): fault=0xC0000005
+SetEntriesInAclA(0 entries, NULL entries): ret=0 err=- newacl=yes
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe aclinfo
+== aclinfo
+GetAclInformation(revision): ret=1 err=- revision=2
+GetAclInformation(size): ret=1 err=- aces=2 inuse=48 free=0
+GetAclInformation(class 99): ret=0 err=87
+GetAclInformation(NULL ACL): fault=0xC0000005
+SetAclInformation(revision=ACL_REVISION): ret=1 err=-
+SetAclInformation(class 99): ret=0 err=87
+SetAclInformation(NULL ACL): fault=0xC0000005
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe mtrustee
+== mtrustee
+GetMultipleTrusteeA(multiple): ret=the chained trustee
+  the chained trustee: form=0 type=1 sid=S-1-5-18
+GetMultipleTrusteeOperationA(multiple): ret=0 err=-
+GetMultipleTrusteeW(multiple): ret=the chained trustee
+GetMultipleTrusteeOperationW(multiple): ret=0 err=-
+GetMultipleTrusteeA(simple): ret=NULL err=-
+GetMultipleTrusteeOperationA(simple): ret=0 err=-
+GetMultipleTrusteeA(NULL): ret=NULL err=-
+GetMultipleTrusteeOperationA(NULL): ret=0 err=-
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe impers
+== impers
+RevertToSelf (no impersonation): ret=1 err=-
+ImpersonateAnonymousToken(process): ret=0 err=6
+RevertToSelf after it: ret=1 err=-
+ImpersonateAnonymousToken(NULL): ret=0 err=6
+OpenProcessToken(process, TOKEN_IMPERSONATE): ret=1 err=-
+ImpersonateLoggedOnUser(process token): ret=0 err=5
+RevertToSelf after it: ret=1 err=-
+ImpersonateLoggedOnUser(NULL): ret=0 err=6
+CreateNamedPipeA(\\.\pipe\f2ksecmisc): a handle
+ConnectNamedPipe: ret=1 err=-
+ImpersonateNamedPipeClient(connected pipe): ret=0 err=1368
+RevertToSelf after it: ret=1 err=-
+ImpersonateNamedPipeClient(a file handle): ret=0 err=1
+secmisc: done
+<<< exit code=0
+>>> secmisc.exe secex
+== secex
+CreateFileA(secmisc.tmp, access 0xC0040000, CREATE_ALWAYS): a handle err=-
+GetSecurityInfoExA(file, OWNER|GROUP|DACL): ret=87 err=0 owner=NULL group=NULL
+GetSecurityInfoExW(file, OWNER|GROUP|DACL): ret=87 err=- owner=NULL group=NULL
+GetSecurityInfoExA(file, object type 99): ret=87 err=-
+GetSecurityInfoExA(closed handle): ret=87 err=-
+BuildExplicitAccessWithNameA(Everyone, 0x001F01FF, GRANT, objects): ret=3 err=-
+SetSecurityInfoExA(file, DACL, Everyone full): ret=1814 err=1008
+SetSecurityInfoExW(file, DACL, Everyone full): ret=1814 err=1008
+SetSecurityInfoExA(file, object type 99): ret=3 err=-
+SetSecurityInfoExA(closed handle): ret=6 err=6
+DeleteFileA(secmisc.tmp): ret=1 err=-
+secmisc: done
+<<< exit code=0

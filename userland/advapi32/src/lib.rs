@@ -23,6 +23,7 @@ pub mod audit;
 pub mod defaults;
 pub mod explicit;
 pub mod filesec;
+pub mod genmap;
 pub mod imports;
 pub mod keysec;
 pub mod private;

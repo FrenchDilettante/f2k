@@ -1,0 +1,52 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+regpend F2KT-SOURCE-CRC=0x07C0CE92
+>>> regpend.exe regcreate
+== regcreate
+RegCreateKeyA(HKCU, "Software\F2K\regpend\a\b\c"): ret=0 err=- key=yes
+RegCreateKeyA(HKCU, "Software\F2K\regpend\a\b\c"): ret=0 err=- key=yes
+RegQueryInfoKeyA(the reopened leaf): ret=0 err=- subkeys=0 values=0
+RegCloseKey(the reopened leaf): ret=0 err=-
+RegQueryInfoKeyA(the created leaf): ret=0 err=- subkeys=0 values=0
+RegCloseKey(the created leaf): ret=0 err=-
+RegCreateKeyA(HKCU, "Software\F2K\regpend"): ret=0 err=- key=yes
+RegQueryInfoKeyA(regpend (one subkey a)): ret=0 err=- subkeys=1 values=0
+RegCloseKey(regpend): ret=0 err=-
+RegCreateKeyA(HKCU, "Software\F2K\regpend\trail\"): ret=0 err=- key=yes
+RegCloseKey(trail): ret=0 err=-
+RegCreateKeyA(HKCU, ""): ret=0 err=- key=yes
+RegCloseKey(the empty subkey): ret=0 err=-
+RegCreateKeyA(HKCU, a 255-char name): ret=0 err=- key=yes
+RegCloseKey(the 255-char key): ret=0 err=-
+RegDeleteKeyA(HKCU, "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"): ret=0 err=-
+RegCreateKeyA(HKCU, a 300-char name): ret=234 err=- key=no
+RegCreateKeyA(HKCU, "Software\F2K\regpend\parent\child"): ret=0 err=- key=yes
+RegCloseKey(parent\child): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\parent"): ret=5 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\parent\child"): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\parent"): ret=0 err=-
+RegCreateKeyA(bogus root handle): ret=6 err=-
+RegCreateKeyA(HKCU, NULL subkey): ret=0 err=- key=yes
+RegCloseKey(the NULL-subkey key): ret=0 err=-
+RegCreateKeyA(..., NULL result): fault=0xC0000005
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\a\b\c"): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\a\b"): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\a"): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend\trail"): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K\regpend"): ret=0 err=-
+RegDeleteKeyA(HKCU, "Software\F2K"): ret=0 err=-
+regpend: done
+<<< exit code=0
+>>> regpend.exe genmask
+== genmask
+MapGenericMask(0x80000000 ->): mask now 0x00010001 err=-
+MapGenericMask(0x40000000 ->): mask now 0x00020002 err=-
+MapGenericMask(0x20000000 ->): mask now 0x00040004 err=-
+MapGenericMask(0x10000000 ->): mask now 0x00080008 err=-
+MapGenericMask(all four 0xF0000000 ->): mask now 0x000F000F err=-
+MapGenericMask(0x80FF0000 with extra bits ->): mask now 0x00FF0001 err=-
+MapGenericMask(0 ->): mask now 0x00000000 err=-
+MapGenericMask(0xF0000000, zero mapping ->): mask now 0x00000000 err=-
+MapGenericMask(NULL mask): fault=0xC0000005
+MapGenericMask(NULL mapping): fault=0xC0000005
+regpend: done
+<<< exit code=0

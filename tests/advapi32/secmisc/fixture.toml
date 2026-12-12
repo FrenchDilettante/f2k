@@ -1,0 +1,100 @@
+# secmisc: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine files: tests\build.bat secmisc and tests\capture.bat secmisc
+# land secmisc.exe and output.txt together on the VM trip; until then the suite skips the
+# fixture (f2kboot.awaited).
+description = "secmisc - the advapi32 security exports no other advapi32 fixture pins, all through GetProcAddress on LoadLibraryA(\"advapi32.dll\"): AllocateLocallyUniqueId (luid); GetSidLengthRequired, GetSidSubAuthorityCount, GetSidSubAuthority, GetSidIdentifierAuthority over hand-built well-known SIDs, past-the-end and NULL probes inside __try (sidq); ConvertStringSidToSidA/W green on well-known SID strings, red on a malformed string and NULL (strsid); BuildExplicitAccessWithNameA/W and GetExplicitEntriesFromAclA/W over a hand-built two-entry ACL (expacl); SetEntriesInAclA/W building a new ACL read back through GetAclInformation (setacl); GetAclInformation's revision and size classes and SetAclInformation (aclinfo); GetMultipleTrusteeA/W and GetMultipleTrusteeOperationA/W over a hand-built multiple trustee (mtrustee); RevertToSelf, ImpersonateAnonymousToken, ImpersonateLoggedOnUser and ImpersonateNamedPipeClient on a connected named pipe and on a file handle (impers); GetSecurityInfoExA/W and SetSecurityInfoExA/W on a temp file's handle (secex)."
+kind = "sectioned"
+gate = true
+
+[pending]
+luid = "AllocateLocallyUniqueId(NULL) answers ERROR_INVALID_PARAMETER (87) where the capture has ERROR_NOACCESS (998)"
+sidq = "GetSidSubAuthorityCount(NULL) answers NULL where the capture has a pointer to the count"
+expacl = "BuildExplicitAccessWithNameA answers 4222096 where the capture has 3 (ERROR_PATH_NOT_FOUND)"
+setacl = "SetEntriesInAclA's BuildExplicitAccessWithNameA answers 4222096 where the capture has 3 (ERROR_PATH_NOT_FOUND)"
+aclinfo = "GetAclInformation(NULL ACL) answers ERROR_INVALID_ACL (1336) where the capture faults 0xC0000005"
+impers = "ImpersonateAnonymousToken on the process handle answers err=50 where the capture has err=6, and the named-pipe probes run over kernel32's ConnectNamedPipe/CreateNamedPipeA stubs"
+secex = "GetSecurityInfoExA on a temp file's handle succeeds where the capture has ERROR_INVALID_PARAMETER (87)"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, through its own helpers too, never what the C runtime's
+# startup calls.
+luid = [
+    "advapi32.AllocateLocallyUniqueId",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+sidq = [
+    "advapi32.GetSidLengthRequired",
+    "advapi32.GetSidSubAuthorityCount",
+    "advapi32.GetSidSubAuthority",
+    "advapi32.GetSidIdentifierAuthority",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+strsid = [
+    "advapi32.ConvertStringSidToSidA",
+    "advapi32.ConvertStringSidToSidW",
+    "kernel32.LocalFree",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+expacl = [
+    "advapi32.BuildExplicitAccessWithNameA",
+    "advapi32.BuildExplicitAccessWithNameW",
+    "advapi32.GetExplicitEntriesFromAclA",
+    "advapi32.GetExplicitEntriesFromAclW",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+setacl = [
+    "advapi32.SetEntriesInAclA",
+    "advapi32.SetEntriesInAclW",
+    "advapi32.BuildExplicitAccessWithNameA",
+    "advapi32.GetAclInformation",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+aclinfo = [
+    "advapi32.GetAclInformation",
+    "advapi32.SetAclInformation",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+mtrustee = [
+    "advapi32.GetMultipleTrusteeA",
+    "advapi32.GetMultipleTrusteeW",
+    "advapi32.GetMultipleTrusteeOperationA",
+    "advapi32.GetMultipleTrusteeOperationW",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+impers = [
+    "advapi32.RevertToSelf",
+    "advapi32.ImpersonateAnonymousToken",
+    "advapi32.ImpersonateLoggedOnUser",
+    "advapi32.ImpersonateNamedPipeClient",
+    "advapi32.OpenProcessToken",
+    "kernel32.GetCurrentProcess",
+    "kernel32.CreateNamedPipeA",
+    "kernel32.ConnectNamedPipe",
+    "kernel32.CreateThread",
+    "kernel32.WaitForSingleObject",
+    "kernel32.CreateFileA",
+    "kernel32.CloseHandle",
+    "kernel32.DeleteFileA",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+secex = [
+    "advapi32.GetSecurityInfoExA",
+    "advapi32.GetSecurityInfoExW",
+    "advapi32.SetSecurityInfoExA",
+    "advapi32.SetSecurityInfoExW",
+    "advapi32.BuildExplicitAccessWithNameA",
+    "kernel32.CreateFileA",
+    "kernel32.CloseHandle",
+    "kernel32.DeleteFileA",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]

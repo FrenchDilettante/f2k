@@ -2083,6 +2083,9 @@ ordinal = 349
 
 [[export]]
 name = "MapGenericMask"
+group = "security"
+args = ["ptr<u32> Mask", "ptr GenericMapping"]
+impl = { native = "MapGenericMask" }
 ordinal = 350
 
 [[export]]
@@ -2297,6 +2300,9 @@ ordinal = 398
 
 [[export]]
 name = "RegCreateKeyA"
+group = "registry"
+args = ["handle hKey", "strA? lpSubKey", "ptr<u32> phkResult"]
+impl = { native = "RegCreateKeyA" }
 ordinal = 399
 
 [[export]]
