@@ -1,0 +1,52 @@
+# btnctl: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Every export is reached through
+# GetProcAddress(LoadLibraryA("user32.dll") first, GetModuleHandleA as the fallback, ...), so each
+# block still runs where user32 is not pre-loaded (a console-subsystem program that imports nothing
+# from it) and where F2K lacks one (it prints "exported no" and stops).
+description = "btnctl - user32's BUTTON control's label and layout path, by messages and GetProcAddress-resolved exports only: CreateWindowExW/A of a \"BUTTON\" child with each of BS_CHECKBOX, BS_AUTOCHECKBOX, BS_RADIOBUTTON, BS_AUTO3STATE and BS_GROUPBOX with a text label, the label read back through WM_GETTEXT/WM_GETTEXTLENGTH, and the unknown-class refusal (create); WM_GETTEXT, WM_GETTEXTLENGTH, GetWindowTextW and WM_SETTEXT by W and A on one auto check box, one line per step, and the NULL-hwnd refusals (text); GetWindowLongW/A(GWL_STYLE) style read-back of each button style and the NULL-hwnd read (style); GetWindowRect/GetClientRect of a button relative to its parent as x,y,w,h, IsWindowVisible of a visible and a hidden button, and the NULL-hwnd refusals (layout); BM_SETCHECK/BM_GETCHECK round-trips on a check box and an auto check box, the out-of-range state and the NULL hwnd (check); two BS_RADIOBUTTONs in a WS_GROUP, checking the first by BM_SETCHECK leaving the second unchecked and vice versa, and the NULL hwnd (radiogrp)."
+kind = "sectioned"
+gate = true
+# The console-subsystem program reaches user32 only through LoadLibraryA at runtime, so its
+# imports do not name it: the boot needs the win32k alias declared by hand.
+needs = ["gui"]
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section calls itself (through its own helpers), resolved through
+# GetProcAddress; never the C runtime's or loader's calls.
+create = [
+    "user32.CreateWindowExW",
+    "user32.CreateWindowExA",
+    "user32.SendMessageW",
+    "user32.DestroyWindow",
+]
+text = [
+    "user32.CreateWindowExW",
+    "user32.SendMessageW",
+    "user32.SendMessageA",
+    "user32.GetWindowTextW",
+    "user32.DestroyWindow",
+]
+style = [
+    "user32.CreateWindowExW",
+    "user32.GetWindowLongW",
+    "user32.GetWindowLongA",
+    "user32.DestroyWindow",
+]
+layout = [
+    "user32.CreateWindowExW",
+    "user32.GetWindowRect",
+    "user32.GetClientRect",
+    "user32.IsWindowVisible",
+    "user32.DestroyWindow",
+]
+check = [
+    "user32.CreateWindowExW",
+    "user32.SendMessageW",
+    "user32.DestroyWindow",
+]
+radiogrp = [
+    "user32.CreateWindowExW",
+    "user32.SendMessageW",
+    "user32.DestroyWindow",
+]

@@ -1,0 +1,15 @@
+# playout: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Both exports are reached through
+# GetProcAddress(LoadLibraryA("user32.dll") first, GetModuleHandleA as the fallback, ...), so every
+# block still runs where user32 is not pre-loaded and where F2K lacks them (it prints
+# "exported no" and stops).
+description = "playout - user32's process default layout pair (on Windows 2000 the pair is a user32 export, ordinal 315/581): GetProcessDefaultLayout's success shape, its returned flag bits (which of LAYOUT_RTL and any other bit are set) and its NULL-pointer refusal with the last error; SetProcessDefaultLayout's green sets (0 and LAYOUT_RTL) each read back through GetProcessDefaultLayout, the invalid-flag-bits refusal (0xFFFFFFFE) with the last error, and a get before and after proving the refused set left the stored value unchanged, then the original restored; and the pair together, one line per step: the default at start, set, get, restore, get."
+kind = "sectioned"
+gate = true
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the calls the section observes, resolved through GetProcAddress.
+get = ["user32.GetProcessDefaultLayout"]
+set = ["user32.SetProcessDefaultLayout", "user32.GetProcessDefaultLayout"]
+both = ["user32.GetProcessDefaultLayout", "user32.SetProcessDefaultLayout"]

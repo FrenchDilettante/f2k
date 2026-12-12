@@ -996,7 +996,7 @@ args = ["ptr<u32> pdwDefaultLayout"]
 impl = { native = "GetProcessDefaultLayout" }
 ordinal = 315
 fails = "FALSE"
-note = "no mirroring: the default layout is always 0"
+note = "the process's stored default layout, 0 at start; a NULL pointer is refused with 998"
 
 [[export]]
 name = "SetProcessDefaultLayout"
@@ -1005,7 +1005,7 @@ args = ["u32 dwDefaultLayout"]
 impl = { native = "SetProcessDefaultLayout" }
 ordinal = 581
 fails = "FALSE"
-note = "no mirroring: 0 and LAYOUT_RTL are accepted as documented, and the default layout stays 0; any other value is ERROR_INVALID_PARAMETER"
+note = "stores 0 and LAYOUT_RTL as the process's default layout, read back by GetProcessDefaultLayout; any other value is refused with ERROR_INVALID_PARAMETER and leaves the stored one unchanged"
 
 # win32k's window services, behind CreateWindowExA/W and DestroyWindow: user32's internal calls.
 # NtUserCreateWindowEx takes CreateWindowExW's arguments as they are, then the caller's

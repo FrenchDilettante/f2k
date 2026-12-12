@@ -1,0 +1,113 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+btnctl F2KT-SOURCE-CRC=0x11194219
+>>> btnctl.exe create
+== create
+CreateWindowExW: exported yes
+CreateWindowExA: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+DestroyWindow: exported yes
+CreateWindowExW(STATIC parent): non-NULL yes err=-
+CreateWindowExW("BUTTON", BS_CHECKBOX, id 100): non-NULL yes err=-
+  WM_GETTEXT ret=8 text=Check me WM_GETTEXTLENGTH=8
+CreateWindowExW("BUTTON", BS_AUTOCHECKBOX, id 101): non-NULL yes err=-
+  WM_GETTEXT ret=10 text=Auto check WM_GETTEXTLENGTH=10
+CreateWindowExW("BUTTON", BS_RADIOBUTTON, id 102): non-NULL yes err=-
+  WM_GETTEXT ret=11 text=Radio label WM_GETTEXTLENGTH=11
+CreateWindowExW("BUTTON", BS_AUTO3STATE, id 103): non-NULL yes err=-
+  WM_GETTEXT ret=11 text=Three state WM_GETTEXTLENGTH=11
+CreateWindowExW("BUTTON", BS_GROUPBOX, id 104): non-NULL yes err=-
+  WM_GETTEXT ret=11 text=Group label WM_GETTEXTLENGTH=11
+CreateWindowExA("BUTTON", BS_AUTOCHECKBOX, id 120): non-NULL yes err=-
+  WM_GETTEXT(A) ret=7 text is "A label": yes
+CreateWindowExW("NoSuchClassHere"): non-NULL no err=1407
+btnctl: done
+<<< exit code=0
+>>> btnctl.exe text
+== text
+CreateWindowExW: exported yes
+SendMessageW: exported yes
+SendMessageA: exported yes
+GetWindowTextW: exported yes
+DestroyWindow: exported yes
+the BS_AUTOCHECKBOX created with "First": non-NULL yes
+step 1, WM_GETTEXT of the created text: ret=5 text=First
+step 2, WM_GETTEXTLENGTH: ret=5
+step 3, GetWindowTextW: ret=5 text=First
+step 4, WM_SETTEXT "Second" (W): ret=1 err=-
+step 5, WM_GETTEXT after the set: ret=6 text=Second
+step 6, GetWindowTextW after the set: ret=6 text=Second
+step 7, WM_SETTEXT "Third" (A): ret=1
+step 8, WM_GETTEXT after the A set: ret=5 text=Third
+WM_GETTEXT on a NULL hwnd: ret=0 err=1400
+GetWindowTextW on a NULL hwnd: ret=0 err=1400
+btnctl: done
+<<< exit code=0
+>>> btnctl.exe style
+== style
+CreateWindowExW: exported yes
+GetWindowLongW: exported yes
+GetWindowLongA: exported yes
+DestroyWindow: exported yes
+CreateWindowExW(STATIC parent): non-NULL yes
+GetWindowLongW(GWL_STYLE): style=0x50000002 type=BS_CHECKBOX WS_CHILD yes WS_VISIBLE yes
+  GetWindowLongA(GWL_STYLE): style=0x50000002 same as W: yes
+GetWindowLongW(GWL_STYLE): style=0x50000003 type=BS_AUTOCHECKBOX WS_CHILD yes WS_VISIBLE yes
+  GetWindowLongA(GWL_STYLE): style=0x50000003 same as W: yes
+GetWindowLongW(GWL_STYLE): style=0x50000004 type=BS_RADIOBUTTON WS_CHILD yes WS_VISIBLE yes
+  GetWindowLongA(GWL_STYLE): style=0x50000004 same as W: yes
+GetWindowLongW(GWL_STYLE): style=0x50000006 type=BS_AUTO3STATE WS_CHILD yes WS_VISIBLE yes
+  GetWindowLongA(GWL_STYLE): style=0x50000006 same as W: yes
+GetWindowLongW(GWL_STYLE): style=0x50000007 type=BS_GROUPBOX WS_CHILD yes WS_VISIBLE yes
+  GetWindowLongA(GWL_STYLE): style=0x50000007 same as W: yes
+GetWindowLongW(NULL, GWL_STYLE): ret=0 err=1400
+btnctl: done
+<<< exit code=0
+>>> btnctl.exe layout
+== layout
+CreateWindowExW: exported yes
+GetWindowRect: exported yes
+GetClientRect: exported yes
+IsWindowVisible: exported yes
+DestroyWindow: exported yes
+the buttons at (30,40,120,24) and (160,30,120,24): shown non-NULL yes, hidden non-NULL yes
+GetWindowRect of the button and its parent: ret=yes
+  the button relative to its parent: x=31 y=41 w=120 h=24
+GetClientRect of the button and its parent: ret=yes
+  client sizes: button w=120 h=24, parent w=418 h=318
+IsWindowVisible of the WS_VISIBLE button: ret=1 err=-
+IsWindowVisible of the hidden button: ret=0 err=-
+GetWindowRect(NULL): ret=0 err=1400
+GetClientRect(NULL): ret=0 err=1400
+btnctl: done
+<<< exit code=0
+>>> btnctl.exe check
+== check
+CreateWindowExW: exported yes
+SendMessageW: exported yes
+DestroyWindow: exported yes
+the BS_CHECKBOX and BS_AUTOCHECKBOX: non-NULL yes yes
+BM_GETCHECK at start: BST_UNCHECKED
+BM_SETCHECK(BST_CHECKED): ret=0, BM_GETCHECK after: BST_CHECKED
+BM_SETCHECK(BST_UNCHECKED): ret=0, BM_GETCHECK after: BST_UNCHECKED
+BM_SETCHECK(BST_INDETERMINATE) on a two-state box: ret=0, BM_GETCHECK after: BST_CHECKED
+the auto check box, BM_GETCHECK at start: BST_UNCHECKED
+the auto check box, BM_SETCHECK(BST_CHECKED): ret=0, BM_GETCHECK after: BST_CHECKED
+BM_SETCHECK(0xFFFFFFFF): ret=0, BM_GETCHECK after: BST_CHECKED
+BM_GETCHECK on a NULL hwnd: ret=0 err=1400
+btnctl: done
+<<< exit code=0
+>>> btnctl.exe radiogrp
+== radiogrp
+CreateWindowExW: exported yes
+SendMessageW: exported yes
+DestroyWindow: exported yes
+two BS_RADIOBUTTONs, WS_GROUP on the first: non-NULL yes yes
+at start: first BST_UNCHECKED, second BST_UNCHECKED
+BM_SETCHECK(first, BST_CHECKED): ret=0; first BST_CHECKED, second BST_UNCHECKED
+  checking the first left the second unchecked: yes
+BM_SETCHECK(second, BST_CHECKED): ret=0; first BST_CHECKED, second BST_CHECKED
+  checking the second left the first unchecked: no
+BM_SETCHECK on a NULL hwnd: ret=0 err=1400
+btnctl: done
+<<< exit code=0

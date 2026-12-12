@@ -1,0 +1,45 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+playout F2KT-SOURCE-CRC=0x6145D3BD
+>>> playout.exe get
+== get
+GetProcessDefaultLayout: exported yes
+GetProcessDefaultLayout(&layout): ret=1 err=-
+  returned: LAYOUT_RTL no, other bits no
+GetProcessDefaultLayout(NULL): ret=0 err=998
+  the error is ERROR_INVALID_PARAMETER (87): no, the error was set: yes
+playout: done
+<<< exit code=0
+>>> playout.exe set
+== set
+SetProcessDefaultLayout: exported yes
+GetProcessDefaultLayout: exported yes
+GetProcessDefaultLayout, the value at start: ret=1 err=-
+  returned: LAYOUT_RTL no, other bits no
+SetProcessDefaultLayout(0): ret=1 err=-
+GetProcessDefaultLayout, read back after set 0: ret=1 err=-
+  returned: LAYOUT_RTL no, other bits no
+SetProcessDefaultLayout(LAYOUT_RTL=1): ret=1 err=-
+GetProcessDefaultLayout, read back after set LAYOUT_RTL: ret=1 err=-
+  returned: LAYOUT_RTL yes, other bits no
+GetProcessDefaultLayout, before the refused set: ret=1 err=-
+SetProcessDefaultLayout(0xFFFFFFFE): ret=0 err=87
+  the error is ERROR_INVALID_PARAMETER (87): yes, the error was set: yes
+GetProcessDefaultLayout, after the refused set: ret=1 err=-
+  the refused set left the stored value unchanged: yes
+SetProcessDefaultLayout back to the original: ret=1 err=-
+playout: done
+<<< exit code=0
+>>> playout.exe both
+== both
+GetProcessDefaultLayout: exported yes
+SetProcessDefaultLayout: exported yes
+step 1, the default at start: ret=1 err=-
+  returned: LAYOUT_RTL no, other bits no
+step 2, SetProcessDefaultLayout(LAYOUT_RTL=1): ret=1 err=-
+step 3, GetProcessDefaultLayout after the set: ret=1 err=-
+  returned: LAYOUT_RTL yes, other bits no
+step 4, SetProcessDefaultLayout back to the original: ret=1 err=-
+step 5, GetProcessDefaultLayout after the restore: ret=1 err=-
+  returned: LAYOUT_RTL no, other bits no
+playout: done
+<<< exit code=0
