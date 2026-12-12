@@ -224,7 +224,9 @@ def disk_with_smss(build: f2kboot.Build, image: Path | None, path: Path,
     # The disk's own copy goes first (`make disk SMSS=0` has none: nothing to delete then).
     subprocess.run(["mdel", "-i", volume, SMSS_ON_DISK], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     copies = [(source, target) for source, target in
-              [(image, SMSS_ON_DISK), (autochk, AUTOCHK_ON_DISK), *sorted((extras or {}).items())]
+              [(image, SMSS_ON_DISK), (autochk, AUTOCHK_ON_DISK),
+               # An extras entry is (disk name, program): swap the pair to mcopy's (source, target).
+               *sorted((program, name) for name, program in (extras or {}).items())]
               if source is not None]
     for source, target in copies:
         subprocess.run(["mcopy", "-i", volume, str(source), target],
