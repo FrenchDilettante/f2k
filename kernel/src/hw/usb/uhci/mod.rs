@@ -737,7 +737,7 @@ mod tests {
             Err(UrbError::Unsupported),
             "endpoint 1 is not the control endpoint"
         );
-        assert_eq!(HostController::poll_completion(&mut uhci), None);
+        assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
         assert!(HostController::reset(&mut uhci));
 
         // A control transfer on a controller without a schedule is refused too.
@@ -796,7 +796,7 @@ mod tests {
             Err(UrbError::Unsupported)
         );
         assert_eq!(
-            HostController::poll_completion(&mut uhci),
+            HostController::poll_completion(&mut uhci, &mut []),
             None,
             "still active"
         );
@@ -805,7 +805,7 @@ mod tests {
         // next (4): the chain retires, USBSTS latches.
         uhci.io_mut().run_frame();
         assert_eq!(
-            HostController::poll_completion(&mut uhci),
+            HostController::poll_completion(&mut uhci, &mut []),
             None,
             "the chain's frame has not run yet"
         );
@@ -821,10 +821,10 @@ mod tests {
         assert_eq!(event.status, u32::from(STS_USBINT));
         assert_eq!(uhci.io_mut().read_word(0xC000 + USBSTS), 0, "acked (W1C)");
         // The completion is reported once.
-        let completion =
-            HostController::poll_completion(&mut uhci).expect("the retired chain completed");
+        let completion = HostController::poll_completion(&mut uhci, &mut [])
+            .expect("the retired chain completed");
         assert_eq!(
-            HostController::poll_completion(&mut uhci),
+            HostController::poll_completion(&mut uhci, &mut []),
             None,
             "reported once"
         );
@@ -887,8 +887,9 @@ mod tests {
             // The chain is linked at the next frame: run the current, then the next.
             uhci.io_mut().run_frame();
             uhci.io_mut().run_frame();
-            let completion =
-                HostController::poll_completion(&mut uhci).expect("the chain completed");
+            // The poll takes the live URB data stage, so the copy-back lands in `buffer`.
+            let completion = HostController::poll_completion(&mut uhci, &mut buffer[8..])
+                .expect("the chain completed");
             (completion, buffer)
         };
 
@@ -971,11 +972,11 @@ mod tests {
                 STS_USBERR,
                 "the fault latched the error interrupt"
             );
-            let completion =
-                HostController::poll_completion(&mut uhci).expect("the faulted chain completed");
+            let completion = HostController::poll_completion(&mut uhci, &mut [])
+                .expect("the faulted chain completed");
             assert_eq!(completion.status, expected, "{fault:?}");
             assert_eq!(completion.address, 7);
-            assert_eq!(HostController::poll_completion(&mut uhci), None);
+            assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
         }
     }
 }

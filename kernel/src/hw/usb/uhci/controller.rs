@@ -106,14 +106,15 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
     /// The next completed transfer, if the outstanding one's chain is done: the STATUS TD
     /// retired, or any TD in the chain retired with an error bit
     /// ([`transfer::completion`]). A completed IN transfer's data stage is copied back into
-    /// the caller's URB buffer ([`transfer::copy_back_in`]). The chain is unlinked from the
-    /// frame list and the completion is reported exactly once.
-    fn poll_completion(&mut self) -> Option<Completion> {
+    /// `in_dest` ([`transfer::copy_back_in`]) — the caller hands the live URB data-stage slice
+    /// at each poll, so no destination is stored in the controller to go stale. The chain is
+    /// unlinked from the frame list and the completion is reported exactly once.
+    fn poll_completion(&mut self, in_dest: &mut [u8]) -> Option<Completion> {
         let pending = *self.pending.as_ref()?;
         let tds = self.tds.as_deref()?;
         let completion = transfer::completion(tds, &pending)?;
         if let Some(data) = self.data.as_deref() {
-            transfer::copy_back_in(data, &pending, &completion);
+            transfer::copy_back_in(data, &pending, &completion, in_dest);
         }
         if let Some(frame_list) = self.frame_list.as_deref_mut() {
             transfer::unlink(frame_list, &pending);

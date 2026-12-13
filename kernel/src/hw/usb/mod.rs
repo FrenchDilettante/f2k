@@ -254,12 +254,16 @@ pub trait HostController: Send {
     fn port_enable(&mut self, port: u8, on: bool);
 
     /// Submit one transfer. The controller queues it and reports its completion through
-    /// [`HostController::poll_completion`].
+    /// [`HostController::poll_completion`]. Nothing borrowed from the URB is stored past this
+    /// call: the IN data stage's destination is handed over again at each poll, so the caller
+    /// keeps the URB's buffer alive across the submit→poll sequence by construction.
     fn submit(&mut self, urb: &Urb<'_>) -> Result<(), UrbError>;
 
     /// The next completed transfer, if one is done. None while transfers are outstanding or the
-    /// controller runs none.
-    fn poll_completion(&mut self) -> Option<Completion>;
+    /// controller runs none. `in_dest` is the submitted URB's data stage (the buffer's bytes
+    /// after the SETUP packet): a completed IN transfer's data is copied into it here, so the
+    /// caller passes the live buffer's slice at every poll.
+    fn poll_completion(&mut self, in_dest: &mut [u8]) -> Option<Completion>;
 
     /// The interrupt/status-change entry: read the latched status, acknowledge it (the
     /// status-change path included), and report what was found.
@@ -418,7 +422,7 @@ mod tests {
             Err(UrbError::Unsupported)
         }
 
-        fn poll_completion(&mut self) -> Option<Completion> {
+        fn poll_completion(&mut self, _in_dest: &mut [u8]) -> Option<Completion> {
             None
         }
 

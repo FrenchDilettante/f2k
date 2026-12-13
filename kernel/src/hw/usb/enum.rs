@@ -227,10 +227,13 @@ fn control_transfer<HC: HostController + ?Sized>(
     report: &mut dyn FnMut(EnumStep),
     pump: &mut dyn FnMut(&mut HC),
 ) -> Option<super::Completion> {
+    // Reborrow the buffer into the URB, so `buffer` stays usable for the poll's destination
+    // (the URB's last use is the submit; the buffer is alive here across the whole loop, which
+    // is what keeps the IN copy-back sound).
     let transfer = if data_in {
-        Transfer::In(buffer)
+        Transfer::In(&mut *buffer)
     } else {
-        Transfer::Out(buffer)
+        Transfer::Out(&*buffer)
     };
     let urb = Urb {
         address,
@@ -246,7 +249,8 @@ fn control_transfer<HC: HostController + ?Sized>(
         return None;
     }
     for _ in 0..MAX_POLLS {
-        if let Some(completion) = controller.poll_completion() {
+        // The poll takes the URB's live data stage as the IN copy-back destination.
+        if let Some(completion) = controller.poll_completion(&mut buffer[SETUP_BYTES..]) {
             return Some(completion);
         }
         pump(controller);

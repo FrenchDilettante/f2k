@@ -155,9 +155,24 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
     let up = hub::bring_up_ports(&mut uhci, &mut port_report);
     // Enumerate the device on each connected, enabled port: GET_DESCRIPTOR/SET_ADDRESS/
     // SET_CONFIGURATION over the control seam, each step reported, each device assigned the
-    // next free address.
+    // next free address. USB device addresses run 1..=127 (0 is the default before
+    // SET_ADDRESS), so past 127 no more devices can be addressed.
+    const MAX_ADDRESS: u8 = 127;
     let mut next_address = 1u8;
     for port in 1..=up.ports {
+        if next_address > MAX_ADDRESS {
+            crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} port {}: no free device addresses left",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                port
+            );
+            break;
+        }
         let status = HostController::port_status(&mut uhci, port);
         if !status.connected() || !status.enabled() {
             continue;
