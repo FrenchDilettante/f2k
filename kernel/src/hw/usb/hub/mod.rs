@@ -1,12 +1,32 @@
-//! The root hub's port bring-up — the hub driver's first slice: power on each root-hub port,
-//! read its status/control, report connect and status-change, then reset and enable the port.
+//! The hub driver, in three files:
 //!
-//! The sequence runs over any [`HostController`] ([`crate::hw::usb::HostController`]), so the
-//! host tests drive it through a UHCI register machine over a simulated register file, and the
-//! target through the claimed controller. No external hubs, no device address or config set,
-//! no general transfers yet — those are the hub driver's later slices.
+//! - this one: the root hub's port bring-up ([`bring_up_ports`]) — power on each root-hub port,
+//!   read its status/control, report connect and status-change, then reset and enable the port.
+//! - [`class`]: the hub class (USB 2.0 §11) over the landed control-transfer seam — the request
+//!   framing and feature selectors, the hub class descriptor and the per-port status reads, the
+//!   port paths and the steps the sequences report ([`HubStep`]).
+//! - [`discover`]: the external hubs — a device that enumerates as a hub (bDeviceClass 0x09) gets
+//!   its downstream ports powered, reset and enabled ([`bring_up_hub`], per-port status polled
+//!   through GET_PORT_STATUS, the status-change path), and each downstream port with a connected
+//!   device is recursed into ([`discover`]), so a device behind any number of hubs is enumerated
+//!   (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION through [`super::r#enum::enumerate_device`]).
+//!
+//! The sequences run over any [`HostController`] ([`crate::hw::usb::HostController`]), so the
+//! host tests drive them through a UHCI register machine over a simulated register file with a
+//! simulated hub attached, and the target through the claimed controller. A hub's status-change
+//! endpoint (interrupt-IN) is a later slice: the seam runs control transfers only, so the port
+//! status changes are polled with GET_PORT_STATUS and reported as they are found. The hub's
+//! transaction translator is not driven explicitly — the hubs the target attaches report
+//! single-TT (wHubCharacteristics/the device protocol say so), so no split transactions are
+//! needed on the full-speed path.
+
+pub mod class;
+pub mod discover;
 
 use core::fmt;
+
+pub use class::*;
+pub use discover::*;
 
 use super::HostController;
 

@@ -10,12 +10,29 @@
 //! retires each active TD (clearing its active bit, writing the actual length back into its
 //! token, latching USBSTS when the TD carries IOC or faulted), and advances FRNUM. A scripted
 //! [`Fault`] makes the next retired TD fail, so the tests can pin the error mapping.
+//!
+//! A simulated external hub ([`SimHub`], attached with [`Sim::attach_hub`]) answers the
+//! hub-class control requests (recipient "other") against its downstream ports' state —
+//! GET_PORT_STATUS reads it, SET_FEATURE/CLEAR_FEATURE move it — while the device requests
+//! (recipient "device") keep coming from the queued responses, so the hub driver's host tests
+//! run a whole hub tree over one simulated controller.
 
 use std::collections::VecDeque;
 use std::vec::Vec;
 
 use super::td::{self, Td};
 use super::*;
+use crate::hw::usb::hub::{
+    HUB_C_PORT_CONNECTION,
+    HUB_C_PORT_ENABLE,
+    HUB_C_PORT_OVER_CURRENT,
+    HUB_C_PORT_RESET,
+    HUB_PORT_CONNECTION,
+    HUB_PORT_ENABLE,
+    HUB_PORT_OVER_CURRENT,
+    HUB_PORT_POWER,
+    HUB_PORT_RESET,
+};
 use crate::hw::usb::{PORT_CHANGE_BITS, PORT_ENABLED, PORT_ENABLE_CHANGE, PORT_RESET};
 
 /// How the simulated device answers the next TD it retires.
@@ -27,6 +44,37 @@ pub enum Fault {
     Babble,
     /// CRC/timeout after the retries (bit 18).
     CrcTimeout,
+}
+
+/// How many downstream ports the simulated hub can carry.
+pub const SIM_HUB_PORTS: usize = 8;
+
+/// One simulated hub's downstream port state, in the hub class's port-status layout (the
+/// GET_PORT_STATUS one, not the root hub's PORTSC one).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SimHubPort {
+    pub connected: bool,
+    pub powered: bool,
+    pub enabled: bool,
+    pub reset_in_progress: bool,
+    pub over_current: bool,
+    /// The C_PORT_* change bits currently latched.
+    pub change: u16,
+    /// How many GET_PORT_STATUS reads saw the reset in progress: the reset completes on the
+    /// second poll, as a real hub's 10 ms reset spans a few of the host's polls.
+    reset_polls: u8,
+}
+
+/// The simulated external hub: the hub-class SETUP packets (recipient "other") are answered
+/// against the downstream ports' state; the response for a request with a DATA IN stage is
+/// stashed in `pending` and the next IN data-stage TD carries it, like the device's data
+/// landing in the TD's buffer.
+#[derive(Clone, Debug, Default)]
+pub struct SimHub {
+    /// The hub's downstream port count (bNbrPorts of its hub class descriptor).
+    pub port_count: u8,
+    pub ports: [SimHubPort; SIM_HUB_PORTS],
+    pending: Option<Vec<u8>>,
 }
 
 /// The simulated bus memory the schedule runs in: raw views of the test's frame-list and TD
@@ -61,6 +109,9 @@ pub struct Sim {
     /// The responses the simulated device sends back on the IN DATA TDs, in order: each retired
     /// IN data-stage TD consumes the next one and gets its bytes written into the TD's buffer.
     responses: VecDeque<Vec<u8>>,
+    /// The simulated external hub, when the test attached one: it answers the hub-class
+    /// requests instead of the queued responses.
+    hub: Option<SimHub>,
 }
 
 // The schedule's raw views are test-only: the test owns the arrays for the Sim's whole
@@ -77,7 +128,161 @@ impl Sim {
             fault: None,
             short_packet: None,
             responses: VecDeque::new(),
+            hub: None,
         }
+    }
+
+    /// Attach a simulated external hub with `port_count` downstream ports (its hub class
+    /// descriptor reports the count, wHubCharacteristics 0: ganged power, no over-current
+    /// reporting per port — the power-on is ganged like the real one's).
+    pub fn attach_hub(&mut self, port_count: u8) {
+        assert!(port_count as usize <= SIM_HUB_PORTS);
+        self.hub = Some(SimHub {
+            port_count,
+            ..SimHub::default()
+        });
+    }
+
+    /// Script a downstream port's connection: a connect or a disconnect both latch
+    /// C_PORT_CONNECTION (the status change either way); a disconnect drops the enable too.
+    pub fn hub_set_connected(&mut self, port: u8, connected: bool) {
+        let hub = self.hub.as_mut().expect("no hub attached");
+        let state = &mut hub.ports[port as usize - 1];
+        state.connected = connected;
+        state.change |= HUB_C_PORT_CONNECTION;
+        if !connected {
+            state.enabled = false;
+        }
+    }
+
+    /// Script a downstream port's over-current (latches C_PORT_OVER_CURRENT).
+    pub fn hub_set_over_current(&mut self, port: u8) {
+        let hub = self.hub.as_mut().expect("no hub attached");
+        let state = &mut hub.ports[port as usize - 1];
+        state.over_current = true;
+        state.change |= HUB_C_PORT_OVER_CURRENT;
+    }
+
+    /// Answer one hub-class SETUP packet against the simulated hub: stash the DATA IN response
+    /// for a request with one, or move the addressed port's state for SET/CLEAR_FEATURE.
+    /// False when the packet is not a hub-class request (recipient other) or no hub is
+    /// attached, so the caller falls back to the queued device responses.
+    fn hub_class_request(&mut self, setup: &[u8; 8]) -> bool {
+        let (bm, req, w_value, w_index) = (
+            setup[0],
+            setup[1],
+            u16::from_le_bytes([setup[2], setup[3]]),
+            u16::from_le_bytes([setup[4], setup[5]]),
+        );
+        let Some(hub) = self.hub.as_mut() else {
+            return false;
+        };
+        // GET_DESCRIPTOR, hub class, is device-recipient (0xA0 — the hub itself answers it);
+        // the port-directed class requests are other-recipient (0xA3 IN, 0x23 OUT).
+        if bm == 0xA0 && req == 0x06 && w_value >> 8 == 0x29 {
+            // bLength, 0x29, bNbrPorts, wHubCharacteristics (ganged power), bPwrOn2PwrGood,
+            // bHubContrCurrent, the two port bitmaps.
+            hub.pending = Some(std::vec![
+                0x09,
+                0x29,
+                hub.port_count,
+                0x00,
+                0x00,
+                0x64,
+                0x00,
+                0x00,
+                0xFF,
+            ]);
+            return true;
+        }
+        if bm & 0x1F != 0x03 {
+            // Not a request to the other (port) recipient.
+            return false;
+        }
+        match (bm, req) {
+            // GET_STATUS on a port: the port's status/change word pair, completing a reset in
+            // progress on the second poll (the port comes out enabled, C_PORT_RESET and
+            // C_PORT_ENABLE latched).
+            (0xA3, 0x00) if w_index >= 1 => {
+                let port = &mut hub.ports[w_index as usize - 1];
+                if port.reset_in_progress {
+                    port.reset_polls += 1;
+                    if port.reset_polls >= 2 {
+                        port.reset_in_progress = false;
+                        port.enabled = true;
+                        port.change |= HUB_C_PORT_RESET | HUB_C_PORT_ENABLE;
+                    }
+                }
+                let mut status = 0u16;
+                if port.connected {
+                    status |= HUB_PORT_CONNECTION;
+                }
+                if port.enabled {
+                    status |= HUB_PORT_ENABLE;
+                }
+                if port.over_current {
+                    status |= HUB_PORT_OVER_CURRENT;
+                }
+                if port.reset_in_progress {
+                    status |= HUB_PORT_RESET;
+                }
+                if port.powered {
+                    status |= HUB_PORT_POWER;
+                }
+                hub.pending = Some(std::vec![
+                    status as u8,
+                    (status >> 8) as u8,
+                    port.change as u8,
+                    (port.change >> 8) as u8,
+                ]);
+            }
+            // GET_STATUS on the hub itself: no hub-local status.
+            (0xA0, 0x00) => {
+                hub.pending = Some(std::vec![0, 0, 0, 0]);
+            }
+            // SET_FEATURE on a port: PORT_POWER (ganged: every port), PORT_RESET (in progress
+            // until the second status poll), PORT_ENABLE.
+            (0x23, 0x03) if w_index >= 1 => {
+                let port = &mut hub.ports[w_index as usize - 1];
+                match w_value {
+                    8 => {
+                        for state in hub.ports.iter_mut() {
+                            state.powered = true;
+                        }
+                    }
+                    4 => {
+                        port.reset_in_progress = true;
+                        port.reset_polls = 0;
+                    }
+                    3 => {
+                        port.over_current = true;
+                        port.change |= HUB_C_PORT_OVER_CURRENT;
+                    }
+                    1 => {
+                        port.enabled = true;
+                        port.change |= HUB_C_PORT_ENABLE;
+                    }
+                    _ => {}
+                }
+            }
+            // CLEAR_FEATURE on a port: the C_PORT_* change bits.
+            (0x23, 0x01) if w_index >= 1 => {
+                let port = &mut hub.ports[w_index as usize - 1];
+                match w_value {
+                    16 => port.change &= !HUB_C_PORT_CONNECTION,
+                    17 => port.change &= !HUB_C_PORT_ENABLE,
+                    19 => {
+                        port.change &= !HUB_C_PORT_OVER_CURRENT;
+                        port.over_current = false;
+                    }
+                    20 => port.change &= !HUB_C_PORT_RESET,
+                    _ => {}
+                }
+            }
+            // Any other hub-class request: acknowledged, no data stage.
+            _ => {}
+        }
+        true
     }
 
     /// Preload one root-hub port's status/control register.
@@ -202,18 +407,48 @@ impl Sim {
 
     /// Retire one active TD: clear the active bit, write the actual length back into the
     /// token, and latch USBSTS (the error interrupt on a fault, the IOC interrupt on a clean
-    /// retire of an IOC TD). An IN data-stage TD also gets the next queued device response
-    /// written into its buffer, as the real device's data lands in the TD's buffer pointer.
-    /// False when the TD faulted and the chain stops there.
+    /// retire of an IOC TD). A SETUP TD's staged packet decides whether the simulated hub
+    /// answers the request (hub-class recipient) or the queued device responses do. An IN
+    /// data-stage TD also gets the response written into its buffer, as the real device's
+    /// data lands in the TD's buffer pointer. False when the TD faulted and the chain stops
+    /// there.
     fn retire(&mut self, td: &mut Td) -> bool {
+        if td.token & 0xFF == td::PID_SETUP {
+            // Read the staged SETUP packet (the buffer's start) and let the simulated hub
+            // answer it when it is a hub-class request.
+            let setup = self.sched.as_ref().and_then(|sched| {
+                if sched.data.is_null() {
+                    return None;
+                }
+                let offset = td.buffer.wrapping_sub(sched.data_bus) as usize;
+                if offset + 8 > sched.data_len {
+                    return None;
+                }
+                let mut packet = [0u8; 8];
+                // SAFETY: the test owns the array for the Sim's lifetime (see above).
+                for (i, byte) in packet.iter_mut().enumerate() {
+                    *byte = unsafe { *sched.data.add(offset + i) };
+                }
+                Some(packet)
+            });
+            if let Some(packet) = setup {
+                self.hub_class_request(&packet);
+            }
+        }
         let mut control = td.control & !td::CTL_ACTIVE;
         let maxlen = td::maxlen_field(td.token);
         if maxlen != td::MAXLEN_ZERO {
-            // The actual length: the queued device response, else the scripted short packet,
-            // else the full max length.
+            // The actual length: the response the request drew (the simulated hub's, else the
+            // queued device response), else the scripted short packet, else the full max
+            // length.
             let mut actual = self.short_packet.take().unwrap_or(maxlen + 1);
             if td.token & 0xFF == td::PID_IN {
-                if let Some(response) = self.responses.pop_front() {
+                let response = self
+                    .hub
+                    .as_mut()
+                    .and_then(|hub| hub.pending.take())
+                    .or_else(|| self.responses.pop_front());
+                if let Some(response) = response {
                     let len = response.len().min((maxlen + 1) as usize);
                     if let Some(sched) = self.sched.as_ref() {
                         let offset = td.buffer.wrapping_sub(sched.data_bus) as usize;

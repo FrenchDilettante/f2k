@@ -59,7 +59,7 @@ pub const fn setup_packet(
 }
 
 /// Read a little-endian u16 at `at` in `bytes`.
-const fn le16(bytes: &[u8], at: usize) -> u16 {
+pub(crate) const fn le16(bytes: &[u8], at: usize) -> u16 {
     (bytes[at] as u16) | ((bytes[at + 1] as u16) << 8)
 }
 
@@ -109,6 +109,8 @@ pub enum EnumStep {
     Device {
         /// The device's new address.
         address: u8,
+        /// bDeviceClass (0x09 for a hub).
+        class: u8,
         /// bMaxPacketSize0.
         max_packet: u8,
         /// idVendor.
@@ -159,13 +161,14 @@ impl fmt::Display for EnumStep {
             EnumStep::SetAddress { to, .. } => write!(f, "set address {to}"),
             EnumStep::Device {
                 address,
+                class,
                 max_packet,
                 vendor,
                 product,
                 configurations,
             } => write!(
                 f,
-                "device {vendor:04x}:{product:04x}, max packet {max_packet}, {configurations} config(s), address {address}"
+                "device class {class:02x} {vendor:04x}:{product:04x}, max packet {max_packet}, {configurations} config(s), address {address}"
             ),
             EnumStep::Config {
                 address,
@@ -184,13 +187,15 @@ impl fmt::Display for EnumStep {
     }
 }
 
-/// A device that enumerated successfully on a root-hub port.
+/// A device that enumerated successfully on a port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {
-    /// The root-hub port the device sits on (1-based).
+    /// The port the device sits on (1-based; the last element of its path through hubs).
     pub port: u8,
     /// The address assigned to it.
     pub address: u8,
+    /// bDeviceClass, from the device descriptor (0x09 for a hub).
+    pub class: u8,
     /// bMaxPacketSize0, from the device descriptor.
     pub max_packet0: u8,
     /// idVendor.
@@ -218,7 +223,9 @@ const MAX_POLLS: u32 = 1_000_000;
 /// real controller run by itself — until the completion is reported. The URB's buffer carries
 /// the whole transfer: bytes 0..8 the SETUP packet, the rest the data stage. None when the
 /// submission was refused or the completion never came, reported as [`EnumStep::Failed`] `at`.
-fn control_transfer<HC: HostController + ?Sized>(
+/// Shared with the hub driver's class requests ([`super::hub`]), which map the failure report
+/// onto their own step type.
+pub(crate) fn control_transfer<HC: HostController + ?Sized>(
     controller: &mut HC,
     address: u8,
     buffer: &mut [u8],
@@ -361,10 +368,11 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         received: completion.transferred,
     });
     let desc = &buffer[SETUP_BYTES..];
-    let (max_packet, vendor, product, configurations) =
-        (desc[7], le16(desc, 8), le16(desc, 10), desc[17]);
+    let (class, max_packet, vendor, product, configurations) =
+        (desc[4], desc[7], le16(desc, 8), le16(desc, 10), desc[17]);
     report(EnumStep::Device {
         address,
+        class,
         max_packet,
         vendor,
         product,
@@ -442,6 +450,7 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
     Some(DeviceInfo {
         port,
         address,
+        class,
         max_packet0: max_packet,
         vendor,
         product,
@@ -565,6 +574,7 @@ mod tests {
                 },
                 EnumStep::Device {
                     address: 7,
+                    class: 0x00,
                     max_packet: 0x40,
                     vendor: 0x1D6B,
                     product: 0x0001,
@@ -593,6 +603,7 @@ mod tests {
             DeviceInfo {
                 port: 1,
                 address: 7,
+                class: 0x00,
                 max_packet0: 0x40,
                 vendor: 0x1D6B,
                 product: 0x0001,
@@ -700,13 +711,14 @@ mod tests {
                 "{}",
                 EnumStep::Device {
                     address: 7,
+                    class: 0x09,
                     max_packet: 0x40,
                     vendor: 0x1D6B,
                     product: 0x0001,
                     configurations: 1
                 }
             ),
-            "device 1d6b:0001, max packet 64, 1 config(s), address 7"
+            "device class 09 1d6b:0001, max packet 64, 1 config(s), address 7"
         );
         assert_eq!(
             format!(

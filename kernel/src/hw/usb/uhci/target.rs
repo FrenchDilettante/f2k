@@ -153,10 +153,13 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
         );
     };
     let up = hub::bring_up_ports(&mut uhci, &mut port_report);
-    // Enumerate the device on each connected, enabled port: GET_DESCRIPTOR/SET_ADDRESS/
-    // SET_CONFIGURATION over the control seam, each step reported, each device assigned the
-    // next free address. USB device addresses run 1..=127 (0 is the default before
-    // SET_ADDRESS), so past 127 no more devices can be addressed.
+    // Discover the device tree on each connected, enabled root port: the device is enumerated
+    // (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION over the control seam), and when it is a
+    // hub, its downstream ports are powered/reset/enabled and each device found on them is
+    // enumerated recursively, behind the hub's port path (1, 1.1, ...). Each step is reported
+    // with its path; each device is assigned the next free address. USB device addresses run
+    // 1..=127 (0 is the default before SET_ADDRESS), so past 127 no more devices can be
+    // addressed.
     const MAX_ADDRESS: u8 = 127;
     let mut next_address = 1u8;
     for port in 1..=up.ports {
@@ -177,7 +180,7 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
         if !status.connected() || !status.enabled() {
             continue;
         }
-        let mut enum_report = |step: usb_enum::EnumStep| {
+        let mut hub_report = |step: hub::HubStep| {
             crate::klog!(
                 Debug,
                 "usb",
@@ -186,17 +189,31 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
                 node.address.bus,
                 node.address.dev,
                 node.address.func,
-                port
+                step.path()
+            );
+        };
+        let mut enum_report = |path: hub::PortPath, step: usb_enum::EnumStep| {
+            crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} port {path}: {step}",
+                node.address.bus,
+                node.address.dev,
+                node.address.func
             );
         };
         // On target the controller runs by itself; the pump between completion polls is a
         // no-op.
         let mut pump = |_: &mut Uhci<'static, Ports>| {};
-        if usb_enum::enumerate_device(&mut uhci, port, next_address, &mut enum_report, &mut pump)
-            .is_some()
-        {
-            next_address += 1;
-        }
+        hub::discover(
+            &mut uhci,
+            hub::PortPath::root(port),
+            &mut next_address,
+            &mut enum_report,
+            &mut hub_report,
+            &mut pump,
+        );
     }
     // The frame-list interrupt through the routed pin: the node's vector, the line's level.
     if let Some(interrupt) = node.interrupt {

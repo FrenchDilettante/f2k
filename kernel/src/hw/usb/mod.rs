@@ -9,10 +9,13 @@
 //! - [`uhci`]: the UHCI driver (PCI class 0x0C0300/0x0C0310), the first implementation, generic
 //!   over its register access ([`crate::hal::Io`]) so the host tests run it over a simulated
 //!   register file.
-//! - [`hub`]: the root hub's port bring-up — the hub driver's first slice: power on each root-hub
-//!   port, read its status/control, report connect and status-change, then reset and enable.
-//! - [`r#enum`]: device enumeration on a connected root-hub port — GET_DESCRIPTOR/SET_ADDRESS/
-//!   SET_CONFIGURATION over the control seam, the hub driver's second slice.
+//! - [`hub`]: the hub driver — the root hub's port bring-up (power on each root-hub port, read its
+//!   status/control, report connect and status-change, then reset and enable) and the external
+//!   hubs: a hub's class descriptor, its downstream ports' power/reset/enable sequencing (status
+//!   polled through GET_PORT_STATUS), and the recursive discovery of the devices behind them.
+//! - [`r#enum`]: device enumeration on a connected port — GET_DESCRIPTOR/SET_ADDRESS/
+//!   SET_CONFIGURATION over the control seam, which [`hub`]'s discovery drives at every level of a
+//!   hub tree.
 //! - the registry of bound controllers ([`registry`]), one per claimed PCI function.
 //!
 //! The binding itself is the device tree's ([`crate::dev`]): when the tree is filled from the
