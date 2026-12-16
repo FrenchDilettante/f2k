@@ -1,5 +1,5 @@
-//! The multibyte code page: _setmbcp and _getmbcp, and _ismbblead over the table of each byte's
-//! multibyte classes (mbctype.h's `_mbctype`).
+//! The multibyte code page: _setmbcp and _getmbcp, and _ismbblead and isleadbyte over the table of
+//! each byte's multibyte classes (mbctype.h's `_mbctype`).
 //!
 //! As msvcrt's capture shows them: a single-byte code page (1252, 437, 850, _MB_CP_SBCS, and the
 //! system's OEM and ANSI ones) makes _getmbcp answer 0, as MSDN documents for one ("a return value
@@ -133,6 +133,18 @@ pub extern "C" fn ismbblead(c: u32) -> i32 {
     i32::from(MBCTYPE[usize::from(c as u8) + 1].load(Relaxed) & M1)
 }
 
+/// isleadbyte: whether the low byte of `c` is a lead byte of the multibyte code page, answered as
+/// its table entry's lead bit (`_LEADBYTE`); no byte is one in a single-byte code page, the only
+/// kind F2K sets.
+#[unsafe(export_name = "f2k_export_isleadbyte")]
+pub extern "C" fn isleadbyte(c: i32) -> i32 {
+    if MBCTYPE[usize::from(c as u8) + 1].load(Relaxed) & M1 != 0 {
+        0x8000
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +191,17 @@ mod tests {
         set_errno(0);
         assert_eq!((setmbcp(12345), errno(), getmbcp()), (-1, 0, 0));
         assert!(DEBUG_PRINTS.with(|prints| prints.borrow().is_empty()));
+    }
+
+    /// ctype's map block: isleadbyte reads its argument's low byte and takes no byte as a lead
+    /// byte in a single-byte code page.
+    #[test]
+    fn isleadbyte_as_captured() {
+        setmbcp(MB_CP_ANSI);
+        assert_eq!(isleadbyte(0x81), 0);
+        assert_eq!(isleadbyte(0x41), 0);
+        assert_eq!(isleadbyte(0x181), 0);
+        assert_eq!(isleadbyte(-1), 0);
     }
 
     /// A double-byte code page F2K has no tables for logs and answers -1.

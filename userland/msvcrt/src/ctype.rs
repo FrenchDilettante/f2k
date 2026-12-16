@@ -1,6 +1,6 @@
 //! The locale and the character functions: setlocale, the `is*` and `isw*` classes, the `tow*`
-//! mappings, toupper and tolower, and the conversions between a narrow character and a wide one the
-//! formatter and the scanner use.
+//! mappings, toupper and tolower (and the _toupper, _tolower, __isascii and __toascii exports), and
+//! the conversions between a narrow character and a wide one the formatter and the scanner use.
 //!
 //! As wide's capture shows them:
 //!
@@ -632,6 +632,32 @@ pub extern "C" fn tolower(c: i32) -> i32 {
     }
 }
 
+/// _tolower: `c` shifted up by 0x20, as the export answers it: it carries no letter or range
+/// check, so every value moves (EOF among them).
+#[unsafe(export_name = "f2k_export__tolower")]
+pub extern "C" fn _tolower(c: i32) -> i32 {
+    c.wrapping_add(0x20)
+}
+
+/// _toupper: `c` shifted down by 0x20, as the export answers it: it carries no letter or range
+/// check, so every value moves (EOF among them).
+#[unsafe(export_name = "f2k_export__toupper")]
+pub extern "C" fn _toupper(c: i32) -> i32 {
+    c.wrapping_sub(0x20)
+}
+
+/// __isascii: whether `c` is an ASCII character, one below 0x80.
+#[unsafe(export_name = "f2k_export___isascii")]
+pub extern "C" fn isascii(c: i32) -> i32 {
+    i32::from((c as u32) < 0x80)
+}
+
+/// __toascii: `c` forced into ASCII, its low 7 bits.
+#[unsafe(export_name = "f2k_export___toascii")]
+pub extern "C" fn toascii(c: i32) -> i32 {
+    c & 0x7F
+}
+
 /// A narrow character's classes, masked: the classes of `mask` that `c` is in, as the is* functions
 /// answer (the class bits found, 0 when `c` is in none); 0 when `c` is not a byte's (EOF among
 /// them). The is* functions are each this of one mask.
@@ -890,6 +916,25 @@ pub(crate) mod tests {
             assert_eq!(function(0x141), 0, "{name}(out of range)");
         }
         set(LC_ALL, b"C");
+    }
+
+    /// ctype's map block, as captured: _tolower and _toupper shift their argument by 0x20
+    /// whatever it is (the exports carry no letter or range check), __isascii takes only the
+    /// values below 0x80, and __toascii keeps a value's low 7 bits.
+    #[test]
+    fn map_functions_as_captured() {
+        assert_eq!(
+            [0x41, 0x61, 0x35, 0xC9].map(|c| _tolower(c)),
+            [0x61, 0x81, 0x55, 0xE9]
+        );
+        assert_eq!([0x61, 0x41, 0xE9].map(|c| _toupper(c)), [0x41, 0x21, 0xC9]);
+        assert_eq!(
+            [0x00, 0x7F, 0x80, 0x141, -1].map(|c| isascii(c)),
+            [1, 1, 0, 0, 0]
+        );
+        assert_eq!([0x141, 0x1FF, -1].map(|c| toascii(c)), [0x41, 0x7F, 0x7F]);
+        assert_eq!(_tolower(-1), 0x1F);
+        assert_eq!(_toupper(-1), -0x21);
     }
 
     /// tolower lowers the "C" locale's ASCII letters alone, the user locale's code page 1252

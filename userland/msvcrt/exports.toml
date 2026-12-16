@@ -2181,6 +2181,9 @@ data = true
 
 [[export]]
 name = "__isascii"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "__isascii" }
 ordinal = 93
 
 [[export]]
@@ -2319,6 +2322,9 @@ ordinal = 136
 
 [[export]]
 name = "__toascii"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "__toascii" }
 ordinal = 137
 
 [[export]]
@@ -3483,10 +3489,16 @@ data = true
 
 [[export]]
 name = "_tolower"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "_tolower" }
 ordinal = 483
 
 [[export]]
 name = "_toupper"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "_toupper" }
 ordinal = 484
 
 [[export]]
@@ -3965,6 +3977,9 @@ ordinal = 645
 
 [[export]]
 name = "isleadbyte"
+group = "characters"
+args = ["i32 c"]
+impl = { native = "isleadbyte" }
 ordinal = 651
 
 [[export]]
