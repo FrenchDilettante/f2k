@@ -14,12 +14,14 @@
 //!   was.
 //! - On the target, [`calls::start_required`] runs them in that order: each entry's data expanded
 //!   through smss's environment (its `%SystemRoot%`), the image's NT path taken as `BootExecute`'s
-//!   is, the process made and resumed (the BootExecute pattern), the process registered through the
-//!   kernel's subsystem registration (its client id named), each step reported on the debugger's
-//!   channel; then the Initial Command (from step 1 of the one-pass read) sent through the started
-//!   session — a request on the session's LPC port (winlogon's), not a direct child of smss — and
-//!   the wait for ever on the processes started. A subsystem's end stops the machine (the kernel's
-//!   reap), so the wait's return is only reported.
+//!   is, the process made suspended, registered through the kernel's subsystem registration (its
+//!   client id named) and only then resumed — a process that ended before its registration could no
+//!   longer be registered, and its end would pass without the stop — each step reported on the
+//!   debugger's channel (the start before the registration's outcome); then the Initial Command
+//!   (from step 1 of the one-pass read) sent through the started session — a request on the
+//!   session's LPC port (winlogon's), not a direct child of smss — and the wait for ever on the
+//!   processes started. A subsystem's end stops the machine (the kernel's reap), so the wait's
+//!   return is only reported.
 //!
 //! An entry with no image (an empty one) is passed over with a line, and so is one whose image
 //! cannot be started for a reason other than its being missing. A `Required` entry whose image is
@@ -343,11 +345,11 @@ mod calls {
         }
     }
 
-    /// Start each subsystem of the `Required` list in [`super::start_order`]'s order, register it,
-    /// send the Initial Command through the started session, and wait on the started processes for
-    /// ever (see the module notes). A `Required` entry whose image is missing stops the boot
-    /// instead ([`super::required_failure_stops`]): the machine stops with 0xC000021A, so the
-    /// Initial Command's send and the wait are never reached.
+    /// Start each subsystem of the `Required` list in [`super::start_order`]'s order, registering
+    /// it before its resume, send the Initial Command through the started session, and wait on the
+    /// started processes for ever (see the module notes). A `Required` entry whose image is missing
+    /// stops the boot instead ([`super::required_failure_stops`]): the machine stops with
+    /// 0xC000021A, so the Initial Command's send and the wait are never reached.
     pub fn start_required(
         required: &[u16],
         entries: &[Entry],
@@ -406,38 +408,49 @@ mod calls {
                     continue;
                 }
             };
-            if let Err(status) = process.resume() {
-                debug!(
-                    "smss: subsystem {}: not resumed ({:#010x})\n",
-                    Wide(name),
-                    status
-                );
-                continue;
-            }
-            debug!(
-                "smss: subsystem {}: {} started\n",
-                Wide(name),
-                Wide(path.units())
-            );
+            // Registered while its first thread is still suspended, so it cannot end before the
+            // kernel knows it as a subsystem: an ended process can no longer be registered, and its
+            // end would then pass without the stop. The outcome is reported after the resume, so
+            // the lines keep their order (started, then registered); a failed registration still
+            // resumes the process, which runs unregistered.
             let mut name_bytes = [0u8; NAME];
             let mut image_bytes = [0u8; MAX_PATH];
-            if let (Some(name_ascii), Some(image_ascii)) = (
+            let registered = match (
                 ascii(name, &mut name_bytes),
                 ascii(path.units(), &mut image_bytes),
             ) {
-                match register_subsystem(
+                (Some(name_ascii), Some(image_ascii)) => Some(register_subsystem(
                     name_ascii,
                     SUBSYSTEM_WINDOWS,
                     image_ascii,
                     process.client_id.process,
-                ) {
-                    Ok(()) => debug!("smss: subsystem {}: registered\n", Wide(name)),
-                    Err(status) => debug!(
-                        "smss: subsystem {}: not registered ({:#010x})\n",
-                        Wide(name),
-                        status
-                    ),
-                }
+                )),
+                _ => None,
+            };
+            let resumed = process.resume();
+            match resumed {
+                Ok(_) => debug!(
+                    "smss: subsystem {}: {} started\n",
+                    Wide(name),
+                    Wide(path.units())
+                ),
+                Err(status) => debug!(
+                    "smss: subsystem {}: not resumed ({:#010x})\n",
+                    Wide(name),
+                    status
+                ),
+            }
+            match registered {
+                Some(Ok(())) => debug!("smss: subsystem {}: registered\n", Wide(name)),
+                Some(Err(status)) => debug!(
+                    "smss: subsystem {}: not registered ({:#010x})\n",
+                    Wide(name),
+                    status
+                ),
+                None => {}
+            }
+            if resumed.is_err() {
+                continue;
             }
             if count >= MAX_ENTRIES {
                 break;

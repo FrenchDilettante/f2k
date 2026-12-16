@@ -20,11 +20,11 @@
 //!    LocalSystem, whose token holds SeCreatePagefilePrivilege enabled by default);
 //! 7. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
 //! 8. the system environment set from `Environment`;
-//! 9. the `Required` subsystems started, each registered as a subsystem (`subsys`), then the
-//!    Initial Command (from step 1) sent through the started session — a request on the session's
-//!    LPC port, not a direct child of smss — and the wait for ever on the subsystems started: the
-//!    session manager's start ends waiting on the subsystems it started, and a subsystem's end
-//!    stops the machine (the kernel's reap, 0xC000021A).
+//! 9. the `Required` subsystems started, each registered as a subsystem before its resume
+//!    (`subsys`), then the Initial Command (from step 1) sent through the started session — a
+//!    request on the session's LPC port, not a direct child of smss — and the wait for ever on the
+//!    subsystems started: the session manager's start ends waiting on the subsystems it started,
+//!    and a subsystem's end stops the machine (the kernel's reap, 0xC000021A).
 //!
 //! A step that fails ends it with the step's status, which the kernel stops the machine for
 //! (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss raises 0xC000021A, SM7's).
