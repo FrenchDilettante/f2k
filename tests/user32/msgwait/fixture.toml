@@ -18,7 +18,6 @@ separate = ["idle"]
 # WaitForInputIdle, which F2K's user32 has as stubs only; drop each entry once its block passes.
 insend = "InSendMessageEx not yet implemented (catalogued only)"
 broadcast = "BroadcastSystemMessage, A and W not yet implemented (catalogued only)"
-extra = "SetMessageExtraInfo not yet implemented (catalogued only)"
 queue = "SetMessageQueue not yet implemented (catalogued only)"
 
 [pins]

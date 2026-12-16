@@ -234,6 +234,9 @@ pub unsafe extern "system" fn NtUserCallOneParam(
             ms => ms,
         }),
         ONE_PARAM_SWAP_MOUSE_BUTTON => Ok(core::mem::replace(&mut wm.swapped, param != 0) as u32),
+        ONE_PARAM_SET_MESSAGE_EXTRA_INFO => {
+            Ok(core::mem::replace(&mut wm.message_extra_info, param))
+        }
         _ => Err(STATUS_INVALID_PARAMETER),
     });
     match answer {

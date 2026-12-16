@@ -19,6 +19,7 @@ use rtl::user::{
     ONE_PARAM_POST_QUIT_MESSAGE,
     ONE_PARAM_REPLY_MESSAGE,
     ONE_PARAM_SET_DOUBLE_CLICK_TIME,
+    ONE_PARAM_SET_MESSAGE_EXTRA_INFO,
     ONE_PARAM_SHOW_CURSOR,
     ONE_PARAM_SWAP_MOUSE_BUTTON,
     RECEIVED_MESSAGE,
@@ -600,7 +601,8 @@ pub fn dispatch_message(call: &mut NtCall, msg: UserAddr, proc: UserPtr<u32>) ->
 /// thread, which GetSystemMetrics never makes it: `crate::win32k::mouse::system_metric`, and
 /// SM_SWAPBUTTON from the mouse's settings), GetDoubleClickTime, SetDoubleClickTime (the result 1)
 /// and SwapMouseButton (the result whether the buttons were swapped before:
-/// `crate::win32k::mouse::settings`);
+/// `crate::win32k::mouse::settings`), SetMessageExtraInfo (the result the previous extra
+/// information: [`set_message_extra_info`]);
 /// STATUS_INVALID_PARAMETER for another routine.
 pub fn call_one_param(
     call: &mut NtCall,
@@ -646,6 +648,9 @@ pub fn call_one_param(
         }
         ONE_PARAM_GET_DOUBLE_CLICK_TIME => Ok(m.windows.input.cursor.settings.double_click_time),
         ONE_PARAM_SWAP_MOUSE_BUTTON => Ok(m.windows.input.cursor.settings.swap(param != 0) as u32),
+        ONE_PARAM_SET_MESSAGE_EXTRA_INFO => {
+            Ok(set_message_extra_info(&mut m.windows, caller, param))
+        }
         _ => Err(STATUS_INVALID_PARAMETER),
     })?;
     result.write(answer)?;

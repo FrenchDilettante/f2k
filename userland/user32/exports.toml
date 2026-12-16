@@ -5480,7 +5480,11 @@ ordinal = 575
 
 [[export]]
 name = "SetMessageExtraInfo"
+group = "message"
+args = ["u32 lParam"]
+impl = { native = "SetMessageExtraInfo" }
 ordinal = 578
+note = "sets the calling thread's extra information; answers the previous one, 0 before the first; a read of a posted or an input message overwrites it with the message's own, a sent message leaves it"
 
 [[export]]
 name = "SetMessageQueue"

@@ -203,6 +203,19 @@ pub fn message_extra_info(windows: &Windows, caller: ThreadId) -> u32 {
     })
 }
 
+/// SetMessageExtraInfo: the calling thread's extra information set to `extra_info`, the previous
+/// one answered (0 before the first). A read of a posted or an input message overwrites it with
+/// the message's own; a sent message leaves it.
+pub fn set_message_extra_info(windows: &mut Windows, caller: ThreadId, extra_info: u32) -> u32 {
+    match windows.queues.queue_of(caller) {
+        Some(id) => core::mem::replace(
+            &mut windows.queues.queues[id.index as usize].message_extra_info,
+            extra_info,
+        ),
+        None => 0,
+    }
+}
+
 /// Whether the thread record `thread` is hung at `time` (milliseconds): more than
 /// [`HUNG_TIMEOUT`] without reading its queue, its last read having found something. As on
 /// Windows 2000, a thread whose last read found nothing (GetMessage waiting, a PeekMessage loop

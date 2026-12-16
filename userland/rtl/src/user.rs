@@ -599,6 +599,9 @@ pub const ONE_PARAM_SWAP_MOUSE_BUTTON: u32 = 10;
 /// GetDoubleClickTime (no parameter; the result the double-click time, in milliseconds: Windows
 /// 2000's user32 reads it from the shared server information, F2K's asks).
 pub const ONE_PARAM_GET_DOUBLE_CLICK_TIME: u32 = 11;
+/// SetMessageExtraInfo (the parameter is the new extra information; the result the previous one,
+/// 0 before the first).
+pub const ONE_PARAM_SET_MESSAGE_EXTRA_INFO: u32 = 12;
 
 /// F2K's NtUserMessageCall's timeout, SendMessageTimeout's (none for SendMessage's): its SMTO_*
 /// flags, and how long the sender waits for another thread's answer, in milliseconds.
