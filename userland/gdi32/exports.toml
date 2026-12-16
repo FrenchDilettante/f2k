@@ -3096,7 +3096,11 @@ ordinal = 332
 
 [[export]]
 name = "GetLayout"
+group = "attributes"
+args = ["handle hdc"]
+impl = { native = "GetLayout" }
 ordinal = 333
+fails = "-1"
 
 [[export]]
 name = "GetLogColorSpaceA"
@@ -3565,7 +3569,11 @@ ordinal = 486
 
 [[export]]
 name = "SetLayout"
+group = "attributes"
+args = ["handle hdc", "u32 dwLayout"]
+impl = { native = "SetLayout" }
 ordinal = 487
+fails = "-1"
 
 [[export]]
 name = "SetLayoutWidth"

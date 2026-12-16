@@ -1,13 +1,19 @@
 //! The screen DC: CreateDC of the display, DeleteDC and GetDeviceCaps, the objects (GetStockObject,
 //! SelectObject, DeleteObject), the text and background colors and the background mode, and single
 //! pixels, each over its win32k service ([`imports`]: gdi32's own stubs, as Windows 2000's gdi32
-//! enters the kernel itself), the screen's size over user32's GetSystemMetrics. What the kernel
+//! enters the kernel itself), the screen's size over user32's GetSystemMetrics, and the DC's layout
+//! (GetLayout, SetLayout), which gdi32 keeps here in user memory, keyed by the DC's handle, as
+//! Windows 2000's gdi32 keeps it in the DC's user-mode attributes. What the kernel
 //! serves is in its DC services' notes (kernel/src/win32k/dc.rs): the screen's and the windows'
 //! DCs, stock objects as constant handles, brushes ([`crate::brush`]), one font.
 
+use core::sync::atomic::{AtomicBool, Ordering};
+
+use rtl::array_vec::ArrayVec;
 use rtl::display::{SM_CXSCREEN, SM_CYSCREEN};
 use rtl::edge::{InStr, InWStr};
 use rtl::gdi::*;
+use rtl::sync::{Locked, RawLock};
 
 use crate::imports::{self, Caller, Selected};
 use crate::{answered, failed, stub, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
@@ -122,7 +128,11 @@ pub extern "system" fn delete_dc(dc: usize) -> u32 {
     if stock_object(dc as u32).is_some() {
         return failed(ERROR_INVALID_HANDLE).unwrap_or(0);
     }
-    answered(imports::delete_object(dc)).map_or(0, |()| 1)
+    let deleted = answered(imports::delete_object(dc)).is_some();
+    if deleted {
+        forget_layout(dc as u32);
+    }
+    deleted as u32
 }
 
 /// DeleteObject: the object deleted, a DC, a brush, a font or a bitmap (a global object, a stock
@@ -254,6 +264,119 @@ pub extern "system" fn set_poly_fill_mode(dc: usize, mode: i32) -> i32 {
     set_attribute(dc, DC_POLY_FILL_MODE, mode as u32, 0) as i32
 }
 
+// --- The DC's layout
+// ------------------------------------------------------------------------------
+
+/// The layout's flags (SetLayout's): right-to-left (LAYOUT_RTL), and, with it, bitmaps whose
+/// orientation is preserved (LAYOUT_BITMAPORIENTATIONPRESERVED).
+pub const LAYOUT_RTL: u32 = 0x0000_0001;
+pub const LAYOUT_BITMAPORIENTATIONPRESERVED: u32 = 0x0000_0008;
+
+/// How many DCs' layouts are kept at once.
+const LAYOUT_CAPACITY: usize = 256;
+
+/// A spin lock over the layouts: one word, taken with a compare-and-swap.
+struct Spin(AtomicBool);
+
+// SAFETY: `lock` returns only once the calling thread holds the word, which no other thread then
+// holds until the matching `unlock`; the acquire and release orderings pass what one holder
+// wrote to the next.
+unsafe impl RawLock for Spin {
+    fn lock(&self) {
+        while self
+            .0
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            core::hint::spin_loop();
+        }
+    }
+
+    fn unlock(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// The DCs' layouts, behind the lock (the table made at the first use): each a DC's handle and its
+/// layout's flags. The layout is DC state the kernel has no room for, so gdi32 keeps it here,
+/// keyed by the DC's handle, as Windows 2000's gdi32 keeps it in the DC's user-mode attributes.
+/// Mirrored drawing under LAYOUT_RTL is a follow-up: the flags alone are kept.
+static LAYOUTS: Locked<Option<ArrayVec<(u32, u32), LAYOUT_CAPACITY>>, Spin> =
+    Locked::new(Spin(AtomicBool::new(false)), None);
+
+/// Whether `dc` names a DC.
+fn is_dc(dc: usize) -> bool {
+    answered(imports::dc_dword(dc, DC_OBJECT_TYPE)).is_some()
+}
+
+/// Run `f` on the layouts table.
+fn with_layouts<R>(f: impl FnOnce(&mut ArrayVec<(u32, u32), LAYOUT_CAPACITY>) -> R) -> R {
+    LAYOUTS.with(|table| f(table.get_or_insert_with(ArrayVec::new)))
+}
+
+/// The layout `dc` has: 0 until set.
+fn layout_of(dc: u32) -> u32 {
+    with_layouts(|table| {
+        table
+            .as_slice()
+            .iter()
+            .find(|entry| entry.0 == dc)
+            .map_or(0, |entry| entry.1)
+    })
+}
+
+/// The layout `dc` set to `layout`, the one it had answered.
+fn set_layout_of(dc: u32, layout: u32) -> u32 {
+    with_layouts(|table| {
+        let old = table
+            .as_slice()
+            .iter()
+            .find(|entry| entry.0 == dc)
+            .map_or(0, |entry| entry.1);
+        match table.as_mut_slice().iter_mut().find(|entry| entry.0 == dc) {
+            Some(entry) => entry.1 = layout,
+            None => {
+                let _ = table.try_push((dc, layout));
+            }
+        }
+        old
+    })
+}
+
+/// Forget `dc`'s layout: its DC is deleted.
+fn forget_layout(dc: u32) {
+    with_layouts(|table| {
+        let mut kept = ArrayVec::new();
+        for &entry in table.as_slice() {
+            if entry.0 != dc {
+                let _ = kept.try_push(entry);
+            }
+        }
+        *table = kept;
+    })
+}
+
+/// GetLayout: the DC's layout (SetLayout's flags, 0 for a new DC); GDI_ERROR with the last error
+/// for a DC that is none.
+#[unsafe(export_name = "f2k_export_GetLayout")]
+pub extern "system" fn get_layout(dc: usize) -> u32 {
+    if !is_dc(dc) {
+        return failed(ERROR_INVALID_HANDLE).unwrap_or(GDI_ERROR);
+    }
+    layout_of(dc as u32)
+}
+
+/// SetLayout: the layout set — every flag as given, 0x80 included, as the dcstate capture's
+/// SetLayout(0x80) has it — the previous one answered; GDI_ERROR with the last error for a DC
+/// that is none.
+#[unsafe(export_name = "f2k_export_SetLayout")]
+pub extern "system" fn set_layout(dc: usize, layout: u32) -> u32 {
+    if !is_dc(dc) {
+        return failed(ERROR_INVALID_HANDLE).unwrap_or(GDI_ERROR);
+    }
+    set_layout_of(dc as u32, layout)
+}
+
 /// GetCurrentObject: the brush, pen or font selected into the DC (OBJ_BRUSH, OBJ_PEN, OBJ_FONT);
 /// NULL with the last error for another kind or a DC that is none.
 #[unsafe(export_name = "f2k_export_GetCurrentObject")]
@@ -361,6 +484,7 @@ mod tests {
     fn reset() {
         HOST_DC.with(|state| *state.borrow_mut() = HostDc::new());
         OPENED.with(|opened| opened.borrow_mut().clear());
+        LAYOUTS.with(|table| *table = None);
         untouched();
     }
 
@@ -534,6 +658,44 @@ mod tests {
         assert_eq!(set_text_color(BAD, 0), CLR_INVALID);
         assert_eq!(last_error(), ERROR_INVALID_HANDLE);
         assert_eq!(get_bk_color(BAD), CLR_INVALID);
+    }
+
+    /// The dcstate capture's layout block: a new DC's layout is 0; SetLayout stores every flag as
+    /// given and answers the previous one, the last error untouched; a DC that is none (NULL too)
+    /// answers GDI_ERROR.
+    ///
+    /// Pins: gdi32.GetLayout gdi32.SetLayout
+    #[test]
+    fn layout_answers_the_previous_value() {
+        reset();
+        assert_eq!(get_layout(DC), 0x0);
+        assert_eq!(set_layout(DC, LAYOUT_RTL), 0x0);
+        assert_eq!(get_layout(DC), 0x1);
+        assert_eq!(
+            set_layout(DC, LAYOUT_RTL | LAYOUT_BITMAPORIENTATIONPRESERVED),
+            0x1
+        );
+        assert_eq!(get_layout(DC), 0x9);
+        assert_eq!(set_layout(DC, 0), 0x9);
+        assert_eq!(get_layout(DC), 0x0);
+        assert_eq!(set_layout(DC, 0x80), 0x0, "every flag is stored as given");
+        assert_eq!(get_layout(DC), 0x80);
+        assert_eq!(last_error(), 0xF2F2, "a success leaves the last error");
+        assert_eq!(get_layout(0), GDI_ERROR);
+        assert_eq!(set_layout(0, LAYOUT_RTL), GDI_ERROR);
+        assert_eq!(last_error(), ERROR_INVALID_HANDLE);
+        assert_eq!(get_layout(BAD), GDI_ERROR);
+        assert_eq!(set_layout(BAD, LAYOUT_RTL), GDI_ERROR);
+        // A deleted DC's layout goes with it: a DC of the handle again starts at 0.
+        assert_eq!(set_layout(DC, LAYOUT_RTL), 0x80);
+        assert_eq!(delete_dc(DC), 1);
+        let display = wide_z("DISPLAY");
+        // SAFETY: the tests' own NUL-terminated name.
+        assert_eq!(
+            unsafe { create_dc_w(display.as_ptr(), core::ptr::null(), core::ptr::null(), 0) },
+            DC
+        );
+        assert_eq!(get_layout(DC), 0x0);
     }
 
     /// The guidc capture's pixel: SetPixel(100, 100, RGB(1,2,3)) answers 0x030201, GetPixel reads
