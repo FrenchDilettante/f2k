@@ -36,6 +36,7 @@ pub fn create(
     };
     let create = Request {
         major: crate::dev::irp::IRP_MJ_CREATE,
+        minor: 0,
         flags: IRP_CREATE_OPERATION | IRP_SYNCHRONOUS_API | IRP_DEFER_IO_COMPLETION,
         requestor_mode: USER_MODE,
         user_buffer: 0,
@@ -189,6 +190,7 @@ pub(super) fn open_of(file: DeviceFile) -> Option<(u32, u32)> {
 unsafe fn send_close(device: u32, file: u32, major: u8) {
     let close = Request {
         major,
+        minor: 0,
         flags: IRP_CLOSE_OPERATION | IRP_SYNCHRONOUS_API,
         requestor_mode: KERNEL_MODE,
         user_buffer: 0,

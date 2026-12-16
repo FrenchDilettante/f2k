@@ -32,6 +32,7 @@ pub fn device_control(
     };
     let control = Request {
         major: crate::dev::irp::IRP_MJ_DEVICE_CONTROL,
+        minor: 0,
         flags,
         requestor_mode: USER_MODE,
         user_buffer: if flags == 0 { 0 } else { user_output },
@@ -91,6 +92,7 @@ pub fn read_write(
     };
     let request = Request {
         major,
+        minor: 0,
         flags: operation | IRP_DEFER_IO_COMPLETION | buffered,
         requestor_mode: USER_MODE,
         user_buffer: transfer.user_buffer,
@@ -112,6 +114,7 @@ pub fn flush(file: DeviceFile) -> Result<Outcome, NtStatus> {
     let (object, device) = open_of(file).ok_or(STATUS_INVALID_HANDLE)?;
     let request = Request {
         major: crate::dev::irp::IRP_MJ_FLUSH_BUFFERS,
+        minor: 0,
         flags: IRP_SYNCHRONOUS_API,
         requestor_mode: USER_MODE,
         user_buffer: 0,

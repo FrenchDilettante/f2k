@@ -160,16 +160,6 @@ pub unsafe fn complete_irp(irp: u32, boost: i8) {
     complete_request(&mut kernel, irp, boost);
 }
 
-/// A request for a device: the IRP's fields its builder sets.
-pub struct Request {
-    pub major: u8,
-    pub flags: u32,
-    pub requestor_mode: u8,
-    pub user_buffer: u32,
-    pub file_object: u32,
-    pub parameters: [u32; 4],
-}
-
 /// A request sent: its IRP, and what its dispatch routine left.
 pub(crate) struct Sent {
     irp: u32,
@@ -235,11 +225,10 @@ pub(crate) unsafe fn send(
         packet.user_buffer = request.user_buffer;
         packet.thread = current_thread();
         packet.original_file_object = request.file_object;
-        // The location the driver is sent: the last.
+        // The location the driver is sent: the last, its major and minor function, parameters
+        // and file object all from the request.
         let location = kernel.location(irp, stack_count as i8);
-        location.major_function = request.major;
-        location.parameters = request.parameters;
-        location.file_object = request.file_object;
+        fill_location(location, request);
     }
     // SAFETY: the driver's object (see `at`).
     let entry = unsafe { at::<DriverObject>(driver) }.major_function[usize::from(request.major)];

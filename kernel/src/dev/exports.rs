@@ -66,7 +66,8 @@ mod target {
     }
 
     /// IoRegisterFileSystem(DeviceObject), void: the file system's control device object on the
-    /// registry ([`fsd::register_file_system`]).
+    /// registry ([`fsd::register_file_system`]); NULL is refused (`STATUS_INVALID_PARAMETER`):
+    /// a mount would send its packet to address 0.
     #[no_mangle]
     pub extern "stdcall" fn f2k_export_IoRegisterFileSystem(device: u32) {
         fsd::register_file_system(device);

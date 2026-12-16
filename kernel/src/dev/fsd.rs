@@ -21,6 +21,7 @@
 // kept regardless of use.
 #![allow(dead_code)]
 
+use crate::dev::io;
 use crate::dev::irp::IRP_MJ_FILE_SYSTEM_CONTROL;
 use crate::dev::ntddk::{DevObjExtension, DeviceObject, IRP_SYNCHRONOUS_API, KERNEL_MODE};
 use crate::status::*;
@@ -64,10 +65,11 @@ impl FileSystems {
     }
 
     /// `IoRegisterFileSystem`'s kernel side: the file system's control device object on the
-    /// registry, last. Refused when it is registered already (`STATUS_INVALID_PARAMETER`) or the
-    /// registry is full (`STATUS_INSUFFICIENT_RESOURCES`).
+    /// registry, last. Refused when it is NULL, registered already (both
+    /// `STATUS_INVALID_PARAMETER` — a mount would send its packet to address 0), or the registry
+    /// is full (`STATUS_INSUFFICIENT_RESOURCES`).
     pub fn register(&mut self, device: u32) -> Result<(), NtStatus> {
-        if self.devices[..self.count].contains(&device) {
+        if device == 0 || self.devices[..self.count].contains(&device) {
             return Err(STATUS_INVALID_PARAMETER);
         }
         if self.count >= FILE_SYSTEMS {
@@ -127,18 +129,38 @@ pub fn mount_packet(vpb: u32, target: u32) -> MountPacket {
     }
 }
 
+/// The I/O manager's request a mount packet becomes on the wire: the packet's major and minor
+/// function, flags, requestor mode and parameters, with no buffer and no file object (a mount
+/// is the I/O manager's own request). The kernel's link sends exactly this, so the minor
+/// function reaches the stack location the file system's dispatch reads.
+pub fn mount_request(packet: &MountPacket) -> io::Request {
+    io::Request {
+        major: packet.major,
+        minor: packet.minor,
+        flags: packet.flags,
+        requestor_mode: packet.requestor_mode,
+        user_buffer: 0,
+        file_object: 0,
+        parameters: packet.parameters,
+    }
+}
+
 /// The seam a mount's packets go out through: the kernel's link on target (the packet sent as an
 /// IRP down to the file system's control device, [`target`]), a fake in the tests.
 pub trait MountLink {
-    /// Send `packet` to the registered file system's control device `fs_device`: the status its
-    /// file-system-control dispatch answered with.
-    fn send(&mut self, fs_device: u32, packet: &MountPacket) -> NtStatus;
+    /// Send `packet` to the registered file system's control device `fs_device`: `Ok(true)` when
+    /// its file-system-control dispatch claimed the volume (a success status), `Ok(false)` when
+    /// it declined, and `Err(status)` when the packet could not be sent at all (the IRP arena ran
+    /// out, the wait failed) — a failure of the mount itself, not of the file system, which the
+    /// mount reports instead of asking the next one.
+    fn send(&mut self, fs_device: u32, packet: &MountPacket) -> Result<bool, NtStatus>;
 }
 
 /// Mount the volume the device `target` carries: the mount packet to each registered file
-/// system's control device, in registration order, until one claims the volume (a success
-/// status) — the claiming file system's device object. None claims: `STATUS_FS_DRIVER_REQUIRED`
-/// (no recognizer chain: the mount goes straight to the registered file systems).
+/// system's control device, in registration order, until one claims the volume — the claiming
+/// file system's device object. None claims: `STATUS_FS_DRIVER_REQUIRED` (no recognizer chain:
+/// the mount goes straight to the registered file systems). A packet that cannot be sent is the
+/// mount's own failure: its status is returned at once.
 pub fn mount_volume<L: MountLink>(
     file_systems: &FileSystems,
     target: u32,
@@ -147,8 +169,9 @@ pub fn mount_volume<L: MountLink>(
 ) -> Result<u32, NtStatus> {
     let packet = mount_packet(vpb, target);
     for fs_device in file_systems.devices() {
-        if link.send(*fs_device, &packet).is_success() {
-            return Ok(*fs_device);
+        match link.send(*fs_device, &packet)? {
+            true => return Ok(*fs_device),
+            false => {}
         }
     }
     Err(STATUS_FS_DRIVER_REQUIRED)
@@ -325,22 +348,13 @@ mod target {
     struct KernelLink;
 
     impl MountLink for KernelLink {
-        fn send(&mut self, fs_device: u32, packet: &MountPacket) -> NtStatus {
-            let request = io::Request {
-                major: packet.major,
-                flags: packet.flags,
-                requestor_mode: packet.requestor_mode,
-                user_buffer: 0,
-                file_object: 0,
-                parameters: packet.parameters,
-            };
+        fn send(&mut self, fs_device: u32, packet: &MountPacket) -> Result<bool, NtStatus> {
+            let request = mount_request(packet);
             // SAFETY: the registered file system's control device object, alive while it is
             // registered; a mount is the I/O manager's own request (no open counts it).
-            let sent = unsafe { io::send(fs_device, &request, None, None) }
-                .expect("the arena holds a mount IRP");
-            let (outcome, _) = io::finish(sent, WaitMode::Kernel)
-                .expect("a kernel-mode wait cannot be interrupted");
-            outcome.status
+            let sent = unsafe { io::send(fs_device, &request, None, None) }?;
+            let (outcome, _) = io::finish(sent, WaitMode::Kernel)?;
+            Ok(outcome.status.is_success())
         }
     }
 
@@ -378,27 +392,43 @@ mod tests {
     use super::*;
 
     /// A fake mount link: the packets it was sent (the file system's device and the packet), and
-    /// the statuses it answers, one per send (the last repeated).
+    /// the answers it gives, one per send (the last repeated): `Ok(true)` claims the volume,
+    /// `Ok(false)` declines it, `Err(status)` fails the send itself.
     struct FakeLink {
         sent: Vec<(u32, MountPacket)>,
-        answers: Vec<NtStatus>,
+        answers: Vec<Result<bool, NtStatus>>,
     }
 
     impl FakeLink {
-        fn new(answers: &[NtStatus]) -> FakeLink {
+        fn new(answers: &[Result<bool, NtStatus>]) -> FakeLink {
             FakeLink {
                 sent: Vec::new(),
                 answers: answers.to_vec(),
             }
         }
+
+        /// A link answering every packet with `answer`.
+        fn always(answer: Result<bool, NtStatus>) -> FakeLink {
+            FakeLink::new(&[answer])
+        }
     }
 
     impl MountLink for FakeLink {
-        fn send(&mut self, fs_device: u32, packet: &MountPacket) -> NtStatus {
+        fn send(&mut self, fs_device: u32, packet: &MountPacket) -> Result<bool, NtStatus> {
             self.sent.push((fs_device, *packet));
             let at = self.sent.len() - 1;
             *self.answers.get(at).unwrap_or(self.answers.last().unwrap())
         }
+    }
+
+    /// The link's answer for a dispatch that succeeded (it claimed the volume).
+    fn claimed() -> Result<bool, NtStatus> {
+        Ok(true)
+    }
+
+    /// The link's answer for a dispatch that declined the volume.
+    fn declined() -> Result<bool, NtStatus> {
+        Ok(false)
     }
 
     /// The registry: registration appends, unregistration shifts the later ones up, a duplicate
@@ -413,6 +443,9 @@ mod tests {
         assert_eq!(systems.devices(), &[0xA, 0xB, 0xC]);
         // A duplicate is refused, changing nothing.
         assert_eq!(systems.register(0xB), Err(STATUS_INVALID_PARAMETER));
+        assert_eq!(systems.devices(), &[0xA, 0xB, 0xC]);
+        // NULL is refused too: a mount would send its packet to address 0.
+        assert_eq!(systems.register(0), Err(STATUS_INVALID_PARAMETER));
         assert_eq!(systems.devices(), &[0xA, 0xB, 0xC]);
         // Unregistering the middle shifts the later one up.
         systems.unregister(0xB).unwrap();
@@ -447,12 +480,28 @@ mod tests {
         assert_eq!(packet.parameters, [0x5678, 0x1234, 0, 0]);
     }
 
+    /// The request a mount packet becomes on the wire carries the minor function: the stack
+    /// location the file system's dispatch reads names IRP_MN_MOUNT_VOLUME, not the zero default
+    /// (IRP_MN_USER_FS_REQUEST), which the packet's minor reaches through the request.
+    #[test]
+    fn the_mount_request_carries_the_packets_minor() {
+        let packet = mount_packet(0x5678, 0x1234);
+        let request = mount_request(&packet);
+        assert_eq!(request.major, IRP_MJ_FILE_SYSTEM_CONTROL);
+        assert_eq!(request.minor, IRP_MN_MOUNT_VOLUME);
+        assert_eq!(request.flags, IRP_SYNCHRONOUS_API);
+        assert_eq!(request.requestor_mode, KERNEL_MODE);
+        assert_eq!(request.user_buffer, 0);
+        assert_eq!(request.file_object, 0);
+        assert_eq!(request.parameters, [0x5678, 0x1234, 0, 0]);
+    }
+
     /// A mount with no file system registered needs a driver at once: no packet goes out, and
     /// the answer is STATUS_FS_DRIVER_REQUIRED.
     #[test]
     fn a_mount_with_no_file_system_needs_a_driver() {
         let systems = FileSystems::new();
-        let mut link = FakeLink::new(&[STATUS_SUCCESS]);
+        let mut link = FakeLink::always(claimed());
         assert_eq!(
             mount_volume(&systems, 0x1234, 0x5678, &mut link),
             Err(STATUS_FS_DRIVER_REQUIRED)
@@ -469,7 +518,7 @@ mod tests {
         systems.register(0xA).unwrap();
         systems.register(0xB).unwrap();
         systems.register(0xC).unwrap();
-        let mut link = FakeLink::new(&[STATUS_UNRECOGNIZED_VOLUME, STATUS_SUCCESS]);
+        let mut link = FakeLink::new(&[declined(), claimed()]);
         assert_eq!(
             mount_volume(&systems, 0x1234, 0x5678, &mut link),
             Ok(0xB),
@@ -481,9 +530,33 @@ mod tests {
         assert_eq!(link.sent[0].1, mount_packet(0x5678, 0x1234));
         assert_eq!(link.sent[1].1, mount_packet(0x5678, 0x1234));
         // The first file system alone claims it: one packet.
-        let mut link = FakeLink::new(&[STATUS_SUCCESS]);
+        let mut link = FakeLink::always(claimed());
         assert_eq!(mount_volume(&systems, 0x1234, 0x5678, &mut link), Ok(0xA));
         assert_eq!(link.sent.len(), 1);
+    }
+
+    /// A packet that cannot be sent at all (the IRP arena ran out, the wait failed) is the
+    /// mount's own failure: its status comes back at once, instead of the mount panicking or
+    /// falling through to STATUS_FS_DRIVER_REQUIRED, and the later file systems are not asked.
+    #[test]
+    fn a_send_failure_comes_back_as_the_mounts_status() {
+        let mut systems = FileSystems::new();
+        systems.register(0xA).unwrap();
+        systems.register(0xB).unwrap();
+        let mut link = FakeLink::new(&[Err(STATUS_INSUFFICIENT_RESOURCES), claimed()]);
+        assert_eq!(
+            mount_volume(&systems, 0x1234, 0x5678, &mut link),
+            Err(STATUS_INSUFFICIENT_RESOURCES)
+        );
+        assert_eq!(link.sent.len(), 1, "the second file system was not asked");
+        assert_eq!(link.sent[0].0, 0xA);
+        // After a decline, a send failure still comes back as itself.
+        let mut link = FakeLink::new(&[declined(), Err(STATUS_INSUFFICIENT_RESOURCES)]);
+        assert_eq!(
+            mount_volume(&systems, 0x1234, 0x5678, &mut link),
+            Err(STATUS_INSUFFICIENT_RESOURCES)
+        );
+        assert_eq!(link.sent.len(), 2);
     }
 
     /// No file system claims the volume: each is asked in registration order, and the answer is
@@ -494,7 +567,7 @@ mod tests {
         systems.register(0xA).unwrap();
         systems.register(0xB).unwrap();
         systems.register(0xC).unwrap();
-        let mut link = FakeLink::new(&[STATUS_UNRECOGNIZED_VOLUME]);
+        let mut link = FakeLink::always(declined());
         assert_eq!(
             mount_volume(&systems, 0x1234, 0x5678, &mut link),
             Err(STATUS_FS_DRIVER_REQUIRED)
@@ -509,7 +582,7 @@ mod tests {
         );
         // After an unregister, the shifted order is the order asked in.
         systems.unregister(0xA).unwrap();
-        let mut link = FakeLink::new(&[STATUS_UNRECOGNIZED_VOLUME]);
+        let mut link = FakeLink::always(declined());
         assert_eq!(
             mount_volume(&systems, 0x1234, 0x5678, &mut link),
             Err(STATUS_FS_DRIVER_REQUIRED)

@@ -93,6 +93,32 @@
 //! DO_DIRECT_IO read or write (no MDL); a driver whose DriverEntry fails or whose unload leaves
 //! devices behind keeps its image mapped.
 
+// --- The requests' shape (host-visible: the fakes and the mount's packet build on it) --------
+
+use crate::dev::ntddk::IoStackLocation;
+
+/// A request for a device: the IRP's fields its builder sets, the minor function included (a
+/// mount's IRP_MN_MOUNT_VOLUME; the plain device requests carry 0, IRP_MN_USER_FS_REQUEST's
+/// zero is the documented "user request" for the other majors too).
+pub struct Request {
+    pub major: u8,
+    pub minor: u8,
+    pub flags: u32,
+    pub requestor_mode: u8,
+    pub user_buffer: u32,
+    pub file_object: u32,
+    pub parameters: [u32; 4],
+}
+
+/// The stack location a request's send fills: the major and minor function, the parameters, and
+/// the file object, all from `request` (the location the driver is sent).
+pub fn fill_location(location: &mut IoStackLocation, request: &Request) {
+    location.major_function = request.major;
+    location.minor_function = request.minor;
+    location.parameters = request.parameters;
+    location.file_object = request.file_object;
+}
+
 mod completion;
 mod file_object;
 mod names;
@@ -137,3 +163,29 @@ pub use {
     stand_in::*,
     transfers::*,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The location a request's send fills carries the request's minor function: a mount's
+    /// IRP_MN_MOUNT_VOLUME reaches the stack location the driver is sent, not the zero default.
+    #[test]
+    fn the_location_a_request_fills_carries_its_minor() {
+        let request = Request {
+            major: 0x0D,
+            minor: 0x01,
+            flags: 0,
+            requestor_mode: 0,
+            user_buffer: 0,
+            file_object: 0xF1,
+            parameters: [1, 2, 3, 4],
+        };
+        let mut location = IoStackLocation::default();
+        fill_location(&mut location, &request);
+        assert_eq!(location.major_function, 0x0D);
+        assert_eq!(location.minor_function, 0x01);
+        assert_eq!(location.parameters, [1, 2, 3, 4]);
+        assert_eq!(location.file_object, 0xF1);
+    }
+}
