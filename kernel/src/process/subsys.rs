@@ -28,7 +28,7 @@
 //! process changes nothing. The boot-time table of kernel subsystems
 //! ([`crate::boot::subsys`]) is a separate thing and stays as it is.
 
-use super::{Process, NAME_ROOM};
+use super::Process;
 use crate::level::{At, Passive};
 use crate::status::NtStatus;
 use crate::sync::ShortLock;
@@ -36,6 +36,11 @@ use crate::sync::ShortLock;
 /// The most subsystems a boot can register: a handful on Windows 2000 (the console subsystem,
 /// the logon one, and the optional ones), so a small fixed table holds them.
 pub const MAX_SUBSYSTEMS: usize = 8;
+
+/// The room for a subsystem's name: the room of the session manager's subsystem entry name
+/// (`NAME` in `userland/smss/src/subsys.rs`, a separate crate, so the two are kept in step by
+/// hand). Not the process-name room: a SubSystems value name may be longer than an image name.
+pub const SUBSYSTEM_NAME_ROOM: usize = 32;
 
 /// The room for a subsystem's image path: Win32's MAX_PATH.
 pub const IMAGE_ROOM: usize = 260;
@@ -45,7 +50,7 @@ pub const IMAGE_ROOM: usize = 260;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Registration {
     /// The subsystem's name, NUL-padded.
-    name: [u8; NAME_ROOM],
+    name: [u8; SUBSYSTEM_NAME_ROOM],
     /// The name's length in bytes.
     name_len: u16,
     /// The subsystem's type: an image-subsystem value (`rtl::image::SUBSYSTEM_*`, the SubSystems
@@ -65,10 +70,10 @@ impl Registration {
         if name.is_empty() || image.is_empty() {
             return Err(STATUS_OBJECT_NAME_INVALID);
         }
-        if name.len() > NAME_ROOM || image.len() > IMAGE_ROOM {
+        if name.len() > SUBSYSTEM_NAME_ROOM || image.len() > IMAGE_ROOM {
             return Err(STATUS_NAME_TOO_LONG);
         }
-        let mut fixed_name = [0u8; NAME_ROOM];
+        let mut fixed_name = [0u8; SUBSYSTEM_NAME_ROOM];
         fixed_name[..name.len()].copy_from_slice(name);
         let mut fixed_image = [0u8; IMAGE_ROOM];
         fixed_image[..image.len()].copy_from_slice(image);
@@ -371,7 +376,7 @@ fn register_call(
     if !super::smss::is_session_manager(caller) {
         return Err(STATUS_ACCESS_DENIED);
     }
-    let mut name_buffer = [0u8; NAME_ROOM];
+    let mut name_buffer = [0u8; SUBSYSTEM_NAME_ROOM];
     let name = read_counted(name_at, name_len, &mut name_buffer)?;
     let mut image_buffer = [0u8; IMAGE_ROOM];
     let image = read_counted(image_at, image_len, &mut image_buffer)?;
@@ -393,7 +398,7 @@ fn query_call(
     out_len: u32,
 ) -> crate::nt::call::NtResult {
     use crate::status::*;
-    let mut name_buffer = [0u8; NAME_ROOM];
+    let mut name_buffer = [0u8; SUBSYSTEM_NAME_ROOM];
     let name = read_counted(name_at, name_len, &mut name_buffer)?;
     let Some((process, registration)) = query(name) else {
         return Err(STATUS_OBJECT_NAME_NOT_FOUND);
@@ -443,7 +448,7 @@ fn register_service(
 
 /// Stop the machine for the subsystem `name` that failed with `status`: refuse any caller that is
 /// not the boot's session manager first (see [`stop`]), then read the name from the caller's
-/// memory. An unreadable range is STATUS_ACCESS_VIOLATION. A served call never returns.
+/// memory, a name too long or unreadable standing as `?`. A served call never returns.
 #[cfg(target_arch = "x86")]
 fn stop_call(
     name_at: crate::nt::call::UserAddr,
@@ -459,8 +464,11 @@ fn stop_call(
     if !super::smss::is_session_manager(caller) {
         return Err(STATUS_ACCESS_DENIED);
     }
-    let mut name_buffer = [0u8; NAME_ROOM];
-    let name = read_counted(name_at, name_len, &mut name_buffer)?;
+    // Past the check, nothing refuses the stop: the session manager asked to stop the machine,
+    // and the name is only text on the stop screen, so a name too long or unreadable stops it
+    // with a placeholder. A refusal here would leave the session manager with no way to stop.
+    let mut name_buffer = [0u8; SUBSYSTEM_NAME_ROOM];
+    let name = read_counted(name_at, name_len, &mut name_buffer).unwrap_or(b"?");
     stop(caller, name, status)?;
     Ok(STATUS_SUCCESS)
 }
@@ -572,7 +580,7 @@ mod tests {
             Err(STATUS_OBJECT_NAME_INVALID)
         );
         assert_eq!(
-            registry.register(1, &[b'a'; NAME_ROOM + 1], 2, b"csrss.exe"),
+            registry.register(1, &[b'a'; SUBSYSTEM_NAME_ROOM + 1], 2, b"csrss.exe"),
             Err(STATUS_NAME_TOO_LONG)
         );
         assert_eq!(
@@ -581,8 +589,20 @@ mod tests {
         );
         // The bounds themselves pass.
         registry
-            .register(1, &[b'a'; NAME_ROOM], 2, &[b'a'; IMAGE_ROOM])
+            .register(1, &[b'a'; SUBSYSTEM_NAME_ROOM], 2, &[b'a'; IMAGE_ROOM])
             .unwrap();
+    }
+
+    /// A subsystem name takes the session manager's full entry name, 32 bytes, longer than a
+    /// process name; one byte more is STATUS_NAME_TOO_LONG.
+    #[test]
+    fn a_subsystem_name_takes_32_bytes() {
+        let mut registry = registry();
+        registry.register(1, &[b'a'; 32], 2, b"csrss.exe").unwrap();
+        assert_eq!(
+            registry.register(2, &[b'b'; 33], 2, b"csrss.exe"),
+            Err(STATUS_NAME_TOO_LONG)
+        );
     }
 
     /// A full registry takes no more: the next registration is STATUS_INSUFFICIENT_RESOURCES.
@@ -783,6 +803,9 @@ mod tests {
             Err(STATUS_ACCESS_DENIED)
         );
         assert_eq!(stop(&smss, b"Windows", 0xC000_0034), Ok(()));
+        // A name past the registry's room does not keep the session manager from stopping.
+        let long = [b'a'; SUBSYSTEM_NAME_ROOM + 1];
+        assert_eq!(stop(&smss, &long, 0xC000_0034), Ok(()));
         // Nothing recorded (no session manager started at all): same refusal.
         super::super::smss::set_recorded_serial_for_test(0);
         assert_eq!(

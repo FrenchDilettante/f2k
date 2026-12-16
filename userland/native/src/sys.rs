@@ -495,26 +495,26 @@ pub fn register_subsystem(
 /// Stop the machine for the subsystem `name` (bytes) that failed with `status`: the kernel's
 /// subsystem stop, which on success never returns — the machine stops with
 /// STATUS_SYSTEM_PROCESS_TERMINATED (0xC000021A), the failure's status as the stop's first
-/// parameter. Only the session manager's call is served; a refused call returns, and is retried,
-/// as NtTerminateProcess's is (the session manager is never refused).
+/// parameter. Only the session manager's call is served. A refused call returns, and is not
+/// retried (the same refusal would come back for ever): the process ends instead with `status`
+/// ([`terminate_process`]), and a session manager that ends stops the machine all the same.
 pub fn stop_subsystem(name: &[u8], status: Status) -> ! {
     let args = [name.as_ptr() as u32, name.len() as u32, status];
-    loop {
-        let answered: u32;
-        // SAFETY: the gate's protocol: EAX the service number, EDX the argument block, the NTSTATUS
-        // back in EAX. The name is borrowed for the call, which reads it; on success the kernel
-        // stops the machine inside the call, so EAX never comes back.
-        unsafe {
-            core::arch::asm!(
-                "int {vector}",
-                vector = const SYSCALL_VECTOR,
-                inlateout("eax") SYS_SUBSYS_STOP => answered,
-                inlateout("edx") args.as_ptr() => _,
-                lateout("ecx") _
-            );
-        }
-        let _ = answered;
+    let answered: u32;
+    // SAFETY: the gate's protocol: EAX the service number, EDX the argument block, the NTSTATUS
+    // back in EAX. The name is borrowed for the call, which reads it; on success the kernel stops
+    // the machine inside the call, so EAX never comes back.
+    unsafe {
+        core::arch::asm!(
+            "int {vector}",
+            vector = const SYSCALL_VECTOR,
+            inlateout("eax") SYS_SUBSYS_STOP => answered,
+            inlateout("edx") args.as_ptr() => _,
+            lateout("ecx") _
+        );
     }
+    let _ = answered;
+    terminate_process(status)
 }
 
 /// The bytes one debugger line holds, its terminator included: DbgPrint's own buffer.
