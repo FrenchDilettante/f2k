@@ -141,7 +141,8 @@ const WINDOWS: &str = "Windows";
 
 /// The Initial Command's request to the session: the datagram's data — the command line (up to its
 /// NUL) as ASCII bytes in `out` — or none when there is no Initial Command (the value absent: no
-/// request, the boot as it was), or when the line is past the room or is not ASCII (passed over).
+/// request, the boot as it was), or when the line is past the room or holds a unit past ASCII
+/// (0x7F; passed over).
 pub fn initial_request<'o>(command: Option<&[u16]>, out: &'o mut [u8]) -> Option<&'o [u8]> {
     let command = text(command?);
     if command.len() > out.len() {
@@ -149,10 +150,16 @@ pub fn initial_request<'o>(command: Option<&[u16]>, out: &'o mut [u8]) -> Option
     }
     let bytes = &mut out[..command.len()];
     for (byte, &unit) in bytes.iter_mut().zip(command) {
-        *byte = u8::try_from(unit).ok()?;
+        *byte = u8::try_from(unit).ok().filter(|&byte| byte <= 0x7F)?;
     }
     Some(bytes)
 }
+
+/// The SID the session's port requires of its connecting clients: LocalSystem's, S-1-5-18 — the
+/// session manager and the subsystems it starts run as LocalSystem, so a process of any other user
+/// is refused before its request is queued (STATUS_SERVER_SID_MISMATCH). The port itself is
+/// made with no security descriptor; that is milestone 11's, when the port does real work.
+pub const SESSION_SID: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
 
 /// The Required list's entries in the order to start them.
 pub struct StartOrder<'a> {
@@ -222,6 +229,7 @@ mod calls {
         Entry,
         MAX_ENTRIES,
         NAME,
+        SESSION_SID,
         STATUS_OBJECT_NAME_NOT_FOUND,
     };
     use crate::config::{self, text};
@@ -268,8 +276,9 @@ mod calls {
     /// Send the Initial Command (SM5) through the started session: a request on the session's LPC
     /// port (winlogon's), not a direct child of smss. Absent (the value was not read): no request,
     /// the boot as it was. Present: the command line expanded through smss's environment, then
-    /// connected to the session's port and sent as a datagram, each step reported on the debugger's
-    /// channel; the connect is retried while the started winlogon has not made its port yet.
+    /// connected to the session's port — requiring [`super::SESSION_SID`] of the port's server —
+    /// and sent as a datagram, each step reported on the debugger's channel; the connect is
+    /// retried while the started winlogon has not made its port yet.
     fn send_initial_command(initial: Option<(u32, &[u16])>, startup: &Startup) {
         let Some((kind, data)) = initial else {
             return;
@@ -298,7 +307,7 @@ mod calls {
             tries += 1;
             let reply = match port::connect(&mut ConnectRequest {
                 name: name.units(),
-                required_sid: None,
+                required_sid: Some(&SESSION_SID),
                 info: &mut info,
                 offered: 0,
             }) {
@@ -551,12 +560,26 @@ mod tests {
             initial_request(Some(&units("\0")), &mut out),
             Some(b"".as_slice())
         );
-        // Not ASCII, or past the room: no request, passed over.
+        // Past ASCII (0x7F), whether it fits a byte (0x80-0xFF) or not: no request, passed over.
+        assert_eq!(initial_request(Some(&units("caf\u{e9}")), &mut out), None);
         assert_eq!(initial_request(Some(&units("caf\u{100}")), &mut out), None);
         let mut small = [0u8; 4];
         assert_eq!(
             initial_request(Some(&units("a command line too long")), &mut small),
             None
+        );
+    }
+
+    /// The session port's required SID is LocalSystem's, S-1-5-18: revision 1, authority 5, the one
+    /// subauthority 18.
+    #[test]
+    fn the_sessions_required_sid_is_local_systems() {
+        assert_eq!(SESSION_SID[0], 1, "the revision");
+        assert_eq!(&SESSION_SID[2..8], &[0, 0, 0, 0, 0, 5], "the authority");
+        assert_eq!(
+            u32::from_le_bytes(SESSION_SID[8..12].try_into().unwrap()),
+            18,
+            "the subauthority"
         );
     }
 

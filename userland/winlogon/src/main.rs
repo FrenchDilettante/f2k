@@ -38,6 +38,12 @@ fn main(startup: &mut Startup) -> Status {
 
 /// Serve winlogon's port: take the session manager's connection, then each request on it, and
 /// report the Initial Command's (see the module notes).
+///
+/// The port is made with no security descriptor, so any process can connect to it today; the
+/// session manager at least requires the port's server to be LocalSystem's (S-1-5-18) on its
+/// connect. A security descriptor on the port itself — and a check of the client, not only the
+/// server — is required once the port does real work (the logon flow, milestone 11); until then
+/// the port only answers a debug print.
 fn serve() -> Result<(), Status> {
     let name = WideBuf::<64>::of(PORT).map_err(|_| STATUS_NAME_TOO_LONG)?;
     let connection = port::create_port(&PortRequest {
