@@ -2,10 +2,11 @@
 //! _endthreadex).
 //!
 //! Each thread has its own `errno`, `_doserrno`, rand seed, `struct tm` (gmtime's and
-//! localtime's) and wcstok position, as the multithreaded C runtime keeps them: a block from the C
-//! runtime's heap, found through a TLS slot the DLL allocates when it is loaded, made on the
-//! thread's first need and freed at its DLL_THREAD_DETACH. Finding it keeps the thread's last error
-//! as it was (TlsGetValue clears it), so a C runtime call never disturbs a program's GetLastError.
+//! localtime's) and strtok and wcstok positions, as the multithreaded C runtime keeps them: a
+//! block from the C runtime's heap, found through a TLS slot the DLL allocates when it is
+//! loaded, made on the thread's first need and freed at its DLL_THREAD_DETACH. Finding it
+//! keeps the thread's last error as it was (TlsGetValue clears it), so a C runtime call never
+//! disturbs a program's GetLastError.
 //!
 //! As process's capture shows them: a thread _beginthreadex starts ends with its routine's answer
 //! or `_endthreadex`'s code (the code after it never run), read through the handle the C runtime
@@ -62,6 +63,10 @@ pub struct ThreadData {
     /// the string the thread last started (0 before its first): each thread's own, as wide's
     /// capture shows.
     pub wcstok: AtomicUsize,
+    /// Where strtok goes on when it is called with NULL: the byte after the last token's end, in
+    /// the string the thread last started (0 before its first): each thread's own, as the
+    /// multithreaded C runtime keeps it.
+    pub strtok: AtomicUsize,
 }
 
 /// The TLS slot holding each thread's [`ThreadData`] (TLS_OUT_OF_INDEXES before the DLL's
@@ -86,6 +91,7 @@ static FALLBACK: ThreadData = ThreadData {
     terminate: AtomicUsize::new(0),
     catches: AtomicUsize::new(0),
     wcstok: AtomicUsize::new(0),
+    strtok: AtomicUsize::new(0),
 };
 
 /// The lock of the C runtime's locks: held while one of them is initialized on its first use (a

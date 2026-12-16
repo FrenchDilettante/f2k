@@ -8,7 +8,6 @@ gate = true
 [pending]
 itoa = "msvcrt has no _itoa, _ltoa, _i64toa or _ui64toa yet: catalogued only in userland/msvcrt/exports.toml"
 case = "msvcrt has no _strrev, _strupr, _strlwr, _strset or _strnset yet: catalogued only"
-span = "msvcrt has no strpbrk, strspn or strtok yet: catalogued only"
 err = "msvcrt has no strerror or _strerror yet: catalogued only"
 
 [pins]

@@ -4149,15 +4149,28 @@ ordinal = 723
 
 [[export]]
 name = "strpbrk"
+group = "strings"
+args = ["strA string", "strA strCharSet"]
+impl = { native = "strpbrk" }
 ordinal = 728
+fails = "never"
 
 [[export]]
 name = "strspn"
+group = "strings"
+args = ["strA string", "strA strCharSet"]
+impl = { native = "strspn" }
 ordinal = 730
+fails = "never"
 
 [[export]]
 name = "strtok"
+group = "strings"
+args = ["ptr strToken", "strA strDelimit"]
+impl = { native = "strtok" }
 ordinal = 733
+fails = "never"
+note = "each thread goes on in the string its own last call started"
 
 [[export]]
 name = "strxfrm"

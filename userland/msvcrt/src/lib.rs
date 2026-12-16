@@ -16,7 +16,8 @@
 //! the streams ([`stdio`]) and the formatter and scanner they share ([`format`], [`float`],
 //! [`scan`]), the child processes ([`process`]: the _spawn family, _cwait, system, _popen and
 //! _pclose), the locale and the character functions ([`ctype`]), the multibyte code page
-//! ([`mbctype`]), strings ([`string`]), number conversions ([`convert`]), the floating-point
+//! ([`mbctype`]), strings ([`string`], the span block's strpbrk, strspn and strtok ([`span`])),
+//! number conversions ([`convert`]), the floating-point
 //! functions ([`math`]), the current directory and full paths ([`directory`]), qsort, rand, abs,
 //! time and the broken-down times ([`utility`]), and C++ exception handling ([`eh`], its
 //! calling-convention seams in src/seh.s) and run-time type information ([`rtti`]).
@@ -43,6 +44,7 @@ pub mod mbctype;
 pub mod process;
 pub mod rtti;
 pub mod scan;
+pub mod span;
 pub mod startup;
 pub mod stdio;
 pub mod string;
