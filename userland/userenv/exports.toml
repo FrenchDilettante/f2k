@@ -1,0 +1,100 @@
+# userenv.dll's exports: the one source every list of them derives from (the format is
+# kernel32's, documented in userland/kernel32/exports.toml).
+#
+# None is implemented yet: each record is catalogued for the tests that pin it
+# (tests/userenv/userenv/fixture.toml's [pins]) but no real-machine dump of userenv.dll's export
+# table is checked in yet
+# (scripts/catalogue_exports.py), so the records carry the name only; the ordinal is added once a
+# dump gives it. Implementing one gives it its group, prototype and implementation.
+
+# --- not implemented yet: the named exports winlogon's profile and environment setup calls -------
+
+[[export]]
+name = "LoadUserProfileA"
+
+[[export]]
+name = "LoadUserProfileW"
+
+[[export]]
+name = "UnloadUserProfile"
+
+[[export]]
+name = "GetProfilesDirectoryA"
+
+[[export]]
+name = "GetProfilesDirectoryW"
+
+[[export]]
+name = "GetDefaultUserProfileDirectoryA"
+
+[[export]]
+name = "GetDefaultUserProfileDirectoryW"
+
+[[export]]
+name = "GetAllUsersProfileDirectoryA"
+
+[[export]]
+name = "GetAllUsersProfileDirectoryW"
+
+[[export]]
+name = "GetUserProfileDirectoryA"
+
+[[export]]
+name = "GetUserProfileDirectoryW"
+
+[[export]]
+name = "CreateEnvironmentBlock"
+
+[[export]]
+name = "DestroyEnvironmentBlock"
+
+[[export]]
+name = "ExpandEnvironmentStringsForUserA"
+
+[[export]]
+name = "ExpandEnvironmentStringsForUserW"
+
+[[export]]
+name = "RefreshPolicy"
+
+[[export]]
+name = "EnterCriticalPolicySection"
+
+[[export]]
+name = "LeaveCriticalPolicySection"
+
+[[export]]
+name = "GetGPOListA"
+
+[[export]]
+name = "GetGPOListW"
+
+[[export]]
+name = "FreeGPOListA"
+
+[[export]]
+name = "FreeGPOListW"
+
+[[export]]
+name = "RegisterGPNotification"
+
+[[export]]
+name = "UnregisterGPNotification"
+
+[[export]]
+name = "ProcessGroupPolicyCompleted"
+
+[[export]]
+name = "GetProfileType"
+
+[[export]]
+name = "GetAppliedGPOListA"
+
+[[export]]
+name = "GetAppliedGPOListW"
+
+[[export]]
+name = "DeleteProfileW"
+
+[[export]]
+name = "DeleteProfileA"

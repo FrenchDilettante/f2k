@@ -1,0 +1,72 @@
+# userenv: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine files: tests\build.bat userenv and tests\capture.bat userenv
+# land userenv.exe and output.txt together on the VM trip; until then the suite skips the
+# fixture (f2kboot.awaited).
+#
+# The blocks pin the userenv.dll exports winlogon's profile and environment setup calls: all
+# 30 named exports, catalogued (name only, no ordinal dumped yet) in userland/userenv/
+# exports.toml. The program resolves everything through GetProcAddress on
+# GetModuleHandleA("userenv.dll"), so where F2K lacks the export the section prints
+# "not found" and the block fails. No machine-specific value prints: profile paths come out as
+# their shape, buffer lengths only as whether they were set, and the environment block's
+# content is never printed.
+description = "userenv - winlogon's userenv.dll surface, pinned for its real-Windows-2000 behavior: LoadUserProfileA/W with the own process token and own user name then UnloadUserProfile of the loaded profile, NULL/bogus token, unknown user, wrong dwSize, NULL PROFILEINFO in __try, UnloadUserProfile of NULL and a bogus handle (loadprofile); GetProfilesDirectory, GetDefaultUserProfileDirectory and GetAllUsersProfileDirectory A/W with a full buffer (the path's shape), size 0 and 1, NULL buffer, NULL size pointer, and GetUserProfileDirectory A/W with own/NULL/bogus token (profiledirs); CreateEnvironmentBlock with own token (inherit no/yes), NULL and bogus token, NULL out in __try, DestroyEnvironmentBlock of the created block, of NULL and of a bogus pointer in __try (envblock); ExpandEnvironmentStringsForUser A/W on fixed text and an unknown %VAR%, a short buffer, NULL/bogus token, NULL dest, NULL src in __try (expanduser); GetProfileType (incl. NULL), RefreshPolicy machine/user, EnterCriticalPolicySection machine/user with LeaveCriticalPolicySection of each handle and of NULL (policy); GetGPOList A/W with own/NULL token and FreeGPOList of the list and of NULL, GetAppliedGPOList A/W red path, ProcessGroupPolicyCompleted(NULLs), RegisterGPNotification/UnregisterGPNotification of a real event and of NULL, DeleteProfile A/W with a bogus SID and with NULL (gpo)."
+kind = "sectioned"
+gate = true
+
+[pending]
+# userenv.dll has no implementation in F2K yet (no userland/userenv crate): every export the
+# sections resolve is absent, so each block prints "not found" and fails.
+loadprofile = "userenv unimplemented: LoadUserProfileA/W and UnloadUserProfile have no impl yet"
+profiledirs = "userenv unimplemented: the eight Get*ProfileDirectory exports have no impl yet"
+envblock = "userenv unimplemented: CreateEnvironmentBlock and DestroyEnvironmentBlock have no impl yet"
+expanduser = "userenv unimplemented: ExpandEnvironmentStringsForUserA/W have no impl yet"
+policy = "userenv unimplemented: RefreshPolicy, the policy critical section and GetProfileType have no impl yet"
+gpo = "userenv unimplemented: the GPO list, notification and DeleteProfile exports have no impl yet"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the userenv exports a section calls itself, never what the C runtime's startup
+# calls.
+loadprofile = [
+    "userenv.LoadUserProfileA",
+    "userenv.LoadUserProfileW",
+    "userenv.UnloadUserProfile",
+]
+profiledirs = [
+    "userenv.GetProfilesDirectoryA",
+    "userenv.GetProfilesDirectoryW",
+    "userenv.GetDefaultUserProfileDirectoryA",
+    "userenv.GetDefaultUserProfileDirectoryW",
+    "userenv.GetAllUsersProfileDirectoryA",
+    "userenv.GetAllUsersProfileDirectoryW",
+    "userenv.GetUserProfileDirectoryA",
+    "userenv.GetUserProfileDirectoryW",
+]
+envblock = [
+    "userenv.CreateEnvironmentBlock",
+    "userenv.DestroyEnvironmentBlock",
+]
+expanduser = [
+    "userenv.ExpandEnvironmentStringsForUserA",
+    "userenv.ExpandEnvironmentStringsForUserW",
+]
+policy = [
+    "userenv.RefreshPolicy",
+    "userenv.EnterCriticalPolicySection",
+    "userenv.LeaveCriticalPolicySection",
+    "userenv.GetProfileType",
+]
+gpo = [
+    "userenv.GetGPOListA",
+    "userenv.GetGPOListW",
+    "userenv.FreeGPOListA",
+    "userenv.FreeGPOListW",
+    "userenv.GetAppliedGPOListA",
+    "userenv.GetAppliedGPOListW",
+    "userenv.ProcessGroupPolicyCompleted",
+    "userenv.RegisterGPNotification",
+    "userenv.UnregisterGPNotification",
+    "userenv.DeleteProfileA",
+    "userenv.DeleteProfileW",
+]

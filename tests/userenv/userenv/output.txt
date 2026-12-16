@@ -1,0 +1,139 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+userenv F2KT-SOURCE-CRC=0xBEC89B07
+>>> userenv.exe loadprofile
+== loadprofile
+kernel32.OpenProcessToken not found
+LoadUserProfileW(own token, own user): ret=no err=6 profile=no
+LoadUserProfileA(own token, own user): ret=no err=6 profile=yes
+LoadUserProfileW(NULL token): ret=no err=6
+LoadUserProfileA(bogus token): ret=no err=6
+LoadUserProfileA(own token, unknown user): ret=no err=6
+LoadUserProfileW(dwSize=4): ret=no err=87
+LoadUserProfileW(NULL info): ret=no err=87
+UnloadUserProfile(NULL, NULL): ret=no err=87
+UnloadUserProfile(own token, bogus profile): ret=no err=6
+userenv: done
+<<< exit code=0
+>>> userenv.exe profiledirs
+== profiledirs
+GetProfilesDirectoryA(buf=260): ret=yes err=- shape=a:\aaaaaaaaa.aaa.aaaaaaaa
+GetProfilesDirectoryA(size=0): ret=no err=122 need-set=yes
+GetProfilesDirectoryA(size=1): ret=no err=122
+GetProfilesDirectoryA(NULL buf): ret=no err=87
+GetProfilesDirectoryA(NULL size): ret=no err=87
+GetProfilesDirectoryW(buf=260): ret=yes err=- shape=a:\aaaaaaaaa.aaa.aaaaaaaa
+GetProfilesDirectoryW(size=0): ret=no err=122 need-set=yes
+GetProfilesDirectoryW(size=1): ret=no err=122
+GetProfilesDirectoryW(NULL buf): ret=no err=122
+GetProfilesDirectoryW(NULL size): ret=no err=87
+GetDefaultUserProfileDirectoryA(buf=260): ret=yes err=- shape=a:\aaaaaaaaa.aaa.aaaaaaaa\aaaaaaa.aaaa
+GetDefaultUserProfileDirectoryA(size=0): ret=no err=122 need-set=yes
+GetDefaultUserProfileDirectoryA(size=1): ret=no err=122
+GetDefaultUserProfileDirectoryA(NULL buf): ret=no err=87
+GetDefaultUserProfileDirectoryA(NULL size): ret=no err=87
+GetDefaultUserProfileDirectoryW(buf=260): ret=yes err=- shape=a:\aaaaaaaaa.aaa.aaaaaaaa\aaaaaaa.aaaa
+GetDefaultUserProfileDirectoryW(size=0): ret=no err=122 need-set=yes
+GetDefaultUserProfileDirectoryW(size=1): ret=no err=122
+GetDefaultUserProfileDirectoryW(NULL buf): ret=no err=122
+GetDefaultUserProfileDirectoryW(NULL size): ret=no err=87
+GetAllUsersProfileDirectoryA(buf=260): ret=yes err=- shape=a:\aaaaaaaaa.aaa.aaaaaaaa\aaa.aaaaa
+GetAllUsersProfileDirectoryA(size=0): ret=no err=122 need-set=yes
+GetAllUsersProfileDirectoryA(size=1): ret=no err=122
+GetAllUsersProfileDirectoryA(NULL buf): ret=no err=87
+GetAllUsersProfileDirectoryA(NULL size): ret=no err=87
+GetAllUsersProfileDirectoryW(buf=260): ret=yes err=- shape=a:\aaaaaaaaa.aaa.aaaaaaaa\aaa.aaaaa
+GetAllUsersProfileDirectoryW(size=0): ret=no err=122 need-set=yes
+GetAllUsersProfileDirectoryW(size=1): ret=no err=122
+GetAllUsersProfileDirectoryW(NULL buf): ret=no err=122
+GetAllUsersProfileDirectoryW(NULL size): ret=no err=87
+kernel32.OpenProcessToken not found
+GetUserProfileDirectoryW(own token): ret=no err=6 shape=-
+GetUserProfileDirectoryW(own token, size=0): ret=no err=6 need-set=no
+GetUserProfileDirectoryW(own token, NULL buf): ret=no err=6
+GetUserProfileDirectoryW(own token, NULL size): ret=no err=6
+GetUserProfileDirectoryW(NULL token): ret=no err=6 shape=-
+GetUserProfileDirectoryW(NULL token, size=0): ret=no err=6 need-set=no
+GetUserProfileDirectoryW(NULL token, NULL buf): ret=no err=6
+GetUserProfileDirectoryW(NULL token, NULL size): ret=no err=6
+GetUserProfileDirectoryW(bogus token): ret=no err=6 shape=-
+GetUserProfileDirectoryW(bogus token, size=0): ret=no err=6 need-set=no
+GetUserProfileDirectoryW(bogus token, NULL buf): ret=no err=6
+GetUserProfileDirectoryW(bogus token, NULL size): ret=no err=87
+GetUserProfileDirectoryA(own token): ret=no err=6 shape=-
+GetUserProfileDirectoryA(own token, size=0): ret=no err=6 need-set=no
+GetUserProfileDirectoryA(own token, NULL buf): ret=no err=87
+GetUserProfileDirectoryA(own token, NULL size): ret=no err=87
+GetUserProfileDirectoryA(NULL token): ret=no err=6 shape=-
+GetUserProfileDirectoryA(NULL token, size=0): ret=no err=6 need-set=no
+GetUserProfileDirectoryA(NULL token, NULL buf): ret=no err=87
+GetUserProfileDirectoryA(NULL token, NULL size): ret=no err=87
+GetUserProfileDirectoryA(bogus token): ret=no err=6 shape=-
+GetUserProfileDirectoryA(bogus token, size=0): ret=no err=6 need-set=no
+GetUserProfileDirectoryA(bogus token, NULL buf): ret=no err=87
+GetUserProfileDirectoryA(bogus token, NULL size): ret=no err=87
+userenv: done
+<<< exit code=0
+>>> userenv.exe envblock
+== envblock
+kernel32.OpenProcessToken not found
+CreateEnvironmentBlock(own token, inherit=no): ret=yes err=- block=yes
+DestroyEnvironmentBlock(created block): ret=yes err=-
+CreateEnvironmentBlock(own token, inherit=yes): ret=yes err=- block=yes
+DestroyEnvironmentBlock(created block): ret=yes err=-
+CreateEnvironmentBlock(NULL token): ret=yes err=- block=yes
+CreateEnvironmentBlock(bogus token): ret=no err=203 block=yes
+CreateEnvironmentBlock(NULL out): ret=no err=87
+DestroyEnvironmentBlock(NULL): ret=no err=87
+DestroyEnvironmentBlock(bogus pointer): ret=yes err=-
+userenv: done
+<<< exit code=0
+>>> userenv.exe expanduser
+== expanduser
+kernel32.OpenProcessToken not found
+ExpandEnvironmentStringsForUserW(own token, "f2k-no-vars-here"): ret=1 err=- dest=f2k-no-vars-here
+ExpandEnvironmentStringsForUserA(own token, "f2k-no-vars-here"): ret=17 err=- dest=f2k-no-vars-here
+ExpandEnvironmentStringsForUserW(own token, unknown %VAR%): ret=1 err=- dest=%F2K_NO_SUCH_VAR%
+ExpandEnvironmentStringsForUserA(own token, unknown %VAR%): ret=18 err=- dest=%F2K_NO_SUCH_VAR%
+ExpandEnvironmentStringsForUserW(size=2): ret=0 err=122
+ExpandEnvironmentStringsForUserA(size=2): ret=0 err=122
+ExpandEnvironmentStringsForUserW(NULL token): ret=1 err=-
+ExpandEnvironmentStringsForUserA(bogus token): ret=0 err=203
+ExpandEnvironmentStringsForUserW(NULL dest): ret=0 err=87
+ExpandEnvironmentStringsForUserW(NULL src): ret=0 err=87
+userenv: done
+<<< exit code=0
+>>> userenv.exe policy
+== policy
+GetProfileType: ret=yes err=- flags-set=yes
+GetProfileType(NULL): ret=no err=87
+RefreshPolicy(machine): ret=yes err=-
+RefreshPolicy(user): ret=yes err=-
+EnterCriticalPolicySection(user): handle=yes err=-
+LeaveCriticalPolicySection(that handle): ret=yes err=-
+EnterCriticalPolicySection(machine): handle=yes err=-
+LeaveCriticalPolicySection(that handle): ret=yes err=-
+LeaveCriticalPolicySection(NULL): ret=no err=87
+userenv: done
+<<< exit code=0
+>>> userenv.exe gpo
+== gpo
+kernel32.OpenProcessToken not found
+GetGPOListA(own token, NULLs, flags=0): ret=no err=87 list=no
+GetGPOListW(own token, NULLs, flags=0): ret=no err=87 list=no
+GetGPOListA(NULL token): ret=no err=87
+GetGPOListA(NULL list out): ret=no err=87
+FreeGPOListA(NULL): ret=yes err=-
+FreeGPOListW(NULL): ret=yes err=-
+GetAppliedGPOListA(flags=0, NULLs, list out): ret=87 err=-
+GetAppliedGPOListW(flags=0, NULLs, list out): ret=87 err=-
+ProcessGroupPolicyCompleted(NULL, NULL, 0): ret=87 err=-
+RegisterGPNotification(event, user): ret=yes err=-
+UnregisterGPNotification(event): ret=yes err=-
+RegisterGPNotification(NULL, user): ret=yes err=-
+UnregisterGPNotification(NULL): ret=yes err=-
+DeleteProfileA(bogus SID): ret=no err=2
+DeleteProfileA(NULL SID): ret=no err=87
+DeleteProfileW(bogus SID): ret=no err=2
+DeleteProfileW(NULL SID): ret=no err=87
+userenv: done
+<<< exit code=0
