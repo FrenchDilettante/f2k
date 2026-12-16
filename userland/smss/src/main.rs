@@ -20,12 +20,13 @@
 //!    LocalSystem, whose token holds SeCreatePagefilePrivilege enabled by default);
 //! 7. NtInitializeRegistry(REG_INIT_BOOT_SM), once;
 //! 8. the system environment set from `Environment`;
-//! 9. the `Required` subsystems started, each registered as a subsystem and waited on for ever
-//!    (`subsys`): the session manager's start ends waiting on the subsystems it started, and a
-//!    subsystem's end stops the machine (the kernel's reap, 0xC000021A).
+//! 9. the `Required` subsystems started, each registered as a subsystem (`subsys`), then the
+//!    Initial Command (from step 1) sent through the started session — a request on the session's
+//!    LPC port, not a direct child of smss — and the wait for ever on the subsystems started: the
+//!    session manager's start ends waiting on the subsystems it started, and a subsystem's end
+//!    stops the machine (the kernel's reap, 0xC000021A).
 //!
-//! The Initial Command (SM5) comes after the subsystems, from what step 1 read. A step that fails
-//! ends it with the step's status, which the kernel stops the machine for
+//! A step that fails ends it with the step's status, which the kernel stops the machine for
 //! (SESSION5_INITIALIZATION_FAILED; Windows 2000's smss raises 0xC000021A, SM7's).
 
 #![no_std]
@@ -189,11 +190,11 @@ fn configure(startup: &mut Startup) -> Result<(), Status> {
         Err(config::STATUS_OBJECT_NAME_NOT_FOUND) => None,
         Err(status) => return Err(status),
     };
-    // The Initial Command (absent on a real machine) and the SubSystems key, in the same one
-    // pass; what they hold is acted on after step 8.
-    let mut initial_command = [0; LIST];
+    // The Initial Command and the SubSystems key, in the same one pass; what they hold is acted on
+    // after step 8 (the Initial Command after the subsystems, through the started session).
+    let mut initial = [0; LIST];
     let initial_command_name = config::wide::<96>(INITIAL_COMMAND);
-    let _initial_command = string(&key, initial_command_name.units(), &mut initial_command)?;
+    let initial_command = string(&key, initial_command_name.units(), &mut initial)?;
     let mut required = [0; LIST];
     let mut optional = [0; LIST];
     let mut entries = [subsys::Entry::EMPTY; subsys::MAX_ENTRIES];
@@ -218,7 +219,8 @@ fn configure(startup: &mut Startup) -> Result<(), Status> {
     initialized?;
     environ::set_system_environment(&environment, startup)?;
     // The subsystems of the Required list, started, registered and waited on (step 9, see the
-    // module notes): the wait never returns — a subsystem's end stops the machine.
-    subsys::start_required(required, entries, startup);
+    // module notes); the Initial Command goes to the started session before the wait — the wait
+    // never returns: a subsystem's end stops the machine.
+    subsys::start_required(required, entries, initial_command, startup);
     Ok(())
 }

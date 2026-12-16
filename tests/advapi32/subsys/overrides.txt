@@ -1,0 +1,16 @@
+# subsys: blocks F2K answers differently from the real-machine capture, merged over output.txt by
+# tests/f2kboot.py (a block here replaces the captured block with the same command line).
+#
+# subsys.exe smkey: F2K's registry seed carries a stand-in Initial Command (the session-manager
+# plan's S5, kernel/src/cm/session.rs), so the value is present where a real Windows 2000 hive
+# leaves it absent; output.txt keeps the captured answer.
+>>> subsys.exe smkey
+== smkey
+RegQueryValueExA("Initial Command"): ret=0 err=- type=2 cb=35
+data: expand=%SystemRoot% yes
+data: image=userinit.exe params=0 allnamed=yes
+RegQueryValueExA("BootExecute"): ret=0 err=- type=7 cb=21
+multi[0]: autocheck autochk *
+multi: count=1 end=yes
+subsystems: done
+<<< exit code=0

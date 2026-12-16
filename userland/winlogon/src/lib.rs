@@ -1,6 +1,7 @@
-//! winlogon's one piece of logic: the announcement it makes at its start, on the debugger's
+//! winlogon's pieces of logic: the announcement it makes at its start and the report it makes when
+//! the session manager's Initial Command request arrives on its port, both on the debugger's
 //! channel (DbgPrint), as smss reports its own command line. The program itself (src/main.rs) is a
-//! native image that prints it and then waits for ever.
+//! native image that prints them and serves the port.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -24,9 +25,43 @@ impl fmt::Display for Announcement<'_> {
     }
 }
 
+/// The report winlogon makes when the Initial Command's request arrives on its port: the command
+/// line the datagram carried, as bytes.
+pub fn initial_command(command: &[u8]) -> InitialCommand<'_> {
+    InitialCommand { command }
+}
+
+/// winlogon's report of the Initial Command it received: `winlogon: Initial Command received:
+/// <the command line>`, line-ended.
+pub struct InitialCommand<'a> {
+    command: &'a [u8],
+}
+
+impl fmt::Display for InitialCommand<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "winlogon: Initial Command received: {}\n",
+            Ascii(self.command)
+        )
+    }
+}
+
+/// ASCII bytes shown as text.
+struct Ascii<'a>(&'a [u8]);
+
+impl fmt::Display for Ascii<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for &byte in self.0 {
+            fmt::Write::write_char(f, char::from(byte))?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::announcement;
+    use super::{announcement, initial_command};
 
     /// `text` as UTF-16 units.
     fn units(text: &str) -> Vec<u16> {
@@ -44,5 +79,18 @@ mod tests {
     #[test]
     fn the_announcement_of_an_empty_command_line() {
         assert_eq!(announcement(&[]).to_string(), "winlogon: command line: \n");
+    }
+
+    /// The report of the Initial Command received: the datagram's bytes as text, line-ended.
+    #[test]
+    fn the_initial_command_report_is_the_received_command_line() {
+        assert_eq!(
+            initial_command(br"C:\WINNT\System32\userinit.exe").to_string(),
+            "winlogon: Initial Command received: C:\\WINNT\\System32\\userinit.exe\n"
+        );
+        assert_eq!(
+            initial_command(b"").to_string(),
+            "winlogon: Initial Command received: \n"
+        );
     }
 }

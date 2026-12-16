@@ -9,12 +9,17 @@
 //! - [`start_order`] puts the `Required` list's entries in the order to start them: the `Windows`
 //!   entry first (its csrss.exe starts before any other subsystem), then the rest in the list's
 //!   order.
+//! - [`initial_request`] is the Initial Command's request to the session: the datagram's data (the
+//!   command line as ASCII bytes), or none when the value is absent — no request, the boot as it
+//!   was.
 //! - On the target, [`calls::start_required`] runs them in that order: each entry's data expanded
 //!   through smss's environment (its `%SystemRoot%`), the image's NT path taken as `BootExecute`'s
 //!   is, the process made and resumed (the BootExecute pattern), the process registered through the
 //!   kernel's subsystem registration (its client id named), each step reported on the debugger's
-//!   channel, and then the wait for ever on the processes started — a subsystem's end stops the
-//!   machine (the kernel's reap), so the wait's return is only reported.
+//!   channel; then the Initial Command (from step 1 of the one-pass read) sent through the started
+//!   session — a request on the session's LPC port (winlogon's), not a direct child of smss — and
+//!   the wait for ever on the processes started. A subsystem's end stops the machine (the kernel's
+//!   reap), so the wait's return is only reported.
 //!
 //! An entry with no image (an empty one) is passed over with a line, and so is one whose image
 //! cannot be started for a reason other than its being missing. A `Required` entry whose image is
@@ -24,7 +29,7 @@
 
 use native::Full;
 
-use crate::config::{is, strings};
+use crate::config::{is, strings, text};
 
 /// The room of a subsystem entry's name, in units.
 pub const NAME: usize = 32;
@@ -134,6 +139,21 @@ pub fn split(entry: &[u16]) -> Option<(&[u16], &[u16])> {
 /// The Windows subsystem's entry name: its csrss.exe starts before any other subsystem.
 const WINDOWS: &str = "Windows";
 
+/// The Initial Command's request to the session: the datagram's data — the command line (up to its
+/// NUL) as ASCII bytes in `out` — or none when there is no Initial Command (the value absent: no
+/// request, the boot as it was), or when the line is past the room or is not ASCII (passed over).
+pub fn initial_request<'o>(command: Option<&[u16]>, out: &'o mut [u8]) -> Option<&'o [u8]> {
+    let command = text(command?);
+    if command.len() > out.len() {
+        return None;
+    }
+    let bytes = &mut out[..command.len()];
+    for (byte, &unit) in bytes.iter_mut().zip(command) {
+        *byte = u8::try_from(unit).ok()?;
+    }
+    Some(bytes)
+}
+
 /// The Required list's entries in the order to start them.
 pub struct StartOrder<'a> {
     entries: [Option<&'a Entry>; MAX_ENTRIES],
@@ -183,9 +203,27 @@ pub use calls::*;
 /// The subsystems started on the target.
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 mod calls {
-    use native::{create_process, debug, register_subsystem, Startup, Status, Wide};
+    use native::port::{self, ConnectRequest};
+    use native::{
+        create_process,
+        debug,
+        register_subsystem,
+        Startup,
+        Status,
+        Wide,
+        STATUS_SUCCESS,
+    };
 
-    use super::{required_failure_stops, split, start_order, Entry, MAX_ENTRIES, NAME};
+    use super::{
+        initial_request,
+        required_failure_stops,
+        split,
+        start_order,
+        Entry,
+        MAX_ENTRIES,
+        NAME,
+        STATUS_OBJECT_NAME_NOT_FOUND,
+    };
     use crate::config::{self, text};
     use crate::environ::value;
     use crate::execute::{image_path, MAX_PATH};
@@ -195,6 +233,17 @@ mod calls {
 
     /// The longest delay one NtDelayExecution asks for, in milliseconds; the wait repeats it.
     const FOREVER: u32 = u32::MAX;
+
+    /// The session's LPC port the Initial Command goes through: winlogon's, the started session's
+    /// server, where the started winlogon listens.
+    const SESSION_PORT: &str = "\\BaseNamedObjects\\f2k-winlogon";
+
+    /// How long to wait between the connects while the session's port is not there yet (the
+    /// started winlogon has not made it), in milliseconds.
+    const CONNECT_WAIT: u32 = 100;
+
+    /// How many times the connect is tried before the Initial Command is passed over.
+    const CONNECT_TRIES: u32 = 100;
 
     /// `units` as ASCII bytes in `out`: the bytes, none past the room or past ASCII.
     fn ascii<'o>(units: &[u16], out: &'o mut [u8]) -> Option<&'o [u8]> {
@@ -216,11 +265,86 @@ mod calls {
         native::stop_subsystem(name_ascii, status)
     }
 
+    /// Send the Initial Command (SM5) through the started session: a request on the session's LPC
+    /// port (winlogon's), not a direct child of smss. Absent (the value was not read): no request,
+    /// the boot as it was. Present: the command line expanded through smss's environment, then
+    /// connected to the session's port and sent as a datagram, each step reported on the debugger's
+    /// channel; the connect is retried while the started winlogon has not made its port yet.
+    fn send_initial_command(initial: Option<(u32, &[u16])>, startup: &Startup) {
+        let Some((kind, data)) = initial else {
+            return;
+        };
+        let mut expanded = [0u16; super::ENTRY];
+        let command = match value(startup, kind, text(data), &mut expanded) {
+            Some(Ok(command)) => command,
+            Some(Err(status)) => {
+                debug!(
+                    "smss: Initial Command: not expanded ({:#010x}), passed over\n",
+                    status
+                );
+                return;
+            }
+            None => return,
+        };
+        let mut bytes = [0u8; port::MAX_DATA];
+        let Some(request) = initial_request(Some(command), &mut bytes) else {
+            debug!("smss: Initial Command: not ASCII or too long, passed over\n");
+            return;
+        };
+        let name = config::wide::<64>(SESSION_PORT);
+        let mut info = [0u8; 4];
+        let mut tries = 0;
+        let client = loop {
+            tries += 1;
+            let reply = match port::connect(&mut ConnectRequest {
+                name: name.units(),
+                required_sid: None,
+                info: &mut info,
+                offered: 0,
+            }) {
+                Ok(reply) => reply,
+                Err(status) => {
+                    debug!(
+                        "smss: Initial Command: not connected ({:#010x}), passed over\n",
+                        status
+                    );
+                    return;
+                }
+            };
+            if reply.status == STATUS_SUCCESS {
+                if let Some(client) = reply.port {
+                    break client;
+                }
+            }
+            if reply.status != STATUS_OBJECT_NAME_NOT_FOUND || tries >= CONNECT_TRIES {
+                debug!(
+                    "smss: Initial Command: the session's port not answered ({:#010x}), passed over\n",
+                    reply.status
+                );
+                return;
+            }
+            native::delay(CONNECT_WAIT);
+        };
+        match port::request(&client, &port::Message::of(request)) {
+            Ok(()) => debug!(
+                "smss: Initial Command: {} sent to the session\n",
+                Wide(command)
+            ),
+            Err(status) => debug!("smss: Initial Command: not sent ({:#010x})\n", status),
+        }
+    }
+
     /// Start each subsystem of the `Required` list in [`super::start_order`]'s order, register it,
-    /// and wait on the started processes for ever (see the module notes). A `Required` entry whose
-    /// image is missing stops the boot instead ([`super::required_failure_stops`]): the machine
-    /// stops with 0xC000021A, so the wait is never reached.
-    pub fn start_required(required: &[u16], entries: &[Entry], startup: &Startup) {
+    /// send the Initial Command through the started session, and wait on the started processes for
+    /// ever (see the module notes). A `Required` entry whose image is missing stops the boot
+    /// instead ([`super::required_failure_stops`]): the machine stops with 0xC000021A, so the
+    /// Initial Command's send and the wait are never reached.
+    pub fn start_required(
+        required: &[u16],
+        entries: &[Entry],
+        initial: Option<(u32, &[u16])>,
+        startup: &Startup,
+    ) {
         let fallback = config::wide::<12>("C:\\WINNT");
         let system_root = startup.variable("SystemRoot").unwrap_or(fallback.units());
         // The started subsystems: their processes and names, to wait on below.
@@ -314,6 +438,9 @@ mod calls {
             started[count] = Some((process, name_copy, name.len() as u16));
             count += 1;
         }
+        // The Initial Command (SM5), through the started session, before the wait: a request on
+        // the session's LPC port (see the module notes).
+        send_initial_command(initial, startup);
         // Wait for ever on the subsystems started, as Windows 2000's smss ends its start waiting on
         // them; a subsystem's end stops the machine (the kernel's reap), so the wait's return is
         // only reported.
@@ -403,6 +530,34 @@ mod tests {
         assert_eq!(Entry::new(&name, 2, &[0u16; ENTRY + 1]).err(), Some(Full));
         // The room itself passes.
         assert!(Entry::new(&[b'w' as u16; NAME], 2, &[0u16; ENTRY]).is_ok());
+    }
+
+    /// The Initial Command's request to the session: the command line as the datagram's ASCII
+    /// data, or none when the value is absent (no request, the boot as it was), past the room, or
+    /// not ASCII (passed over); the string's NUL is not carried.
+    #[test]
+    fn the_initial_command_builds_the_sessions_request() {
+        let mut out = [0u8; 64];
+        // Absent: no request at all.
+        assert_eq!(initial_request(None, &mut out), None);
+        // Present: the command line as bytes, its NUL not carried.
+        let command = units("C:\\WINNT\\System32\\userinit.exe\0");
+        assert_eq!(
+            initial_request(Some(&command), &mut out),
+            Some(b"C:\\WINNT\\System32\\userinit.exe".as_slice())
+        );
+        // An empty line is present: an empty request.
+        assert_eq!(
+            initial_request(Some(&units("\0")), &mut out),
+            Some(b"".as_slice())
+        );
+        // Not ASCII, or past the room: no request, passed over.
+        assert_eq!(initial_request(Some(&units("caf\u{100}")), &mut out), None);
+        let mut small = [0u8; 4];
+        assert_eq!(
+            initial_request(Some(&units("a command line too long")), &mut small),
+            None
+        );
     }
 
     fn entry(name: &str, data: &str) -> Entry {

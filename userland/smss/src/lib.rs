@@ -14,8 +14,9 @@
 //! - [`environ`]: the processors' variables written into `Environment` at each boot, then the
 //!   system environment set from `Environment` in smss's own.
 //! - [`subsys`]: the `SubSystems` key's entries as the one-pass read keeps them, an entry's image
-//!   and parameters split apart, and (on the target) the `Required` list's subsystems started,
-//!   registered and waited on.
+//!   and parameters split apart, the Initial Command's request to the session, and (on the target)
+//!   the `Required` list's subsystems started and registered, the Initial Command sent through the
+//!   started session, and the wait on the subsystems.
 //!
 //! smss's lines go to the debugger (DbgPrint), as Windows 2000's smss reports through KdPrint: on
 //! F2K they reach COM1 under the kernel's `debugport` feature, inside QEMU alone.

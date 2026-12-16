@@ -7,8 +7,9 @@
 //!   (`\Windows`, `\RPC Control`), `CriticalSectionTimeout` (30 days in seconds), `GlobalFlag`,
 //!   `ProtectionMode`, `ExcludeFromKnownDlls` (empty), and `LicensedProcessors` and
 //!   `RegisteredProcessors` (Professional's 2). `PendingFileRenameOperations` is absent, as on a
-//!   machine no MoveFileEx(MOVEFILE_DELAY_UNTIL_REBOOT) has asked a rename of, and so is `Initial
-//!   Command` (smss's built-in `winlogon.exe`, book question B4).
+//!   machine no MoveFileEx(MOVEFILE_DELAY_UNTIL_REBOOT) has asked a rename of. `Initial Command` is
+//!   absent on a real machine (smss then runs its built-in `winlogon.exe`, book question B4); F2K's
+//!   seed carries a stand-in command line, so the default boot runs it through the started session.
 //! - `DOS Devices`: the names smss links in `\??` and their targets, Windows 2000's six (AUX, PRN
 //!   through the serial and parallel ports' own names; MAILSLOT, NUL, PIPE, UNC to their devices).
 //! - `Environment`: the system's environment variables setup writes, `%SystemRoot%`-relative as
@@ -56,11 +57,15 @@ enum Data {
 }
 
 /// The key's own values.
-const VALUES: [(&str, Data); 8] = [
+const VALUES: [(&str, Data); 9] = [
     ("BootExecute", Data::Multi(&["autocheck autochk *"])),
     ("CriticalSectionTimeout", Data::Dword(0x0027_8D00)),
     ("ExcludeFromKnownDlls", Data::Multi(&[])),
     ("GlobalFlag", Data::Dword(0)),
+    (
+        "Initial Command",
+        Data::Expand("%SystemRoot%\\System32\\userinit.exe"),
+    ),
     ("LicensedProcessors", Data::Dword(2)),
     (
         "ObjectDirectories",
@@ -269,7 +274,7 @@ mod tests {
         (value.kind, text)
     }
 
-    /// The key's own values, Windows 2000's defaults; the two absent ones absent.
+    /// The key's own values, Windows 2000's defaults, and the one absent value absent.
     #[test]
     fn the_session_manager_key_holds_windows_2000s_defaults() {
         let r = registry();
@@ -294,9 +299,17 @@ mod tests {
         let open = r.open(r.root(), &wide(key)).unwrap();
         let empty = r.query_value(open, &wide("ExcludeFromKnownDlls")).unwrap();
         assert_eq!((empty.kind, empty.data), (REG_MULTI_SZ, &[0, 0][..]));
-        for absent in ["PendingFileRenameOperations", "Initial Command"] {
-            assert!(r.query_value(open, &wide(absent)).is_err(), "{absent}");
-        }
+        // F2K's seed's stand-in, so the default boot runs the Initial Command through the session;
+        // a real machine leaves the value absent.
+        assert_eq!(
+            read(r, key, "Initial Command"),
+            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\userinit.exe".into())
+        );
+        assert!(
+            r.query_value(open, &wide("PendingFileRenameOperations"))
+                .is_err(),
+            "PendingFileRenameOperations"
+        );
     }
 
     /// The DOS devices' targets and the environment's variables, by name in any case.

@@ -45,7 +45,11 @@ Session Manager key (smss.md slice SM1), and waits for ever.
   image is missing and the boot stops with 0xC000021A (STATUS_SYSTEM_PROCESS_TERMINATED), the file's
   status first; with a csrss.exe that ends at once, the stop's first parameter is its exit status.
   smss starts the Required list's entries in start order — the Windows subsystem's csrss.exe
-  first, then the Debug one's winlogon.exe — registers each and waits on them (S3/S4/S6).
+  first, then the Debug one's winlogon.exe — registers each and waits on them (S3/S4/S6). The
+  Initial Command (S5, seeded as a stand-in command line) then goes through the started session: smss
+  connects to winlogon's LPC port and sends it as a request, reporting the send, and winlogon
+  reports receiving it on its port — the command ran through the session, not as a direct child of
+  smss; an absent Initial Command would send nothing (pinned in smss's host tests).
 
 Each smss boot runs a copy of the disk with \\WINNT\\system32\\smss.exe as the case needs it (the
 disk's own is replaced or removed), and autochk.exe when the case has one. sminfo
@@ -74,6 +78,10 @@ OPTION = "smss"
 # The known DLLs of the KnownDLLs key the disk carries (Makefile's SYSTEM_DLLS): smss maps these and
 # passes over the rest of Windows 2000's twenty.
 KNOWN_ON_DISK = {"advapi32", "gdi32", "kernel32", "shell32", "user32"}
+# The Initial Command the seed carries (kernel/src/cm/session.rs), expanded through smss's
+# environment (%SystemRoot% = C:\WINNT); winlogon's stand-in reports receiving it on its port.
+INITIAL_COMMAND = r"C:\WINNT\System32\userinit.exe"
+WINLOGON_RECEIVED = rf"winlogon: Initial Command received: {INITIAL_COMMAND}"
 # smss's reports, in order: its command line (Windows 2000's), then its configuration's steps.
 # Each is a whole line; the processors' variables (PROCESSOR_*, which the kernel's processor
 # information gives) match a pattern.
@@ -113,12 +121,14 @@ REPORTS = [
     r"smss: environment PROCESSOR_REVISION=[0-9a-f]{4}",
     re.escape("smss: environment NUMBER_OF_PROCESSORS=1"),
     # The Required subsystems, started after step 8 in start order: Windows' csrss.exe and Debug's
-    # winlogon.exe are both on the disk, each started and registered; then the wait on the one
-    # started first (the wait blocks, so the second's wait line never comes).
+    # winlogon.exe are both on the disk, each started and registered; then the Initial Command (S5,
+    # seeded) is sent through the started session (a request on winlogon's LPC port); then the wait
+    # on the one started first (the wait blocks, so the second's wait line never comes).
     re.escape(r"smss: subsystem Windows: \??\C:\WINNT\System32\csrss.exe started"),
     re.escape("smss: subsystem Windows: registered"),
     re.escape(r"smss: subsystem Debug: \??\C:\WINNT\System32\winlogon.exe started"),
     re.escape("smss: subsystem Debug: registered"),
+    re.escape(rf"smss: Initial Command: {INITIAL_COMMAND} sent to the session"),
     re.escape("smss: subsystem Windows: waiting"),
 ]
 # smss's report of BootExecute with smcheck as autochk.exe: it ran and ended with 0.
@@ -301,6 +311,9 @@ def test_the_kernel_hands_off_to_smss(builder, log_path, boot_timeout):
     log, stopped = boot_smss(builder, log_path, boot_timeout, SMSS, stayed_up)
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
     assert reported(reports(log), REPORTS), f"smss's reports: {reports(log)} {context}"
+    # The Initial Command went through the started session: winlogon reports receiving the request.
+    assert WINLOGON_RECEIVED in reports(log, "winlogon"), (
+        f"winlogon's reports: {reports(log, 'winlogon')} {context}")
     after, before = map(int, next(m for line in reports(log) if (m := PAGING_FILE.fullmatch(line))).groups())
     assert after - before == PAGING_FILE_PAGES, f"the commit limit grew {after - before} pages {context}"
     # The kernel made no paging file at boot: its line for the file is smss's, after smss's start.
@@ -413,10 +426,12 @@ def test_the_kernel_stops_when_smss_fails(builder, log_path, boot_timeout, case)
 # Pinned ahead of the session-manager plan's S3/S4/S6: smss starts the Required list's entries in
 # start order (csrss.exe first, winlogon.exe second), registers each and waits on it (S3/S4,
 # landed), so the csrss-then-winlogon and csrss-ends cases pass on target; a Required entry whose
-# image is missing stops the boot with 0xC000021A (S6). The stand-in images are nativehello.exe
-# (a native image that ends at once with 0x2A) placed as csrss.exe / winlogon.exe; the default disk
-# carries the real csrss.exe and winlogon.exe stand-ins (userland/csrss, userland/winlogon), so the
-# "subsystems alive, smss waits" case is the default boot above.
+# image is missing stops the boot with 0xC000021A (S6). The Initial Command (S5) goes through the
+# started session after them (the default boot above: smss's send report, then winlogon's receipt).
+# The stand-in images are nativehello.exe (a native image that ends at once with 0x2A) placed as
+# csrss.exe / winlogon.exe; the default disk carries the real csrss.exe and winlogon.exe stand-ins
+# (userland/csrss, userland/winlogon), so the "subsystems alive, smss waits" case is the default boot
+# above.
 CSRSS_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}csrss.exe"
 WINLOGON_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}winlogon.exe"
 # STATUS_SYSTEM_PROCESS_TERMINATED, the stop a dead required subsystem raises.

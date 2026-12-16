@@ -6,8 +6,9 @@
 # its %SystemRoot% expansion, Kmode) and of the Session Manager key's Initial Command / BootExecute.
 # cb sizes are install-specific: masked below.
 # F2K's registry seed carries the SubSystems key (the session-manager plan's S2), so all blocks
-# run there; smkey answers BootExecute and the absent Initial Command exactly as the real machine
-# does.
+# run there; smkey answers BootExecute exactly as the real machine does, and the Initial Command
+# through overrides.txt: F2K's seed carries a stand-in value (the plan's S5), a real machine's is
+# absent.
 description = "subsys - the Session Manager's SubSystems key on the real machine: RegOpenKeyExA/W of the key and its parent (open), RegQueryInfoKey and RegEnumValueA/W over its values (values), RegQueryValueExA/W of Required/Optional/Kmode with each list string (lists), each listed name's REG_EXPAND_SZ data shape - %SystemRoot% expansion, image base name, parameter count (entries), and the Session Manager key's Initial Command and BootExecute presence and shape (smkey)."
 kind = "sectioned"
 gate = true
