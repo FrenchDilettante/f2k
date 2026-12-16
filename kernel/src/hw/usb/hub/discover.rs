@@ -84,16 +84,19 @@ pub fn bring_up_hub<HC: HostController + ?Sized>(io: &mut HubIo<'_, HC>, hub: &H
             continue;
         }
         // Reset the port, then poll until the hub reports the reset done (PORT_RESET clear,
-        // C_PORT_RESET latched).
-        io.set_port_feature(port, FEAT_PORT_RESET, "set port reset");
+        // C_PORT_RESET latched). A SET_FEATURE the hub did not acknowledge is reported as
+        // failed by the request itself; the poll loop is skipped then.
+        let reset_set = io.set_port_feature(port, FEAT_PORT_RESET, "set port reset");
         let mut completed = false;
-        for _ in 0..HUB_RESET_POLLS {
-            let Some(poll) = io.port_status(port) else {
-                break;
-            };
-            if !poll.resetting() && poll.reset_change() {
-                completed = true;
-                break;
+        if reset_set {
+            for _ in 0..HUB_RESET_POLLS {
+                let Some(poll) = io.port_status(port) else {
+                    break;
+                };
+                if !poll.resetting() && poll.reset_change() {
+                    completed = true;
+                    break;
+                }
             }
         }
         (io.report)(HubStep::PortReset {
@@ -198,6 +201,7 @@ mod tests {
         HUB_C_PORT_OVER_CURRENT,
         HUB_PORT_CONNECTION,
         HUB_PORT_POWER,
+        MAX_TRACKED_PORTS,
     };
     use super::*;
     use crate::hal::Io;
@@ -687,5 +691,87 @@ mod tests {
         assert!(!setups
             .iter()
             .any(|setup| setup[0] == 0x23 && setup[1] == 0x03 && setup[2] == 0x04));
+    }
+
+    /// A hub class descriptor reporting 255 ports is clamped to the ready bitmask's width
+    /// ([`MAX_TRACKED_PORTS`], 32) at the source: no shift overflow, the power and status
+    /// requests go out for ports 1..=32 only, and port 1's device is still found and
+    /// enumerated.
+    #[test]
+    fn a_hub_descriptor_reporting_255_ports_is_clamped_to_the_bitmask_width() {
+        let (info, hub_steps, setups, next_address) =
+            run_discover(|sim| sim.hub_set_descriptor_ports(255));
+        let info = info.expect("the hub itself enumerates");
+        assert_eq!(info.address, 1);
+
+        // The hub descriptor step reports the clamped count.
+        assert!(hub_steps.iter().any(|step| matches!(
+            step,
+            HubStep::HubDescriptor {
+                ports: MAX_TRACKED_PORTS,
+                ..
+            }
+        )));
+
+        // Power went out for exactly ports 1..=32, and no class request addresses a port
+        // beyond the clamp.
+        let power_ports: Vec<u8> = setups
+            .iter()
+            .filter(|s| s[0] == 0x23 && s[1] == 0x03 && s[2] == 0x08)
+            .map(|s| s[4])
+            .collect();
+        assert_eq!(power_ports, (1..=MAX_TRACKED_PORTS).collect::<Vec<u8>>());
+        assert!(setups
+            .iter()
+            .filter(|s| s[0] & 0x60 == 0x20)
+            .all(|s| s[4] <= MAX_TRACKED_PORTS));
+
+        // Port 1's device was still found and enumerated (the keyboard took address 2).
+        assert!(hub_steps
+            .iter()
+            .any(|step| matches!(step, HubStep::DownstreamDevice { port: 1, .. })));
+        assert_eq!(next_address, 3);
+    }
+
+    /// A SET_FEATURE PORT_RESET the hub refuses (stalls) is reported as failed and the reset
+    /// poll loop is skipped: port 1 is read only once (the initial status, no polls and no
+    /// final read-back), and no downstream device is enumerated.
+    #[test]
+    fn a_failed_port_reset_is_reported_and_not_polled() {
+        let (info, hub_steps, setups, next_address) = run_discover(|sim| sim.hub_fail_reset());
+        let info = info.expect("the hub itself enumerates");
+        assert_eq!(info.address, 1);
+        assert_eq!(next_address, 2, "only the hub took an address");
+
+        assert!(hub_steps.iter().any(|step| matches!(
+            step,
+            HubStep::Failed {
+                at: "set port reset",
+                ..
+            }
+        )));
+        assert!(hub_steps.iter().any(|step| matches!(
+            step,
+            HubStep::PortReset {
+                port: 1,
+                completed: false,
+                ..
+            }
+        )));
+        assert!(!hub_steps.iter().any(|step| matches!(
+            step,
+            HubStep::DownstreamDevice { .. } | HubStep::PortEnabled { port: 1, .. }
+        )));
+
+        // Port 1's status was read exactly once: the initial read, no reset polls, no
+        // read-back after the refused SET_FEATURE.
+        let port1_status_reads = setups
+            .iter()
+            .filter(|s| s[0] == 0xA3 && s[4] == 0x01)
+            .count();
+        assert_eq!(
+            port1_status_reads, 1,
+            "no reset polls after the refused SET_FEATURE"
+        );
     }
 }

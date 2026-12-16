@@ -127,13 +127,19 @@ impl HubPortStatus {
     }
 }
 
+/// The most downstream ports one hub level tracks: the per-port ready bitmask is a u32, so
+/// bNbrPorts is clamped to this when the hub class descriptor is read — the port loops and
+/// shifts then never overflow, whatever the descriptor says.
+pub const MAX_TRACKED_PORTS: u8 = 32;
+
 /// An external hub that enumerated: the address it was assigned and its hub class descriptor's
 /// headline fields.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HubInfo {
     /// The address the hub enumerated at.
     pub address: u8,
-    /// bNbrPorts: the downstream port count.
+    /// bNbrPorts, clamped to [`MAX_TRACKED_PORTS`]: the downstream port count the driver works
+    /// with.
     pub ports: u8,
     /// wHubCharacteristics.
     pub characteristics: u16,
@@ -419,8 +425,9 @@ impl<HC: HostController + ?Sized> HubIo<'_, HC> {
     }
 
     /// Read the hub class descriptor (GET_DESCRIPTOR, hub class type, 8 bytes): the hub's
-    /// downstream port count and wHubCharacteristics, reported as [`HubStep::HubDescriptor`].
-    /// None when the transfer failed.
+    /// downstream port count (bNbrPorts clamped to [`MAX_TRACKED_PORTS`]) and
+    /// wHubCharacteristics, reported as [`HubStep::HubDescriptor`]. None when the transfer
+    /// failed.
     pub fn descriptor(&mut self) -> Option<HubInfo> {
         let mut buffer = [0u8; SETUP_BYTES + 8];
         let completion = self.request(
@@ -444,7 +451,7 @@ impl<HC: HostController + ?Sized> HubIo<'_, HC> {
         let desc = &buffer[SETUP_BYTES..];
         let info = HubInfo {
             address: self.address,
-            ports: desc[2],
+            ports: desc[2].min(MAX_TRACKED_PORTS),
             characteristics: super::super::r#enum::le16(desc, 3),
         };
         let path = self.path;
@@ -491,7 +498,7 @@ impl<HC: HostController + ?Sized> HubIo<'_, HC> {
     /// acknowledged it.
     pub(crate) fn set_port_feature(&mut self, port: u8, feature: u16, at: &'static str) -> bool {
         let mut buffer = [0u8; SETUP_BYTES];
-        self.request(
+        match self.request(
             HubRequest {
                 bm_request_type: BM_CLASS_HOST_TO_DEVICE,
                 b_request: REQ_SET_FEATURE,
@@ -501,8 +508,17 @@ impl<HC: HostController + ?Sized> HubIo<'_, HC> {
             &mut buffer,
             false,
             at,
-        )
-        .is_some_and(|completion| completion.status == CompletionStatus::Completed)
+        ) {
+            Some(completion) if completion.status == CompletionStatus::Completed => true,
+            // The transfer ran but the hub did not acknowledge (stall, error): report it.
+            Some(_) => {
+                let path = self.path;
+                (self.report)(HubStep::Failed { path, at });
+                false
+            }
+            // The submission was refused or never completed: the request already reported it.
+            None => false,
+        }
     }
 
     /// CLEAR_FEATURE on a downstream port (one of the C_PORT_* change selectors). True when the
