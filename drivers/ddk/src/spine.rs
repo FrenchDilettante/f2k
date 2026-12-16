@@ -55,8 +55,10 @@ struct OnceSpine {
     ptr: UnsafeCell<Option<&'static dyn Spine>>,
 }
 
-// SAFETY: the pointer is written once, before `set` is stored with release ordering, and read only
-// after `set` is loaded with acquire ordering, so every reader sees the fully stored pointer.
+// SAFETY: `install` writes the pointer once, while the flag is still clear, and only then
+// publishes it with a release store of the flag; `get` reads the pointer only after an acquire
+// load of the flag sees it set. The release/acquire pairing on the flag orders the pointer store
+// before every read of the pointer, so no reader can observe it mid-write.
 unsafe impl Sync for OnceSpine {}
 
 impl OnceSpine {
@@ -68,21 +70,25 @@ impl OnceSpine {
     }
 
     fn install(&self, spine: &'static dyn Spine) {
+        // SAFETY: the flag is still clear, and a reader touches the pointer only after an
+        // acquire load of the flag sees it set — which only the release store below can do — so
+        // no reader can be loading the pointer while it is written here.
+        unsafe { *self.ptr.get() = Some(spine) };
+        // Publish the pointer stored above: the release half of the exchange pairs with the
+        // readers' acquire load of the flag.
         assert!(
             self.set
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange(false, true, Ordering::Release, Ordering::Relaxed)
                 .is_ok(),
             "the kernel's spine installed twice"
         );
-        // SAFETY: the flag is not set yet (the exchange above is the one setting it), so no
-        // reader can be loading the pointer concurrently.
-        unsafe { *self.ptr.get() = Some(spine) };
     }
 
     fn get(&self) -> Option<&'static dyn Spine> {
         if self.set.load(Ordering::Acquire) {
-            // SAFETY: the flag is set, so `install` has stored the reference (release/acquire
-            // pairing); the option is `Copy`, so reading it out is sound.
+            // SAFETY: the flag is set, so `install` has finished storing the reference before
+            // its release store of the flag (release/acquire pairing); the option is `Copy`, so
+            // reading it out is sound.
             unsafe { *self.ptr.get() }
         } else {
             None
