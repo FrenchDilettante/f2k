@@ -10,6 +10,8 @@
 //! legacy ones, which [`io`] loads and runs, their structures in Windows 2000's layout
 //! ([`ntddk`]) and their exports in [`ntoskrnl`].
 
+pub mod exports;
+pub mod fsd;
 pub mod io;
 pub mod irp;
 pub mod loader;

@@ -62,7 +62,7 @@ type Files = Slots<FileSlot, KernelId<DeviceFileTag>, FILES_PER_CHUNK>;
 // Measured: 12-byte records, 20-byte slots, 204 to a page.
 const _: () = assert!(FILES_PER_CHUNK == 204 && Files::CHUNK_PAGES == 1);
 
-pub(super) struct IoManager {
+pub(crate) struct IoManager {
     heap: Option<KernelHeap>,
     pub(super) drivers: [Option<DriverSlot>; DRIVERS],
     /// The device opens: no cap but the u16 index (65,535) and memory, a chunk made outside
@@ -80,7 +80,7 @@ static IO: LevelCell<High, IoManager> = LevelCell::new(IoManager {
     stacks: Stacks::new(),
 });
 
-pub(super) fn with_io<R>(step: impl FnOnce(&mut IoManager) -> R) -> R {
+pub(crate) fn with_io<R>(step: impl FnOnce(&mut IoManager) -> R) -> R {
     level::raised::<High, _>(|high| {
         let mut io = IO.get(high);
         step(&mut io)
@@ -162,7 +162,7 @@ pub(super) unsafe fn release(address: u32) {
 ///
 /// `address` holds a `T` the caller may change: a block of the arena or a driver's own memory,
 /// kernel memory every address space maps, which no program's pointer reaches.
-pub(super) unsafe fn at<T>(address: u32) -> &'static mut T {
+pub(crate) unsafe fn at<T>(address: u32) -> &'static mut T {
     // SAFETY: the caller's contract.
     unsafe { &mut *(address as usize as *mut T) }
 }

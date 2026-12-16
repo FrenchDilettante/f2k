@@ -33,37 +33,9 @@ mod target {
     }
 
     // --- Io ---------------------------------------------------------------------------------
-
-    /// IoCreateDevice(DriverObject, DeviceExtensionSize, DeviceName, DeviceType,
-    /// DeviceCharacteristics, Exclusive, DeviceObject): the device made, its address in
-    /// *DeviceObject; NULL there when it is refused.
-    #[no_mangle]
-    pub extern "stdcall" fn f2k_export_IoCreateDevice(
-        driver: u32,
-        extension: u32,
-        name: u32,
-        device_type: u32,
-        characteristics: u32,
-        exclusive: u8,
-        device: *mut u32,
-    ) -> i32 {
-        // SAFETY: the export's contract: the driver's UNICODE_STRING, unchecked, as Windows takes
-        // it: a bad one faults the kernel on the driver's behalf.
-        let named = (name != 0).then(|| unsafe { io::counted(name) });
-        let request = io::DeviceRequest {
-            driver,
-            extension,
-            name: named,
-            device_type,
-            characteristics,
-            exclusive: exclusive != 0,
-        };
-        // SAFETY: the export's contract: the driver's own DRIVER_OBJECT, unchecked as above.
-        let made = unsafe { io::create_device(&request) };
-        // SAFETY: the driver's out parameter.
-        unsafe { *device = *made.as_ref().unwrap_or(&0) };
-        status(made.map(|_| ()))
-    }
+    //
+    // IoCreateDevice's body is the FSD contract's, in dev/exports.rs beside the other
+    // file-system-slice entry points.
 
     /// IoDeleteDevice(DeviceObject).
     #[no_mangle]

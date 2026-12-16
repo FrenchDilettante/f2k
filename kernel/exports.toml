@@ -66,7 +66,12 @@ title = "local procedure calls (Lpc)"
 key = "rtl"
 title = "runtime library (Rtl)"
 
-# --- Implemented: the exports a legacy driver calls (kernel/src/dev/ntoskrnl.rs) ---------------
+[[group]]
+key = "f2k"
+title = "F2K-internal hand-over (F2k*)"
+
+# --- Implemented: the exports a legacy driver calls (kernel/src/dev/ntoskrnl.rs, and
+# --- kernel/src/dev/exports.rs for IoCreateDevice, moved beside the FSD contract's) -----------
 #
 # Their ordinals are Windows 2000's as the DDK's import library gives them: each name's hint (its
 # index in ntoskrnl.exe's name table, the names sorted, every export named) plus one, the base.
@@ -204,6 +209,53 @@ fails = "0"
 ordinal = 598
 note = "maps the device range into the reserved MMIO region (mem/dma.rs), uncached unless CacheEnable; the body hal_exports.toml also carries for the .sys loader"
 
+# --- Implemented: the FSD contract a loaded file-system driver calls (kernel/src/dev/exports.rs)
+
+[[export]]
+name = "IoAttachDeviceToDeviceStack"
+group = "io"
+args = ["ptr SourceDevice", "ptr TargetDevice"]
+impl = { native = "IoAttachDeviceToDeviceStack" }
+fails = "0"
+ordinal = 283
+note = "the source linked onto the top of the target's stack (its AttachedDevice, its StackSize one past the top's); NULL when the source is attached already (dev/fsd.rs)"
+
+[[export]]
+name = "IoRegisterFileSystem"
+group = "io"
+args = ["ptr DeviceObject"]
+impl = { native = "IoRegisterFileSystem" }
+fails = "void"
+ordinal = 375
+note = "the file system's control device object on the registry, in registration order (dev/fsd.rs)"
+
+[[export]]
+name = "IoUnregisterFileSystem"
+group = "io"
+args = ["ptr DeviceObject"]
+impl = { native = "IoUnregisterFileSystem" }
+fails = "void"
+ordinal = 411
+note = "the control device object off the registry (dev/fsd.rs)"
+
+[[export]]
+name = "F2kBootVolumeDevice"
+group = "f2k"
+args = []
+impl = { native = "F2kBootVolumeDevice" }
+fails = "0"
+internal = true
+note = "the boot volume's device object, handed to a loaded file system; F2K-internal, not a Windows 2000 export (dev/fsd.rs's hand-over)"
+
+[[export]]
+name = "F2kSetMountedVolume"
+group = "f2k"
+args = ["ptr Volume"]
+impl = { native = "F2kSetMountedVolume" }
+fails = "void"
+internal = true
+note = "the volume a loaded file system mounted, handed back as a raw pointer (dev/fsd.rs's hand-over); F2K-internal"
+
 # --- Catalogued: the Windows 2000 DDK's names, F2K's seed until the real table is folded in -----
 
 [[export]]
@@ -247,9 +299,6 @@ name = "IoAllocateIrp"
 
 [[export]]
 name = "IoAllocateMdl"
-
-[[export]]
-name = "IoAttachDeviceToDeviceStack"
 
 [[export]]
 name = "IoBuildDeviceIoControlRequest"
@@ -1886,10 +1935,6 @@ name = "IoRegisterDriverReinitialization"
 ordinal = 374
 
 [[export]]
-name = "IoRegisterFileSystem"
-ordinal = 375
-
-[[export]]
 name = "IoRegisterFsRegistrationChange"
 ordinal = 376
 
@@ -2029,10 +2074,6 @@ ordinal = 409
 [[export]]
 name = "IoThreadToProcess"
 ordinal = 410
-
-[[export]]
-name = "IoUnregisterFileSystem"
-ordinal = 411
 
 [[export]]
 name = "IoUnregisterFsRegistrationChange"

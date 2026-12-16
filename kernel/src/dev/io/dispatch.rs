@@ -171,7 +171,7 @@ pub struct Request {
 }
 
 /// A request sent: its IRP, and what its dispatch routine left.
-pub(super) struct Sent {
+pub(crate) struct Sent {
     irp: u32,
     dispatched: Dispatched,
 }
@@ -184,7 +184,7 @@ pub(super) struct Sent {
 ///
 /// `device` is a DEVICE_OBJECT of a loaded driver's, which the caller keeps alive for the
 /// request (an open's reference on it, or the open's create).
-pub(super) unsafe fn send(
+pub(crate) unsafe fn send(
     device: u32,
     request: &Request,
     file: Option<DeviceFile>,
@@ -256,7 +256,7 @@ pub(super) unsafe fn send(
 /// outcome taken, its IRP given back and its system buffer returned to the sender. A user-mode
 /// wait a termination interrupts leaves the IRP to its completion to retire, and the request
 /// ends with the wait's status (STATUS_USER_APC).
-pub(super) fn finish(sent: Sent, mode: WaitMode) -> Result<(Outcome, Option<Block>), NtStatus> {
+pub(crate) fn finish(sent: Sent, mode: WaitMode) -> Result<(Outcome, Option<Block>), NtStatus> {
     let irp = sent.irp;
     // SAFETY: the IRP `send` made (a `Sent` is made there alone, and taken here once), given
     // back below or by its completion, after the last use of this `Kernel`.
