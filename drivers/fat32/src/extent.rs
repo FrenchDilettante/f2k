@@ -5,10 +5,11 @@
 
 use core::ops::Range;
 
+use ddk::status::{NtStatus, STATUS_FILE_CORRUPT_ERROR};
+
 use super::fat::FatEntry;
 use super::lookup::File;
 use super::volume::Volume;
-use crate::status::{NtStatus, STATUS_FILE_CORRUPT_ERROR};
 
 /// The most runs a map holds: a file in more pieces gets none.
 pub const MAX_RUNS: usize = 16;

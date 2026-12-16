@@ -26,6 +26,8 @@
 //! users hold the volume's lock across each whole operation, so a writer under way when the
 //! shutdown comes finishes first, and the next one finds the volume closed.
 
+use ddk::block::BlockDevice;
+use ddk::status::{NtStatus, STATUS_TOO_LATE, STATUS_UNRECOGNIZED_VOLUME};
 use rtl::pod::Pod;
 
 use super::boot_sector::{validate, Refusal};
@@ -42,8 +44,6 @@ use super::fat::{
 };
 use super::fsinfo::{FsInfo, UNKNOWN};
 use super::layout::Layout;
-use crate::block::BlockDevice;
-use crate::status::{NtStatus, STATUS_TOO_LATE, STATUS_UNRECOGNIZED_VOLUME};
 
 /// How many changed FAT sectors a batch holds.
 const PENDING: usize = 2;
@@ -479,51 +479,66 @@ impl Volume {
 
 #[cfg(target_arch = "x86")]
 mod target {
+    use ddk::spine::{spine, SpineCell};
+
     use super::*;
-    use crate::block::lock::DeviceLock;
-    use crate::block::registry::{registry, Role};
 
-    /// The boot's mount — none on a boot with no partition, else the outcome — behind the lock
-    /// that serializes the volume's users (its FAT cache is shared state).
+    /// The boot's mount — none on a boot with no partition, else the outcome — behind the
+    /// kernel's volume lock, which serializes the volume's users (its FAT cache is shared
+    /// state). Every reach of the cell is inside the spine's lock, so the cell itself needs none.
     type Mount = Option<Result<Volume, MountError>>;
-    static MOUNT: DeviceLock<Mount> = DeviceLock::new(None);
+    static MOUNT: SpineCell<Mount> = SpineCell::new(None);
 
-    /// Mount the first partition the registry holds. Boot context, after the block-device scan;
-    /// silent — a boot without a volume is normal, and a refused one is left unmounted.
+    /// Mount the first partition the kernel's registry holds, through the spine's hook. Boot
+    /// context, after the block-device scan; silent — a boot without a volume is normal, and a
+    /// refused one is left unmounted.
     pub fn mount_boot_volume() {
-        MOUNT.init();
-        let partition = registry()
-            .iter()
-            .find(|(_, entry)| matches!(entry.role, Role::Partition { .. }));
-        if let Some((_, entry)) = partition {
-            let mounted = Volume::mount(entry.device());
-            with_mount(|mount| *mount = Some(mounted));
+        if let Some(device) = spine().first_partition() {
+            let mut mounted = Some(Volume::mount(device));
+            spine().with_volume_lock(&mut || {
+                // SAFETY: the spine's volume lock is held for the body, so this is the only
+                // reach of the mount cell.
+                unsafe { MOUNT.with(|mount| *mount = mounted.take()) }
+            });
         }
     }
 
     /// How the boot's mount went: none when there was nothing to mount.
     pub fn boot_mount() -> Option<Result<(), MountError>> {
-        with_mount(|mount| {
-            mount
-                .as_ref()
-                .map(|mount| mount.as_ref().map(|_| ()).map_err(|error| *error))
-        })
+        let mut out = None;
+        spine().with_volume_lock(&mut || {
+            // SAFETY: the spine's volume lock is held for the body, so this is the only reach of
+            // the mount cell.
+            out = unsafe {
+                MOUNT.with(|mount| {
+                    mount
+                        .as_ref()
+                        .map(|mount| mount.as_ref().map(|_| ()).map_err(|error| *error))
+                })
+            };
+        });
+        out
     }
 
     /// Run `body` on the boot volume, serialized against its other users; none when no volume is
-    /// mounted.
+    /// mounted. The whole use — the lock and the drive's commands under it — is one critical
+    /// region of the running thread: a suspend or a termination waits until the volume is
+    /// released.
     pub fn with_boot_volume<R>(body: impl FnOnce(&mut Volume) -> R) -> Option<R> {
-        with_mount(|mount| match mount {
-            Some(Ok(volume)) => Some(body(volume)),
-            _ => None,
-        })
-    }
-
-    /// Run `body` on the mount, holding its lock. The whole use — the lock and the drive's
-    /// commands under it — is one critical region of the running thread: a suspend or a
-    /// termination waits until the volume is released.
-    fn with_mount<R>(body: impl FnOnce(&mut Mount) -> R) -> R {
-        crate::process::threads::critical_region(|| MOUNT.with(body))
+        let mut body = Some(body);
+        let mut out = None;
+        spine().with_volume_lock(&mut || {
+            let body = body.take().unwrap();
+            // SAFETY: the spine's volume lock is held for the body, so this is the only reach of
+            // the mount cell.
+            out = unsafe {
+                MOUNT.with(|mount| match mount {
+                    Some(Ok(volume)) => Some(body(volume)),
+                    _ => None,
+                })
+            };
+        });
+        out
     }
 }
 
@@ -533,10 +548,11 @@ pub use target::{boot_mount, mount_boot_volume, with_boot_volume};
 
 #[cfg(test)]
 mod tests {
+    use ddk::memory::{MemoryDisk, WritableDisk};
+    use ddk::status::STATUS_IO_DEVICE_ERROR;
+
     use super::super::fixtures::{built_layout, built_volume, Counting, Crafted, Crashing, BUILT};
     use super::*;
-    use crate::block::memory::{MemoryDisk, WritableDisk};
-    use crate::status::STATUS_IO_DEVICE_ERROR;
 
     /// The built volume's real boot sector mounts, with the built layout.
     #[test]
@@ -600,8 +616,8 @@ mod tests {
     fn a_device_with_other_sectors_is_refused_unread() {
         struct Optical(&'static Counting);
         impl BlockDevice for Optical {
-            fn info(&self) -> crate::block::DeviceInfo {
-                crate::block::DeviceInfo {
+            fn info(&self) -> ddk::block::DeviceInfo {
+                ddk::block::DeviceInfo {
                     sector_size: 2048,
                     ..self.0.info()
                 }

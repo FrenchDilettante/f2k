@@ -6,17 +6,18 @@
 //! records are never consulted. A broken chain or a record pointing outside the volume fails the
 //! lookup as corrupt, never as a panic.
 
-use super::dir::{walk, Listed};
-use super::dirent::{Times, ATTR_DIRECTORY};
-use super::path::{components, is_valid, Component};
-use super::volume::Volume;
-use crate::status::{
+use ddk::status::{
     NtStatus,
     STATUS_FILE_CORRUPT_ERROR,
     STATUS_NOT_A_DIRECTORY,
     STATUS_NO_SUCH_FILE,
     STATUS_OBJECT_NAME_INVALID,
 };
+
+use super::dir::{walk, Listed};
+use super::dirent::{Times, ATTR_DIRECTORY};
+use super::path::{components, is_valid, Component};
+use super::volume::Volume;
 
 /// How deep a path may descend: directories the walk remembers for `..`.
 pub const MAX_DEPTH: usize = 32;

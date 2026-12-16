@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use super::{check_request, BlockDevice, BusType, DeviceInfo, DeviceKind};
+use super::block::{check_request, BlockDevice, BusType, DeviceInfo, DeviceKind};
 use crate::status::NtStatus;
 
 /// A read-only disk over a byte image.

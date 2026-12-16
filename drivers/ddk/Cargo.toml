@@ -1,0 +1,11 @@
+[package]
+name = "ddk"
+version = "0.1.0"
+edition = "2021"
+authors = ["F2K Team"]
+description = "F2K driver development kit: the block and driver-model layouts the kernel and its driver images share"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# The runtime library, as the kernel links it: the status table and the device-type list.
+rtl = { path = "../../userland/rtl" }

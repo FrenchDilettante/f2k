@@ -156,8 +156,11 @@ mod target {
     static REGISTRY: InitOnce<Registry> = InitOnce::new();
 
     /// Build the kernel's device table from the disks the boot found, each registered with its
-    /// partitions, and freeze it. Boot context, once, before any reader.
+    /// partitions, and freeze it. Boot context, once, before any reader. Installs the kernel's
+    /// spine first: every boot that mounts a volume runs this before it, so the shared driver
+    /// crates find the registry, the pool and the volume lock through it.
     pub fn boot_scan(disks: impl IntoIterator<Item = &'static dyn BlockDevice>) {
+        crate::fs::bootvol::install();
         let mut registry = Registry::new();
         for disk in disks {
             scan(&mut registry, disk);

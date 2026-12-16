@@ -5,10 +5,11 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use ddk::block::{BlockDevice, DeviceInfo};
+use ddk::memory::MemoryDisk;
+use ddk::status::{NtStatus, STATUS_IO_DEVICE_ERROR};
+
 use super::layout::Layout;
-use crate::block::memory::MemoryDisk;
-use crate::block::{BlockDevice, DeviceInfo};
-use crate::status::{NtStatus, STATUS_IO_DEVICE_ERROR};
 
 /// The built disk image's volume boot sector, captured once. Its bytes 67-70 (the volume serial
 /// number) differ from build to build; nothing here reads them.
@@ -112,7 +113,7 @@ impl BlockDevice for Counting {
 /// point leaves. It counts the writes that reached the image and the ones dropped. It can instead
 /// fail one chosen write with a device error, the writes around it reaching the image.
 pub struct Crashing {
-    inner: &'static crate::block::memory::WritableDisk,
+    inner: &'static ddk::memory::WritableDisk,
     budget: AtomicU32,
     written: AtomicU32,
     dropped: AtomicU32,
@@ -125,7 +126,7 @@ const NO_FAILURE: u32 = u32::MAX;
 const FAILED: u32 = u32::MAX - 1;
 
 impl Crashing {
-    pub fn over(inner: &'static crate::block::memory::WritableDisk) -> &'static Crashing {
+    pub fn over(inner: &'static ddk::memory::WritableDisk) -> &'static Crashing {
         Box::leak(Box::new(Crashing {
             inner,
             budget: AtomicU32::new(u32::MAX),
@@ -152,7 +153,7 @@ impl Crashing {
     }
 
     /// The image as the writes that reached it left it.
-    pub fn image(&self) -> &'static crate::block::memory::WritableDisk {
+    pub fn image(&self) -> &'static ddk::memory::WritableDisk {
         self.inner
     }
 
@@ -346,10 +347,8 @@ impl Crafted {
     }
 
     /// The volume as a device that takes writes.
-    pub fn writable(&self) -> &'static crate::block::memory::WritableDisk {
-        Box::leak(Box::new(crate::block::memory::WritableDisk::new(
-            self.image.clone(),
-        )))
+    pub fn writable(&self) -> &'static ddk::memory::WritableDisk {
+        Box::leak(Box::new(ddk::memory::WritableDisk::new(self.image.clone())))
     }
 
     /// The volume as a device.

@@ -1,5 +1,10 @@
 //! The FAT32 volume: the boot sector's decode and gate list, the mount state, the File Allocation
-//! Table's entries, and file lookup and reads, all through a block device.
+//! Table's entries, and file lookup, reads and writes, all through a block device.
+//!
+//! This is the `drivers/fat32` crate: the same code the kernel's bootstrap reader links (as
+//! `fs::fat32`, mounted at boot) and a loaded `fat32.sys` driver image links, over the shared
+//! layouts in `ddk` — the block contract ([`ddk::block`]) and, on the kernel target, the spine
+//! hooks ([`ddk::spine`]) for the registry, the pool and the volume lock.
 //!
 //! The logic is pure over `&dyn BlockDevice`, so the host tests run it against in-memory volumes;
 //! the boot mounts the first registered partition and keeps it for later users (`volume`). The
@@ -12,14 +17,18 @@
 //! hints [`fsinfo`], and the host tests' shared volumes, devices, and captured sectors
 //! [`fixtures`].
 
+// no_std in the images (the kernel's and a driver's); std on the host, where the unit tests run
+// and where the crates under test build this one with `test-fixtures` for their own tests.
+#![cfg_attr(all(not(test), not(feature = "test-fixtures")), no_std)]
+
 pub mod boot_sector;
 pub mod cache;
 pub mod dir;
 pub mod dirent;
 pub mod extent;
 pub mod fat;
-#[cfg(test)]
-pub(crate) mod fixtures;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod fixtures;
 pub mod fsinfo;
 pub mod layout;
 pub mod lookup;

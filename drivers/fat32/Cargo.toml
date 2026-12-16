@@ -1,0 +1,18 @@
+[package]
+name = "fat32"
+version = "0.1.0"
+edition = "2021"
+authors = ["F2K Team"]
+description = "F2K's FAT32 file system: the same crate the kernel's bootstrap reader and a loaded driver image link"
+license = "MIT OR Apache-2.0"
+
+[features]
+# The host tests' shared volumes, devices and captured sectors ([`fixtures`]), for the crates
+# whose tests build on this one (the kernel's). Off in every image build.
+test-fixtures = []
+
+[dependencies]
+# The shared layouts: block devices, the driver-model/IRP shapes, the kernel-spine hooks.
+ddk = { path = "../ddk" }
+# The runtime library, as the kernel links it: the Pod reads and the status table.
+rtl = { path = "../../userland/rtl" }

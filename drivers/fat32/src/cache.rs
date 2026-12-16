@@ -12,8 +12,8 @@
 //! from the nonpaged pool), so a [`super::volume::Volume`] stays small enough to build on a stack.
 //! The least recently used slot is evicted first.
 
-use crate::block::BlockDevice;
-use crate::status::NtStatus;
+use ddk::block::BlockDevice;
+use ddk::status::NtStatus;
 
 /// One cached sector's bytes.
 pub type Sector = [u8; 512];
@@ -92,11 +92,12 @@ impl<const N: usize> SectorCache<N> {
 }
 
 /// Storage for `sectors` sectors, kept for the system's life (a mount's caches): the nonpaged
-/// pool's on target, the heap's on the host; empty when the pool has no room.
+/// pool's on target (through the spine's hook), the heap's on the host; empty when the pool has no
+/// room.
 fn storage(sectors: usize) -> &'static mut [Sector] {
     #[cfg(target_arch = "x86")]
-    let bytes: &'static mut [u8] = match crate::mem::pool::allocate(sectors * 512) {
-        Some(block) => block.leak(),
+    let bytes: &'static mut [u8] = match ddk::spine::spine().pool_allocate(sectors * 512) {
+        Some(block) => block,
         None => &mut [],
     };
     #[cfg(not(target_arch = "x86"))]
@@ -106,10 +107,11 @@ fn storage(sectors: usize) -> &'static mut [Sector] {
 
 #[cfg(test)]
 mod tests {
+    use ddk::memory::MemoryDisk;
+    use ddk::status::STATUS_IO_DEVICE_ERROR;
+
     use super::super::fixtures::Counting;
     use super::*;
-    use crate::block::memory::MemoryDisk;
-    use crate::status::STATUS_IO_DEVICE_ERROR;
 
     fn device(sectors: u64) -> &'static Counting {
         Counting::over(Box::leak(Box::new(MemoryDisk::patterned(sectors))))

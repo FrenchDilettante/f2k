@@ -73,6 +73,7 @@ endif
 BOOT_DIR ?= boot
 KERNEL_DIR ?= kernel
 LOADER_DIR ?= kernel/loader
+DRIVERS_DIR ?= drivers
 BUILD_DIR ?= target
 SCRIPTS_DIR ?= scripts
 # What a manual boot (make run, make vbox-image) runs: the program's path on the volume and its
@@ -514,7 +515,7 @@ HOST_TEST = python3 $(CURDIR)/$(SCRIPTS_DIR)/test_timeout.py --test-timeout $(HO
 
 .PHONY: run-tests
 run-tests: run-tests-kernel-lib run-tests-kernel-doc run-tests-loader run-tests-exportgen \
-           run-tests-rtl run-tests-dlls run-tests-programs
+           run-tests-drivers run-tests-rtl run-tests-dlls run-tests-programs
 	@echo "Running host unit tests..."
 
 # The host unit tests, one target each, so `make run-tests -j4` runs the suites in parallel.
@@ -542,6 +543,12 @@ run-tests-loader:
 .PHONY: run-tests-exportgen
 run-tests-exportgen:
 	cd $(EXPORTGEN_DIR) && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --target $(RUST_HOST_TARGET)
+
+# The shared driver crates: the DDK layouts and the FAT32 file system the kernel links.
+.PHONY: run-tests-drivers
+run-tests-drivers:
+	cd $(DRIVERS_DIR)/ddk && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
+	cd $(DRIVERS_DIR)/fat32 && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
 
 # The userland runtime's host tests, under the root configuration as the kernel's are (std
 # built from source): the userland workspace's own configuration would hand them a from-source

@@ -54,9 +54,17 @@ exportgen = { path = "../tools/exportgen" }
 # and ntoskrnl): the code page tables, the console server's rules.
 rtl = { path = "../userland/rtl" }
 
-# The host tests take their text helpers from rtl (its `testing` module).
+# The shared driver crates: the DDK layouts (block, driver model, IRP, the kernel-spine hooks) the
+# kernel re-exports from its `block` and `dev` modules, and the FAT32 file system it re-exports as
+# `fs::fat32` (the bootstrap reader that mounts the boot volume).
+ddk = { path = "../drivers/ddk" }
+fat32 = { path = "../drivers/fat32" }
+
+# The host tests take their text helpers from rtl (its `testing` module), and the FAT32 test
+# fixtures from the fat32 crate (its `test-fixtures` feature).
 [dev-dependencies]
 rtl = { path = "../userland/rtl", features = ["testing"] }
+fat32 = { path = "../drivers/fat32", features = ["test-fixtures"] }
 # Core no_std crates for future use
 # spin = "0.9.8"        # Spinlocks and mutable statics
 # bitflags = "2.0"      # Bit flags

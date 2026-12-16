@@ -271,7 +271,7 @@ pub fn walk(
 /// Whether the directory starting at `cluster` holds nothing but its dot records (a delete-on-close
 /// directory must: the write side deletes only an empty one). A broken directory is
 /// STATUS_FILE_CORRUPT_ERROR, a failed read its status.
-pub fn is_empty(volume: &mut Volume, cluster: u32) -> Result<bool, crate::status::NtStatus> {
+pub fn is_empty(volume: &mut Volume, cluster: u32) -> Result<bool, ddk::status::NtStatus> {
     let mut empty = true;
     walk(volume, cluster, |listed| {
         empty = listed.dot;
@@ -279,7 +279,7 @@ pub fn is_empty(volume: &mut Volume, cluster: u32) -> Result<bool, crate::status
     })
     .map_err(|error| match error {
         LookupError::Device(status) => status,
-        _ => crate::status::STATUS_FILE_CORRUPT_ERROR,
+        _ => ddk::status::STATUS_FILE_CORRUPT_ERROR,
     })?;
     Ok(empty)
 }

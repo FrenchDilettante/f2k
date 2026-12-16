@@ -130,7 +130,10 @@ Markdown follows rumdl (`pyproject.toml`): one sentence per line.
 ```text
 f2k/
 ├── kernel/       # The kernel, ntoskrnl.exe: memory, processes, the scheduler, the object manager,
-│                 # FAT32, the registry, the I/O manager and drivers, and win32k (windows and GDI)
+│                 # FAT32 (from drivers/fat32), the registry, the I/O manager and drivers, and
+│                 # win32k (windows and GDI)
+├── drivers/      # The shared driver crates: ddk (the block and driver-model layouts the kernel
+│                 # and its driver images share) and fat32 (the FAT32 file system both link)
 ├── userland/     # The system DLLs (rtl, ntdll, kernel32, msvcrt, advapi32, user32, gdi32,
 │                 # shell32) and F2K's own programs; its own Cargo workspace, which also builds
 │                 # the screen tests' programs (tests/screens/)

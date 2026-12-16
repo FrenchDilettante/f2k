@@ -9,10 +9,11 @@
 //! size is satisfied, a free or bad entry mid-chain, or a link outside the volume is corruption,
 //! reported as a status.
 
+use ddk::status::{NtStatus, STATUS_BUFFER_TOO_SMALL, STATUS_FILE_CORRUPT_ERROR, STATUS_SUCCESS};
+
 use super::fat::FatEntry;
 use super::lookup::File;
 use super::volume::Volume;
-use crate::status::{NtStatus, STATUS_BUFFER_TOO_SMALL, STATUS_FILE_CORRUPT_ERROR, STATUS_SUCCESS};
 
 /// Read `file` (a file, not a directory) into the start of `buffer`, which must hold its size.
 /// Returns an NT status; on failure the buffer's contents are unspecified.
@@ -125,9 +126,10 @@ fn read_span(volume: &mut Volume, lba: u64, start: usize, out: &mut [u8]) -> Res
 
 #[cfg(test)]
 mod tests {
+    use ddk::status::STATUS_IO_DEVICE_ERROR;
+
     use super::super::fixtures::{file_bytes, Counting, Crafted};
     use super::*;
-    use crate::status::STATUS_IO_DEVICE_ERROR;
 
     fn file(first_cluster: u32, size: u32) -> File {
         File::plain(first_cluster, size, false)
