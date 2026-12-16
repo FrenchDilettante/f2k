@@ -16,6 +16,13 @@
 //! argument names by its client id — the subsystem the session manager just started — not
 //! necessarily the caller.
 //!
+//! A required subsystem that never started (its image missing) has no process whose reap could
+//! stop the machine, so the session manager stops the machine itself through the internal service
+//! [`SYS_SUBSYS_STOP`](crate::user::syscall::SYS_SUBSYS_STOP): [`stop`] raises the same
+//! STATUS_SYSTEM_PROCESS_TERMINATED stop the reap path raises, the failure's status as the first
+//! parameter ([`failed_stop`]). The stop service is restricted to the session manager as the
+//! registration is: any other caller is refused with STATUS_ACCESS_DENIED.
+//!
 //! The registry is empty until a process registers, and nothing but the reap path reads it, so a
 //! boot that registers no subsystem behaves exactly as before: the reap of an unregistered
 //! process changes nothing. The boot-time table of kernel subsystems
@@ -255,6 +262,46 @@ pub fn ended_stop(end: super::exit::ProcessEnd) -> u32 {
     end.exit_status()
 }
 
+/// The stop's four parameters for a required subsystem that failed with `status`: the failure's
+/// status first, the rest zero — the same shape as a registered subsystem's end's stop
+/// ([`ended_stop`]).
+pub fn failed_stop(status: u32) -> [u32; 4] {
+    [status, 0, 0, 0]
+}
+
+/// The stop for the required subsystem `name` that failed with `status`:
+/// STATUS_SYSTEM_PROCESS_TERMINATED (the 0xC000021A stop), the failure's status as its first
+/// parameter ([`failed_stop`]). Only the boot's session manager may raise it: STATUS_ACCESS_DENIED
+/// for any other `caller`, checked before anything else, as the registration's caller check is. On
+/// the target the stop never returns; the host build answers Ok(()) once the check passed, so its
+/// tests pin the check and [`failed_stop`].
+pub fn stop(caller: &Process, name: &[u8], status: u32) -> Result<(), NtStatus> {
+    use crate::status::STATUS_ACCESS_DENIED;
+    if !super::smss::is_session_manager(caller) {
+        return Err(STATUS_ACCESS_DENIED);
+    }
+    raise(name, status);
+    #[cfg(not(target_arch = "x86"))]
+    Ok(())
+}
+
+/// Raise the stop for the subsystem `name` that failed with `status`: never returns.
+#[cfg(target_arch = "x86")]
+fn raise(name: &[u8], status: u32) -> ! {
+    let [p1, p2, p3, p4] = failed_stop(status);
+    crate::stop!(
+        SYSTEM_PROCESS_TERMINATED,
+        [p1, p2, p3, p4],
+        "process",
+        "subsystem {} not started (status {status:#010x})",
+        core::str::from_utf8(name).unwrap_or("?")
+    )
+}
+
+/// The host build's stand-in: the host stops nothing.
+#[cfg(not(target_arch = "x86"))]
+fn raise(_name: &[u8], _status: u32) {}
+
 /// The service the dispatcher raises SYS_SUBSYS_REGISTER into: its six dword arguments — the
 /// name's pointer and length, the subsystem type, the image path's pointer and length, and the
 /// client id of the process to register (the subsystem the caller just started) — and its body.
@@ -263,6 +310,10 @@ pub const REGISTER_SERVICE: (u32, crate::user::syscall::ServiceFn) = (24, regist
 /// The service the dispatcher raises SYS_SUBSYS_QUERY into: its four dword arguments — the name's
 /// pointer and length, the answer buffer's pointer and its length in bytes — and its body.
 pub const QUERY_SERVICE: (u32, crate::user::syscall::ServiceFn) = (16, query_service);
+
+/// The service the dispatcher raises SYS_SUBSYS_STOP into: its three dword arguments — the
+/// subsystem name's pointer and length, and the failure's status (12 bytes) — and its body.
+pub const STOP_SERVICE: (u32, crate::user::syscall::ServiceFn) = (12, stop_service);
 
 /// The query's answer, as written to the caller's buffer: the registering process's client id, the
 /// subsystem type, the image path's length in bytes, then the path's bytes.
@@ -387,6 +438,46 @@ fn register_service(
     _args: &[u32],
     _passive: &mut At<Passive>,
 ) {
+    unreachable!("the gate is the target's");
+}
+
+/// Stop the machine for the subsystem `name` that failed with `status`: refuse any caller that is
+/// not the boot's session manager first (see [`stop`]), then read the name from the caller's
+/// memory. An unreadable range is STATUS_ACCESS_VIOLATION. A served call never returns.
+#[cfg(target_arch = "x86")]
+fn stop_call(
+    name_at: crate::nt::call::UserAddr,
+    name_len: u32,
+    status: u32,
+    caller: &Process,
+) -> crate::nt::call::NtResult {
+    use crate::status::*;
+    // The caller check first: only the boot's session manager stops the machine, and any other
+    // caller is refused before its memory is read — so a non-smss caller always gets
+    // STATUS_ACCESS_DENIED, whatever it points at. `stop` checks it again, where the host tests
+    // reach it.
+    if !super::smss::is_session_manager(caller) {
+        return Err(STATUS_ACCESS_DENIED);
+    }
+    let mut name_buffer = [0u8; NAME_ROOM];
+    let name = read_counted(name_at, name_len, &mut name_buffer)?;
+    stop(caller, name, status)?;
+    Ok(STATUS_SUCCESS)
+}
+
+/// The stop service's dispatcher entry: its three dword arguments and its body (see
+/// [`STOP_SERVICE`]).
+#[cfg(target_arch = "x86")]
+fn stop_service(frame: &mut crate::user::TrapFrame, args: &[u32], passive: &mut At<Passive>) {
+    use crate::nt::call::{NtCall, UserAddr};
+    let mut call = NtCall::new(frame, passive);
+    let result = stop_call(UserAddr(args[0]), args[1], args[2], call.process());
+    call.finish(result);
+}
+
+/// Host builds compile the dispatch but never raise it.
+#[cfg(not(target_arch = "x86"))]
+fn stop_service(_frame: &mut crate::user::TrapFrame, _args: &[u32], _passive: &mut At<Passive>) {
     unreachable!("the gate is the target's");
 }
 
@@ -665,5 +756,38 @@ mod tests {
     fn the_reap_of_an_unregistered_process_finds_no_subsystem() {
         let process = fresh_process();
         assert_eq!(process.subsystem(), None);
+    }
+
+    /// The stop for a required subsystem that failed: the failure's status as the stop's first
+    /// parameter, the rest zero — the same shape as an end's stop.
+    #[test]
+    fn a_failed_subsystem_stops_with_its_status_first() {
+        assert_eq!(failed_stop(0xC000_0034), [0xC000_0034, 0, 0, 0]);
+        assert_eq!(failed_stop(0xC000_003A), [0xC000_003A, 0, 0, 0]);
+        assert_eq!(failed_stop(0x2A), [0x2A, 0, 0, 0]);
+        assert_eq!(failed_stop(0), [0, 0, 0, 0]);
+    }
+
+    /// Only the boot's session manager may stop the machine for a failed subsystem: any other
+    /// caller is refused with STATUS_ACCESS_DENIED, and with no session manager started the
+    /// refusal is the same. The session manager's own call passes the check (on the host the stop
+    /// itself is stood in for; on the target it never returns).
+    #[test]
+    fn only_the_session_manager_may_stop_for_a_failed_subsystem() {
+        let _lock = SERIAL_LOCK.lock().unwrap();
+        let smss = fresh_process_with_serial(7);
+        super::super::smss::set_recorded_serial_for_test(smss.serial() + 1);
+        let caller = fresh_process_with_serial(30);
+        assert_eq!(
+            stop(&caller, b"Windows", 0xC000_0034),
+            Err(STATUS_ACCESS_DENIED)
+        );
+        assert_eq!(stop(&smss, b"Windows", 0xC000_0034), Ok(()));
+        // Nothing recorded (no session manager started at all): same refusal.
+        super::super::smss::set_recorded_serial_for_test(0);
+        assert_eq!(
+            stop(&smss, b"Windows", 0xC000_0034),
+            Err(STATUS_ACCESS_DENIED)
+        );
     }
 }

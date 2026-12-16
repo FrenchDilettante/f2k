@@ -16,9 +16,11 @@
 //!   channel, and then the wait for ever on the processes started — a subsystem's end stops the
 //!   machine (the kernel's reap), so the wait's return is only reported.
 //!
-//! An entry with no image (an empty one) is passed over with a line, and so is one
-//! whose image is missing or cannot be started; what the boot does about a required subsystem that
-//! fails is a later slice's.
+//! An entry with no image (an empty one) is passed over with a line, and so is one whose image
+//! cannot be started for a reason other than its being missing. A `Required` entry whose image is
+//! missing (its file, or a directory on its path, not found) stops the boot: there is no process
+//! whose end could stop it, so smss raises STATUS_SYSTEM_PROCESS_TERMINATED (0xC000021A) itself
+//! through the kernel's subsystem stop ([`required_failure_stops`]).
 
 use native::Full;
 
@@ -32,6 +34,21 @@ pub const ENTRY: usize = 512;
 
 /// The most subsystem entries the reading keeps: the Required and Optional lists' names.
 pub const MAX_ENTRIES: usize = 8;
+
+/// The statuses of an image that is not there: its file, or a directory on its path, missing.
+pub const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
+pub const STATUS_OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
+
+/// Whether a `Required` entry's failed start with `status` stops the boot: the image missing (its
+/// file, or a directory on its path, not found) does — smss stops the machine with
+/// STATUS_SYSTEM_PROCESS_TERMINATED (0xC000021A) through the kernel's subsystem stop and never
+/// gets on. Any other failure is passed over, as an Optional entry's always is.
+pub fn required_failure_stops(status: u32) -> bool {
+    matches!(
+        status,
+        STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND
+    )
+}
 
 const SPACE: u16 = b' ' as u16;
 const TAB: u16 = b'\t' as u16;
@@ -168,17 +185,13 @@ pub use calls::*;
 mod calls {
     use native::{create_process, debug, register_subsystem, Startup, Status, Wide};
 
-    use super::{split, start_order, Entry, MAX_ENTRIES, NAME};
+    use super::{required_failure_stops, split, start_order, Entry, MAX_ENTRIES, NAME};
     use crate::config::{self, text};
     use crate::environ::value;
     use crate::execute::{image_path, MAX_PATH};
 
     /// The Windows subsystem's image-subsystem type (IMAGE_SUBSYSTEM_WINDOWS_GUI).
     const SUBSYSTEM_WINDOWS: u32 = 2;
-
-    /// The statuses of an image that is not there: its file, or a directory on its path, missing.
-    const STATUS_OBJECT_NAME_NOT_FOUND: Status = 0xC000_0034;
-    const STATUS_OBJECT_PATH_NOT_FOUND: Status = 0xC000_003A;
 
     /// The longest delay one NtDelayExecution asks for, in milliseconds; the wait repeats it.
     const FOREVER: u32 = u32::MAX;
@@ -194,8 +207,19 @@ mod calls {
         Some(&out[..units.len()])
     }
 
+    /// Stop the boot for the `Required` subsystem `name` whose image failed to start with
+    /// `status`: the kernel's subsystem stop, which never returns — the machine stops with
+    /// STATUS_SYSTEM_PROCESS_TERMINATED (0xC000021A), the status as the stop's first parameter.
+    fn stop_subsystem(name: &[u16], status: Status) -> ! {
+        let mut name_bytes = [0u8; NAME];
+        let name_ascii = ascii(name, &mut name_bytes).unwrap_or(b"?");
+        native::stop_subsystem(name_ascii, status)
+    }
+
     /// Start each subsystem of the `Required` list in [`super::start_order`]'s order, register it,
-    /// and wait on the started processes for ever (see the module notes).
+    /// and wait on the started processes for ever (see the module notes). A `Required` entry whose
+    /// image is missing stops the boot instead ([`super::required_failure_stops`]): the machine
+    /// stops with 0xC000021A, so the wait is never reached.
     pub fn start_required(required: &[u16], entries: &[Entry], startup: &Startup) {
         let fallback = config::wide::<12>("C:\\WINNT");
         let system_root = startup.variable("SystemRoot").unwrap_or(fallback.units());
@@ -232,17 +256,17 @@ mod calls {
             };
             let process = match create_process(path.units(), data) {
                 Ok(process) => process,
-                Err(STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND) => {
+                Err(status) if required_failure_stops(status) => {
                     debug!(
-                        "smss: subsystem {}: {} not found, passed over\n",
+                        "smss: subsystem {}: {} not found, stopping the boot\n",
                         Wide(name),
                         Wide(path.units())
                     );
-                    continue;
+                    stop_subsystem(name, status);
                 }
                 Err(status) => {
                     debug!(
-                        "smss: subsystem {}: not started ({:#010x})\n",
+                        "smss: subsystem {}: not started ({:#010x}), passed over\n",
                         Wide(name),
                         status
                     );
@@ -326,6 +350,21 @@ mod tests {
 
     fn shown(units: &[u16]) -> String {
         String::from_utf16_lossy(units)
+    }
+
+    /// A `Required` entry's failed start stops the boot when its image is missing (the file, or a
+    /// directory on its path, not found); any other failure is passed over.
+    #[test]
+    fn a_required_entry_stops_the_boot_only_when_its_image_is_missing() {
+        assert!(required_failure_stops(STATUS_OBJECT_NAME_NOT_FOUND));
+        assert!(required_failure_stops(STATUS_OBJECT_PATH_NOT_FOUND));
+        assert!(!required_failure_stops(0), "success starts the subsystem");
+        assert!(
+            !required_failure_stops(0xC000_0135),
+            "STATUS_DLL_NOT_FOUND: passed over"
+        );
+        assert!(!required_failure_stops(0xC000_0001));
+        assert!(!required_failure_stops(0xC000_007A));
     }
 
     /// An entry's data splits at the first whitespace: the image is its first word, the parameters

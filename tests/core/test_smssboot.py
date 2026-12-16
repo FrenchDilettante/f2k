@@ -39,14 +39,13 @@ Session Manager key (smss.md slice SM1), and waits for ever.
 - smss.exe missing: 0x6F SESSION3_INITIALIZATION_FAILED, with the file's status.
 - smss ending: 0x71 SESSION5_INITIALIZATION_FAILED, with its exit status. F2K's own native test
   program nativehello.exe (tests/core/nativehello: it ends with 0x2A) stands in for smss.exe.
-- The subsystem start (the plan's SM4/SM5/S6, pinned ahead of the slices): with csrss.exe and
-  winlogon.exe stand-ins on the disk, smss reports starting csrss first and winlogon second; with
-  no csrss.exe, the required subsystem's image is missing and the boot stops with 0xC000021A
-  (STATUS_SYSTEM_PROCESS_TERMINATED); with a csrss.exe that ends at once, the stop's first
-  parameter is its exit status. smss starts the Required list's entries in start order — the
-  Windows subsystem's csrss.exe first, then the Debug one's winlogon.exe — registers each and waits
-  on them (S3/S4); the missing-image stop (S6) does not exist yet, so that case stays strict
-  xfail.
+- The subsystem start (the plan's SM4/SM5/S6, pinned ahead of the slices): the disk carries the
+  csrss.exe and winlogon.exe stand-ins (userland/csrss, userland/winlogon), and smss reports
+  starting csrss first and winlogon second; with no csrss.exe on the disk, the required subsystem's
+  image is missing and the boot stops with 0xC000021A (STATUS_SYSTEM_PROCESS_TERMINATED), the file's
+  status first; with a csrss.exe that ends at once, the stop's first parameter is its exit status.
+  smss starts the Required list's entries in start order — the Windows subsystem's csrss.exe
+  first, then the Debug one's winlogon.exe — registers each and waits on them (S3/S4/S6).
 
 Each smss boot runs a copy of the disk with \\WINNT\\system32\\smss.exe as the case needs it (the
 disk's own is replaced or removed), and autochk.exe when the case has one. sminfo
@@ -113,12 +112,13 @@ REPORTS = [
     r"smss: environment PROCESSOR_LEVEL=\d+",
     r"smss: environment PROCESSOR_REVISION=[0-9a-f]{4}",
     re.escape("smss: environment NUMBER_OF_PROCESSORS=1"),
-    # The Required subsystems, started after step 8 in start order: Windows' csrss.exe is on the
-    # disk, started, registered; Debug's winlogon.exe is not, passed over; then the wait on the one
-    # started.
+    # The Required subsystems, started after step 8 in start order: Windows' csrss.exe and Debug's
+    # winlogon.exe are both on the disk, each started and registered; then the wait on the one
+    # started first (the wait blocks, so the second's wait line never comes).
     re.escape(r"smss: subsystem Windows: \??\C:\WINNT\System32\csrss.exe started"),
     re.escape("smss: subsystem Windows: registered"),
-    re.escape(r"smss: subsystem Debug: \??\C:\WINNT\System32\winlogon.exe not found, passed over"),
+    re.escape(r"smss: subsystem Debug: \??\C:\WINNT\System32\winlogon.exe started"),
+    re.escape("smss: subsystem Debug: registered"),
     re.escape("smss: subsystem Windows: waiting"),
 ]
 # smss's report of BootExecute with smcheck as autochk.exe: it ran and ended with 0.
@@ -221,15 +221,19 @@ FORBIDS = ["KERNEL PANIC", "CPU EXCEPTION", "STOP: ", "F2K: process 1 of", "exit
 
 
 def disk_with_smss(build: f2kboot.Build, image: Path | None, path: Path,
-                   autochk: Path | None = None, extras: dict[str, Path] | None = None) -> Path:
+                   autochk: Path | None = None, extras: dict[str, Path] | None = None,
+                   without: list[str] | None = None) -> Path:
     """A copy of `build`'s disk at `path` whose \\WINNT\\system32\\smss.exe is `image` (none: no
     smss.exe at all), with `autochk` as \\WINNT\\system32\\autochk.exe when given, and each
-    `extras` entry (a system32 name, its program) copied in beside it."""
+    `extras` entry (a system32 name, its program) copied in beside it, and each `without` entry (a
+    system32 name the disk carries) deleted."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(build.disk.read_bytes())
     volume = f"{path}{f2kboot.PARTITION}"
     # The disk's own copy goes first (`make disk SMSS=0` has none: nothing to delete then).
     subprocess.run(["mdel", "-i", volume, SMSS_ON_DISK], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    for name in without or []:
+        subprocess.run(["mdel", "-i", volume, name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     copies = [(source, target) for source, target in
               [(image, SMSS_ON_DISK), (autochk, AUTOCHK_ON_DISK),
                # An extras entry is (disk name, program): swap the pair to mcopy's (source, target).
@@ -244,12 +248,14 @@ def disk_with_smss(build: f2kboot.Build, image: Path | None, path: Path,
 
 
 def boot_smss(builder, log_path: Path, boot_timeout, image: Path | None, done,
-              autochk: Path | None = None, extras: dict[str, Path] | None = None) -> tuple[str, str]:
+              autochk: Path | None = None, extras: dict[str, Path] | None = None,
+              without: list[str] | None = None) -> tuple[str, str]:
     """The `smss` boot of the kernel on a copy of the disk with `image` as smss.exe, `autochk` as
-    autochk.exe and `extras` beside them (see `disk_with_smss`), until `done(log)`."""
+    autochk.exe, `extras` beside them and `without` names deleted (see `disk_with_smss`), until
+    `done(log)`."""
     build = builder([])
     variant = disk_with_smss(build, image, f2kboot.WORK / "variants" / f"{log_path.stem}.img",
-                             autochk, extras)
+                             autochk, extras, without)
     try:
         return f2kboot.boot(
             f2kboot.Build(build.kernel, variant), image="kernel", memory=f2kboot.RAM_MEMORY,
@@ -406,11 +412,11 @@ def test_the_kernel_stops_when_smss_fails(builder, log_path, boot_timeout, case)
 #
 # Pinned ahead of the session-manager plan's S3/S4/S6: smss starts the Required list's entries in
 # start order (csrss.exe first, winlogon.exe second), registers each and waits on it (S3/S4,
-# landed), so the csrss-then-winlogon and csrss-ends cases pass on target; the
-# missing-required-image stop (S6) is not there yet, so that case stays strict
-# xfail. The stand-in images are nativehello.exe (a native image that ends at once with 0x2A)
-# placed as csrss.exe / winlogon.exe; a long-running native stand-in for the "subsystems alive,
-# smss waits" case does not exist yet (open question below).
+# landed), so the csrss-then-winlogon and csrss-ends cases pass on target; a Required entry whose
+# image is missing stops the boot with 0xC000021A (S6). The stand-in images are nativehello.exe
+# (a native image that ends at once with 0x2A) placed as csrss.exe / winlogon.exe; the default disk
+# carries the real csrss.exe and winlogon.exe stand-ins (userland/csrss, userland/winlogon), so the
+# "subsystems alive, smss waits" case is the default boot above.
 CSRSS_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}csrss.exe"
 WINLOGON_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}winlogon.exe"
 # STATUS_SYSTEM_PROCESS_TERMINATED, the stop a dead required subsystem raises.
@@ -435,19 +441,19 @@ def test_smss_starts_csrss_then_winlogon(builder, log_path, boot_timeout):
 
 
 @pytest.mark.kernel
-@pytest.mark.xfail(strict=True,
-                    reason="session-manager plan S6: a missing required subsystem image does "
-                           "not stop the boot yet")
 def test_smss_stops_when_a_required_subsystem_image_is_missing(builder, log_path, boot_timeout):
     """No csrss.exe on the disk: the required Windows subsystem's image is missing, and the boot
-    stops with 0xC000021A."""
+    stops with 0xC000021A, the file's status (STATUS_OBJECT_NAME_NOT_FOUND) as the stop's first
+    parameter."""
     assert SMSS.exists(), f"{SMSS} is missing: `make userland` builds and copies it"
     log, stopped = boot_smss(builder, log_path, boot_timeout, SMSS,
-                             lambda log: stop_of(log) is not None)
+                             lambda log: stop_of(log) is not None,
+                             without=[CSRSS_ON_DISK])
     context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
     match = stop_of(log)
     assert match is not None, f"no STOP line {context}"
-    assert match.group(1) == SUBSYSTEM_STOP, f"{match.group(0)} {context}"
+    assert match.group(1) == SUBSYSTEM_STOP and match.group(2) == "0xC0000034", (
+        f"{match.group(0)} {context}")
 
 
 @pytest.mark.kernel

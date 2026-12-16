@@ -20,7 +20,9 @@
 //! - [`SYS_DEBUG_PRINT`]: the debugger print, ntdll's DbgPrint (`dbgprint`);
 //! - [`SYS_SUBSYS_REGISTER`]: the subsystem registration, the session manager's way of marking a
 //!   process as a subsystem (`process::subsys`);
-//! - [`SYS_SUBSYS_QUERY`]: the query of the subsystem registrations (`process::subsys`).
+//! - [`SYS_SUBSYS_QUERY`]: the query of the subsystem registrations (`process::subsys`);
+//! - [`SYS_SUBSYS_STOP`]: the subsystem stop, the session manager's way of stopping the machine
+//!   when a required subsystem fails to start (`process::subsys`).
 //!
 //! With the `callback-smoke` feature, NtQuerySystemInformation of the class
 //! `rtl::callback::SMOKE_INFORMATION_CLASS` is the user-mode callback diagnostic's own entry
@@ -79,6 +81,14 @@ pub const SYS_SUBSYS_REGISTER: u32 = 0x8000_0012;
 /// subsystem registry ([`crate::process::subsys`]), STATUS_SUCCESS in EAX.
 pub const SYS_SUBSYS_QUERY: u32 = 0x8000_0013;
 
+/// The internal subsystem stop (the session manager's way of stopping the machine when a
+/// required subsystem's image cannot be started): EDX points at its three arguments — the
+/// subsystem name's pointer and length, and the failure's status — which the kernel stops the
+/// machine with (STATUS_SYSTEM_PROCESS_TERMINATED, the status first; [`crate::process::subsys`]).
+/// Only the boot's session manager's call is served; any other caller is refused. A served call
+/// never returns.
+pub const SYS_SUBSYS_STOP: u32 = 0x8000_0014;
+
 /// Largest argument block the dispatcher copies onto the kernel stack. Sized up front so the gate
 /// path stays allocation-free: Windows 2000's largest service F2K serves,
 /// NtAccessCheckByTypeResultListAndAuditAlarmByHandle, takes seventeen arguments.
@@ -117,6 +127,9 @@ pub fn find_service(number: u32) -> Result<(u32, ServiceFn), NtStatus> {
     }
     if number == SYS_SUBSYS_QUERY {
         return Ok(crate::process::subsys::QUERY_SERVICE);
+    }
+    if number == SYS_SUBSYS_STOP {
+        return Ok(crate::process::subsys::STOP_SERVICE);
     }
     let index = number & SERVICE_INDEX_MASK;
     match service_table(number) {
@@ -844,6 +857,10 @@ mod tests {
             bytes(SYS_SUBSYS_QUERY),
             Ok(crate::process::subsys::QUERY_SERVICE.0)
         );
+        assert_eq!(
+            bytes(SYS_SUBSYS_STOP),
+            Ok(crate::process::subsys::STOP_SERVICE.0)
+        );
         assert_eq!(service_table(0x119C), WIN32K_TABLE);
         assert_eq!(service_table(0x18), NT_TABLE);
         for internal in [
@@ -851,13 +868,14 @@ mod tests {
             SYS_DEBUG_PRINT,
             SYS_SUBSYS_REGISTER,
             SYS_SUBSYS_QUERY,
+            SYS_SUBSYS_STOP,
         ] {
             assert_eq!(service_table(internal), NT_TABLE, "no win32k connection");
         }
     }
 
     /// The ranges do not meet: Windows 2000's services, F2K's internal client-server call,
-    /// debugger print and subsystem register and query.
+    /// debugger print and subsystem register, query and stop.
     #[test]
     fn the_service_ranges_do_not_meet() {
         for internal in [
@@ -865,16 +883,19 @@ mod tests {
             SYS_DEBUG_PRINT,
             SYS_SUBSYS_REGISTER,
             SYS_SUBSYS_QUERY,
+            SYS_SUBSYS_STOP,
         ] {
             assert!(crate::nt::NT_SERVICE_LIMIT < internal & 0xFFFF_0000);
         }
         assert_ne!(SYS_CSR_CALL, SYS_DEBUG_PRINT);
         assert_ne!(SYS_SUBSYS_REGISTER, SYS_SUBSYS_QUERY);
+        assert_ne!(SYS_SUBSYS_QUERY, SYS_SUBSYS_STOP);
         for service in [
             crate::csr::SERVICE,
             crate::dbgprint::SERVICE,
             crate::process::subsys::REGISTER_SERVICE,
             crate::process::subsys::QUERY_SERVICE,
+            crate::process::subsys::STOP_SERVICE,
         ] {
             assert!((service.0 as usize) <= MAX_ARG_BYTES);
         }

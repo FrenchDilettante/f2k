@@ -24,10 +24,11 @@ pub const STATUS_NAME_TOO_LONG: Status = 0xC000_0106;
 const CURRENT_PROCESS: u32 = 0xFFFF_FFFF;
 const CURRENT_THREAD: u32 = 0xFFFF_FFFE;
 
-/// The system-call gate's vector (int 0x2E) and the internal subsystem-registration service it
-/// dispatches (the kernel's own, beside the NT and win32k tables).
+/// The system-call gate's vector (int 0x2E) and the internal subsystem services it dispatches (the
+/// kernel's own, beside the NT and win32k tables).
 const SYSCALL_VECTOR: u32 = 0x2E;
 const SYS_SUBSYS_REGISTER: u32 = 0x8000_0012;
+const SYS_SUBSYS_STOP: u32 = 0x8000_0014;
 
 /// OBJ_CASE_INSENSITIVE: a name compares without regard to case, as smss opens its names.
 pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
@@ -489,6 +490,31 @@ pub fn register_subsystem(
         );
     }
     checked(status)
+}
+
+/// Stop the machine for the subsystem `name` (bytes) that failed with `status`: the kernel's
+/// subsystem stop, which on success never returns — the machine stops with
+/// STATUS_SYSTEM_PROCESS_TERMINATED (0xC000021A), the failure's status as the stop's first
+/// parameter. Only the session manager's call is served; a refused call returns, and is retried,
+/// as NtTerminateProcess's is (the session manager is never refused).
+pub fn stop_subsystem(name: &[u8], status: Status) -> ! {
+    let args = [name.as_ptr() as u32, name.len() as u32, status];
+    loop {
+        let answered: u32;
+        // SAFETY: the gate's protocol: EAX the service number, EDX the argument block, the NTSTATUS
+        // back in EAX. The name is borrowed for the call, which reads it; on success the kernel
+        // stops the machine inside the call, so EAX never comes back.
+        unsafe {
+            core::arch::asm!(
+                "int {vector}",
+                vector = const SYSCALL_VECTOR,
+                inlateout("eax") SYS_SUBSYS_STOP => answered,
+                inlateout("edx") args.as_ptr() => _,
+                lateout("ecx") _
+            );
+        }
+        let _ = answered;
+    }
 }
 
 /// The bytes one debugger line holds, its terminator included: DbgPrint's own buffer.
