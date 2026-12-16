@@ -23,6 +23,9 @@ lists = [
 ]
 entries = [
     "entry \"*: ret=0 err=- type=* cb=*",
+    # F2K's seed gives the Debug entry winlogon.exe's image; the real machine's is empty.
+    "data: expand=%SystemRoot% *",
+    "data: image=**",
     "data: image=* params=* allnamed=*",
 ]
 smkey = [

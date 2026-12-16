@@ -6,18 +6,23 @@
 //!   `subsystems`): the name and the data (its image and its parameters, a REG_SZ or
 //!   REG_EXPAND_SZ).
 //! - [`split`] takes an entry's data apart: its image (the first word) and its parameters.
-//! - On the target, [`calls::start_required`] runs the list: each entry's data expanded through
-//!   smss's environment (its `%SystemRoot%`), the image's NT path taken as `BootExecute`'s is, the
-//!   process made and resumed (the BootExecute pattern), the process registered through the
+//! - [`start_order`] puts the `Required` list's entries in the order to start them: the `Windows`
+//!   entry first (its csrss.exe starts before any other subsystem), then the rest in the list's
+//!   order.
+//! - On the target, [`calls::start_required`] runs them in that order: each entry's data expanded
+//!   through smss's environment (its `%SystemRoot%`), the image's NT path taken as `BootExecute`'s
+//!   is, the process made and resumed (the BootExecute pattern), the process registered through the
 //!   kernel's subsystem registration (its client id named), each step reported on the debugger's
 //!   channel, and then the wait for ever on the processes started — a subsystem's end stops the
 //!   machine (the kernel's reap), so the wait's return is only reported.
 //!
-//! An entry with no image (the seed's `Debug` is empty) is passed over with a line, and so is one
+//! An entry with no image (an empty one) is passed over with a line, and so is one
 //! whose image is missing or cannot be started; what the boot does about a required subsystem that
 //! fails is a later slice's.
 
 use native::Full;
+
+use crate::config::{is, strings};
 
 /// The room of a subsystem entry's name, in units.
 pub const NAME: usize = 32;
@@ -109,6 +114,52 @@ pub fn split(entry: &[u16]) -> Option<(&[u16], &[u16])> {
     Some((&rest[..end], &rest[end..]))
 }
 
+/// The Windows subsystem's entry name: its csrss.exe starts before any other subsystem.
+const WINDOWS: &str = "Windows";
+
+/// The Required list's entries in the order to start them.
+pub struct StartOrder<'a> {
+    entries: [Option<&'a Entry>; MAX_ENTRIES],
+    count: usize,
+}
+
+impl<'a> StartOrder<'a> {
+    /// The entries, in start order.
+    pub fn get(&self) -> &[Option<&'a Entry>] {
+        &self.entries[..self.count]
+    }
+}
+
+/// The Required list's entries in the order to start them: the entry named `Windows` first (its
+/// csrss.exe starts before any other subsystem), then the remaining entries in the list's order.
+/// A listed name the read has no entry for is left out.
+pub fn start_order<'a>(required: &[u16], entries: &'a [Entry]) -> StartOrder<'a> {
+    let mut order = StartOrder {
+        entries: [None; MAX_ENTRIES],
+        count: 0,
+    };
+    // The Windows subsystem's entry goes first.
+    if let Some(name) = strings(required).find(|name| is(name, WINDOWS)) {
+        if let Some(entry) = entries.iter().find(|entry| same_name(entry.name(), name)) {
+            order.entries[0] = Some(entry);
+            order.count = 1;
+        }
+    }
+    // Then the rest, in the list's order.
+    for name in strings(required) {
+        if is(name, WINDOWS) {
+            continue;
+        }
+        if let Some(entry) = entries.iter().find(|entry| same_name(entry.name(), name)) {
+            if order.count < MAX_ENTRIES {
+                order.entries[order.count] = Some(entry);
+                order.count += 1;
+            }
+        }
+    }
+    order
+}
+
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use calls::*;
 
@@ -117,8 +168,8 @@ pub use calls::*;
 mod calls {
     use native::{create_process, debug, register_subsystem, Startup, Status, Wide};
 
-    use super::{same_name, split, Entry, MAX_ENTRIES, NAME};
-    use crate::config::{self, strings, text};
+    use super::{split, start_order, Entry, MAX_ENTRIES, NAME};
+    use crate::config::{self, text};
     use crate::environ::value;
     use crate::execute::{image_path, MAX_PATH};
 
@@ -143,8 +194,8 @@ mod calls {
         Some(&out[..units.len()])
     }
 
-    /// Start each subsystem of the `Required` list that has an entry, register it, and wait on the
-    /// started processes for ever (see the module notes).
+    /// Start each subsystem of the `Required` list in [`super::start_order`]'s order, register it,
+    /// and wait on the started processes for ever (see the module notes).
     pub fn start_required(required: &[u16], entries: &[Entry], startup: &Startup) {
         let fallback = config::wide::<12>("C:\\WINNT");
         let system_root = startup.variable("SystemRoot").unwrap_or(fallback.units());
@@ -152,10 +203,9 @@ mod calls {
         let mut started: [Option<(native::Process, [u16; NAME], u16)>; MAX_ENTRIES] =
             core::array::from_fn(|_| None);
         let mut count = 0;
-        for name in strings(required) {
-            let Some(entry) = entries.iter().find(|entry| same_name(entry.name(), name)) else {
-                continue;
-            };
+        for slot in start_order(required, entries).get() {
+            let Some(entry) = slot else { continue };
+            let name = entry.name();
             let mut expanded = [0u16; super::ENTRY];
             let data = match value(startup, entry.kind(), text(entry.data()), &mut expanded) {
                 Some(Ok(data)) => data,
@@ -314,5 +364,58 @@ mod tests {
         assert_eq!(Entry::new(&name, 2, &[0u16; ENTRY + 1]).err(), Some(Full));
         // The room itself passes.
         assert!(Entry::new(&[b'w' as u16; NAME], 2, &[0u16; ENTRY]).is_ok());
+    }
+
+    fn entry(name: &str, data: &str) -> Entry {
+        Entry::new(&units(name), 2, &units(data)).unwrap()
+    }
+
+    fn ordered_names(required: &[u16], entries: &[Entry]) -> Vec<String> {
+        start_order(required, entries)
+            .get()
+            .iter()
+            .map(|slot| shown(slot.unwrap().name()))
+            .collect()
+    }
+
+    /// The start order: the `Windows` entry first, then the remaining Required entries in the
+    /// list's order; the name compares without regard to case, a listed name with no entry is
+    /// left out, and the order holds at most MAX_ENTRIES.
+    #[test]
+    fn the_windows_entry_starts_first_then_the_rest_in_list_order() {
+        let entries = [
+            entry("Debug", "%SystemRoot%\\System32\\winlogon.exe"),
+            entry("Windows", "%SystemRoot%\\System32\\csrss.exe Windows=On"),
+        ];
+        // The seed's list, Debug before Windows: Windows still starts first.
+        let required = units("Debug\0Windows\0\0");
+        assert_eq!(ordered_names(&required, &entries), ["Windows", "Debug"]);
+        // The list's name matches the entry in any case.
+        let required = units("Debug\0WINDOWS\0\0");
+        assert_eq!(ordered_names(&required, &entries), ["Windows", "Debug"]);
+        // A list without Windows keeps its order.
+        let other = [entry("Posix", "psxss.exe"), entry("Debug", "winlogon.exe")];
+        let required = units("Posix\0Debug\0\0");
+        assert_eq!(ordered_names(&required, &other), ["Posix", "Debug"]);
+        // A listed name with no entry is left out; an empty list orders nothing.
+        let required = units("Missing\0Debug\0Windows\0\0");
+        assert_eq!(ordered_names(&required, &entries), ["Windows", "Debug"]);
+        assert!(ordered_names(&[], &entries).is_empty());
+        // The order holds at most MAX_ENTRIES entries.
+        let many: Vec<Entry> = (0..MAX_ENTRIES + 1)
+            .map(|index| entry(&format!("S{index}"), "x.exe"))
+            .chain([entry("Windows", "csrss.exe")])
+            .collect();
+        let required: Vec<u16> = many
+            .iter()
+            .map(|entry| shown(entry.name()))
+            .collect::<Vec<String>>()
+            .join("\0")
+            .encode_utf16()
+            .chain([0, 0])
+            .collect();
+        let order = start_order(&required, &many);
+        assert_eq!(order.get().len(), MAX_ENTRIES);
+        assert_eq!(shown(order.get()[0].unwrap().name()), "Windows");
     }
 }

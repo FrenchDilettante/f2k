@@ -30,8 +30,8 @@
 //!   and `Optional`, REG_MULTI_SZ lists of the value names to start (`Debug` and `Windows`, `Os2`
 //!   and `Posix`), and one REG_EXPAND_SZ per named entry, its image under `%SystemRoot%` (left
 //!   unexpanded in the seed) with its parameters (`csrss.exe` with nine, `win32k.sys` for `Kmode`,
-//!   no parameters for the rest, `Debug` empty). `Kmode` is not in either list: the kernel mode
-//!   subsystem is not started as a process.
+//!   `winlogon.exe` for `Debug`, no parameters for the rest). `Kmode` is not in either list: the
+//!   kernel mode subsystem is not started as a process.
 
 use rtl::cstr::ascii_units;
 
@@ -133,7 +133,10 @@ const KNOWN_DLLS: [(&str, Data); 21] = [
 /// `SubSystems`' values: the lists of the subsystem servers' names, and each named entry's image
 /// and parameters, a REG_EXPAND_SZ with `%SystemRoot%` unexpanded.
 const SUB_SYSTEMS: [(&str, Data); 7] = [
-    ("Debug", Data::Expand("")),
+    (
+        "Debug",
+        Data::Expand("%SystemRoot%\\System32\\winlogon.exe"),
+    ),
     ("Kmode", Data::Expand("%SystemRoot%\\System32\\win32k.sys")),
     ("Optional", Data::Multi(&["Os2", "Posix"])),
     ("Os2", Data::Expand("%SystemRoot%\\System32\\os2ss.exe")),
@@ -383,7 +386,10 @@ mod tests {
             read(r, key, "Posix"),
             (REG_EXPAND_SZ, "%SystemRoot%\\System32\\psxss.exe".into())
         );
-        assert_eq!(read(r, key, "Debug"), (REG_EXPAND_SZ, String::new()));
+        assert_eq!(
+            read(r, key, "Debug"),
+            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\winlogon.exe".into())
+        );
         let (kind, windows) = read(r, key, "Windows");
         assert_eq!(kind, REG_EXPAND_SZ);
         let mut parts = windows.splitn(2, ' ');

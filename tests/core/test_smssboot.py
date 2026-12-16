@@ -43,10 +43,10 @@ Session Manager key (smss.md slice SM1), and waits for ever.
   winlogon.exe stand-ins on the disk, smss reports starting csrss first and winlogon second; with
   no csrss.exe, the required subsystem's image is missing and the boot stops with 0xC000021A
   (STATUS_SYSTEM_PROCESS_TERMINATED); with a csrss.exe that ends at once, the stop's first
-  parameter is its exit status. smss starts the Required list's csrss.exe, registers it and waits on
-  it (S3); winlogon (S4) and the missing-image stop (S6) do not exist yet, so those cases are
-  strict xfail. The registry seed carries no SubSystems key yet (S2), so the present/absent
-  axes these boots can vary today are the images on the disk.
+  parameter is its exit status. smss starts the Required list's entries in start order — the
+  Windows subsystem's csrss.exe first, then the Debug one's winlogon.exe — registers each and waits
+  on them (S3/S4); the missing-image stop (S6) does not exist yet, so that case stays strict
+  xfail.
 
 Each smss boot runs a copy of the disk with \\WINNT\\system32\\smss.exe as the case needs it (the
 disk's own is replaced or removed), and autochk.exe when the case has one. sminfo
@@ -113,11 +113,12 @@ REPORTS = [
     r"smss: environment PROCESSOR_LEVEL=\d+",
     r"smss: environment PROCESSOR_REVISION=[0-9a-f]{4}",
     re.escape("smss: environment NUMBER_OF_PROCESSORS=1"),
-    # The Required subsystems, started after step 8: Debug's entry is empty (passed over), Windows'
-    # is csrss.exe on the disk, started, registered and waited on.
-    re.escape("smss: subsystem Debug: no image, passed over"),
+    # The Required subsystems, started after step 8 in start order: Windows' csrss.exe is on the
+    # disk, started, registered; Debug's winlogon.exe is not, passed over; then the wait on the one
+    # started.
     re.escape(r"smss: subsystem Windows: \??\C:\WINNT\System32\csrss.exe started"),
     re.escape("smss: subsystem Windows: registered"),
+    re.escape(r"smss: subsystem Debug: \??\C:\WINNT\System32\winlogon.exe not found, passed over"),
     re.escape("smss: subsystem Windows: waiting"),
 ]
 # smss's report of BootExecute with smcheck as autochk.exe: it ran and ended with 0.
@@ -403,9 +404,10 @@ def test_the_kernel_stops_when_smss_fails(builder, log_path, boot_timeout, case)
 
 # --- The subsystem start (SM4/SM5) and the subsystem stop codes (S6) -------------------------
 #
-# Pinned ahead of the session-manager plan's S3/S4/S6: smss starts the Required list's csrss.exe,
-# registers it and waits on it (S3, landed), so the csrss-ends case passes on target; winlogon
-# (S4) and the missing-required-image stop (S6) are not there yet, so those cases stay strict
+# Pinned ahead of the session-manager plan's S3/S4/S6: smss starts the Required list's entries in
+# start order (csrss.exe first, winlogon.exe second), registers each and waits on it (S3/S4,
+# landed), so the csrss-then-winlogon and csrss-ends cases pass on target; the
+# missing-required-image stop (S6) is not there yet, so that case stays strict
 # xfail. The stand-in images are nativehello.exe (a native image that ends at once with 0x2A)
 # placed as csrss.exe / winlogon.exe; a long-running native stand-in for the "subsystems alive,
 # smss waits" case does not exist yet (open question below).
@@ -416,8 +418,6 @@ SUBSYSTEM_STOP = "0xC000021A"
 
 
 @pytest.mark.kernel
-@pytest.mark.xfail(strict=True,
-                    reason="session-manager plan S3/S4: smss does not start csrss or winlogon yet")
 def test_smss_starts_csrss_then_winlogon(builder, log_path, boot_timeout):
     """csrss.exe and winlogon.exe on the disk: smss's reports name csrss first and winlogon
     second, in that order on the debug channel."""
@@ -436,8 +436,8 @@ def test_smss_starts_csrss_then_winlogon(builder, log_path, boot_timeout):
 
 @pytest.mark.kernel
 @pytest.mark.xfail(strict=True,
-                    reason="session-manager plan S2/S6: no SubSystems read, a missing required "
-                           "subsystem image does not stop the boot yet")
+                    reason="session-manager plan S6: a missing required subsystem image does "
+                           "not stop the boot yet")
 def test_smss_stops_when_a_required_subsystem_image_is_missing(builder, log_path, boot_timeout):
     """No csrss.exe on the disk: the required Windows subsystem's image is missing, and the boot
     stops with 0xC000021A."""
