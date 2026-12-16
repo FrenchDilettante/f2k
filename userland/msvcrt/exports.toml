@@ -3973,6 +3973,9 @@ ordinal = 643
 
 [[export]]
 name = "is_wctype"
+group = "characters"
+args = ["u32 c", "u32 mask"]
+impl = { native = "is_wctype" }
 ordinal = 645
 
 [[export]]

@@ -5,9 +5,6 @@ description = "ctype - msvcrt.dll's character classification and mapping under /
 kind = "sectioned"
 gate = true
 
-[pending]
-wclass = "msvcrt has no is_wctype yet: catalogued only"
-
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup
 # calls); scripts/compat.py derives each export's coverage from them.
