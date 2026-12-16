@@ -1,12 +1,9 @@
 # memops: one test per block of the real-machine capture (output.txt); see tests/README.md. Built
 # with /MD, so it imports the C runtime from msvcrt.dll as cmd.exe does. The memchr, _memccpy and
 # _memicmp block resolves them through GetProcAddress on msvcrt.dll.
-description = "memops - msvcrt.dll's memory functions under /MD (memops.c): memmove over overlapping regions in both directions and memcpy, memcmp's sign over equal, prefix, first- and last-byte differences and embedded NULs, memset's bytes and return; memchr, _memccpy and _memicmp (catalogued only) through GetProcAddress."
+description = "memops - msvcrt.dll's memory functions under /MD (memops.c): memmove over overlapping regions in both directions and memcpy, memcmp's sign over equal, prefix, first- and last-byte differences and embedded NULs, memset's bytes and return; memchr, _memccpy and _memicmp through GetProcAddress."
 kind = "sectioned"
 gate = true
-
-[pending]
-find = "msvcrt has no memchr, _memccpy or _memicmp yet: catalogued only in userland/msvcrt/exports.toml"
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, what the C runtime's startup

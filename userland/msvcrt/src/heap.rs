@@ -1,6 +1,7 @@
 //! The allocator: malloc, calloc, realloc and free over a heap of the C runtime's own (HeapCreate,
 //! when the DLL is loaded), _msize and _expand, C++'s operator new and operator delete, and
-//! memmove, memcpy, memset and memcmp (which answers -1, 0 or 1, as strcmp does).
+//! memmove, memcpy, memset, memcmp (which answers -1, 0 or 1, as strcmp does), memchr, _memccpy
+//! and _memicmp.
 //!
 //! As wide's capture shows: malloc(0) and calloc(0, n) hand out a block; realloc(p, 0) frees `p`
 //! and answers NULL; realloc(NULL, n) is malloc; a request the heap cannot serve answers NULL with
@@ -251,6 +252,84 @@ pub unsafe extern "C" fn memcmp(a: *const u8, b: *const u8, count: usize) -> i32
     order(a, b)
 }
 
+/// memchr: the first of the `count` bytes at `buf` that equals `c` (as an unsigned char); its
+/// address, NULL when there is none (a zero count included).
+///
+/// # Safety
+///
+/// `buf` holds `count` bytes.
+#[unsafe(export_name = "f2k_export_memchr")]
+pub unsafe extern "C" fn memchr(buf: *const u8, c: i32, count: usize) -> *const u8 {
+    if count == 0 {
+        return core::ptr::null();
+    }
+    // SAFETY: the caller's range.
+    let bytes = unsafe { core::slice::from_raw_parts(buf, count) };
+    match bytes.iter().position(|&byte| byte == c as u8) {
+        Some(i) => {
+            // SAFETY: within the caller's range.
+            unsafe { buf.add(i) }
+        }
+        None => core::ptr::null(),
+    }
+}
+
+/// _memccpy: at most `count` bytes copied from `source` to `destination`, stopping after the
+/// first byte equal to `c` (as an unsigned char), which is copied too; the byte after it in
+/// `destination`, NULL when no byte matched (all `count` copied).
+///
+/// # Safety
+///
+/// Both ranges are the caller's, `count` bytes each.
+#[unsafe(export_name = "f2k_export__memccpy")]
+pub unsafe extern "C" fn memccpy(
+    destination: *mut u8,
+    source: *const u8,
+    c: i32,
+    count: usize,
+) -> *mut u8 {
+    if count == 0 {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: the caller's range.
+    let bytes = unsafe { core::slice::from_raw_parts(source, count) };
+    match bytes.iter().position(|&byte| byte == c as u8) {
+        Some(i) => {
+            // SAFETY: the caller's ranges, `i + 1` bytes.
+            unsafe { core::ptr::copy_nonoverlapping(source, destination, i + 1) };
+            // SAFETY: within the caller's destination range.
+            unsafe { destination.add(i + 1) }
+        }
+        None => {
+            // SAFETY: the caller's ranges, `count` bytes.
+            unsafe { core::ptr::copy_nonoverlapping(source, destination, count) };
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// _memicmp: the first `count` bytes' order without regard to case (each lowered in the LC_CTYPE
+/// locale), as the difference of the first that differ.
+///
+/// # Safety
+///
+/// Both ranges hold `count` bytes.
+#[unsafe(export_name = "f2k_export__memicmp")]
+pub unsafe extern "C" fn memicmp(a: *const u8, b: *const u8, count: usize) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    // SAFETY: the caller's ranges.
+    let [a, b] = [a, b].map(|range| unsafe { core::slice::from_raw_parts(range, count) });
+    a.iter()
+        .zip(b)
+        .map(|(&x, &y)| {
+            i32::from(crate::ctype::byte_lower(x)) - i32::from(crate::ctype::byte_lower(y))
+        })
+        .find(|&difference| difference != 0)
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +429,45 @@ mod tests {
             assert_eq!(msize(m), 112);
             assert!(expand(m, MAXIMUM_REQUEST + 1).is_null());
             free(m);
+        }
+    }
+
+    /// memchr finds the first match in the count (a NUL byte included) and answers NULL for no
+    /// match or a zero count; _memccpy copies through the stop byte and answers the byte after
+    /// it, all the count and NULL when the stop byte is absent; _memicmp orders without regard
+    /// to case, each byte lowered in the LC_CTYPE locale, as the difference of the first that
+    /// differ, and compares nothing for a zero count.
+    #[test]
+    fn memchr_memccpy_and_memicmp() {
+        // SAFETY: buffers of the lengths used.
+        unsafe {
+            let found = b"abcdef";
+            let p = found.as_ptr();
+            assert_eq!(memchr(p, i32::from(b'c'), 6), p.add(2));
+            assert_eq!(memchr(p, i32::from(b'z'), 6), core::ptr::null());
+            assert_eq!(memchr(b"a\0c".as_ptr(), 0, 3), b"a\0c".as_ptr().add(1));
+            assert_eq!(
+                memchr(b"abc".as_ptr(), i32::from(b'a'), 0),
+                core::ptr::null()
+            );
+
+            let mut dst = [b'#'; 16];
+            let r = memccpy(dst.as_mut_ptr(), b"abcxd".as_ptr(), i32::from(b'x'), 5);
+            assert_eq!(r, dst.as_mut_ptr().add(4));
+            assert_eq!(&dst[..8], b"abcx####");
+            let r = memccpy(dst.as_mut_ptr(), b"abcdef".as_ptr(), i32::from(b'x'), 6);
+            assert!(r.is_null());
+            assert_eq!(&dst[..8], b"abcdef##");
+            let r = memccpy(dst.as_mut_ptr(), b"abcdef".as_ptr(), i32::from(b'a'), 0);
+            assert!(r.is_null());
+            assert_eq!(&dst[..8], b"abcdef##");
+
+            let cmp = |x: &[u8], y: &[u8], n| memicmp(x.as_ptr(), y.as_ptr(), n);
+            assert_eq!(cmp(b"ABC", b"abc", 3), 0);
+            assert_eq!(cmp(b"aBc", b"Abd", 3), -1);
+            assert_eq!(cmp(b"Abd", b"aBc", 3), 1);
+            assert!(cmp(b"\xE9", b"e", 1) > 0);
+            assert_eq!(cmp(b"x", b"y", 0), 0);
         }
     }
 

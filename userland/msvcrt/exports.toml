@@ -3245,11 +3245,19 @@ ordinal = 395
 
 [[export]]
 name = "_memccpy"
+group = "memory"
+args = ["ptr dest", "ptr src", "i32 c", "u32 count"]
+impl = { native = "_memccpy" }
 ordinal = 396
+fails = "NULL"
 
 [[export]]
 name = "_memicmp"
+group = "memory"
+args = ["ptr buf1", "ptr buf2", "u32 count"]
+impl = { native = "_memicmp" }
 ordinal = 397
+fails = "never"
 
 [[export]]
 name = "_mkdir"
@@ -4051,7 +4059,11 @@ ordinal = 682
 
 [[export]]
 name = "memchr"
+group = "memory"
+args = ["ptr buf", "i32 c", "u32 count"]
+impl = { native = "memchr" }
 ordinal = 683
+fails = "NULL"
 
 [[export]]
 name = "perror"
