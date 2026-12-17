@@ -47,75 +47,100 @@ pub const CLASS_XHCI: u32 = 0x0C_03_30;
 /// How many host controllers the registry holds: one per claimed PCI function.
 pub const MAX_CONTROLLERS: usize = 4;
 
-// --- The port status/control bits (the hub class's PORTSC semantics) ---------------------------
+// --- The seam's port status (controller-neutral) ------------------------------------------------
 
-/// PORTSC bit 0: a device is currently connected to the port.
+// The seam's port flags. They are no controller's register layout: each driver translates its
+// own port register into them (the UHCI driver its PORTSC, [`uhci::port`]; a later OHCI, EHCI
+// or xHCI driver its own; the hub class driver keeps wPortStatus/wPortChange in
+// [`hub::HubPortStatus`]), so the code above the seam never depends on one controller's bits.
+
+/// A device is currently connected to the port.
 pub const PORT_CURRENT_CONNECT: u16 = 1 << 0;
-/// PORTSC bit 1: the connect status changed (write 1 to clear).
+/// The connect status changed since the change was last acknowledged.
 pub const PORT_CONNECT_CHANGE: u16 = 1 << 1;
-/// PORTSC bit 2: the port is enabled.
+/// The port is enabled (transfers may run on it).
 pub const PORT_ENABLED: u16 = 1 << 2;
-/// PORTSC bit 3: the enable status changed (write 1 to clear).
+/// The enable status changed since the change was last acknowledged.
 pub const PORT_ENABLE_CHANGE: u16 = 1 << 3;
-/// PORTSC bit 4: the connected device is low speed.
+/// The connected device is low speed.
 pub const PORT_LOW_SPEED: u16 = 1 << 4;
-/// PORTSC bit 8: port reset in progress.
-pub const PORT_RESET: u16 = 1 << 8;
-/// PORTSC bit 9: the port is suspended.
-pub const PORT_SUSPEND: u16 = 1 << 9;
-/// PORTSC bit 12: the port is powered.
-pub const PORT_POWER: u16 = 1 << 12;
-/// The write-1-to-clear change bits: a status write carrying them acknowledges the change.
+/// A port reset is being driven.
+pub const PORT_RESET: u16 = 1 << 5;
+/// The port is suspended.
+pub const PORT_SUSPEND: u16 = 1 << 6;
+/// The port is powered (always, on a controller whose ports have no power switch).
+pub const PORT_POWER: u16 = 1 << 7;
+/// The two change flags.
 pub const PORT_CHANGE_BITS: u16 = PORT_CONNECT_CHANGE | PORT_ENABLE_CHANGE;
 
-/// One port's status/control, as the root hub (or a hub port) reports it.
+/// One root-hub port's status, controller-neutral: the seam's `PORT_*` flags the driver
+/// translated its register into, plus that register's own word as read, for the log only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PortStatus(u16);
+pub struct PortStatus {
+    flags: u16,
+    raw: u16,
+}
 
 impl PortStatus {
-    /// The raw status/control word.
-    pub const fn from_raw(raw: u16) -> Self {
-        PortStatus(raw)
+    /// The seam's flags `flags`, translated from the controller's register word `raw`.
+    pub const fn new(flags: u16, raw: u16) -> Self {
+        PortStatus { flags, raw }
     }
 
-    /// The raw status/control word.
+    /// The seam's flags alone (a controller with no register word of its own to show).
+    pub const fn from_flags(flags: u16) -> Self {
+        PortStatus { flags, raw: flags }
+    }
+
+    /// The seam's `PORT_*` flags.
+    pub const fn flags(self) -> u16 {
+        self.flags
+    }
+
+    /// The controller's own register word as read (UHCI: PORTSC), for the log: its bits are the
+    /// controller's, not the seam's.
     pub const fn raw(self) -> u16 {
-        self.0
+        self.raw
     }
 
     /// A device is currently connected to the port.
     pub const fn connected(self) -> bool {
-        self.0 & PORT_CURRENT_CONNECT != 0
+        self.flags & PORT_CURRENT_CONNECT != 0
     }
 
-    /// The connect status changed since the change bit was last cleared.
+    /// The connect status changed since the change was last acknowledged.
     pub const fn connect_change(self) -> bool {
-        self.0 & PORT_CONNECT_CHANGE != 0
+        self.flags & PORT_CONNECT_CHANGE != 0
     }
 
     /// The port is enabled (transfers may run on it).
     pub const fn enabled(self) -> bool {
-        self.0 & PORT_ENABLED != 0
+        self.flags & PORT_ENABLED != 0
     }
 
-    /// The enable status changed since the change bit was last cleared.
+    /// The enable status changed since the change was last acknowledged.
     pub const fn enable_change(self) -> bool {
-        self.0 & PORT_ENABLE_CHANGE != 0
+        self.flags & PORT_ENABLE_CHANGE != 0
     }
 
     /// The connected device is a low-speed device.
     pub const fn low_speed(self) -> bool {
-        self.0 & PORT_LOW_SPEED != 0
+        self.flags & PORT_LOW_SPEED != 0
     }
 
-    /// A port reset is in progress.
+    /// A port reset is being driven.
     pub const fn resetting(self) -> bool {
-        self.0 & PORT_RESET != 0
+        self.flags & PORT_RESET != 0
+    }
+
+    /// The port is suspended.
+    pub const fn suspended(self) -> bool {
+        self.flags & PORT_SUSPEND != 0
     }
 
     /// The port is powered.
     pub const fn powered(self) -> bool {
-        self.0 & PORT_POWER != 0
+        self.flags & PORT_POWER != 0
     }
 }
 
@@ -469,7 +494,7 @@ mod tests {
         }
 
         fn port_status(&mut self, port: u8) -> PortStatus {
-            PortStatus::from_raw(if self.powered[port as usize - 1] {
+            PortStatus::from_flags(if self.powered[port as usize - 1] {
                 PORT_POWER
             } else {
                 0
@@ -506,28 +531,30 @@ mod tests {
         }
     }
 
-    /// The port status decodes the bits the hub class defines.
+    /// The port status decodes the seam's flags, and keeps the controller's word apart.
     #[test]
-    fn port_status_decodes_the_bits() {
-        let status = PortStatus::from_raw(
-            PORT_CURRENT_CONNECT
-                | PORT_CONNECT_CHANGE
-                | PORT_ENABLED
-                | PORT_ENABLE_CHANGE
-                | PORT_LOW_SPEED
-                | PORT_RESET
-                | PORT_POWER,
-        );
+    fn port_status_decodes_the_seam_flags() {
+        let all = PORT_CURRENT_CONNECT
+            | PORT_CONNECT_CHANGE
+            | PORT_ENABLED
+            | PORT_ENABLE_CHANGE
+            | PORT_LOW_SPEED
+            | PORT_RESET
+            | PORT_SUSPEND
+            | PORT_POWER;
+        let status = PortStatus::new(all, 0x1234);
         assert!(status.connected());
         assert!(status.connect_change());
         assert!(status.enabled());
         assert!(status.enable_change());
         assert!(status.low_speed());
         assert!(status.resetting());
+        assert!(status.suspended());
         assert!(status.powered());
-        assert_eq!(status.raw(), 0x111F);
-        let empty = PortStatus::from_raw(0);
-        assert!(!empty.connected() && !empty.enabled() && !empty.powered());
+        assert_eq!(status.flags(), all);
+        assert_eq!(status.raw(), 0x1234, "the controller's own word, untouched");
+        let empty = PortStatus::from_flags(0);
+        assert!(!empty.connected() && !empty.enabled() && !empty.powered() && !empty.suspended());
     }
 
     /// The registry binds one controller per slot, up to its capacity, and hands each bound

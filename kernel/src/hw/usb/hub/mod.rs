@@ -144,15 +144,16 @@ mod tests {
 
     use super::*;
     use crate::hal::Io;
+    use crate::hw::usb::uhci::port::{
+        PORTSC_CCS,
+        PORTSC_CSC,
+        PORTSC_PE,
+        PORTSC_PR,
+        PORTSC_RESERVED_ONE,
+        PORTSC_SUSP,
+    };
     use crate::hw::usb::uhci::sim::Sim;
     use crate::hw::usb::uhci::{portsc, Uhci, ROOT_HUB_PORTS};
-    use crate::hw::usb::{
-        PORT_CONNECT_CHANGE,
-        PORT_CURRENT_CONNECT,
-        PORT_ENABLED,
-        PORT_POWER,
-        PORT_RESET,
-    };
 
     /// The port bring-up powers each port, reads and reports its status (connect and
     /// status-change included), resets it, then enables it — in that order per port, and the
@@ -161,7 +162,7 @@ mod tests {
     fn the_port_bring_up_pins_the_power_reset_enable_sequence_and_the_reports() {
         let mut sim = Sim::new(0xC000);
         // Port 1 has a device connected (with a pending connect change); port 2 is empty.
-        sim.set_portsc(1, PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE);
+        sim.set_portsc(1, PORTSC_CCS | PORTSC_CSC);
         sim.set_portsc(2, 0);
         let mut uhci = Uhci::new(&mut sim, 0xC000);
 
@@ -181,7 +182,7 @@ mod tests {
                 PortStep::Powered { port: 1 },
                 PortStep::Status {
                     port: 1,
-                    status: PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE | PORT_POWER
+                    status: PORTSC_CCS | PORTSC_CSC | PORTSC_RESERVED_ONE
                 },
                 PortStep::StatusChange { port: 1 },
                 PortStep::Connected {
@@ -199,7 +200,7 @@ mod tests {
                 PortStep::Powered { port: 2 },
                 PortStep::Status {
                     port: 2,
-                    status: PORT_POWER
+                    status: PORTSC_RESERVED_ONE
                 },
                 PortStep::Reset {
                     port: 2,
@@ -212,8 +213,9 @@ mod tests {
             ]
         );
 
-        // The port writes, in order: power on (no reset bit), the reset bit set, then the
-        // enable bit set — per port.
+        // The port writes, in order: nothing for the power-on (UHCI root ports have no power
+        // switch), the reset bit set, the reset bit cleared, the enable set by the reset on a
+        // connected port, then the bring-up's enable — per port.
         let port_writes: Vec<(u16, u16)> = sim
             .writes
             .iter()
@@ -223,36 +225,19 @@ mod tests {
         assert_eq!(
             port_writes,
             [
-                (portsc(1), PORT_CURRENT_CONNECT | PORT_POWER),
-                (portsc(1), PORT_CURRENT_CONNECT | PORT_POWER | PORT_RESET),
-                (portsc(1), PORT_CURRENT_CONNECT | PORT_POWER | PORT_ENABLED),
-                (portsc(2), PORT_POWER),
-                (portsc(2), PORT_POWER | PORT_RESET),
-                (portsc(2), PORT_POWER | PORT_ENABLED),
+                (portsc(1), PORTSC_PR),
+                (portsc(1), 0),
+                (portsc(1), PORTSC_PE),
+                (portsc(1), PORTSC_PE),
+                (portsc(2), PORTSC_PR),
+                (portsc(2), 0),
+                (portsc(2), PORTSC_PE),
             ]
-        );
-        let power = port_writes
-            .iter()
-            .position(|&(offset, value)| {
-                offset == portsc(1) && value & PORT_POWER != 0 && value & PORT_RESET == 0
-            })
-            .unwrap();
-        let reset = port_writes
-            .iter()
-            .position(|&(offset, value)| offset == portsc(1) && value & PORT_RESET != 0)
-            .unwrap();
-        let enable = port_writes
-            .iter()
-            .position(|&(offset, value)| offset == portsc(1) && value & PORT_ENABLED != 0)
-            .unwrap();
-        assert!(
-            power < reset && reset < enable,
-            "power, then reset, then enable"
         );
     }
 
-    /// A port with no device connected reports no connect and no status-change, and both ports
-    /// read back powered after the power-on.
+    /// A port with no device connected reports no connect and no status-change, both ports
+    /// report powered, and nothing suspended them.
     #[test]
     fn an_empty_port_reports_no_connect() {
         let mut sim = Sim::new(0xC000);
@@ -274,8 +259,11 @@ mod tests {
             step,
             PortStep::Connected { .. } | PortStep::StatusChange { .. }
         )));
-        assert_eq!(sim.read_word(0xC000 + portsc(1)) & PORT_POWER, PORT_POWER);
-        assert_eq!(sim.read_word(0xC000 + portsc(2)) & PORT_POWER, PORT_POWER);
+        for port in 1..=ROOT_HUB_PORTS {
+            assert!(HostController::port_status(&mut uhci, port).powered());
+        }
+        assert_eq!(sim.read_word(0xC000 + portsc(1)) & PORTSC_SUSP, 0);
+        assert_eq!(sim.read_word(0xC000 + portsc(2)) & PORTSC_SUSP, 0);
     }
 
     /// The port steps name their port, and print in the probe's style.

@@ -16,8 +16,8 @@
 //! - `0x06` FRNUM — the 11-bit frame number (bits 0-10), advancing about once per millisecond;
 //! - `0x08` FRLISTBASE — the 32-bit physical base of the frame list: 1024 32-bit entries (4 KiB,
 //!   16-byte aligned);
-//! - `0x0C` SOFMOD, `0x10..` PORTSC1..N — one 16-bit port status/control per root-hub port, in the
-//!   hub class's bit layout ([`super::PORT_*`]).
+//! - `0x0C` SOFMOD, `0x10..` PORTSC1..N — one 16-bit port status/control per root-hub port, in
+//!   UHCI's own bit layout ([`port`]), translated into the seam's neutral port status.
 //!
 //! A frame list entry's low bits are its flags: bit 0 set means terminate (the entry points at
 //! nothing), bit 1 set means the entry points at a queue head, both clear means a TD. The
@@ -44,6 +44,8 @@
 // all of it yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
+pub mod delay;
+pub mod port;
 pub mod slots;
 pub mod td;
 pub mod toggle;
@@ -52,6 +54,7 @@ pub mod transfer;
 use td::Td;
 
 use crate::hal::Io;
+use crate::hw::usb::Step;
 // The test harness drives the seam and the transfer types through `use super::*`.
 #[cfg(test)]
 use crate::hw::usb::{
@@ -63,7 +66,6 @@ use crate::hw::usb::{
     Urb,
     UrbError,
 };
-use crate::hw::usb::{Step, PORT_CHANGE_BITS, PORT_ENABLED, PORT_POWER, PORT_RESET};
 
 // --- The register block (the I/O BAR4 base plus these offsets) --------------------------------
 
@@ -440,9 +442,9 @@ pub(crate) mod sim;
 mod tests {
     use std::vec::Vec;
 
+    use super::port::{PORTSC_CCS, PORTSC_CSC};
     use super::sim::Sim;
     use super::*;
-    use crate::hw::usb::{PORT_CONNECT_CHANGE, PORT_CURRENT_CONNECT, PORT_POWER};
 
     /// The probe claims exactly the two class codes the work order names — not EHCI (0x20) or
     /// xHCI (0x30, the controller the test harness's usb storage variant attaches).
@@ -631,73 +633,13 @@ mod tests {
         assert!(!HostController::bring_up(&mut bare, &mut |_| {}));
     }
 
-    /// The trait's port operations write the port's status/control: power on and off, enable
-    /// on and off, and the reset (set, then polled until the simulated controller clears it).
-    #[test]
-    fn the_port_operations_write_the_port_status_control() {
-        let mut sim = Sim::new(0xC000);
-        sim.set_portsc(1, PORT_CURRENT_CONNECT | PORT_POWER);
-        let observed = {
-            let mut uhci = Uhci::new(&mut sim, 0xC000);
-            assert_eq!(HostController::port_count(&uhci), ROOT_HUB_PORTS);
-            // Power off, then back on.
-            HostController::port_power(&mut uhci, 1, false);
-            let powered_after_off = uhci.port_status(1).powered();
-            HostController::port_power(&mut uhci, 1, true);
-            let powered_after_on = uhci.port_status(1).powered();
-            // Reset: the reset bit goes out and the simulated controller clears it on the next
-            // read, so the reset completes.
-            let reset_ok = HostController::port_reset(&mut uhci, 1);
-            let status = uhci.port_status(1);
-            let (enabled_after_reset, enable_change) = (status.enabled(), status.enable_change());
-            // Enable off and on again.
-            HostController::port_enable(&mut uhci, 1, false);
-            let enabled_after_off = uhci.port_status(1).enabled();
-            HostController::port_enable(&mut uhci, 1, true);
-            let enabled_after_on = uhci.port_status(1).enabled();
-            (
-                powered_after_off,
-                powered_after_on,
-                reset_ok,
-                enabled_after_reset,
-                enable_change,
-                enabled_after_off,
-                enabled_after_on,
-            )
-        };
-        let (
-            powered_after_off,
-            powered_after_on,
-            reset_ok,
-            enabled_after_reset,
-            enable_change,
-            enabled_after_off,
-            enabled_after_on,
-        ) = observed;
-        assert!(!powered_after_off, "power off cleared the power bit");
-        assert!(powered_after_on);
-        assert!(reset_ok);
-        assert!(
-            enabled_after_reset && enable_change,
-            "the reset enabled the port"
-        );
-        assert!(!enabled_after_off);
-        assert!(enabled_after_on);
-        // The power-off write kept the rest of the register and cleared only the power bit.
-        assert!(sim.writes.contains(&(portsc(1), PORT_CURRENT_CONNECT)));
-        // The reset write carried the power bit and set the reset bit.
-        assert!(sim
-            .writes
-            .contains(&(portsc(1), PORT_CURRENT_CONNECT | PORT_POWER | PORT_RESET)));
-    }
-
     /// The interrupt entry acknowledges the latched status (the frame-list interrupt) and
     /// each root-hub port's change bits (the status-change path), and reports both.
     #[test]
     fn the_interrupt_entry_acks_the_status_and_the_port_changes() {
         let mut sim = Sim::new(0xC000);
         sim.regs[USBSTS as usize / 2] = STS_USBINT;
-        sim.set_portsc(1, PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE);
+        sim.set_portsc(1, PORTSC_CCS | PORTSC_CSC);
         sim.set_portsc(2, 0);
         let (event, change_cleared, status_after) = {
             let mut uhci = Uhci::new(&mut sim, 0xC000);
@@ -712,11 +654,9 @@ mod tests {
             }
         );
         // The status went out as a write-1-to-clear of every bit, and port 1's change bit was
-        // acknowledged (written back as read, so it clears); port 2 was left alone.
+        // acknowledged (written as 1, the read-only bits as 0); port 2 was left alone.
         assert!(sim.writes.contains(&(USBSTS, STS_ALL)));
-        assert!(sim
-            .writes
-            .contains(&(portsc(1), PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE)));
+        assert!(sim.writes.contains(&(portsc(1), PORTSC_CSC)));
         assert!(!sim.writes.iter().any(|&(offset, _)| offset == portsc(2)));
         assert!(!change_cleared, "the ack cleared the connect-change bit");
         assert_eq!(status_after, 0, "the ack cleared the latched status");

@@ -2,12 +2,13 @@
 //! machine in [`super`] — bring-up over the controller's frame list, the root-hub port
 //! operations, control-transfer submission and completion, and the interrupt entry.
 
+use super::delay::Delay;
 use super::*;
 use crate::hw::usb::{Completion, HostController, InterruptEvent, PortStatus, Step, Urb, UrbError};
 
 // --- The HostController seam ---------------------------------------------------------------------
 
-impl<IO: Io + Send> HostController for Uhci<'_, IO> {
+impl<IO: Io + Delay + Send> HostController for Uhci<'_, IO> {
     /// The full bring-up: the pure sequence [`bring_up`] runs over the frame list this
     /// controller was built with. False when it carries no frame list or the reset never
     /// completes.
@@ -31,44 +32,25 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         ROOT_HUB_PORTS
     }
 
+    /// The port's PORTSC, translated into the seam's flags ([`port::port_status`]).
     fn port_status(&mut self, port: u8) -> PortStatus {
-        PortStatus::from_raw(self.read_portsc(port))
+        port::port_status(self.read_portsc(port))
     }
 
-    /// Power a port on or off: the power bit set or cleared, the change bits written 0 (a 1 would
-    /// acknowledge them) and the rest of the register preserved.
-    fn port_power(&mut self, port: u8, on: bool) {
-        let status = self.read_portsc(port);
-        let mut value = status & !PORT_CHANGE_BITS & !PORT_POWER;
-        if on {
-            value |= PORT_POWER;
-        }
-        self.write_portsc(port, value);
-    }
+    /// Nothing to do: UHCI root ports have no power switch (they are powered whenever the
+    /// controller is, and the status reports them powered). In particular this never touches
+    /// Suspend.
+    fn port_power(&mut self, _port: u8, _on: bool) {}
 
-    /// Reset a port: the reset bit set (the port kept powered, the change bits written 0),
-    /// polled until the controller clears the bit when the reset completes. False when it
-    /// never completes.
+    /// The timed root-port reset and enable ([`Uhci::reset_port`]). False when a connected
+    /// port never enables.
     fn port_reset(&mut self, port: u8) -> bool {
-        let status = self.read_portsc(port);
-        self.write_portsc(port, status & !PORT_CHANGE_BITS | PORT_RESET);
-        for _ in 0..RESET_POLLS {
-            if self.read_portsc(port) & PORT_RESET == 0 {
-                return true;
-            }
-        }
-        false
+        self.reset_port(port)
     }
 
-    /// Enable or disable a port: the enable bit set or cleared, the change bits written 0 and
-    /// the rest of the register preserved.
+    /// Enable or disable a port ([`Uhci::set_port_enabled`]).
     fn port_enable(&mut self, port: u8, on: bool) {
-        let status = self.read_portsc(port);
-        let mut value = status & !PORT_CHANGE_BITS & !PORT_ENABLED;
-        if on {
-            value |= PORT_ENABLED;
-        }
-        self.write_portsc(port, value);
+        self.set_port_enabled(port, on);
     }
 
     /// Submit one transfer: endpoint 0 as a control transfer (its SETUP/DATA/STATUS TD
@@ -157,11 +139,7 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         }
         let mut changed_ports = 0u32;
         for port in 1..=self.port_count() {
-            let port_status = self.read_portsc(port);
-            if port_status & PORT_CHANGE_BITS != 0 {
-                // Write the register back as read: the change bits go out as 1 (clearing them)
-                // and the rest is preserved.
-                self.write_portsc(port, port_status);
+            if self.ack_port_changes(port) {
                 changed_ports |= 1 << (port - 1);
             }
         }

@@ -1,16 +1,11 @@
-//! The simulated register file the host tests run the register machine over (shared with the
-//! hub slice's tests): sixteen 16-bit registers at `base` (the I/O BAR4 block), with every
-//! word/dword write logged. The simulated controller behaves as the real one does: it clears
-//! USBCMD's HCRESET bit itself on the next read (unless `stuck_reset` holds it), a port reset
-//! completes on the next read of the port's register (the reset bit clears, the enable bits
-//! set), and a port status/control write is write-1-to-clear on its change bits.
-//!
-//! On top of the register file, the simulated controller runs the schedule: [`Sim::run_frame`]
-//! walks the current frame's frame-list entry, follows the TD chain in the attached TD array,
-//! retires each active TD (clearing its active bit, writing the actual length into its
-//! control/status word's bits 10:0 as UHCI 1.1 section 3.2.2 specifies, leaving the token
-//! untouched, latching USBSTS when the TD carries IOC or faulted), and advances FRNUM. A scripted
-//! [`Fault`] makes the next retired TD fail, so the tests can pin the error mapping.
+//! The simulated controller's schedule walker: [`Sim::run_frame`] walks the current frame's
+//! frame-list entry, follows the TD chain in the attached TD array, retires each active TD
+//! (clearing its active bit, writing the actual length into its control/status word's bits 10:0
+//! as UHCI 1.1 section 3.2.2 specifies, leaving the token untouched, latching USBSTS when the TD
+//! carries IOC or faulted), and advances FRNUM. A scripted [`Fault`] makes the next retired TD
+//! fail, so the tests can pin the error mapping. A TD whose packet cannot reach the device —
+//! the simulated device sits behind a root port that is not reset, enabled and running (see
+//! [`super::port`]) — times out instead.
 //!
 //! The simulated device checks the data toggle of control transfers on endpoint 0 the way USB
 //! 2.0 section 8.5.3 sets it: SETUP is DATA0, the data stage alternates from DATA1 (one packet
@@ -20,30 +15,12 @@
 //! [`Sim::toggle_mismatches`] counts the refusals. The stages are tracked per device address
 //! from the SETUP the simulated device saw; a lone endpoint-0 TD with no SETUP before it is not
 //! checked. Bulk toggles are not checked here.
-//!
-//! A simulated external hub ([`SimHub`], attached with [`Sim::attach_hub`]) answers the
-//! hub-class control requests (recipient "other") against its downstream ports' state —
-//! GET_PORT_STATUS reads it, SET_FEATURE/CLEAR_FEATURE move it — while the device requests
-//! (recipient "device") keep coming from the queued responses, so the hub driver's host tests
-//! run a whole hub tree over one simulated controller.
 
-use std::collections::VecDeque;
 use std::vec::Vec;
 
-use super::td::{self, Td};
-use super::*;
-use crate::hw::usb::hub::{
-    HUB_C_PORT_CONNECTION,
-    HUB_C_PORT_ENABLE,
-    HUB_C_PORT_OVER_CURRENT,
-    HUB_C_PORT_RESET,
-    HUB_PORT_CONNECTION,
-    HUB_PORT_ENABLE,
-    HUB_PORT_OVER_CURRENT,
-    HUB_PORT_POWER,
-    HUB_PORT_RESET,
-};
-use crate::hw::usb::{PORT_CHANGE_BITS, PORT_ENABLED, PORT_ENABLE_CHANGE, PORT_RESET};
+use super::super::td::{self, Td};
+use super::super::*;
+use super::Sim;
 
 /// How the simulated device answers the next TD it retires.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,51 +35,15 @@ pub enum Fault {
 
 /// The stage of a control transfer an endpoint-0 TD runs, for the toggle check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ControlStage {
+pub(super) enum ControlStage {
     Setup,
     Data,
     Status,
 }
 
-/// How many downstream ports the simulated hub can carry.
-pub const SIM_HUB_PORTS: usize = 8;
-
-/// One simulated hub's downstream port state, in the hub class's port-status layout (the
-/// GET_PORT_STATUS one, not the root hub's PORTSC one).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SimHubPort {
-    pub connected: bool,
-    pub powered: bool,
-    pub enabled: bool,
-    pub reset_in_progress: bool,
-    pub over_current: bool,
-    /// The C_PORT_* change bits currently latched.
-    pub change: u16,
-    /// How many GET_PORT_STATUS reads saw the reset in progress: the reset completes on the
-    /// second poll, as a real hub's 10 ms reset spans a few of the host's polls.
-    reset_polls: u8,
-}
-
-/// The simulated external hub: the hub-class SETUP packets (recipient "other") are answered
-/// against the downstream ports' state; the response for a request with a DATA IN stage is
-/// stashed in `pending` and the next IN data-stage TD carries it, like the device's data
-/// landing in the TD's buffer.
-#[derive(Clone, Debug, Default)]
-pub struct SimHub {
-    /// The hub's downstream port count (bNbrPorts of its hub class descriptor).
-    pub port_count: u8,
-    /// The bNbrPorts the hub class descriptor reports (the tests may script a count larger
-    /// than the modeled port array, to pin the driver's clamping).
-    descriptor_ports: u8,
-    /// Scripted: the next SET_FEATURE PORT_RESET is refused (the SETUP TD retires stalled).
-    fail_reset: bool,
-    pub ports: [SimHubPort; SIM_HUB_PORTS],
-    pending: Option<Vec<u8>>,
-}
-
 /// The simulated bus memory the schedule runs in: raw views of the test's frame-list and TD
 /// arrays, at their bus addresses, so the simulated controller walks them like the real one.
-struct Schedule {
+pub(super) struct Schedule {
     frame_list: *mut u32,
     frame_list_entries: usize,
     tds: *mut Td,
@@ -115,250 +56,10 @@ struct Schedule {
     data_len: usize,
 }
 
-// The Sim is a host-test type whose schedule views point at the test's own arrays, valid for
-// the Sim's whole lifetime; the tests are single-threaded, so the raw views may cross threads.
-unsafe impl Send for Sim {}
-
-pub struct Sim {
-    pub base: u16,
-    pub regs: [u16; 16],
-    pub writes: Vec<(u16, u16)>,
-    pub stuck_reset: bool,
-    sched: Option<Schedule>,
-    fault: Option<Fault>,
-    /// The actual length the simulated device moves on the next DATA TD (None = the full
-    /// max length; a short packet writes back fewer bytes than the TD's max length).
-    short_packet: Option<u32>,
-    /// The responses the simulated device sends back on the IN DATA TDs, in order: each retired
-    /// IN data-stage TD consumes the next one and gets its bytes written into the TD's buffer.
-    responses: VecDeque<Vec<u8>>,
-    /// The simulated external hub, when the test attached one: it answers the hub-class
-    /// requests instead of the queued responses.
-    hub: Option<SimHub>,
-    /// Per device address, the toggle the next endpoint-0 data-stage TD must carry (DATA1
-    /// when true): Some from a retired SETUP until the status stage retires or a stage faults,
-    /// None outside a control transfer.
-    control_toggle: [Option<bool>; 128],
-    /// How many endpoint-0 TDs the simulated device refused for carrying the wrong toggle.
-    pub toggle_mismatches: u32,
-}
-
 // The schedule's raw views are test-only: the test owns the arrays for the Sim's whole
 // lifetime, hands them over with `attach_schedule`, and touches them directly only after both
 // the Sim and the controller borrowing it are dropped.
 impl Sim {
-    pub fn new(base: u16) -> Self {
-        Sim {
-            base,
-            regs: [0; 16],
-            writes: Vec::new(),
-            stuck_reset: false,
-            sched: None,
-            fault: None,
-            short_packet: None,
-            responses: VecDeque::new(),
-            hub: None,
-            control_toggle: [None; 128],
-            toggle_mismatches: 0,
-        }
-    }
-
-    /// Attach a simulated external hub with `port_count` downstream ports (its hub class
-    /// descriptor reports the count, wHubCharacteristics 0: ganged power, no over-current
-    /// reporting per port — the power-on is ganged like the real one's).
-    pub fn attach_hub(&mut self, port_count: u8) {
-        assert!(port_count as usize <= SIM_HUB_PORTS);
-        self.hub = Some(SimHub {
-            port_count,
-            descriptor_ports: port_count,
-            fail_reset: false,
-            ..SimHub::default()
-        });
-    }
-
-    /// Script the bNbrPorts the hub class descriptor reports (the modeled port array stays
-    /// [`SIM_HUB_PORTS`] wide; ports beyond it read as empty and ignore feature requests).
-    pub fn hub_set_descriptor_ports(&mut self, ports: u8) {
-        self.hub.as_mut().expect("no hub attached").descriptor_ports = ports;
-    }
-
-    /// Script the hub to refuse the next SET_FEATURE PORT_RESET (a stall).
-    pub fn hub_fail_reset(&mut self) {
-        self.hub.as_mut().expect("no hub attached").fail_reset = true;
-    }
-
-    /// Script a downstream port's connection: a connect or a disconnect both latch
-    /// C_PORT_CONNECTION (the status change either way); a disconnect drops the enable too.
-    pub fn hub_set_connected(&mut self, port: u8, connected: bool) {
-        let hub = self.hub.as_mut().expect("no hub attached");
-        let state = &mut hub.ports[port as usize - 1];
-        state.connected = connected;
-        state.change |= HUB_C_PORT_CONNECTION;
-        if !connected {
-            state.enabled = false;
-        }
-    }
-
-    /// Script a downstream port's over-current (latches C_PORT_OVER_CURRENT).
-    pub fn hub_set_over_current(&mut self, port: u8) {
-        let hub = self.hub.as_mut().expect("no hub attached");
-        let state = &mut hub.ports[port as usize - 1];
-        state.over_current = true;
-        state.change |= HUB_C_PORT_OVER_CURRENT;
-    }
-
-    /// Answer one hub-class SETUP packet against the simulated hub: stash the DATA IN response
-    /// for a request with one, or move the addressed port's state for SET/CLEAR_FEATURE.
-    /// False when the packet is not a hub-class request (recipient other) or no hub is
-    /// attached, so the caller falls back to the queued device responses.
-    fn hub_class_request(&mut self, setup: &[u8; 8]) -> bool {
-        let (bm, req, w_value, w_index) = (
-            setup[0],
-            setup[1],
-            u16::from_le_bytes([setup[2], setup[3]]),
-            u16::from_le_bytes([setup[4], setup[5]]),
-        );
-        // Set when the hub refuses a PORT_RESET (scripted): the SETUP TD retires stalled.
-        let mut stall_reset = false;
-        {
-            let Some(hub) = self.hub.as_mut() else {
-                return false;
-            };
-            // GET_DESCRIPTOR, hub class, is device-recipient (0xA0 — the hub itself answers
-            // it); the port-directed class requests are other-recipient (0xA3 IN, 0x23 OUT).
-            if bm == 0xA0 && req == 0x06 && w_value >> 8 == 0x29 {
-                // bLength, 0x29, bNbrPorts, wHubCharacteristics (ganged power),
-                // bPwrOn2PwrGood, bHubContrCurrent, the two port bitmaps.
-                hub.pending = Some(std::vec![
-                    0x09,
-                    0x29,
-                    hub.descriptor_ports,
-                    0x00,
-                    0x00,
-                    0x64,
-                    0x00,
-                    0x00,
-                    0xFF,
-                ]);
-                return true;
-            }
-            if bm & 0x1F != 0x03 {
-                // Not a request to the other (port) recipient.
-                return false;
-            }
-            // The addressed port, when the descriptor reports more ports than are modeled:
-            // beyond the array the port reads as empty and ignores feature requests.
-            let port = w_index
-                .checked_sub(1)
-                .and_then(|i| hub.ports.get_mut(i as usize));
-            match (bm, req) {
-                // GET_STATUS on a port: the port's status/change word pair, completing a reset
-                // in progress on the second poll (the port comes out enabled, C_PORT_RESET
-                // and C_PORT_ENABLE latched).
-                (0xA3, 0x00) if w_index >= 1 => {
-                    let (mut status, mut change) = (0u16, 0u16);
-                    if let Some(port) = port {
-                        if port.reset_in_progress {
-                            port.reset_polls += 1;
-                            if port.reset_polls >= 2 {
-                                port.reset_in_progress = false;
-                                port.enabled = true;
-                                port.change |= HUB_C_PORT_RESET | HUB_C_PORT_ENABLE;
-                            }
-                        }
-                        if port.connected {
-                            status |= HUB_PORT_CONNECTION;
-                        }
-                        if port.enabled {
-                            status |= HUB_PORT_ENABLE;
-                        }
-                        if port.over_current {
-                            status |= HUB_PORT_OVER_CURRENT;
-                        }
-                        if port.reset_in_progress {
-                            status |= HUB_PORT_RESET;
-                        }
-                        if port.powered {
-                            status |= HUB_PORT_POWER;
-                        }
-                        change = port.change;
-                    }
-                    hub.pending = Some(std::vec![
-                        status as u8,
-                        (status >> 8) as u8,
-                        change as u8,
-                        (change >> 8) as u8,
-                    ]);
-                }
-                // GET_STATUS on the hub itself: no hub-local status.
-                (0xA0, 0x00) => {
-                    hub.pending = Some(std::vec![0, 0, 0, 0]);
-                }
-                // SET_FEATURE on a port: PORT_POWER (ganged: every port), PORT_RESET (in
-                // progress until the second status poll), PORT_OVER_CURRENT, PORT_ENABLE.
-                (0x23, 0x03) if w_index >= 1 => {
-                    if w_value == 4 && hub.fail_reset {
-                        hub.fail_reset = false;
-                        stall_reset = true;
-                    }
-                    match w_value {
-                        8 => {
-                            for state in hub.ports.iter_mut() {
-                                state.powered = true;
-                            }
-                        }
-                        _ => {
-                            if let Some(port) = port {
-                                match w_value {
-                                    4 => {
-                                        port.reset_in_progress = true;
-                                        port.reset_polls = 0;
-                                    }
-                                    3 => {
-                                        port.over_current = true;
-                                        port.change |= HUB_C_PORT_OVER_CURRENT;
-                                    }
-                                    1 => {
-                                        port.enabled = true;
-                                        port.change |= HUB_C_PORT_ENABLE;
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
-                }
-                // CLEAR_FEATURE on a port: the C_PORT_* change bits.
-                (0x23, 0x01) if w_index >= 1 => {
-                    if let Some(port) = port {
-                        match w_value {
-                            16 => port.change &= !HUB_C_PORT_CONNECTION,
-                            17 => port.change &= !HUB_C_PORT_ENABLE,
-                            19 => {
-                                port.change &= !HUB_C_PORT_OVER_CURRENT;
-                                port.over_current = false;
-                            }
-                            20 => port.change &= !HUB_C_PORT_RESET,
-                            _ => {}
-                        }
-                    }
-                }
-                // Any other hub-class request: acknowledged, no data stage.
-                _ => {}
-            }
-        }
-        if stall_reset {
-            // The hub refused the reset: the SETUP TD retires with the stall bit.
-            self.fault = Some(Fault::Stall);
-        }
-        true
-    }
-
-    /// Preload one root-hub port's status/control register.
-    pub fn set_portsc(&mut self, port: u8, value: u16) {
-        self.regs[portsc(port) as usize / 2] = value;
-    }
-
     /// Attach the schedule the simulated controller runs: the frame list, and the TD array at
     /// bus address `tds_bus` (the frame list entries and the TD links are bus addresses, so
     /// the TD array's base is all the walker needs).
@@ -473,7 +174,12 @@ impl Sim {
                     self.toggle_mismatches += 1;
                     break;
                 }
-                let retired = self.retire(td);
+                // Nothing answers a packet the device's root port does not pass: it times out.
+                let retired = if self.ports.device_reachable() {
+                    self.retire(td)
+                } else {
+                    self.time_out(td)
+                };
                 self.advance_control_toggle(td.token, retired);
                 if !retired {
                     // A faulted TD retires with its error bit and stops the chain.
@@ -604,67 +310,15 @@ impl Sim {
         !faulted
     }
 
-    fn index(&self, port: u16) -> usize {
-        ((port - self.base) / 2) as usize
-    }
-
-    fn is_portsc(&self, port: u16) -> bool {
-        port >= self.base + PORTSC
-    }
-}
-
-impl Io for Sim {
-    fn out(&mut self, port: u16, byte: u8) {
-        let index = self.index(port);
-        let shift = (port & 1) * 8;
-        self.regs[index] = (self.regs[index] & !(0xFF << shift)) | ((byte as u16) << shift);
-    }
-
-    fn read(&mut self, port: u16) -> u8 {
-        (self.regs[self.index(port)] >> ((port & 1) * 8)) as u8
-    }
-
-    fn read_word(&mut self, port: u16) -> u16 {
-        let index = self.index(port);
-        // The controller clears the reset bit itself once the reset completes.
-        if port == self.base + USBCMD && !self.stuck_reset {
-            self.regs[0] &= !CMD_HCRESET;
-        }
-        if self.is_portsc(port) && self.regs[index] & PORT_RESET != 0 {
-            // The port reset completes: the reset bit clears, the enable bits set.
-            self.regs[index] &= !PORT_RESET;
-            self.regs[index] |= PORT_ENABLED | PORT_ENABLE_CHANGE;
-        }
-        self.regs[index]
-    }
-
-    fn out_word(&mut self, port: u16, word: u16) {
-        self.writes.push((port - self.base, word));
-        let index = self.index(port);
-        if self.is_portsc(port) {
-            // A port status/control write is write-1-to-clear on its change bits.
-            self.regs[index] =
-                (self.regs[index] & PORT_CHANGE_BITS & !word) | (word & !PORT_CHANGE_BITS);
-        } else if port == self.base + USBSTS {
-            // The status register is write-1-to-clear as a whole.
-            self.regs[index] &= !word;
-        } else {
-            self.regs[index] = word;
-        }
-    }
-
-    fn read_dword(&mut self, port: u16) -> u32 {
-        let index = self.index(port);
-        u32::from(self.regs[index]) | (u32::from(self.regs[index + 1]) << 16)
-    }
-
-    fn out_dword(&mut self, port: u16, value: u32) {
-        let index = self.index(port);
-        self.writes.push((port - self.base, value as u16));
-        self.writes
-            .push((port - self.base + 2, (value >> 16) as u16));
-        self.regs[index] = value as u16;
-        self.regs[index + 1] = (value >> 16) as u16;
+    /// Retire one TD no device answered (its port does not pass the packet): the controller's
+    /// retries time out, so the TD retires with CRC/timeout, nothing moved, and the error
+    /// interrupt latched. False: the chain stops here.
+    fn time_out(&mut self, td: &mut Td) -> bool {
+        td.control = (td.control & !(td::CTL_ACTIVE | td::CTL_ACTLEN_MASK))
+            | td::actlen_field(0)
+            | td::CTL_CRC_TIMEOUT;
+        self.regs[USBSTS as usize / 2] |= STS_USBERR;
+        false
     }
 }
 
@@ -814,7 +468,7 @@ mod tests {
     /// active frame after frame, so the transfer never completes; a DATA0 data stage likewise.
     #[test]
     fn control_transfers_with_the_wrong_toggle_never_complete() {
-        use super::super::transfer;
+        use crate::hw::usb::uhci::transfer;
         use crate::hw::usb::{CompletionStatus, Transfer, Urb};
         const TDS_BUS: u32 = 0x0050_1000;
         const DATA_BUS: u32 = 0x0050_2000;
@@ -886,7 +540,7 @@ mod tests {
     /// the copy-back hands the caller only the bytes received.
     #[test]
     fn short_in_transfers_report_the_bytes_received() {
-        use super::super::transfer;
+        use crate::hw::usb::uhci::transfer;
         use crate::hw::usb::{CompletionStatus, Transfer, Urb};
         const TDS_BUS: u32 = 0x0050_1000;
         const DATA_BUS: u32 = 0x0050_2000;
