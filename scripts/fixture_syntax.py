@@ -14,7 +14,10 @@ struct members, implicit function declarations and the int/pointer conversions
 they cause, and calls through object-like macros that are really function-like
 macros (MAKEINTRESOURCEW and friends are predefined).
 
-Usage: python3 scripts/fixture_syntax.py [CLANG]
+Usage: python3 scripts/fixture_syntax.py [CLANG] [FILE]
+
+With FILE (a tests/<group>/<name>/ source), checks just that source; without
+it, checks the whole suite.
 """
 
 import pathlib
@@ -451,8 +454,22 @@ def check(clang, stub, path, extra_include=None):
 
 
 def main():
-    clang = sys.argv[1] if len(sys.argv) > 1 else shutil.which("clang") or "clang"
-    srcs = list(sources())
+    args = sys.argv[1:]
+    clang = args[0] if args and not args[0].endswith((".c", ".cpp")) else (
+        shutil.which("clang") or "clang")
+    file_arg = next((a for a in args if a.endswith((".c", ".cpp"))), None)
+    if file_arg:
+        path = pathlib.Path(file_arg)
+        if not path.is_file():
+            print("fixture-syntax: no such source: %s" % file_arg)
+            return 1
+        text = path.read_text(encoding="latin-1")
+        if "f2kd.h" in text:
+            print("fixture-syntax: kernel-mode driver source, skipped: %s" % file_arg)
+            return 0
+        srcs = [(path, text)]
+    else:
+        srcs = list(sources())
     if not srcs:
         print("fixture-syntax: no sources found")
         return 1
