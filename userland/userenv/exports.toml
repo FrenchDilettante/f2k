@@ -1,132 +1,309 @@
 # userenv.dll's exports: the one source every list of them derives from (the format is
 # kernel32's, documented in userland/kernel32/exports.toml).
 #
-# None is implemented yet: each record is catalogued from USERENV.dll 5.0.2195.6711's export
-# table (scripts/catalogue_exports.py, over the dump of scripts/dump_exports.py) for the tests
-# that pin it (tests/userenv/userenv/fixture.toml's [pins]): its name and ordinal. Implementing
-# one gives it its group, prototype and implementation.
+# F2K's userenv implements the 30 named exports winlogon's profile and environment setup calls
+# (impl = { native = "<Name>" }, the bodies in src/lib.rs): the profile-directory queries answer
+# the one profile tree the system carries, the load/unload and per-token directory calls refuse
+# the tokens they cannot validate, an environment block is created empty, the strings expand
+# against the process environment, and the policy/GPO entry points are no-ops or refusals, as
+# the runtime capture (tests/userenv/userenv/output.txt) pins. The rest of the records are
+# catalogued from USERENV.dll 5.0.2195.6711's export table (scripts/catalogue_exports.py, over the
+# dump of scripts/dump_exports.py): their name and ordinal. Implementing one gives it its group,
+# prototype and implementation.
 
-# --- not implemented yet: the named exports winlogon's profile and environment setup calls -------
+[[group]]
+key = "profile"
+title = "profiles"
+
+[[group]]
+key = "profiledirs"
+title = "profile directories"
+
+[[group]]
+key = "environment"
+title = "environment blocks and expansion"
+
+[[group]]
+key = "policy"
+title = "policy"
+
+[[group]]
+key = "gpo"
+title = "group policy"
+
+# --- profiles -----------------------------------------------------------------------------------
 
 [[export]]
 name = "LoadUserProfileA"
+group = "profile"
+args = ["handle hToken", "ptr pInfo"]
+impl = { native = "LoadUserProfileA" }
 ordinal = 155
+fails = "FALSE"
+note = "Loads no profile: a null PROFILEINFO or a wrong dwSize refuses with ERROR_INVALID_PARAMETER, any token with ERROR_INVALID_HANDLE (the A form marks the profile handle)."
 
 [[export]]
 name = "LoadUserProfileW"
+group = "profile"
+args = ["handle hToken", "ptr pInfo"]
+impl = { native = "LoadUserProfileW" }
 ordinal = 156
+fails = "FALSE"
+note = "As the A call, without marking the profile handle."
 
 [[export]]
 name = "UnloadUserProfile"
+group = "profile"
+args = ["handle hToken", "handle hProfile"]
+impl = { native = "UnloadUserProfile" }
 ordinal = 160
-
-[[export]]
-name = "GetProfilesDirectoryA"
-ordinal = 150
-
-[[export]]
-name = "GetProfilesDirectoryW"
-ordinal = 151
-
-[[export]]
-name = "GetDefaultUserProfileDirectoryA"
-ordinal = 145
-
-[[export]]
-name = "GetDefaultUserProfileDirectoryW"
-ordinal = 146
-
-[[export]]
-name = "GetAllUsersProfileDirectoryA"
-ordinal = 141
-
-[[export]]
-name = "GetAllUsersProfileDirectoryW"
-ordinal = 142
+fails = "FALSE"
+note = "A null profile handle refuses with ERROR_INVALID_PARAMETER, any other (none was loaded) with ERROR_INVALID_HANDLE."
 
 [[export]]
 name = "GetUserProfileDirectoryA"
+group = "profiledirs"
+args = ["handle hToken", "ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetUserProfileDirectoryA" }
 ordinal = 152
+fails = "FALSE"
+note = "A null buffer or size pointer refuses with ERROR_INVALID_PARAMETER; every token then refuses with ERROR_INVALID_HANDLE."
 
 [[export]]
 name = "GetUserProfileDirectoryW"
+group = "profiledirs"
+args = ["handle hToken", "ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetUserProfileDirectoryW" }
 ordinal = 153
-
-[[export]]
-name = "CreateEnvironmentBlock"
-ordinal = 132
-
-[[export]]
-name = "DestroyEnvironmentBlock"
-ordinal = 135
-
-[[export]]
-name = "ExpandEnvironmentStringsForUserA"
-ordinal = 137
-
-[[export]]
-name = "ExpandEnvironmentStringsForUserW"
-ordinal = 138
-
-[[export]]
-name = "RefreshPolicy"
-ordinal = 158
-
-[[export]]
-name = "EnterCriticalPolicySection"
-ordinal = 136
-
-[[export]]
-name = "LeaveCriticalPolicySection"
-ordinal = 154
-
-[[export]]
-name = "GetGPOListA"
-ordinal = 147
-
-[[export]]
-name = "GetGPOListW"
-ordinal = 148
-
-[[export]]
-name = "FreeGPOListA"
-ordinal = 139
-
-[[export]]
-name = "FreeGPOListW"
-ordinal = 140
-
-[[export]]
-name = "RegisterGPNotification"
-ordinal = 159
-
-[[export]]
-name = "UnregisterGPNotification"
-ordinal = 161
-
-[[export]]
-name = "ProcessGroupPolicyCompleted"
-ordinal = 157
-
-[[export]]
-name = "GetProfileType"
-ordinal = 149
-
-[[export]]
-name = "GetAppliedGPOListA"
-ordinal = 143
-
-[[export]]
-name = "GetAppliedGPOListW"
-ordinal = 144
-
-[[export]]
-name = "DeleteProfileW"
-ordinal = 134
+fails = "FALSE"
+note = "A null token refuses with ERROR_INVALID_HANDLE; a non-null token's null size pointer refuses with ERROR_INVALID_PARAMETER."
 
 [[export]]
 name = "DeleteProfileA"
+group = "profile"
+args = ["strA? lpSid", "strA? lpProfilePath", "strA? lpServerName"]
+impl = { native = "DeleteProfileA" }
 ordinal = 133
+fails = "FALSE"
+note = "A null SID refuses with ERROR_INVALID_PARAMETER, any other with ERROR_FILE_NOT_FOUND."
+
+[[export]]
+name = "DeleteProfileW"
+group = "profile"
+args = ["strW? lpSid", "strW? lpProfilePath", "strW? lpServerName"]
+impl = { native = "DeleteProfileW" }
+ordinal = 134
+fails = "FALSE"
+note = "As the A call, wide strings."
+
+# --- profile directories ------------------------------------------------------------------------
+
+[[export]]
+name = "GetProfilesDirectoryA"
+group = "profiledirs"
+args = ["ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetProfilesDirectoryA" }
+ordinal = 150
+fails = "FALSE"
+note = "Answers the profiles directory; a null buffer or size pointer refuses with ERROR_INVALID_PARAMETER, a too-small size with ERROR_INSUFFICIENT_BUFFER and the size needed."
+
+[[export]]
+name = "GetProfilesDirectoryW"
+group = "profiledirs"
+args = ["ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetProfilesDirectoryW" }
+ordinal = 151
+fails = "FALSE"
+note = "As the A call, but a null buffer answers ERROR_INSUFFICIENT_BUFFER, not ERROR_INVALID_PARAMETER."
+
+[[export]]
+name = "GetDefaultUserProfileDirectoryA"
+group = "profiledirs"
+args = ["ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetDefaultUserProfileDirectoryA" }
+ordinal = 145
+fails = "FALSE"
+
+[[export]]
+name = "GetDefaultUserProfileDirectoryW"
+group = "profiledirs"
+args = ["ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetDefaultUserProfileDirectoryW" }
+ordinal = 146
+fails = "FALSE"
+
+[[export]]
+name = "GetAllUsersProfileDirectoryA"
+group = "profiledirs"
+args = ["ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetAllUsersProfileDirectoryA" }
+ordinal = 141
+fails = "FALSE"
+
+[[export]]
+name = "GetAllUsersProfileDirectoryW"
+group = "profiledirs"
+args = ["ptr lpProfileDir", "ptr<u32> lpcchSize"]
+impl = { native = "GetAllUsersProfileDirectoryW" }
+ordinal = 142
+fails = "FALSE"
+
+# --- environment blocks and expansion -----------------------------------------------------------
+
+[[export]]
+name = "CreateEnvironmentBlock"
+group = "environment"
+args = ["ptr ppEnvironment", "handle hToken", "bool bInherit"]
+impl = { native = "CreateEnvironmentBlock" }
+ordinal = 132
+fails = "FALSE"
+note = "A null token (the current user) gets an empty block; a non-null token's call still hands the block out but refuses with ERROR_ENVVAR_NOT_FOUND — the caller contract on refusal: destroy the handed-out block with DestroyEnvironmentBlock as usual; a null out pointer refuses with ERROR_INVALID_PARAMETER."
+
+[[export]]
+name = "DestroyEnvironmentBlock"
+group = "environment"
+args = ["ptr pEnvironment"]
+impl = { native = "DestroyEnvironmentBlock" }
+ordinal = 135
+fails = "FALSE"
+note = "A null block refuses with ERROR_INVALID_PARAMETER; anything else succeeds."
+
+[[export]]
+name = "ExpandEnvironmentStringsForUserA"
+group = "environment"
+args = ["handle hToken", "strA lpSrc", "ptr lpDest", "u32 nSize"]
+impl = { native = "ExpandEnvironmentStringsForUserA" }
+ordinal = 137
+fails = "0"
+note = "Expands %VAR% against the process environment, an unknown one left as it is; answers the expanded length with the NUL, or 0 with ERROR_INSUFFICIENT_BUFFER / ERROR_INVALID_PARAMETER / ERROR_ENVVAR_NOT_FOUND."
+
+[[export]]
+name = "ExpandEnvironmentStringsForUserW"
+group = "environment"
+args = ["handle hToken", "strW lpSrc", "ptr lpDest", "u32 nSize"]
+impl = { native = "ExpandEnvironmentStringsForUserW" }
+ordinal = 138
+fails = "0"
+note = "As the A call, wide, answering TRUE when the buffer fit."
+
+# --- policy -------------------------------------------------------------------------------------
+
+[[export]]
+name = "RefreshPolicy"
+group = "policy"
+args = ["bool bMachine"]
+impl = { native = "RefreshPolicy" }
+ordinal = 158
+fails = "FALSE"
+note = "No group policy to refresh: succeeds as a no-op."
+
+[[export]]
+name = "EnterCriticalPolicySection"
+group = "policy"
+args = ["bool bMachine"]
+impl = { native = "EnterCriticalPolicySection" }
+ordinal = 136
+fails = "NULL"
+note = "Answers a non-null handle marker."
+
+[[export]]
+name = "LeaveCriticalPolicySection"
+group = "policy"
+args = ["handle hSection"]
+impl = { native = "LeaveCriticalPolicySection" }
+ordinal = 154
+fails = "FALSE"
+note = "A null handle refuses with ERROR_INVALID_PARAMETER; anything else succeeds."
+
+[[export]]
+name = "GetProfileType"
+group = "policy"
+args = ["ptr<u32> pdwFlags"]
+impl = { native = "GetProfileType" }
+ordinal = 149
+fails = "FALSE"
+note = "Writes a nonzero flag (the profiles are local); a null out pointer refuses with ERROR_INVALID_PARAMETER."
+
+# --- group policy -------------------------------------------------------------------------------
+
+[[export]]
+name = "GetGPOListA"
+group = "gpo"
+args = ["handle hToken", "strA? lpServer", "strA? lpName", "strA? lpDN", "u32 dwFlags", "ptr ppGPOList"]
+impl = { native = "GetGPOListA" }
+ordinal = 147
+fails = "FALSE"
+note = "No group policy: refuses with ERROR_INVALID_PARAMETER, a null list out included."
+
+[[export]]
+name = "GetGPOListW"
+group = "gpo"
+args = ["handle hToken", "strW? lpServer", "strW? lpName", "strW? lpDN", "u32 dwFlags", "ptr ppGPOList"]
+impl = { native = "GetGPOListW" }
+ordinal = 148
+fails = "FALSE"
+
+[[export]]
+name = "FreeGPOListA"
+group = "gpo"
+args = ["ptr pGPOList"]
+impl = { native = "FreeGPOListA" }
+ordinal = 139
+fails = "FALSE"
+note = "Always succeeds, a null list included."
+
+[[export]]
+name = "FreeGPOListW"
+group = "gpo"
+args = ["ptr pGPOList"]
+impl = { native = "FreeGPOListW" }
+ordinal = 140
+fails = "FALSE"
+
+[[export]]
+name = "GetAppliedGPOListA"
+group = "gpo"
+args = ["u32 dwFlags", "strA? lpDN", "ptr pSD", "ptr pGPOList", "ptr ppAppliedGPOList"]
+impl = { native = "GetAppliedGPOListA" }
+ordinal = 143
+fails = "87"
+note = "No GPOs apply: answers ERROR_INVALID_PARAMETER as its return value."
+
+[[export]]
+name = "GetAppliedGPOListW"
+group = "gpo"
+args = ["u32 dwFlags", "strW? lpDN", "ptr pSD", "ptr pGPOList", "ptr ppAppliedGPOList"]
+impl = { native = "GetAppliedGPOListW" }
+ordinal = 144
+fails = "87"
+
+[[export]]
+name = "ProcessGroupPolicyCompleted"
+group = "gpo"
+args = ["ptr pGPOList", "ptr pEvent", "u32 dwStatus"]
+impl = { native = "ProcessGroupPolicyCompleted" }
+ordinal = 157
+fails = "87"
+note = "Answers ERROR_INVALID_PARAMETER as its return value."
+
+[[export]]
+name = "RegisterGPNotification"
+group = "gpo"
+args = ["handle hEvent", "bool bMachine"]
+impl = { native = "RegisterGPNotification" }
+ordinal = 159
+fails = "FALSE"
+note = "A no-op that succeeds, a null event included."
+
+[[export]]
+name = "UnregisterGPNotification"
+group = "gpo"
+args = ["handle hEvent"]
+impl = { native = "UnregisterGPNotification" }
+ordinal = 161
+fails = "FALSE"
+note = "A no-op that succeeds, a null event included."
+
 # --- not implemented yet: the rest of USERENV.dll 5.0.2195.6711's export table, by ordinal -------
 
 [[export]]
