@@ -30,6 +30,10 @@ name = "IofCompleteRequest"
 
 [[import]]
 module = "ntoskrnl.exe"
+name = "IoDeleteDevice"
+
+[[import]]
+module = "ntoskrnl.exe"
 name = "F2kBootVolumeDevice"
 
 [[import]]

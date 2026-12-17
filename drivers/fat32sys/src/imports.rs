@@ -31,6 +31,12 @@ pub trait Kernel {
     /// IoRegisterFileSystem(DeviceObject): the file system's control device on the registry.
     fn io_register_file_system(&mut self, device: u32);
 
+    /// IoDetachDevice(DeviceObject): the device unlinked from the stack it is attached to.
+    fn io_detach_device(&mut self, device: u32);
+
+    /// IoDeleteDevice(DeviceObject): the device deleted.
+    fn io_delete_device(&mut self, device: u32);
+
     /// IofCompleteRequest(Irp, PriorityBoost): the IRP completed.
     fn iof_complete_request(&mut self, irp: u32, boost: i8);
 
@@ -68,6 +74,9 @@ impl Imports {
         unsafe { core::ptr::read(core::ptr::addr_of!(F2K_IAT[index])) as usize }
     }
 }
+
+#[cfg(target_arch = "x86")]
+use ddk::driver_model::{DevObjExtension, DeviceObject};
 
 #[cfg(target_arch = "x86")]
 impl Kernel for Imports {
@@ -113,6 +122,27 @@ impl Kernel for Imports {
         // SAFETY: the slot was snapped at the load.
         let routine: Routine =
             unsafe { core::mem::transmute(Imports::slot(IAT_IOREGISTERFILESYSTEM)) };
+        // SAFETY: the export's contract: the driver's device object, unchecked as above.
+        unsafe { routine(device) }
+    }
+
+    fn io_detach_device(&mut self, device: u32) {
+        // The kernel's IoDetachDevice is catalogued, not exported yet (kernel/exports.toml), so
+        // the unlink is done here over the shared layout: the link the attach made is one-way,
+        // from the source device (AttachedDevice) and its extension (AttachedTo) to the top of
+        // the target's stack.
+        // SAFETY: the driver's own DEVICE_OBJECT, made by IoCreateDevice and not deleted yet.
+        let object = unsafe { &mut *(device as *mut DeviceObject) };
+        object.attached_device = 0;
+        // SAFETY: its DEVOBJ_EXTENSION, in its block (the create made it).
+        let extension = unsafe { &mut *(object.device_object_extension as *mut DevObjExtension) };
+        extension.attached_to = 0;
+    }
+
+    fn io_delete_device(&mut self, device: u32) {
+        type Routine = unsafe extern "system" fn(u32);
+        // SAFETY: the slot was snapped at the load.
+        let routine: Routine = unsafe { core::mem::transmute(Imports::slot(IAT_IODELETEDEVICE)) };
         // SAFETY: the export's contract: the driver's device object, unchecked as above.
         unsafe { routine(device) }
     }

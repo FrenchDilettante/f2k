@@ -46,7 +46,13 @@ mod tests {
     #[test]
     fn the_emitted_image_checks_and_loads_through_the_kernels_loader() {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let profile = manifest.join("../../target/x86-f2k/release");
+        // The profile the image was built with: the Makefile's drivers target exports
+        // F2K_KERNEL_PROFILE (as it passes the link's checksum to the build script), and
+        // run-tests-drivers passes it to this test; a cargo test run directly defaults to
+        // release. The dev profile builds in debug/ (the Makefile's PROFILE_DIR).
+        let profile = option_env!("F2K_KERNEL_PROFILE").unwrap_or("release");
+        let profile_dir = if profile == "dev" { "debug" } else { profile };
+        let profile = manifest.join(format!("../../target/x86-f2k/{profile_dir}"));
         let image_path = profile.join("fat32.sys");
         let file = std::fs::read(&image_path).unwrap_or_else(|error| {
             panic!(

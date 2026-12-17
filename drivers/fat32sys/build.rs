@@ -29,6 +29,9 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let spec_path = manifest.join(SPEC);
     println!("cargo:rerun-if-changed={}", spec_path.display());
+    // The profile the image is built with: the Makefile's drivers target exports
+    // F2K_KERNEL_PROFILE, and the host test reads it back (option_env!) to find the image.
+    println!("cargo:rerun-if-env-changed=F2K_KERNEL_PROFILE");
     let spec = pe::load_driver_spec(&spec_path).unwrap_or_else(|error| panic!("{error}"));
 
     // The IAT's shape, from the spec: its length and each import's slot index.

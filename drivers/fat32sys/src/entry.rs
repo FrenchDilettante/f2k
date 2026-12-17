@@ -92,6 +92,10 @@ mod tests {
             self.registered.push(device);
         }
 
+        fn io_detach_device(&mut self, _device: u32) {}
+
+        fn io_delete_device(&mut self, _device: u32) {}
+
         fn iof_complete_request(&mut self, _irp: u32, _boost: i8) {}
 
         fn f2k_boot_volume_device(&mut self) -> u32 {

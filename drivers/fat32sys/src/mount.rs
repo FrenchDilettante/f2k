@@ -88,8 +88,11 @@ fn mount<K: Kernel>(
     if !NtStatus(status as u32).is_success() {
         return NtStatus(status as u32);
     }
+    // From here the VDO is the driver's: every error path takes it back — detach it when it is
+    // attached, then delete it, so no device object leaks (as Windows takes the VDO back).
     if kernel.io_attach_device_to_device_stack(volume_device, target) == 0 {
         // Attached already: cannot happen for a fresh device object.
+        kernel.io_delete_device(volume_device);
         return STATUS_UNSUCCESSFUL;
     }
     match Volume::mount(device) {
@@ -99,7 +102,11 @@ fn mount<K: Kernel>(
             kernel.f2k_set_mounted_volume(mounted);
             STATUS_SUCCESS
         }
-        Err(error) => error.status(),
+        Err(error) => {
+            kernel.io_detach_device(volume_device);
+            kernel.io_delete_device(volume_device);
+            error.status()
+        }
     }
 }
 
@@ -182,6 +189,8 @@ mod tests {
     struct Fake {
         created: Vec<u32>,
         attached: Vec<(u32, u32)>,
+        detached: Vec<u32>,
+        deleted: Vec<u32>,
         handed: Vec<*const c_void>,
         completed: Vec<u32>,
         boot_device: u32,
@@ -195,6 +204,8 @@ mod tests {
             Fake {
                 created: Vec::new(),
                 attached: Vec::new(),
+                detached: Vec::new(),
+                deleted: Vec::new(),
                 handed: Vec::new(),
                 completed: Vec::new(),
                 boot_device,
@@ -227,6 +238,14 @@ mod tests {
         }
 
         fn io_register_file_system(&mut self, _device: u32) {}
+
+        fn io_detach_device(&mut self, device: u32) {
+            self.detached.push(device);
+        }
+
+        fn io_delete_device(&mut self, device: u32) {
+            self.deleted.push(device);
+        }
 
         fn iof_complete_request(&mut self, irp: u32, _boost: i8) {
             self.completed.push(irp);
@@ -285,6 +304,11 @@ mod tests {
         assert_eq!(kernel.handed.len(), 1, "the mounted volume is handed back");
         assert!(!kernel.handed[0].is_null());
         assert!(mounted(), "the volume stays mounted");
+        assert!(
+            kernel.detached.is_empty(),
+            "a claimed mount keeps its VDO attached"
+        );
+        assert!(kernel.deleted.is_empty(), "a claimed mount keeps its VDO");
     }
 
     /// The mount's refusals: no boot volume device or no partition (STATUS_NO_SUCH_DEVICE, no
@@ -314,7 +338,8 @@ mod tests {
         let status = file_system_control(&mut kernel, 0xD0, 2, &mut irp, &location, &mut vpb, None);
         assert_eq!(status, STATUS_NO_SUCH_DEVICE.0 as i32);
         assert!(kernel.created.is_empty());
-        // A device holding no FAT32 volume.
+        // A device holding no FAT32 volume: the VDO was attached, so it is detached and
+        // deleted — no leaked device object.
         let disk: &'static MemoryDisk = Box::leak(Box::new(MemoryDisk::patterned(64)));
         let mut kernel = Fake::claiming(0xB001);
         let status = file_system_control(
@@ -330,7 +355,30 @@ mod tests {
         assert_eq!(kernel.created, [0x9000], "the volume device was made");
         assert!(kernel.handed.is_empty(), "nothing is handed back");
         assert_eq!(vpb.device_object, 0, "the VPB is untouched");
+        assert_eq!(kernel.detached, [0x9000], "the attached VDO is detached");
+        assert_eq!(kernel.deleted, [0x9000], "the VDO is deleted");
         assert_eq!(kernel.completed, [3]);
+        // An attach refused (the VDO not attached): deleted without a detach.
+        let mut kernel = Fake {
+            attach_answer: 0,
+            ..Fake::claiming(0xB001)
+        };
+        let status = file_system_control(
+            &mut kernel,
+            0xD0,
+            5,
+            &mut irp,
+            &location,
+            &mut vpb,
+            Some(built_volume(2)),
+        );
+        assert_eq!(status, STATUS_UNSUCCESSFUL.0 as i32);
+        assert!(
+            kernel.detached.is_empty(),
+            "nothing was attached, so no detach"
+        );
+        assert_eq!(kernel.deleted, [0x9000], "the VDO is deleted");
+        assert_eq!(kernel.completed, [5]);
         // Not a mount packet.
         let (mut irp, location) = packet(0x02, 0x5678, 0x1111);
         let mut kernel = Fake::claiming(0xB001);

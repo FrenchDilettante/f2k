@@ -296,8 +296,9 @@ kernel: userland
 .PHONY: drivers
 drivers:
 	@echo "Building the loadable driver image (fat32.sys)..."
-	cd $(DRIVERS_DIR)/fat32sys && cargo build --profile $(KERNEL_PROFILE)
-	cd $(DRIVERS_DIR)/fat32sys && F2K_DRIVER_LINK_CHECKSUM="$$(cksum < $(abspath $(OUT_DIR))/fat32sys)" \
+	cd $(DRIVERS_DIR)/fat32sys && F2K_KERNEL_PROFILE=$(KERNEL_PROFILE) cargo build --profile $(KERNEL_PROFILE)
+	cd $(DRIVERS_DIR)/fat32sys && F2K_KERNEL_PROFILE=$(KERNEL_PROFILE) \
+		F2K_DRIVER_LINK_CHECKSUM="$$(cksum < $(abspath $(OUT_DIR))/fat32sys)" \
 		cargo build --profile $(KERNEL_PROFILE)
 	test -f $(FAT32SYS)
 	@echo "Driver image built: $(FAT32SYS)"
@@ -576,7 +577,8 @@ run-tests-exportgen:
 run-tests-drivers: userland drivers
 	cd $(DRIVERS_DIR)/ddk && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
 	cd $(DRIVERS_DIR)/fat32 && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
-	cd $(DRIVERS_DIR)/fat32sys && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
+	cd $(DRIVERS_DIR)/fat32sys && F2K_KERNEL_PROFILE=$(KERNEL_PROFILE) \
+		CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
 
 # The userland runtime's host tests, under the root configuration as the kernel's are (std
 # built from source): the userland workspace's own configuration would hand them a from-source
