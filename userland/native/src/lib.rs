@@ -63,6 +63,7 @@ pub use sys::{
     current_client_id,
     delay,
     exit_thread,
+    parent_process_id,
     print,
     register_subsystem,
     stop_subsystem,

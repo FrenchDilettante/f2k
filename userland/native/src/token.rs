@@ -1,8 +1,8 @@
-//! The process's own token, as a native program looks at it: opened for query
-//! (NtOpenProcessToken), its user (NtQueryInformationToken's TokenUser) and the state of one of its
-//! privileges (TokenPrivileges). An answer is read into the caller's buffer and parsed from its
-//! bytes (no pointer into it is trusted): the user's SID shown as text (`S-1-5-18`), a privilege's
-//! attributes found by its LUID.
+//! The process's own token, as a native program looks at it, and another process's through its
+//! handle: opened for query (NtOpenProcessToken), its user (NtQueryInformationToken's TokenUser)
+//! and the state of one of its privileges (TokenPrivileges). An answer is read into the caller's
+//! buffer and parsed from its bytes (no pointer into it is trusted): the user's SID shown as text
+//! (`S-1-5-18`), a privilege's attributes found by its LUID.
 
 use core::fmt;
 
@@ -79,9 +79,20 @@ mod calls {
 
     /// The process's own token, opened for query.
     pub fn open_process_token() -> Result<Handle, Status> {
+        open_token(CURRENT_PROCESS)
+    }
+
+    /// The token of the process `process` names, opened for query.
+    pub fn open_token_of(process: &Handle) -> Result<Handle, Status> {
+        open_token(process.raw())
+    }
+
+    /// The token of the process the handle `process` names, opened for query.
+    fn open_token(process: u32) -> Result<Handle, Status> {
         let mut raw = 0u32;
-        // SAFETY: the current process's pseudo-handle; the handle's slot on this frame.
-        checked(unsafe { NtOpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, &raw mut raw) })?;
+        // SAFETY: a process handle of the program's own (the current process's pseudo-handle
+        // included); the handle's slot on this frame.
+        checked(unsafe { NtOpenProcessToken(process, TOKEN_QUERY, &raw mut raw) })?;
         Ok(Handle::owned(raw))
     }
 

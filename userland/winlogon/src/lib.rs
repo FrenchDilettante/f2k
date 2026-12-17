@@ -3,15 +3,20 @@
 //! token it applies to the session's process once the GINA answers a logon (the token's user, its
 //! groups and its logon session's id, read back through the token itself), the seam to the
 //! GINA ([`gina`]): the registry read that names the GINA DLL, the version negotiation, and the
-//! reports of the GINA's answers, and the SAS handling ([`sas`]): the datagram the kernel sends the
-//! port for a Ctrl+Alt+Del chord, decoded and routed by the logon state — all on the debugger's
-//! channel (DbgPrint), as smss reports its own command line. The program itself (src/main.rs) is
-//! a Win32 image that prints them and serves the port.
+//! reports of the GINA's answers, the SAS handling ([`sas`]): the datagram the kernel sends the
+//! port for a Ctrl+Alt+Del chord, decoded and routed by the logon state, the port's security
+//! ([`connect`]): the security descriptor the port is created with and the gate that accepts only
+//! the session manager's connection, and the shell hand-off ([`shell`]): the Initial Command's
+//! shell started in session 0 once the logon token is applied — all on the debugger's channel
+//! (DbgPrint), as smss reports its own command line. The program itself (src/main.rs) is a Win32
+//! image that prints them and serves the port.
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod connect;
 pub mod gina;
 pub mod sas;
+pub mod shell;
 
 use core::fmt;
 
@@ -119,6 +124,23 @@ impl fmt::Display for LogonApplied {
     }
 }
 
+/// The report of an applied token that could not be read back: `winlogon: token not read
+/// (<status>)`. The application itself succeeded; only the report of its contents failed.
+pub fn token_not_read(status: u32) -> TokenNotRead {
+    TokenNotRead { status }
+}
+
+/// winlogon's report of its own token's read-back that failed.
+pub struct TokenNotRead {
+    status: u32,
+}
+
+impl fmt::Display for TokenNotRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "winlogon: token not read ({:#010x})\n", self.status)
+    }
+}
+
 /// The report of the applied token's user, `sid` its TOKEN_USER answer's SID bytes:
 /// `winlogon: token user: S-1-5-…`.
 pub fn token_user(sid: &[u8]) -> TokenUser<'_> {
@@ -179,6 +201,7 @@ mod tests {
         logon_applied,
         token_groups,
         token_logon_id,
+        token_not_read,
         token_user,
     };
 
@@ -257,6 +280,10 @@ mod tests {
         assert_eq!(
             token_logon_id(0x0000_C1A5).to_string(),
             "winlogon: token logon id: 0x0000c1a5\n"
+        );
+        assert_eq!(
+            token_not_read(0xC000_0022).to_string(),
+            "winlogon: token not read (0xc0000022)\n"
         );
     }
 }

@@ -75,6 +75,7 @@ pub fn server(startup: &Startup) -> Result<(), Status> {
         waitable: false,
         max_connection_info: 256,
         max_message: 256,
+        security: None,
     })?;
     let missing =
         WideBuf::<64>::of("\\BaseNamedObjects\\f2k-lpccheck-missing").map_err(too_long)?;

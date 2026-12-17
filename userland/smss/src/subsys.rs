@@ -157,10 +157,11 @@ pub fn initial_request<'o>(command: Option<&[u16]>, out: &'o mut [u8]) -> Option
     Some(bytes)
 }
 
-/// The SID the session's port requires of its connecting clients: LocalSystem's, S-1-5-18 — the
-/// session manager and the subsystems it starts run as LocalSystem, so a process of any other user
-/// is refused before its request is queued (STATUS_SERVER_SID_MISMATCH). The port itself is
-/// made with no security descriptor; that is milestone 11's, when the port does real work.
+/// The SID smss's connect requires of the session's port's server: LocalSystem's, S-1-5-18 — the
+/// session manager and the subsystems it starts run as LocalSystem, so a server running as any
+/// other user is refused before the request is queued (STATUS_SERVER_SID_MISMATCH). The port
+/// itself carries a security descriptor of the server's create, which the kernel checks on every
+/// connect; this RequiredServerSid check is the connect's own second layer, on the server's side.
 pub const SESSION_SID: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
 
 /// The Required list's entries in the order to start them.

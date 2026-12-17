@@ -284,6 +284,23 @@ pub fn current_client_id() -> Result<ClientId, Status> {
     })
 }
 
+/// The calling process's parent's id (ProcessBasicInformation's InheritedFromUniqueProcessId):
+/// the process that created this one.
+pub fn parent_process_id() -> Result<u32, Status> {
+    let mut information = BasicInformation::default();
+    // SAFETY: the record is the class's, of its size, on this frame.
+    checked(unsafe {
+        NtQueryInformationProcess(
+            CURRENT_PROCESS,
+            BASIC_INFORMATION,
+            &raw mut information,
+            24,
+            core::ptr::null_mut(),
+        )
+    })?;
+    Ok(information.rest[4])
+}
+
 /// NtResumeThread: the thread's suspend count lowered; the count it had.
 fn resume(thread: &Handle) -> Result<u32, Status> {
     let mut previous = 0;

@@ -68,6 +68,7 @@ fn create(name: Option<&[u16]>, waitable: bool, info: u32, message: u32) -> Resu
         waitable,
         max_connection_info: info,
         max_message: message,
+        security: None,
     })
 }
 

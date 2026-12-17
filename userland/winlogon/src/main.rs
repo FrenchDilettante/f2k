@@ -20,9 +20,14 @@
 //! token is applied only once the session is up. The port also carries the SAS: the kernel routes a
 //! Ctrl+Alt+Del chord recognized in the console's key-event stream to it as a datagram, and
 //! winlogon takes it to the GINA's WlxLoggedOnSAS when the logon was applied — the ruled response
-//! before it (see [`sas`]). The shell start is later work; what the boot needs of winlogon here is
-//! the GINA driven once over the Wlx* seam, the logon applied, and the port the Initial Command
-//! goes through — so the command runs in the started session, not as a direct child of smss.
+//! before it (see [`sas`]). Once the token is applied, winlogon starts the Initial Command's shell
+//! in session 0 — the process created while this process holds the logon token, so the shell runs
+//! as the session's logon, not as LocalSystem — reports the shell's token read back through the
+//! shell's own process handle, and resumes it (see [`shell`]). The port itself is created with a
+//! security descriptor allowing only LocalSystem's connects, and the serve loop accepts only the
+//! session manager's connection — the process that started winlogon — refusing any other (see
+//! [`connect`]), so a process that is not smss never becomes the accepted client whose Initial
+//! Command the logon flow trusts.
 
 #![no_std]
 #![no_main]
@@ -33,7 +38,7 @@ use core::ffi::CStr;
 
 use native::port::{self, PortRequest};
 use native::{debug, Status, WideBuf, STATUS_NAME_TOO_LONG};
-use winlogon::{gina, sas};
+use winlogon::{connect, gina, sas, shell};
 
 #[link(
     name = "kernel32",
@@ -83,6 +88,9 @@ const PORT: &str = "\\BaseNamedObjects\\f2k-winlogon";
 
 /// The longest delay one NtDelayExecution asks for, in milliseconds; the wait repeats it.
 const FOREVER: u32 = u32::MAX;
+
+/// STATUS_UNSUCCESSFUL: a token answer too short to parse.
+const STATUS_UNSUCCESSFUL: Status = 0xC000_0001;
 
 /// WlxNegotiate's signature: BOOL (DWORD dwWinlogonVersion, PDWORD pdwDllVersion).
 type WlxNegotiate = unsafe extern "system" fn(u32, *mut u32) -> u32;
@@ -157,10 +165,12 @@ fn main() -> u32 {
 /// process the token the kernel makes from the interactive logon (the logon application, which
 /// records the logon), then report the applied token's contents as they read back through the
 /// token itself — its user, its groups and its logon session's id. A refusal is reported and
-/// changes nothing.
-fn apply_logon() {
+/// changes nothing. The answer is whether the token was applied: the shell is started only when
+/// it was, and a failed application leaves the hand-off open for a later Initial Command to
+/// retry. The read-back's failure is reported and does not undo an application that succeeded.
+fn apply_logon() -> bool {
     let Ok(client) = native::current_client_id() else {
-        return;
+        return false;
     };
     let status = match native::apply_logon_token(client.process) {
         Ok(()) => 0,
@@ -168,10 +178,16 @@ fn apply_logon() {
     };
     debug!("{}", winlogon::logon_applied(status));
     if status != 0 {
-        return;
+        return false;
     }
-    let Ok(token) = native::token::open_process_token() else {
-        return;
+    // The token is applied; its contents are read back and reported. A read-back failure is
+    // reported and does not undo the application.
+    let token = match native::token::open_process_token() {
+        Ok(token) => token,
+        Err(status) => {
+            debug!("{}", winlogon::token_not_read(status));
+            return true;
+        }
     };
     let mut answer = [0u8; winlogon::ANSWER_ROOM];
     if let Ok(read) = native::token::query(&token, winlogon::TOKEN_USER, &mut answer) {
@@ -189,6 +205,7 @@ fn apply_logon() {
             debug!("{}", winlogon::token_logon_id(id));
         }
     }
+    true
 }
 
 /// Load and drive the GINA: read GinaDll from the Winlogon key (the default when the value is
@@ -398,26 +415,31 @@ fn command_line() -> &'static [u16] {
 /// datagrams sent through it — and answer them. The Initial Command's request is reported (see
 /// the module notes); once it has arrived — the session is up, and the connect's LocalSystem check
 /// on this process is behind — a logon the GINA answered applies the session's logon token to this
-/// process (see the module notes). A SAS datagram — the kernel's routing of a Ctrl+Alt+Del chord
-/// recognized in the console's key-event stream — goes to the GINA's WlxLoggedOnSAS when the
-/// logon was applied, and gets the ruled response (WLX_SAS_ACTION_NONE, reported, no GINA call)
-/// before the logon (see [`sas`]).
+/// process (see the module notes) and starts the Initial Command's shell (see [`shell`]). A SAS
+/// datagram — the kernel's routing of a Ctrl+Alt+Del chord recognized in the console's key-event
+/// stream — goes to the GINA's WlxLoggedOnSAS when the logon was applied, and gets the ruled
+/// response (WLX_SAS_ACTION_NONE, reported, no GINA call) before the logon (see [`sas`]).
 ///
-/// The port is made with no security descriptor, so any process can connect to it today; the
-/// session manager at least requires the port's server to be LocalSystem's (S-1-5-18) on its
-/// connect, and the loop below answers only the connection it accepted and the datagrams the
-/// kernel stamps with the System process's CLIENT_ID — a SAS from any other sender, and an Initial
-/// Command from any process but the accepted client's, are dropped (see [`sas::datagram`]). A
-/// security descriptor on the port itself is still required once the port does real work beyond
-/// the logon flow (milestone 11).
+/// The port is created with the security descriptor [`connect::descriptor`] makes — one allow ACE
+/// of PORT_ALL_ACCESS to LocalSystem — so the kernel refuses any other user's connect before its
+/// request is queued, and the loop below accepts only the connection from the session manager's
+/// process (this process's parent, the process that started winlogon), refusing any other (see
+/// [`connect`]). The datagrams are answered only from the accepted client and the ones the kernel
+/// stamps with the System process's CLIENT_ID — a SAS from any other sender, and an Initial
+/// Command from any process but the accepted client's, are dropped (see [`sas::datagram`]).
 fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
     let name = WideBuf::<64>::of(PORT).map_err(|_| STATUS_NAME_TOO_LONG)?;
+    let descriptor = connect::descriptor();
     let connection = port::create_port(&PortRequest {
         name: Some(name.units()),
         waitable: false,
         max_connection_info: 256,
         max_message: 256,
+        security: Some(&descriptor),
     })?;
+    // The session manager's process id: this process's parent, the only client the port accepts.
+    // Unread, every connect is refused (the gate fails closed).
+    let parent = native::parent_process_id().ok();
     // The accepted client's server communication port, kept open for as long as its connection
     // lasts (dropping the handle would close it), and its process id: the datagrams it sends
     // arrive on the connection port's queue, taken below.
@@ -435,12 +457,37 @@ fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
         let message = received.message;
         let sender = message.header.client_id.process;
         if message.header.kind == sas::CONNECTION_REQUEST {
-            // The session manager's connection: accept it, and wake the client on the accepted
-            // port's completion.
-            if let Some(accepted) = port::accept(&message, 0, true)? {
-                port::complete(&accepted)?;
-                client = Some(sender);
-                _server = Some(accepted);
+            // A connection request: the session manager's accepted, any other refused — the
+            // refusal wakes the client with STATUS_PORT_CONNECTION_REFUSED. A client that went
+            // away before its request was answered makes the answer fail with a gone-away status
+            // (see [`connect::gone_away`]) — benign: reported, and the loop goes on, so a client
+            // that connects and then terminates does not take the port down with it.
+            if connect::connect_allowed(sender, parent) {
+                match port::accept(&message, 0, true) {
+                    Ok(Some(accepted)) => match port::complete(&accepted) {
+                        Ok(()) => {
+                            client = Some(sender);
+                            _server = Some(accepted);
+                        }
+                        Err(status) if connect::gone_away(status) => {
+                            debug!("{}", connect::connection_gone(sender, status));
+                        }
+                        Err(status) => return Err(status),
+                    },
+                    Ok(None) => {}
+                    Err(status) if connect::gone_away(status) => {
+                        debug!("{}", connect::connection_gone(sender, status));
+                    }
+                    Err(status) => return Err(status),
+                }
+            } else {
+                match port::accept(&message, 0, false) {
+                    Ok(_) => debug!("{}", connect::connection_refused(sender)),
+                    Err(status) if connect::gone_away(status) => {
+                        debug!("{}", connect::connection_gone(sender, status));
+                    }
+                    Err(status) => return Err(status),
+                }
             }
             continue;
         }
@@ -465,12 +512,68 @@ fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
             }
             sas::Datagram::InitialCommand => {
                 debug!("{}", winlogon::initial_command(message.data()));
-                if logon && !applied {
-                    applied = true;
-                    apply_logon();
+                if let shell::HandOff::ApplyThenStart = shell::hand_off(logon, applied) {
+                    let ok = apply_logon();
+                    applied = shell::applied_after(ok, applied);
+                    if ok {
+                        start_shell(message.data());
+                    }
                 }
             }
             sas::Datagram::Dropped => {}
         }
     }
+}
+
+/// Start the Initial Command's shell in session 0: the command line the datagram carried, its
+/// first word the image (made into its NT path) and the whole line the child's command line. The
+/// process is created suspended — only now, once this process holds the session's logon token:
+/// the kernel copies a creator's token to a child only when that token is LocalSystem's, so a
+/// shell created earlier would start under LocalSystem's token — its token read back through its
+/// own process handle and reported, and its first thread resumed. The shell's own token
+/// materializes at its first open as the kernel's default for a child of a non-LocalSystem
+/// parent, which is the session's logon; a genuine per-user hand-off needs a kernel change
+/// before multi-user logon. A command line that makes no image path, and a create that fails,
+/// are reported and change nothing.
+fn start_shell(data: &[u8]) {
+    let Some(line) = shell::command_line(data) else {
+        debug!("{}", shell::not_started(connect::STATUS_INVALID_PARAMETER));
+        return;
+    };
+    let Some(path) = shell::image_path(shell::image(line.units())) else {
+        debug!("{}", shell::not_started(connect::STATUS_INVALID_PARAMETER));
+        return;
+    };
+    let process = match native::create_process(path.units(), line.units()) {
+        Ok(process) => process,
+        Err(status) => {
+            debug!("{}", shell::not_started(status));
+            return;
+        }
+    };
+    debug!(
+        "{}",
+        shell::started(line.units(), process.client_id.process)
+    );
+    if let Err(status) = report_shell_token(&process) {
+        debug!("{}", shell::token_not_read(status));
+    }
+    if let Err(status) = process.resume() {
+        debug!("{}", shell::not_resumed(status));
+    }
+}
+
+/// The shell's token, read back through the shell's own process handle and reported: its user and
+/// its logon session's id — the session's logon, which the kernel's default gives a child of a
+/// non-LocalSystem parent at the token's first open. The status of the first call that failed.
+fn report_shell_token(process: &native::Process) -> Result<(), Status> {
+    let token = native::token::open_token_of(&process.process)?;
+    let mut answer = [0u8; winlogon::ANSWER_ROOM];
+    let read = native::token::query(&token, winlogon::TOKEN_USER, &mut answer)?;
+    let sid = native::token::user_sid(read).ok_or(STATUS_UNSUCCESSFUL)?;
+    debug!("{}", shell::token_user(sid));
+    let read = native::token::query(&token, winlogon::TOKEN_STATISTICS, &mut answer)?;
+    let id = winlogon::authentication_id(read).ok_or(STATUS_UNSUCCESSFUL)?;
+    debug!("{}", shell::token_logon_id(id));
+    Ok(())
 }

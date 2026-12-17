@@ -29,8 +29,8 @@ pub const STATUS_OBJECT_NAME_EXISTS: Status = 0x4000_0000;
 /// STATUS_NO_MORE_ENTRIES: a listing's end.
 pub const STATUS_NO_MORE_ENTRIES: Status = 0x8000_001A;
 
-/// OBJECT_ATTRIBUTES (24 bytes): a name, from the root or from a directory, its flags; no
-/// security descriptor, no quality of service.
+/// OBJECT_ATTRIBUTES (24 bytes): a name, from the root or from a directory, its flags, and a
+/// security descriptor (none unless a create asks one).
 #[repr(C)]
 pub(crate) struct ObjectAttributes<'a> {
     length: u32,
@@ -57,6 +57,25 @@ impl<'a> ObjectAttributes<'a> {
             name,
             attributes,
             descriptor: 0,
+            quality_of_service: 0,
+            borrow: PhantomData,
+        }
+    }
+
+    /// `name`, from `root`, with `attributes` and the security descriptor at `descriptor` (a
+    /// pointer into the caller's memory, which the create captures onto the object it makes).
+    pub(crate) fn with_descriptor(
+        root: Option<&'a Handle>,
+        name: &'a UnicodeString<'a>,
+        attributes: u32,
+        descriptor: *const u8,
+    ) -> Self {
+        Self {
+            length: size_of::<Self>() as u32,
+            root: root.map_or(0, Handle::raw),
+            name,
+            attributes,
+            descriptor: descriptor as u32,
             quality_of_service: 0,
             borrow: PhantomData,
         }

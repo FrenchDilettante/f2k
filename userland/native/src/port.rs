@@ -131,20 +131,26 @@ unsafe extern "system" {
     ) -> Status;
 }
 
-/// What a port's create asks: its name (none: an unconnected port), whether it is waitable, and
-/// the lengths its creator asks for (Windows 2000 checks them against 256 and keeps its own).
+/// What a port's create asks: its name (none: an unconnected port), whether it is waitable, the
+/// lengths its creator asks for (Windows 2000 checks them against 256 and keeps its own), and the
+/// security descriptor to create it with (none: the kind's default — a port's is a NULL DACL,
+/// which grants every access). An unnamed port takes no descriptor.
 pub struct PortRequest<'a> {
     pub name: Option<&'a [u16]>,
     pub waitable: bool,
     pub max_connection_info: u32,
     pub max_message: u32,
+    pub security: Option<&'a [u8]>,
 }
 
 /// NtCreatePort or NtCreateWaitablePort, as `request` asks.
 pub fn create_port(request: &PortRequest) -> Result<Handle, Status> {
     let name = request.name.map(UnicodeString::of).transpose()?;
     let attributes = match &name {
-        Some(name) => ObjectAttributes::new(None, name, 0),
+        Some(name) => match request.security {
+            Some(security) => ObjectAttributes::with_descriptor(None, name, 0, security.as_ptr()),
+            None => ObjectAttributes::new(None, name, 0),
+        },
         None => ObjectAttributes::unnamed(),
     };
     let create = match request.waitable {

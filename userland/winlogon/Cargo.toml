@@ -20,3 +20,7 @@ test = false
 
 [dependencies]
 native = { path = "../native" }
+
+# The host tests take the shared security-layout builders from rtl (its `testing` module).
+[dev-dependencies]
+rtl = { path = "../rtl", features = ["testing"] }
