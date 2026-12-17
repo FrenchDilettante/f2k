@@ -9,6 +9,10 @@
 //! - [`uhci`]: the UHCI driver (PCI class 0x0C0300/0x0C0310), the first implementation, generic
 //!   over its register access ([`crate::hal::Io`]) so the host tests run it over a simulated
 //!   register file.
+//! - [`xhci`]: the xHCI driver (PCI class 0x0C0330), generic over its memory-mapped register access
+//!   ([`xhci::Mmio`]) so the host tests run it over a simulated register file. This change covers
+//!   the controller bring-up, the root-hub ports, device slots and control transfers — what the
+//!   enumeration path needs; bulk and interrupt endpoints are later work.
 //! - [`hub`]: the hub driver — the root hub's port bring-up (power on each root-hub port, read its
 //!   status/control, report connect and status-change, then reset and enable) and the external
 //!   hubs: a hub's class descriptor, its downstream ports' power/reset/enable sequencing (status
@@ -27,8 +31,8 @@
 //!
 //! The binding itself is the device tree's ([`crate::dev`]): when the tree is filled from the
 //! boot's PCI scan, [`init`] dispatches every node by its class code — 0x0C0300/0x0C0310 to the
-//! UHCI driver. EHCI (0x0C0320) and xHCI (0x0C0330) are documented seams: [`init`] reports a
-//! node of their class on COM1 and claims nothing yet.
+//! UHCI driver, 0x0C0330 to the xHCI driver. EHCI (0x0C0320) is a documented seam: [`init`]
+//! reports a node of its class on COM1 and claims nothing yet.
 
 // The seam's full surface (the URB-shaped transfer types, the registry's accessors) serves the
 // later slices (hub, mass storage, HID); the target build sees no caller for all of it yet.
@@ -40,6 +44,7 @@ pub mod hub;
 pub mod msc;
 pub mod uhci;
 pub mod wait;
+pub mod xhci;
 
 use core::fmt;
 
@@ -48,8 +53,6 @@ use crate::sync::SyncCell;
 
 /// The EHCI class code: base 0x0C, subclass 0x03, prog IF 0x20. A documented seam: no driver yet.
 pub const CLASS_EHCI: u32 = 0x0C_03_20;
-/// The xHCI class code: base 0x0C, subclass 0x03, prog IF 0x30. A documented seam: no driver yet.
-pub const CLASS_XHCI: u32 = 0x0C_03_30;
 
 /// How many host controllers the registry holds: one per claimed PCI function.
 pub const MAX_CONTROLLERS: usize = 4;
@@ -463,11 +466,11 @@ pub fn registry() -> &'static Registry {
 }
 
 /// Bind the host-controller drivers to the tree's nodes, dispatching by PCI class code:
-/// 0x0C0300 goes to the UHCI driver, which claims the node and registers the controller in
-/// [`registry`]. OHCI (0x0C0310), EHCI (0x0C0320) and xHCI (0x0C0330) are documented seams,
-/// reported and left unclaimed. On target only (it drives real ports, a common buffer and the
-/// routed interrupt); the host tests run the drivers' register machines over simulated register
-/// files instead.
+/// 0x0C0300 goes to the UHCI driver and 0x0C0330 to the xHCI driver, each claiming the node and
+/// registering the controller in [`registry`]. OHCI (0x0C0310) and EHCI (0x0C0320) are documented
+/// seams, reported and left unclaimed. On target only (it drives real registers, a common buffer
+/// and the routed interrupt); the host tests run the drivers' register machines over simulated
+/// register files instead.
 #[cfg(target_arch = "x86")]
 pub fn init(nodes: &crate::dev::Nodes) {
     let mut claimed = 0;
@@ -498,16 +501,22 @@ pub fn init(nodes: &crate::dev::Nodes) {
                 node.address.func,
                 node.class_code
             ),
-            CLASS_XHCI => crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} class {:#08x} xhci: no driver yet",
-                node.address.bus,
-                node.address.dev,
-                node.address.func,
-                node.class_code
-            ),
+            xhci::CLASS_XHCI => {
+                if xhci::init(node, registry()) {
+                    claimed += 1;
+                } else {
+                    crate::klog!(
+                        Debug,
+                        "usb",
+                        sos,
+                        "usb: {:02x}:{:02x}.{} class {:#08x} xhci: not claimed",
+                        node.address.bus,
+                        node.address.dev,
+                        node.address.func,
+                        node.class_code
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -704,6 +713,6 @@ mod tests {
         assert_eq!(uhci::CLASS_UHCI, 0x0C_03_00);
         assert_eq!(uhci::CLASS_OHCI, 0x0C_03_10);
         assert_eq!(CLASS_EHCI, 0x0C_03_20);
-        assert_eq!(CLASS_XHCI, 0x0C_03_30);
+        assert_eq!(xhci::CLASS_XHCI, 0x0C_03_30);
     }
 }
