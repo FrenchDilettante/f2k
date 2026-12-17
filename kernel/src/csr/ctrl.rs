@@ -495,6 +495,8 @@ mod target {
                 {
                     deliver(event);
                 }
+                // The SAS chords recognized in the key-event stream go to winlogon's port.
+                super::super::sas::deliver_pending();
                 let request = raised::<Dispatch, _>(|dispatch| {
                     super::super::SERVER.get(dispatch).ctrl.take_session_end()
                 });

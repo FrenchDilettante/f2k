@@ -181,6 +181,27 @@ impl fmt::Display for Initialized {
     }
 }
 
+/// The report of the logged-on SAS answer: `winlogon: GINA WlxLoggedOnSAS: NONE (2)`.
+pub fn logged_on_sas(action: i32) -> LoggedOnSas {
+    LoggedOnSas { action }
+}
+
+/// winlogon's report of the WlxLoggedOnSAS answer.
+pub struct LoggedOnSas {
+    action: i32,
+}
+
+impl fmt::Display for LoggedOnSas {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "winlogon: GINA WlxLoggedOnSAS: {} ({})\n",
+            action_name(self.action),
+            self.action
+        )
+    }
+}
+
 /// The report of the logon attempt's answer: `winlogon: GINA WlxLoggedOutSAS: LOGON (1):
 /// auto-logon` (another action is reported without the auto-logon note).
 pub fn logged_out_sas(action: i32) -> LoggedOutSas {
@@ -316,6 +337,14 @@ mod tests {
         assert_eq!(
             logged_out_sas(2).to_string(),
             "winlogon: GINA WlxLoggedOutSAS: NONE (2)\n"
+        );
+        assert_eq!(
+            logged_on_sas(2).to_string(),
+            "winlogon: GINA WlxLoggedOnSAS: NONE (2)\n"
+        );
+        assert_eq!(
+            logged_on_sas(3).to_string(),
+            "winlogon: GINA WlxLoggedOnSAS: LOCK_WKSTA (3)\n"
         );
     }
 }

@@ -44,6 +44,10 @@
 //! keyboard byte it shows whether its console's input buffer holds records: a read the server
 //! answered STATUS_PENDING waits on it.
 //!
+//! A Ctrl+Alt+Del chord recognized in the records either input path makes is the secure attention
+//! sequence: it is queued for the console's control thread, which delivers it to winlogon's port as
+//! a datagram (see [`sas`]).
+//!
 //! The console's control events — Ctrl+C and Ctrl+Break, from the keyboard or
 //! GenerateConsoleCtrlEvent — are [`ctrl`]'s: the console's processes, and the control thread that
 //! delivers each event to them. The base server's APIs F2K serves (`rtl::console::base`) come
@@ -57,6 +61,7 @@
 mod client;
 pub mod consoles;
 pub mod ctrl;
+pub mod sas;
 #[cfg(target_arch = "x86")]
 mod servers;
 
@@ -101,6 +106,9 @@ struct ConsoleServer {
     /// The writes a call made into its caller's stack guard page, kept for the caller to copy out
     /// below the server's level (see [`Staged`]).
     staged: Staged,
+    /// The SAS chords recognized in the key-event stream and not yet delivered to winlogon's port
+    /// (see [`sas`]).
+    sas: sas::Pending,
 }
 
 /// The room for a call's staged writes: the most one call writes to its caller (a whole input
@@ -167,6 +175,7 @@ static SERVER: LevelCell<Dispatch, ConsoleServer> = LevelCell::new(ConsoleServer
     ctrl: Control::new(),
     named: false,
     staged: Staged::new(),
+    sas: sas::Pending::new(),
 });
 
 /// The kernel option under which the standard handles stand for a file ([`Console::redirect`]):
@@ -652,9 +661,11 @@ pub fn key_byte(
     let mut server = SERVER.get(dispatch);
     let foreground = server.consoles.foreground();
     let mut dropped = false;
+    let mut sas = false;
     let console = &mut server.consoles.slot(foreground).console;
     let raised = console.key_byte(byte, lights, &mut |outcome, record| {
         dropped |= outcome == Append::Dropped;
+        sas |= sas::is_sas(&record);
         #[cfg(feature = "test-hooks")]
         if crate::boot::testhook::is(crate::boot::testhook::Hook::KbdSmoke) {
             crate::klog!(
@@ -680,9 +691,13 @@ pub fn key_byte(
     });
     // A control key's event goes to every process of the console, group 0.
     let lost = raised.is_some_and(|event| !server.ctrl.raise(event, 0, foreground));
+    // A recognized SAS chord waits for the control thread to deliver to winlogon's port.
+    if sas {
+        server.sas.raise();
+    }
     log_losses(dropped, lost);
     let input = server.input_state(foreground);
-    let raised = server.ctrl.has_pending();
+    let raised = server.ctrl.has_pending() || server.sas.has_pending();
     show_input(server.release(), input, raised);
 }
 
@@ -722,9 +737,13 @@ pub fn key_event(dispatch: &mut At<Dispatch>, record: rtl::console::input::KeyEv
     let (outcome, raised) = submit_key_event(&mut server.consoles.slot(foreground).console, record);
     // A control key's event goes to every process of the console, group 0.
     let lost = raised.is_some_and(|event| !server.ctrl.raise(event, 0, foreground));
+    // A recognized SAS chord waits for the control thread to deliver to winlogon's port.
+    if sas::is_sas(&record) {
+        server.sas.raise();
+    }
     log_losses(outcome == rtl::console::input::Append::Dropped, lost);
     let input = server.input_state(foreground);
-    let raised = server.ctrl.has_pending();
+    let raised = server.ctrl.has_pending() || server.sas.has_pending();
     show_input(server.release(), input, raised);
 }
 

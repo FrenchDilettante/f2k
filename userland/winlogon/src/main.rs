@@ -17,10 +17,12 @@
 //! reports the applied token's contents read back through the token itself (its user, its groups,
 //! its logon session's id). The application waits until the Initial Command has arrived on the
 //! port: the session manager requires the port's server to be LocalSystem's at its connect, so the
-//! token is applied only once the session is up. The SAS routing and the shell start are later
-//! work; what the boot needs of winlogon here is the GINA driven once over the Wlx* seam, the
-//! logon applied, and the port the Initial Command goes through — so the command runs in the
-//! started session, not as a direct child of smss.
+//! token is applied only once the session is up. The port also carries the SAS: the kernel routes a
+//! Ctrl+Alt+Del chord recognized in the console's key-event stream to it as a datagram, and
+//! winlogon takes it to the GINA's WlxLoggedOnSAS when the logon was applied — the ruled response
+//! before it (see [`sas`]). The shell start is later work; what the boot needs of winlogon here is
+//! the GINA driven once over the Wlx* seam, the logon applied, and the port the Initial Command
+//! goes through — so the command runs in the started session, not as a direct child of smss.
 
 #![no_std]
 #![no_main]
@@ -31,7 +33,7 @@ use core::ffi::CStr;
 
 use native::port::{self, PortRequest};
 use native::{debug, Status, WideBuf, STATUS_NAME_TOO_LONG};
-use winlogon::gina;
+use winlogon::{gina, sas};
 
 #[link(
     name = "kernel32",
@@ -103,11 +105,15 @@ type WlxLoggedOutSas = unsafe extern "system" fn(
     *mut *mut u8,
 ) -> i32;
 
+/// WlxLoggedOnSAS's signature: int (PVOID, DWORD dwSasType, PVOID pReserved).
+type WlxLoggedOnSas = unsafe extern "system" fn(*mut u8, u32, *mut u8) -> i32;
+
 /// The GINA winlogon loaded and initialized: the context its WlxInitialize handed back and its
-/// logon-attempt entry point.
+/// SAS entry points — the logon attempt's and the logged-on SAS's.
 struct Gina {
     context: *mut u8,
     logged_out_sas: WlxLoggedOutSas,
+    logged_on_sas: WlxLoggedOnSas,
 }
 
 fn main() -> u32 {
@@ -117,8 +123,9 @@ fn main() -> u32 {
     debug!("{}", winlogon::announcement(command_line()));
     // The GINA: load it from the registry's GinaDll, negotiate and initialize it, then make the
     // one logon attempt — the stub answers it with the auto-logon.
+    let gina = load_gina();
     let mut logon = false;
-    if let Some(loaded) = load_gina() {
+    if let Some(loaded) = &gina {
         // SAFETY: the GINA's export, the interface's signature; the stub reads none of the
         // out parameters.
         let action = unsafe {
@@ -138,7 +145,7 @@ fn main() -> u32 {
     }
     // The port served below never returns; a port that cannot be made is reported and the wait
     // still holds, so the session manager's wait on this process is never left early.
-    if let Err(status) = serve(logon) {
+    if let Err(status) = serve(logon, gina) {
         debug!("winlogon: port not served ({:#010x})\n", status);
     }
     loop {
@@ -220,6 +227,13 @@ fn load_gina() -> Option<Gina> {
         );
         return None;
     };
+    let Some(logged_on_sas) = gina_proc::<WlxLoggedOnSas>(module, c"WlxLoggedOnSAS") else {
+        debug!(
+            "{}",
+            gina::gina_failed(name.units(), "WlxLoggedOnSAS missing")
+        );
+        return None;
+    };
     // The negotiation: winlogon offers its version and takes the GINA's level, which must not be
     // above the current one.
     let mut level = 0;
@@ -251,6 +265,7 @@ fn load_gina() -> Option<Gina> {
     Some(Gina {
         context,
         logged_out_sas,
+        logged_on_sas,
     })
 }
 
@@ -379,17 +394,23 @@ fn command_line() -> &'static [u16] {
     unsafe { core::slice::from_raw_parts(at, length) }
 }
 
-/// Serve winlogon's port: take the session manager's connection, then each request on it, and
-/// report the Initial Command's (see the module notes). Once the first request has arrived — the
-/// session is up, and the connect's LocalSystem check on this process is behind — a logon the
-/// GINA answered applies the session's logon token to this process (see the module notes).
+/// Serve winlogon's port: take each message on it — the session manager's connection and the
+/// datagrams sent through it — and answer them. The Initial Command's request is reported (see
+/// the module notes); once it has arrived — the session is up, and the connect's LocalSystem check
+/// on this process is behind — a logon the GINA answered applies the session's logon token to this
+/// process (see the module notes). A SAS datagram — the kernel's routing of a Ctrl+Alt+Del chord
+/// recognized in the console's key-event stream — goes to the GINA's WlxLoggedOnSAS when the
+/// logon was applied, and gets the ruled response (WLX_SAS_ACTION_NONE, reported, no GINA call)
+/// before the logon (see [`sas`]).
 ///
 /// The port is made with no security descriptor, so any process can connect to it today; the
 /// session manager at least requires the port's server to be LocalSystem's (S-1-5-18) on its
-/// connect. A security descriptor on the port itself — and a check of the client, not only the
-/// server — is required once the port does real work beyond the logon flow (milestone 11); until
-/// then the port only answers a debug print.
-fn serve(logon: bool) -> Result<(), Status> {
+/// connect, and the loop below answers only the connection it accepted and the datagrams the
+/// kernel stamps with the System process's CLIENT_ID — a SAS from any other sender, and an Initial
+/// Command from any process but the accepted client's, are dropped (see [`sas::datagram`]). A
+/// security descriptor on the port itself is still required once the port does real work beyond
+/// the logon flow (milestone 11).
+fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
     let name = WideBuf::<64>::of(PORT).map_err(|_| STATUS_NAME_TOO_LONG)?;
     let connection = port::create_port(&PortRequest {
         name: Some(name.units()),
@@ -397,20 +418,59 @@ fn serve(logon: bool) -> Result<(), Status> {
         max_connection_info: 256,
         max_message: 256,
     })?;
+    // The accepted client's server communication port, kept open for as long as its connection
+    // lasts (dropping the handle would close it), and its process id: the datagrams it sends
+    // arrive on the connection port's queue, taken below.
+    let mut _server = None;
+    let mut client = None;
     let mut applied = false;
+    let state = match logon {
+        true => sas::LogonState::LoggedOn,
+        false => sas::LogonState::BeforeLogon,
+    };
     loop {
-        let request = port::listen(&connection)?;
-        let Some(server) = port::accept(&request, 0, true)? else {
+        let Some(received) = port::receive(&connection, None)? else {
             continue;
         };
-        // The accepted client wakes on the server communication port's completion.
-        port::complete(&server)?;
-        if let Some(received) = port::receive(&server, None)? {
-            debug!("{}", winlogon::initial_command(received.message.data()));
-            if logon && !applied {
-                applied = true;
-                apply_logon();
+        let message = received.message;
+        let sender = message.header.client_id.process;
+        if message.header.kind == sas::CONNECTION_REQUEST {
+            // The session manager's connection: accept it, and wake the client on the accepted
+            // port's completion.
+            if let Some(accepted) = port::accept(&message, 0, true)? {
+                port::complete(&accepted)?;
+                client = Some(sender);
+                _server = Some(accepted);
             }
+            continue;
+        }
+        match sas::datagram(message.header.kind, sender, client, message.data()) {
+            sas::Datagram::Sas(sas_type) => {
+                debug!("{}", sas::sas_received(sas_type));
+                match sas::route(state) {
+                    sas::Routing::LoggedOnSas => {
+                        if let Some(gina) = &gina {
+                            // SAFETY: the GINA's export, the interface's signature; the stub reads
+                            // only the type.
+                            let action = unsafe {
+                                (gina.logged_on_sas)(gina.context, sas_type, core::ptr::null_mut())
+                            };
+                            debug!("{}", gina::logged_on_sas(action));
+                        }
+                    }
+                    sas::Routing::RuledNone => {
+                        debug!("{}", sas::sas_before_logon(sas::WLX_SAS_ACTION_NONE));
+                    }
+                }
+            }
+            sas::Datagram::InitialCommand => {
+                debug!("{}", winlogon::initial_command(message.data()));
+                if logon && !applied {
+                    applied = true;
+                    apply_logon();
+                }
+            }
+            sas::Datagram::Dropped => {}
         }
     }
 }

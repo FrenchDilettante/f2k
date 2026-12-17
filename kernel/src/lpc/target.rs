@@ -166,9 +166,21 @@ pub fn request_port(
     port: PortId,
     message: &MessageBuf,
 ) -> Result<(), NtStatus> {
+    let sender = current_client();
+    send_datagram(passive, port, message, sender)
+}
+
+/// [`request_port`] with the sender `sender` named, for a kernel thread that has no current
+/// process to name (a system thread's datagram is stamped with the System process's CLIENT_ID).
+pub fn send_datagram(
+    passive: &mut At<Passive>,
+    port: PortId,
+    message: &MessageBuf,
+    sender: ClientId<u32>,
+) -> Result<(), NtStatus> {
     let mut stamped = *message;
     stamped.header.kind = LPC_DATAGRAM;
-    stamped.header.client_id = current_client();
+    stamped.header.client_id = sender;
     let mut guard = LOCK.lock(passive);
     let (queue, context) = guard.datagram_queue(port)?;
     let queued = guard.send(queue, &stamped, context, &KERNEL_PAGES)?;

@@ -1,15 +1,17 @@
 //! winlogon's pieces of logic: the announcement it makes at its start, the report it makes when
 //! the session manager's Initial Command request arrives on its port, the reports of the logon
 //! token it applies to the session's process once the GINA answers a logon (the token's user, its
-//! groups and its logon session's id, read back through the token itself), and the seam to the
+//! groups and its logon session's id, read back through the token itself), the seam to the
 //! GINA ([`gina`]): the registry read that names the GINA DLL, the version negotiation, and the
-//! reports of the GINA's answers — all on the debugger's channel (DbgPrint), as smss reports its
-//! own command line. The program itself (src/main.rs) is a Win32 image that prints them and
-//! serves the port.
+//! reports of the GINA's answers, and the SAS handling ([`sas`]): the datagram the kernel sends the
+//! port for a Ctrl+Alt+Del chord, decoded and routed by the logon state — all on the debugger's
+//! channel (DbgPrint), as smss reports its own command line. The program itself (src/main.rs) is
+//! a Win32 image that prints them and serves the port.
 
 #![cfg_attr(not(test), no_std)]
 
 pub mod gina;
+pub mod sas;
 
 use core::fmt;
 

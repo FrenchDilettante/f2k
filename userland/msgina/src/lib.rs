@@ -22,6 +22,9 @@ pub const WLX_SAS_ACTION_NONE: i32 = 2;
 /// WLX_SAS_ACTION_UNLOCK_WKSTA: a locked workstation's SAS answered with an unlock.
 pub const WLX_SAS_ACTION_UNLOCK_WKSTA: i32 = 8;
 
+/// WLX_SAS_TYPE_CTRL_ALT_DEL: the SAS type the Ctrl+Alt+Del chord carries.
+pub const WLX_SAS_TYPE_CTRL_ALT_DEL: u32 = 1;
+
 /// What `WlxInitialize` kept of winlogon's: the dispatch table it passed and its hWlx handle.
 static DISPATCH: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
 static HWX: AtomicU32 = AtomicU32::new(0);
@@ -274,6 +277,11 @@ mod tests {
             );
             assert_eq!(
                 wlx_logged_on_sas(context, 0, core::ptr::null_mut()),
+                WLX_SAS_ACTION_NONE
+            );
+            // The Ctrl+Alt+Del chord's SAS, while logged on: the stub answers NONE, stay logged on.
+            assert_eq!(
+                wlx_logged_on_sas(context, WLX_SAS_TYPE_CTRL_ALT_DEL, core::ptr::null_mut()),
                 WLX_SAS_ACTION_NONE
             );
             assert_eq!(
