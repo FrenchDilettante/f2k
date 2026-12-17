@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use super::slots::{Claim, SlotTable};
 use super::*;
-use crate::dev::{routing, DeviceNode};
+use crate::dev::{DeviceNode, Interrupt};
 use crate::hal::Ports;
 use crate::hw::pci::{Bar, Function, PortsConfig};
 use crate::hw::usb::{hub, r#enum as usb_enum, HostController, Registry, Step};
@@ -36,24 +36,26 @@ const fn empty_slots() -> [Slot; crate::hw::usb::MAX_CONTROLLERS] {
 /// the node is claimed, and gives it back untouched when the node is left unclaimed.
 static SLOTS: SlotTable<Slot, { crate::hw::usb::MAX_CONTROLLERS }> = SlotTable::new(empty_slots());
 
-/// Interrupts the service routine acknowledged (the latched status it found non-zero).
+/// Interrupts the service routines claimed (their controller's status showed a request).
 static ACKS: AtomicU32 = AtomicU32::new(0);
-/// Port status-change interrupts the service routine acknowledged (the root-hub ports whose
-/// change bits it cleared).
-static PORT_CHANGES: AtomicU32 = AtomicU32::new(0);
+/// Host System Error and Host Controller Process Error interrupts the service routines
+/// acknowledged: the controller halts on either, which the thread side still sees (HCHalted is
+/// read-only), but the cause bit itself is cleared by the acknowledge.
+static HOST_ERRORS: AtomicU32 = AtomicU32::new(0);
 
-/// The service routine: run the controller's interrupt entry over the real ports — acknowledge
-/// the latched status (the frame-list interrupt together with the status-change path) and count
-/// what it found. `context` is the controller's I/O base.
+/// The service routine, on a level-triggered line other functions may share: read the
+/// controller's USBSTS and acknowledge exactly the interrupt bits it showed ([`irq::acknowledge`]),
+/// claiming the interrupt only when there were some. Nothing else is touched (the ports and the
+/// schedule are the thread side's), so it takes no lock beyond the object's own on any processor.
+/// `context` is the controller's I/O base.
 fn service(_object: &InterruptObject, context: usize) -> bool {
-    let base = context as u16;
-    let mut uhci = Uhci::new(Ports, base);
-    let event = uhci.handle_interrupt();
-    if event.status != 0 {
-        ACKS.fetch_add(1, Ordering::Relaxed);
+    let status = irq::acknowledge(&mut Ports, context as u16);
+    if !irq::is_interrupt(status) {
+        return false;
     }
-    if event.changed_ports != 0 {
-        PORT_CHANGES.fetch_add(1, Ordering::Relaxed);
+    ACKS.fetch_add(1, Ordering::Relaxed);
+    if status & (STS_HOST_SYSTEM_ERROR | STS_PROCESS_ERROR) != 0 {
+        HOST_ERRORS.fetch_add(1, Ordering::Relaxed);
     }
     true
 }
@@ -80,8 +82,7 @@ pub fn init(node: &DeviceNode, registry: &Registry) -> bool {
 
 /// Probe one node: take its I/O BAR4, build the frame list in a common buffer, run the
 /// bring-up over the real ports, power up the root hub's ports, and connect the routed pin's
-/// vector (the node's interrupt carries the pin's ISA line, its vector and, through
-/// [`routing::line_irql`], its level). True when the node was claimed. `claim` holds the node's
+/// line ([`connect_interrupt`]). True when the node was claimed. `claim` holds the node's
 /// slot: its index is the controller's registration index in the USB registry, which the
 /// mass-storage slice's LUNs use to reach this controller after the enumeration. The claim is
 /// committed once the node is claimed; every early return drops it, giving the slot back.
@@ -241,48 +242,84 @@ fn probe_node(
     hub::bring_up_ports(&mut uhci, &mut port_report, &mut enumerate);
     // The node is claimed from here on: keep its slot.
     let slot: &'static mut Slot = claim.commit();
-    // The frame-list interrupt through the routed pin: the node's vector, the line's level.
+    // The controller's interrupt through the routed pin; without one it stays polled.
     if let Some(interrupt) = node.interrupt {
-        let level = routing::line_irql(interrupt.isa_line);
-        slot.object = Some(InterruptObject::at_level(
-            service,
-            base as usize,
-            interrupt.vector,
-            level,
-            false,
-            false,
-        ));
-        let object: &'static InterruptObject = slot.object.as_ref().unwrap();
-        if crate::interrupt::connect(object) {
-            // A handler is there: route the controller's interrupt to its PCI pin (PIRQDEN).
-            handoff::route_interrupt(&mut PortsConfig::new(Ports), function);
-            crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} pin {} irq {} vector {:#04x} connected, pirqden set",
-                node.address.bus,
-                node.address.dev,
-                node.address.func,
-                interrupt.pin,
-                interrupt.isa_line,
-                interrupt.vector
-            );
-        } else {
-            crate::klog!(
-                Debug,
-                "usb",
-                "usb: {:02x}:{:02x}.{} vector {:#04x} connect failed",
-                node.address.bus,
-                node.address.dev,
-                node.address.func,
-                interrupt.vector
-            );
-        }
+        connect_interrupt(
+            node,
+            function,
+            &mut slot.object,
+            &mut uhci,
+            interrupt,
+            &mut report,
+        );
     }
     slot.frame_list = Some(frame_list);
     let controller: &'static mut dyn HostController = slot.controller.insert(uhci);
     let bound = registry.register(controller);
     debug_assert!(bound, "the slot came from the registry's capacity");
     true
+}
+
+/// Connect the controller's interrupt through its routed pin, then let the controller raise it.
+/// The object is level-triggered and shareable (a PCI INTx line: other functions may sit on it),
+/// at the vector and IRQL the HAL personality reports for the line ([`irq::connection`]). Only
+/// once it is connected are the interrupt sources enabled (USBINTR) and the controller's request
+/// routed to its pin (LEGSUP's PIRQDEN); a controller whose line has no answer or whose connect
+/// fails keeps both off and is served by polling alone.
+fn connect_interrupt(
+    node: &DeviceNode,
+    function: Function,
+    object: &'static mut Option<InterruptObject>,
+    uhci: &mut Uhci<'static, Ports>,
+    interrupt: Interrupt,
+    report: &mut dyn FnMut(Step),
+) {
+    let address = node.address;
+    let Some((vector, irql)) = irq::connection(crate::hal::query_line(interrupt.isa_line)) else {
+        crate::klog!(
+            Debug,
+            "usb",
+            "usb: {:02x}:{:02x}.{} irq {} has no vector, polled",
+            address.bus,
+            address.dev,
+            address.func,
+            interrupt.isa_line
+        );
+        return;
+    };
+    let object: &'static InterruptObject = object.insert(InterruptObject::at_level(
+        service,
+        uhci.base as usize,
+        vector,
+        irql,
+        true,
+        true,
+    ));
+    if !crate::interrupt::connect(object) {
+        crate::klog!(
+            Debug,
+            "usb",
+            "usb: {:02x}:{:02x}.{} vector {vector:#04x} connect failed, interrupts left off, polled",
+            address.bus,
+            address.dev,
+            address.func
+        );
+        return;
+    }
+    // A handler is there: let the controller interrupt, then route its request to the pin.
+    uhci.enable_interrupts(INTR_ALL);
+    report(Step::Interrupts { mask: INTR_ALL });
+    handoff::route_interrupt(&mut PortsConfig::new(Ports), function);
+    crate::klog!(
+        Debug,
+        "usb",
+        sos,
+        "usb: {:02x}:{:02x}.{} pin {} irq {} vector {vector:#04x} irql {} connected (level, shared), pirqden set",
+        address.bus,
+        address.dev,
+        address.func,
+        interrupt.pin,
+        interrupt.isa_line,
+        irql.0
+    );
 }

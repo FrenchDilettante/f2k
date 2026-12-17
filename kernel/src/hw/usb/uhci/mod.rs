@@ -31,8 +31,8 @@
 //! pure over the register block, the frame list's bus address and memory, and a step reporter;
 //! the target's probe ([`target::init`]) supplies the real ports, a common buffer from
 //! [`crate::mem::dma`] for the frame list and the schedule's TD/data area, and the node's
-//! routed interrupt (the pin's ISA line, its vector and its level through
-//! [`crate::dev::routing`]) for the controller's frame-list interrupt.
+//! routed interrupt (the pin's ISA line, at the vector and level the HAL reports for it) for
+//! the controller's interrupt, shared and level-triggered ([`irq`]).
 //!
 //! Transfers: [`td`] is the 16-byte transfer descriptor and its bit layout, [`transfer`] builds
 //! the TD chain — control (SETUP/DATA/STATUS) or bulk (the data split into chunks) — in the
@@ -48,6 +48,7 @@
 
 pub mod delay;
 pub mod handoff;
+pub mod irq;
 pub mod port;
 pub mod qh;
 pub mod reset;
@@ -59,10 +60,10 @@ pub mod transfer;
 use td::Td;
 
 use crate::hal::Io;
-use crate::hw::usb::Step;
 // The test harness drives the seam and the transfer types through `use super::*`.
 #[cfg(test)]
-use crate::hw::usb::{HostController, InterruptEvent};
+use crate::hw::usb::HostController;
+use crate::hw::usb::Step;
 
 // --- The register block (the I/O BAR4 base plus these offsets) --------------------------------
 
@@ -327,11 +328,6 @@ impl<'a, IO: Io> Uhci<'a, IO> {
         self.read(FRNUM) & FRAME_NUMBER_MASK
     }
 
-    /// Clear every latched status bit (USBSTS is write-1-to-clear).
-    pub fn clear_status(&mut self) {
-        self.write(USBSTS, STS_ALL);
-    }
-
     /// Point the frame list at `bus`, the common buffer's physical address.
     pub fn set_frame_list_base(&mut self, bus: u32) {
         self.write32(FRLISTBASE, bus);
@@ -367,9 +363,10 @@ pub struct BringUp {
 /// registers, reset the controller ([`Uhci::reset_controller`]: halt, the global reset held 10 ms,
 /// then the host controller reset), build the frame list in `entries` (the common buffer at bus
 /// address `frame_list_bus`) over the schedule's skeleton ([`qh::build_skeleton`], every entry
-/// terminating when there is no TD array), point FRLISTBASE at it,
-/// enable the frame-list interrupt sources, and start the controller. Each step is reported
-/// through `report`. None when the host controller reset never completes.
+/// terminating when there is no TD array), point FRLISTBASE at it, and start the controller with
+/// every interrupt source disabled (USBINTR stays 0 from the reset: the probe enables them once
+/// its handler is connected). Each step is reported through `report`. None when the host
+/// controller reset never completes.
 pub fn bring_up<IO: Io + delay::Delay>(
     uhci: &mut Uhci<IO>,
     frame_list_bus: u32,
@@ -395,9 +392,6 @@ pub fn bring_up<IO: Io + delay::Delay>(
         bus: frame_list_bus,
         entries: entries.len(),
     });
-
-    uhci.enable_interrupts(INTR_ALL);
-    report(Step::Interrupts { mask: INTR_ALL });
 
     uhci.run();
     let frame_number = uhci.frame_number();
@@ -427,7 +421,6 @@ pub(crate) mod sim;
 mod tests {
     use std::vec::Vec;
 
-    use super::port::{PORTSC_CCS, PORTSC_CSC};
     use super::sim::Sim;
     use super::*;
 
@@ -457,9 +450,9 @@ mod tests {
     }
 
     /// Bring-up reads the capability registers, halts (waiting for HCHalted), holds the global
-    /// reset 10 ms and clears it, then the host controller reset, builds the frame list, enables
-    /// the interrupts, and starts the controller — each step reported in order, and the
-    /// registers left configured.
+    /// reset 10 ms and clears it, then the host controller reset, builds the frame list, and
+    /// starts the controller with its interrupts still disabled — each step reported in order,
+    /// and the registers left configured.
     #[test]
     fn bring_up_resets_builds_the_frame_list_and_runs() {
         let mut sim = Sim::new(0xC000);
@@ -493,7 +486,6 @@ mod tests {
                     bus: 0x0050_0000,
                     entries: FRAME_LIST_ENTRIES
                 },
-                Step::Interrupts { mask: INTR_ALL },
                 Step::Running { frame_number: 0 },
             ]
         );
@@ -510,10 +502,12 @@ mod tests {
         // The frame list was filled and FRLISTBASE pointed at its bus address (a dword write).
         assert!(entries.iter().all(|&entry| entry == ENTRY_TERMINATE));
         assert_eq!(sim.read_dword(0xC000 + FRLISTBASE), 0x0050_0000);
-        // The frame counter was zeroed, the interrupts enabled, SOFMOD left at its default, and
-        // the controller started configured with 64-byte reclamation packets.
+        // The frame counter was zeroed, the interrupts left disabled (the probe enables them once
+        // its handler is connected), SOFMOD left at its default, and the controller started
+        // configured with 64-byte reclamation packets.
         assert_eq!(sim.regs[FRNUM as usize / 2], 0);
-        assert_eq!(sim.regs[USBINTR as usize / 2], INTR_ALL);
+        assert_eq!(sim.regs[USBINTR as usize / 2], 0);
+        assert!(!sim.writes.iter().any(|&(offset, _)| offset == USBINTR));
         assert_eq!(sim.regs[SOFMOD as usize / 2], 0x40);
         assert_eq!(
             sim.regs[USBCMD as usize / 2],
@@ -522,7 +516,7 @@ mod tests {
         assert_eq!(
             sim.regs[USBSTS as usize / 2],
             0,
-            "status cleared (the W1C write of every bit went out), running"
+            "status clear after the reset, running"
         );
         // The global reset waited for the halt and was held its 10 ms.
         let (start, hold) = sim.greset_holds[0];
@@ -532,7 +526,6 @@ mod tests {
         // The global reset went out before the host controller reset, and the run bit only
         // after both.
         let writes = &sim.writes;
-        assert!(writes.contains(&(USBSTS, STS_ALL)));
         let global = writes
             .iter()
             .position(|&(offset, value)| offset == USBCMD && value & CMD_GRESET != 0)
@@ -626,56 +619,13 @@ mod tests {
             assert!(HostController::bring_up(&mut uhci, &mut |step| {
                 steps.push(step)
             }));
-            assert_eq!(steps.len(), 7);
-            assert_eq!(steps[6], Step::Running { frame_number: 0 });
+            assert_eq!(steps.len(), 6);
+            assert_eq!(steps[5], Step::Running { frame_number: 0 });
         }
         assert!(entries.iter().all(|&entry| entry == ENTRY_TERMINATE));
         assert_eq!(sim.read_dword(0xC000 + FRLISTBASE), 0x0050_0000);
 
         let mut bare = Uhci::new(&mut sim, 0xC000);
         assert!(!HostController::bring_up(&mut bare, &mut |_| {}));
-    }
-
-    /// The interrupt entry acknowledges the latched status (the frame-list interrupt) and
-    /// each root-hub port's change bits (the status-change path), and reports both.
-    #[test]
-    fn the_interrupt_entry_acks_the_status_and_the_port_changes() {
-        let mut sim = Sim::new(0xC000);
-        sim.regs[USBSTS as usize / 2] = STS_USBINT;
-        sim.set_portsc(1, PORTSC_CCS | PORTSC_CSC);
-        sim.set_portsc(2, 0);
-        let (event, change_cleared, status_after) = {
-            let mut uhci = Uhci::new(&mut sim, 0xC000);
-            let event = HostController::handle_interrupt(&mut uhci);
-            (event, uhci.port_status(1).connect_change(), uhci.status())
-        };
-        assert_eq!(
-            event,
-            InterruptEvent {
-                status: u32::from(STS_USBINT),
-                changed_ports: 0b01,
-            }
-        );
-        // The status went out as a write-1-to-clear of every bit, and port 1's change bit was
-        // acknowledged (written as 1, the read-only bits as 0); port 2 was left alone.
-        assert!(sim.writes.contains(&(USBSTS, STS_ALL)));
-        assert!(sim.writes.contains(&(portsc(1), PORTSC_CSC)));
-        assert!(!sim.writes.iter().any(|&(offset, _)| offset == portsc(2)));
-        assert!(!change_cleared, "the ack cleared the connect-change bit");
-        assert_eq!(status_after, 0, "the ack cleared the latched status");
-
-        // A quiet entry finds nothing and writes nothing.
-        let before = sim.writes.len();
-        let mut uhci = Uhci::new(&mut sim, 0xC000);
-        let event = uhci.handle_interrupt();
-        assert_eq!(
-            event,
-            InterruptEvent {
-                status: 0,
-                changed_ports: 0
-            }
-        );
-        drop(uhci);
-        assert_eq!(sim.writes.len(), before);
     }
 }

@@ -226,24 +226,16 @@ impl<IO: Io + Delay + Send> HostController for Uhci<'_, IO> {
         self.toggles.reset_device(address);
     }
 
-    /// The interrupt entry: acknowledge the latched status (USBSTS is write-1-to-clear — the
-    /// frame-list interrupt and every other latched bit together), then walk the root-hub
-    /// ports and acknowledge each port's change bits (the status-change path), reporting which
-    /// ports changed.
+    /// The interrupt entry: read USBSTS and acknowledge exactly the interrupt bits it showed
+    /// ([`Uhci::clear_status`], [`irq`]), reporting the status read. The root-hub ports are not
+    /// touched: UHCI raises no interrupt on a port's connect or enable change (only Resume
+    /// Detect, a USBSTS bit), and the ports belong to the thread side, which polls them — so no
+    /// port is ever reported changed.
     fn handle_interrupt(&mut self) -> InterruptEvent {
-        let status = self.status();
-        if status != 0 {
-            self.clear_status();
-        }
-        let mut changed_ports = 0u32;
-        for port in 1..=self.port_count() {
-            if self.ack_port_changes(port) {
-                changed_ports |= 1 << (port - 1);
-            }
-        }
+        let status = self.clear_status();
         InterruptEvent {
             status: u32::from(status),
-            changed_ports,
+            changed_ports: 0,
         }
     }
 }
