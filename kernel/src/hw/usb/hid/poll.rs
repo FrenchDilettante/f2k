@@ -49,11 +49,6 @@ impl DeviceTable {
         Some(slot)
     }
 
-    /// Whether any device is claimed.
-    pub fn claimed(&self) -> bool {
-        self.slots.iter().any(Option::is_some)
-    }
-
     /// The claimed devices, in claim order.
     pub fn iter(&self) -> impl Iterator<Item = &HidDevice> {
         self.slots.iter().flatten()
@@ -644,7 +639,7 @@ mod tests {
     }
 
     /// The poller starts exactly once, and the device table is write-once at boot: slots fill in
-    /// claim order, a full table refuses one more, and `claimed` tracks the table.
+    /// claim order and a full table refuses one more.
     #[test]
     fn the_poller_starts_exactly_once_and_the_table_is_write_once_at_boot() {
         assert!(mark_poller_started(), "the first start goes through");
@@ -652,10 +647,13 @@ mod tests {
         assert!(!mark_poller_started());
 
         let mut table = DeviceTable::new();
-        assert!(!table.claimed());
+        assert!(table.iter().next().is_none(), "a fresh table is empty");
         assert_eq!(table.claim(device(0, 2, 0x81, HidKind::Keyboard)), Some(0));
         assert_eq!(table.claim(device(1, 3, 0x82, HidKind::Mouse)), Some(1));
-        assert!(table.claimed());
+        assert!(
+            table.iter().next().is_some(),
+            "a claimed slot shows in the iteration"
+        );
         assert_eq!(table.claim(device(0, 4, 0x81, HidKind::Keyboard)), Some(2));
         assert_eq!(table.claim(device(1, 5, 0x82, HidKind::Mouse)), Some(3));
         assert_eq!(

@@ -706,7 +706,6 @@ pub fn key_byte(
 /// a keydown the input mode holds back raised (Ctrl+C's or Ctrl+Break's), if any. The append,
 /// the raise and the line-read abort a control key also ends all live in the rtl console's
 /// [`Console::key_event`], the userland half of this seam; this side just hands the record over.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn submit_key_event(
     console: &mut Console,
     record: rtl::console::input::KeyEventRecord,

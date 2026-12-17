@@ -10,7 +10,12 @@
 //! The device table and the per-controller poll state are written only at boot, before the
 //! poller thread starts (the single start call site is the end of the USB init, past every
 //! controller's probing, and guarded once by [`poll::mark_poller_started`]); from then on the
-//! poller is their only reader.
+//! poller is their only reader. The one reader that can run earlier is the controller's service
+//! routine, on a claimed device's interrupt line while a later controller's enumeration may
+//! still be inside [`claim`] writing a slot — so its [`wake`] checks the `ANY_CLAIMED` flag
+//! rather than the table.
+
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::{registry, MAX_CONTROLLERS};
 use super::poll::{self, ControllerState, DeviceTable};
@@ -27,6 +32,11 @@ use crate::sync::SyncCell;
 /// The claimed HID devices. Filled at boot, single-threaded, during the enumeration; the poller
 /// thread, started once after all PCI probing, is the only reader afterwards.
 static DEVICES: SyncCell<DeviceTable> = SyncCell::new(DeviceTable::new());
+
+/// Whether any HID device is claimed, as a flag rather than a table read: the service routine's
+/// [`wake`] runs at the line's level and can fire while a later controller's enumeration is
+/// still inside [`claim`] writing a slot, so the interrupt-time check must not touch the table.
+static ANY_CLAIMED: AtomicBool = AtomicBool::new(false);
 
 /// The per-controller poll state, one per registry slot, kept across the poller's passes.
 static CONTROLLER_STATES: SyncCell<[ControllerState; MAX_CONTROLLERS]> =
@@ -64,7 +74,8 @@ pub fn claim(device: HidDevice, path: PortPath, info: &DeviceInfo) -> bool {
     };
     let (endpoint, max_packet) = (device.endpoint, device.max_packet);
     // SAFETY: the boot's enumeration is single-threaded and the poller thread starts only after
-    // all PCI probing is done; each slot is written once, while empty.
+    // all PCI probing is done; each slot is written once, while empty. The interrupt-time wake
+    // path reads only the ANY_CLAIMED flag, never the table.
     let table = unsafe { &mut *DEVICES.get() };
     if table.claim(device).is_none() {
         crate::klog!(
@@ -76,6 +87,7 @@ pub fn claim(device: HidDevice, path: PortPath, info: &DeviceInfo) -> bool {
         );
         return false;
     }
+    ANY_CLAIMED.store(true, Ordering::Release);
     crate::klog!(
         Debug,
         "usb",
@@ -90,10 +102,11 @@ pub fn claim(device: HidDevice, path: PortPath, info: &DeviceInfo) -> bool {
     true
 }
 
-/// Whether any HID device is claimed.
+/// Whether any HID device is claimed. Reads the flag, not the table: the caller can be the
+/// controller's service routine, running while a later controller's [`claim`] still writes a
+/// slot.
 pub fn claimed() -> bool {
-    // SAFETY: read-only walk of the table; the boot's writes are done before this is called.
-    unsafe { &*DEVICES.get() }.claimed()
+    ANY_CLAIMED.load(Ordering::Acquire)
 }
 
 /// Start the poller thread — once (the once-guard answers exactly one call), and only when a

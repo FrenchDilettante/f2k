@@ -229,8 +229,8 @@ pub fn find_interface<HC: HostController + ?Sized>(
     if read < 9 + 9 + 7 + 7 {
         return None;
     }
-    // The transfer's buffer is sized to exactly the read: the control DATA stage asks for
-    // wLength bytes, and the device answers with no more.
+    // The buffer is the fixed setup-plus-config size; only the read is exact: the control DATA
+    // stage asks for wLength bytes, and the device answers with no more.
     let mut buffer = [0u8; SETUP_BYTES + CONFIG_READ];
     let got = r#enum::read_config_descriptor(
         controller,
