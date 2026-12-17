@@ -19,7 +19,13 @@ use super::{
     INQUIRY_DIRECT_ACCESS,
 };
 use crate::block::{check_request, BlockDevice, BusType, DeviceInfo, DeviceKind};
-use crate::status::{NtStatus, STATUS_INVALID_DEVICE_REQUEST, STATUS_MEDIA_WRITE_PROTECTED};
+use crate::status::{
+    NtStatus,
+    STATUS_INVALID_DEVICE_REQUEST,
+    STATUS_INVALID_PARAMETER,
+    STATUS_IO_DEVICE_ERROR,
+    STATUS_MEDIA_WRITE_PROTECTED,
+};
 use crate::sync::spin::SpinLock;
 use crate::sync::SyncCell;
 
@@ -112,11 +118,25 @@ impl<P: BulkPipe + Send> MscLun<P> {
         let state = unsafe { &mut *self.state.get() };
         let mut max = state.pipe.max_transfer();
         max -= max % SECTOR_SIZE;
+        // A pipe that cannot move a whole sector has no run to offer: refuse rather than loop
+        // forever on a zero-length chunk.
+        if max < SECTOR_SIZE {
+            return Err(STATUS_IO_DEVICE_ERROR);
+        }
         let mut done = 0usize;
         while done < len {
             let chunk = max.min(len - done);
             let count = (chunk / SECTOR_SIZE) as u16;
             let at = lba + (done / SECTOR_SIZE) as u64;
+            // READ(10)/WRITE(10) carry a 32-bit LBA: a run whose last sector does not fit is
+            // refused before the CDB goes out (overflow-safe: the addition cannot wrap u64 here
+            // because check_request already bounded the run by the LUN's capacity).
+            let end = at
+                .checked_add(u64::from(count))
+                .ok_or(STATUS_INVALID_PARAMETER)?;
+            if end > u64::from(u32::MAX) + 1 {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
             let tag = state.next_tag();
             let cdb = match &run {
                 Run::Read(_) => cdb_read_10(at, count),
@@ -329,7 +349,8 @@ mod tests {
                 OP_READ_10 => {
                     let lba = u32::from_be_bytes(cbw.cdb[2..6].try_into().unwrap()) as u64;
                     let count = u16::from_be_bytes(cbw.cdb[7..9].try_into().unwrap()) as usize;
-                    let start = lba as usize * SECTOR_SIZE;
+                    // The fake's image is small: serve any LBA modulo it.
+                    let start = (lba % self.sectors) as usize * SECTOR_SIZE;
                     let mut data = self.image[start..start + count * SECTOR_SIZE].to_vec();
                     if self.short_data {
                         data.truncate(data.len() - 1);
@@ -380,8 +401,8 @@ mod tests {
                 // A WRITE(10) data stage: apply it to the image. The CBW that asked for it is
                 // the last CBW sent.
                 let cbw = &self.sent[self.sent.len() - 2];
-                let lba = u32::from_be_bytes(cbw[15 + 2..15 + 6].try_into().unwrap()) as usize;
-                let start = lba * SECTOR_SIZE;
+                let lba = u32::from_be_bytes(cbw[15 + 2..15 + 6].try_into().unwrap()) as u64;
+                let start = (lba % self.sectors) as usize * SECTOR_SIZE;
                 self.image[start..start + data.len()].copy_from_slice(data);
                 let mut csw = [0u8; CSW_LEN];
                 csw[0..4].copy_from_slice(&CSW_SIGNATURE.to_le_bytes());
@@ -609,6 +630,73 @@ mod tests {
             with_pipe(&lun, |pipe| pipe.sent.is_empty()),
             true,
             "no CBW went out"
+        );
+    }
+
+    /// A pipe whose max transfer is below one sector is refused with the device-error status
+    /// before any command goes out — the run would otherwise chunk to zero and spin.
+    #[test]
+    fn a_pipe_that_cannot_move_a_sector_is_refused() {
+        let mut lun = MscLun::new(FakePipe::new(64, 256), 3, interface());
+        lun.init().expect("the probe's small stages fit");
+        with_pipe(&lun, |pipe| pipe.sent.clear());
+        let mut buffer = [0u8; SECTOR_SIZE];
+        assert_eq!(lun.read(0, &mut buffer), Err(STATUS_IO_DEVICE_ERROR));
+        assert_eq!(
+            lun.write(0, &buffer),
+            Err(STATUS_IO_DEVICE_ERROR),
+            "the write path too"
+        );
+        assert!(
+            with_pipe(&lun, |pipe| pipe.sent.is_empty()),
+            "no CBW went out"
+        );
+    }
+
+    /// A LUN whose capacity runs past the 32-bit LBA field of READ(10)/WRITE(10): runs that
+    /// stay inside it go out, runs past it are refused with STATUS_INVALID_PARAMETER before
+    /// any pipe traffic.
+    #[test]
+    fn a_run_past_the_32_bit_lba_field_is_refused() {
+        let lun = MscLun::adopted(
+            FakePipe::new(64, 1024),
+            3,
+            interface(),
+            u64::from(u32::MAX) + 10,
+            false,
+        );
+        with_pipe(&lun, |pipe| pipe.sent.clear());
+        let mut buffer = [0u8; 2 * SECTOR_SIZE];
+        // LBA 0xFFFFFFFF with one sector ends exactly at 2^32: allowed, and the CDB goes out
+        // with the full 32-bit LBA.
+        assert_eq!(
+            lun.read(u64::from(u32::MAX), &mut buffer[..SECTOR_SIZE]),
+            Ok(())
+        );
+        let cbws = with_pipe(&lun, |pipe| {
+            pipe.sent
+                .iter()
+                .filter(|p| p.len() == CBW_LEN)
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(cbws.len(), 1);
+        assert_eq!(&cbws[0][17..21], &u32::MAX.to_be_bytes());
+
+        with_pipe(&lun, |pipe| pipe.sent.clear());
+        // One sector past the field (LBA 2^32): refused before any I/O.
+        assert_eq!(
+            lun.read(u64::from(u32::MAX) + 1, &mut buffer[..SECTOR_SIZE]),
+            Err(STATUS_INVALID_PARAMETER)
+        );
+        // Two sectors at the last representable LBA run past the field: refused too.
+        assert_eq!(
+            lun.read(u64::from(u32::MAX), &mut buffer),
+            Err(STATUS_INVALID_PARAMETER)
+        );
+        assert!(
+            with_pipe(&lun, |pipe| pipe.sent.is_empty()),
+            "no CBW went out for the refused runs"
         );
     }
 

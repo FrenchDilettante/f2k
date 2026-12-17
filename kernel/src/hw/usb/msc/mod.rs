@@ -586,9 +586,14 @@ pub fn find_interface<HC: HostController + ?Sized>(
 /// contribute their bulk endpoints. The first MSC interface with a bulk-OUT and a bulk-IN
 /// endpoint wins.
 pub(crate) fn parse_msc_interface(desc: &[u8]) -> Option<MscInterface> {
-    let mut found: Option<MscInterface> = None;
-    let mut in_msc = false;
-    let mut index = 9; // past the configuration descriptor's own 9 bytes
+    // The configuration descriptor's own 9-byte header, then the TLV chain.
+    if desc.len() < 9 || desc[0] != 9 || desc[1] != 0x02 {
+        return None;
+    }
+    // The interface being walked, and the first complete MSC one seen (both bulk endpoints).
+    let mut current: Option<MscInterface> = None;
+    let mut complete: Option<MscInterface> = None;
+    let mut index = 9;
     while index + 2 <= desc.len() {
         let len = desc[index] as usize;
         let kind = desc[index + 1];
@@ -597,43 +602,57 @@ pub(crate) fn parse_msc_interface(desc: &[u8]) -> Option<MscInterface> {
         }
         match kind {
             0x04 if len >= 9 => {
-                in_msc = desc[index + 5] == MSC_INTERFACE_CLASS
+                // A new interface starts: the accumulator resets, so a second MSC interface
+                // cannot merge its endpoints into the first one's.
+                if complete.is_none()
+                    && current
+                        .as_ref()
+                        .is_some_and(|i| i.ep_out != 0 && i.ep_in != 0)
+                {
+                    complete = current.take();
+                }
+                current = if desc[index + 5] == MSC_INTERFACE_CLASS
                     && desc[index + 6] == MSC_SUBCLASS_SCSI
-                    && desc[index + 7] == MSC_PROTOCOL_BOT;
-                if in_msc && found.is_none() {
-                    found = Some(MscInterface {
+                    && desc[index + 7] == MSC_PROTOCOL_BOT
+                {
+                    Some(MscInterface {
                         number: desc[index + 2],
                         ep_out: 0,
                         ep_in: 0,
                         max_packet: 0,
-                    });
-                }
+                    })
+                } else {
+                    None
+                };
             }
-            0x05 if len >= 7 && in_msc => {
-                let interface = found.as_mut()?;
-                let ep_address = desc[index + 2];
-                let attributes = desc[index + 3];
-                let max_packet = u16::from_le_bytes([desc[index + 4], desc[index + 5]]);
-                if attributes & 0x03 == 0x02 {
-                    // A bulk endpoint.
-                    if ep_address & 0x80 != 0 {
-                        interface.ep_in = ep_address;
-                    } else {
-                        interface.ep_out = ep_address;
+            0x05 if len >= 7 => {
+                if let Some(interface) = current.as_mut() {
+                    let ep_address = desc[index + 2];
+                    let attributes = desc[index + 3];
+                    let max_packet = u16::from_le_bytes([desc[index + 4], desc[index + 5]]);
+                    if attributes & 0x03 == 0x02 {
+                        // A bulk endpoint.
+                        if ep_address & 0x80 != 0 {
+                            interface.ep_in = ep_address;
+                        } else {
+                            interface.ep_out = ep_address;
+                        }
+                        interface.max_packet = interface.max_packet.max(max_packet);
                     }
-                    interface.max_packet = interface.max_packet.max(max_packet);
                 }
             }
             _ => {}
         }
         index += len;
     }
-    let interface = found?;
-    if interface.ep_out != 0 && interface.ep_in != 0 {
-        Some(interface)
-    } else {
-        None
+    if complete.is_none()
+        && current
+            .as_ref()
+            .is_some_and(|i| i.ep_out != 0 && i.ep_in != 0)
+    {
+        complete = current;
     }
+    complete
 }
 
 use super::uhci::transfer::SETUP_BYTES;
@@ -886,6 +905,45 @@ mod tests {
             ),
             None,
             "a HID configuration has no MSC interface"
+        );
+    }
+
+    /// Two MSC interfaces in one configuration do not merge: the first interface (bulk-IN
+    /// only, incomplete) is skipped and the first COMPLETE one (both bulk endpoints) wins; a
+    /// configuration header that is not 9 bytes of type 0x02 is refused outright.
+    #[test]
+    fn the_interface_parser_takes_the_first_complete_msc_interface() {
+        // Config(9) + MSC interface 0 with only a bulk IN + MSC interface 1 with both endpoints.
+        let mut desc = Vec::new();
+        desc.extend_from_slice(&[0x09, 0x02, 0x40, 0x00, 0x02, 0x01, 0x00, 0x80, 0x32]);
+        desc.extend_from_slice(&[0x09, 0x04, 0x00, 0x00, 0x01, 0x08, 0x06, 0x50, 0x00]);
+        desc.extend_from_slice(&[0x07, 0x05, 0x81, 0x02, 0x40, 0x00, 0x00]); // bulk IN only
+        desc.extend_from_slice(&[0x09, 0x04, 0x01, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00]);
+        desc.extend_from_slice(&[0x07, 0x05, 0x03, 0x02, 0x40, 0x00, 0x00]); // bulk OUT 3
+        desc.extend_from_slice(&[0x07, 0x05, 0x83, 0x02, 0x40, 0x00, 0x00]); // bulk IN 3
+        assert_eq!(
+            parse_msc_interface(&desc),
+            Some(MscInterface {
+                number: 1,
+                ep_out: 0x03,
+                ep_in: 0x83,
+                max_packet: 64
+            }),
+            "the first interface was incomplete; the second is the first complete one"
+        );
+
+        // A truncated/garbage header yields nothing.
+        assert_eq!(parse_msc_interface(&[]), None);
+        assert_eq!(parse_msc_interface(&[0x08, 0x02]), None);
+        let mut bad = Vec::new();
+        bad.extend_from_slice(&[0x09, 0x03, 0x20, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32]);
+        bad.extend_from_slice(&[0x09, 0x04, 0x00, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00]);
+        bad.extend_from_slice(&[0x07, 0x05, 0x01, 0x02, 0x40, 0x00, 0x00]);
+        bad.extend_from_slice(&[0x07, 0x05, 0x81, 0x02, 0x40, 0x00, 0x00]);
+        assert_eq!(
+            parse_msc_interface(&bad),
+            None,
+            "descriptor type 0x03 is not a configuration"
         );
     }
 

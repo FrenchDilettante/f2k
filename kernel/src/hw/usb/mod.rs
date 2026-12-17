@@ -36,6 +36,7 @@ pub mod uhci;
 
 use core::fmt;
 
+use crate::sync::spin::SpinLock;
 use crate::sync::SyncCell;
 
 /// The EHCI class code: base 0x0C, subclass 0x03, prog IF 0x20. A documented seam: no driver yet.
@@ -282,6 +283,10 @@ pub trait HostController: Send {
 /// The bound host controllers, one per claimed PCI function. Filled by [`init`] at boot.
 pub struct Registry {
     slots: SyncCell<[Option<&'static mut dyn HostController>; MAX_CONTROLLERS]>,
+    /// One spin lock per slot: [`Registry::with_at`]/[`Registry::with_each`] hold the slot's lock
+    /// while the controller is handed out, so two users of one controller (two mass-storage
+    /// LUNs on it, say) cannot alias the `&mut`.
+    locks: [SpinLock; MAX_CONTROLLERS],
 }
 
 // The slots are reached only through the cell's address: the boot binds the controllers
@@ -291,6 +296,12 @@ impl Registry {
     pub const fn new() -> Self {
         Registry {
             slots: SyncCell::new([None, None, None, None]),
+            locks: [
+                SpinLock::new(),
+                SpinLock::new(),
+                SpinLock::new(),
+                SpinLock::new(),
+            ],
         }
     }
 
@@ -313,13 +324,17 @@ impl Registry {
         slots.iter().filter(|slot| slot.is_some()).count()
     }
 
-    /// Run `f` on every bound controller, in binding order.
+    /// Run `f` on every bound controller, in binding order. Each controller's slot lock is held
+    /// while it is handed out.
     pub fn with_each(&self, mut f: impl FnMut(&mut dyn HostController)) {
-        // SAFETY: the boot's bind is done; each bound controller is handed to `f` alone, one at a
-        // time, so no two calls see the same controller.
-        let slots = unsafe { &mut *self.slots.get() };
-        for slot in slots.iter_mut().flatten() {
-            f(&mut **slot);
+        for index in 0..MAX_CONTROLLERS {
+            let _guard = self.locks[index].acquire();
+            // SAFETY: the boot's bind is done; the slot's lock is held, so this call is the only
+            // one handing the controller out.
+            let slots = unsafe { &mut *self.slots.get() };
+            if let Some(controller) = slots[index].as_mut() {
+                f(&mut **controller);
+            }
         }
     }
 
@@ -328,8 +343,14 @@ impl Registry {
     /// False when no controller is bound at `index`. The mass-storage slice reaches its
     /// device's controller this way, after the boot's enumeration is done.
     pub fn with_at(&self, index: usize, f: impl FnOnce(&mut dyn HostController)) -> bool {
-        // SAFETY: read-only walk of the slots to find the index, then the one bound controller
-        // is handed to `f` alone; the boot's bind is done before this is called.
+        if index >= MAX_CONTROLLERS {
+            return false;
+        }
+        // The slot's lock is held for the whole call, so no two calls hand the same controller
+        // out at once (two LUNs on one controller serialize here).
+        let _guard = self.locks[index].acquire();
+        // SAFETY: the boot's bind is done before this is called, and the slot's lock is held, so
+        // this call is the only one reaching the controller.
         let slots = unsafe { &mut *self.slots.get() };
         match slots.get_mut(index).and_then(|slot| slot.as_mut()) {
             Some(controller) => {
@@ -520,6 +541,47 @@ mod tests {
         }
         assert_eq!(registered, MAX_CONTROLLERS - 2);
         assert_eq!(registry.len(), MAX_CONTROLLERS);
+    }
+
+    /// [`Registry::with_at`] holds the slot's spin lock for the whole call: threads hammering
+    /// one bound controller never overlap inside `f` (the in-flight count never exceeds one),
+    /// and an unbound index is refused.
+    #[test]
+    fn with_at_serializes_each_slots_controller() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+        static MAX_SEEN: AtomicUsize = AtomicUsize::new(0);
+
+        let registry = Registry::new();
+        let controller: &'static mut dyn HostController = Box::leak(Box::new(Fake {
+            ports: 2,
+            powered: [false; 4],
+        }));
+        assert!(registry.register(controller));
+        assert!(!registry.with_at(1, |_| panic!("index 1 is unbound")));
+
+        let shared = &registry;
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..200 {
+                        assert!(shared.with_at(0, |hc| {
+                            let now = IN_FLIGHT.fetch_add(1, Ordering::SeqCst) + 1;
+                            MAX_SEEN.fetch_max(now, Ordering::SeqCst);
+                            std::thread::yield_now();
+                            IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+                            assert_eq!(hc.port_count(), 2);
+                        }));
+                    }
+                });
+            }
+        });
+        assert_eq!(
+            MAX_SEEN.load(Ordering::SeqCst),
+            1,
+            "no two calls held the controller at once"
+        );
     }
 
     /// The EHCI and xHCI class codes are the documented seams, distinct from the UHCI ones.
