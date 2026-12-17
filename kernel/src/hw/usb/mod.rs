@@ -389,20 +389,31 @@ pub fn registry() -> &'static Registry {
 }
 
 /// Bind the host-controller drivers to the tree's nodes, dispatching by PCI class code:
-/// 0x0C0300/0x0C0310 go to the UHCI driver, which claims the node and registers the controller
-/// in [`registry`]. EHCI (0x0C0320) and xHCI (0x0C0330) are documented seams, reported and left
-/// unclaimed. On target only (it drives real ports, a common buffer and the routed interrupt);
-/// the host tests run the drivers' register machines over simulated register files instead.
+/// 0x0C0300 goes to the UHCI driver, which claims the node and registers the controller in
+/// [`registry`]. OHCI (0x0C0310), EHCI (0x0C0320) and xHCI (0x0C0330) are documented seams,
+/// reported and left unclaimed. On target only (it drives real ports, a common buffer and the
+/// routed interrupt); the host tests run the drivers' register machines over simulated register
+/// files instead.
 #[cfg(target_arch = "x86")]
 pub fn init(nodes: &crate::dev::Nodes) {
     let mut claimed = 0;
     for node in nodes.iter() {
         match node.class_code {
-            uhci::CLASS_UHCI | uhci::CLASS_OHCI => {
+            uhci::CLASS_UHCI => {
                 if uhci::init(node, registry()) {
                     claimed += 1;
                 }
             }
+            uhci::CLASS_OHCI => crate::klog!(
+                Debug,
+                "usb",
+                sos,
+                "usb: {:02x}:{:02x}.{} class {:#08x} ohci: no driver yet",
+                node.address.bus,
+                node.address.dev,
+                node.address.func,
+                node.class_code
+            ),
             CLASS_EHCI => crate::klog!(
                 Debug,
                 "usb",

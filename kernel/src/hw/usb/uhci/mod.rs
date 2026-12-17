@@ -44,6 +44,7 @@
 // all of it yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
+pub mod slots;
 pub mod td;
 pub mod toggle;
 pub mod transfer;

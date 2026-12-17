@@ -4,6 +4,7 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use super::slots::{Claim, SlotTable};
 use super::*;
 use crate::dev::{routing, DeviceNode};
 use crate::hal::Ports;
@@ -11,10 +12,10 @@ use crate::hw::pci::Bar;
 use crate::hw::usb::{hub, r#enum as usb_enum, HostController, Registry, Step};
 use crate::interrupt::InterruptObject;
 use crate::mem::dma::{self, CommonBuffer};
-use crate::sync::StaticBuf;
 
 /// One claimed controller's state: the controller itself (registered in the USB registry), its
 /// interrupt object, and its frame list's common buffer (kept for the controller's lifetime).
+/// The slot's index in [`SLOTS`] is the controller's index in the USB registry.
 struct Slot {
     controller: Option<Uhci<'static, Ports>>,
     object: Option<InterruptObject>,
@@ -31,7 +32,9 @@ const fn empty_slots() -> [Slot; crate::hw::usb::MAX_CONTROLLERS] {
     }; crate::hw::usb::MAX_CONTROLLERS]
 }
 
-static SLOTS: StaticBuf<[Slot; crate::hw::usb::MAX_CONTROLLERS]> = StaticBuf::new(empty_slots());
+/// The controllers' slots, one per claimed node: a probe holds a slot while it runs, keeps it when
+/// the node is claimed, and gives it back untouched when the node is left unclaimed.
+static SLOTS: SlotTable<Slot, { crate::hw::usb::MAX_CONTROLLERS }> = SlotTable::new(empty_slots());
 
 /// Interrupts the service routine acknowledged (the latched status it found non-zero).
 static ACKS: AtomicU32 = AtomicU32::new(0);
@@ -59,30 +62,35 @@ fn service(_object: &InterruptObject, context: usize) -> bool {
 /// PCI enumeration's; register the controller in `registry` when it is claimed. True when the
 /// node was claimed.
 pub fn init(node: &DeviceNode, registry: &Registry) -> bool {
-    let rest: &'static mut [Slot] = SLOTS.take();
-    // Hand the probe one slot at a time, keeping the 'static tail for the next node.
-    let Some(index) = rest.iter().position(|slot| slot.controller.is_none()) else {
+    let Some(claim) = SLOTS.claim() else {
+        crate::klog!(
+            Debug,
+            "usb",
+            sos,
+            "usb: {:02x}:{:02x}.{} no free controller slot (all {} used), not claimed",
+            node.address.bus,
+            node.address.dev,
+            node.address.func,
+            crate::hw::usb::MAX_CONTROLLERS
+        );
         return false;
     };
-    let (_, at_and_after) = rest.split_at_mut(index);
-    let (slot, _after) = at_and_after
-        .split_first_mut()
-        .expect("the index is in range");
-    probe_node(node, slot, registry, index)
+    probe_node(node, claim, registry)
 }
 
 /// Probe one node: take its I/O BAR4, build the frame list in a common buffer, run the
 /// bring-up over the real ports, power up the root hub's ports, and connect the routed pin's
 /// vector (the node's interrupt carries the pin's ISA line, its vector and, through
-/// [`routing::line_irql`], its level). True when the node was claimed. `index` is the node's
-/// slot (and so its registration) index in the USB registry, which the mass-storage slice's
-/// LUNs use to reach this controller after the enumeration.
+/// [`routing::line_irql`], its level). True when the node was claimed. `claim` holds the node's
+/// slot: its index is the controller's registration index in the USB registry, which the
+/// mass-storage slice's LUNs use to reach this controller after the enumeration. The claim is
+/// committed once the node is claimed; every early return drops it, giving the slot back.
 fn probe_node(
     node: &DeviceNode,
-    slot: &'static mut Slot,
+    claim: Claim<Slot, { crate::hw::usb::MAX_CONTROLLERS }>,
     registry: &Registry,
-    index: usize,
 ) -> bool {
+    let index = claim.index();
     let at = |what: &str| {
         crate::klog!(
             Debug,
@@ -232,6 +240,8 @@ fn probe_node(
             &mut pump,
         );
     }
+    // The node is claimed from here on: keep its slot.
+    let slot: &'static mut Slot = claim.commit();
     // The frame-list interrupt through the routed pin: the node's vector, the line's level.
     if let Some(interrupt) = node.interrupt {
         let level = routing::line_irql(interrupt.isa_line);
