@@ -3,14 +3,16 @@ name = "winlogon"
 version = "0.1.0"
 edition = "2021"
 
-# winlogon's one piece of logic: the announcement it makes at its start (the formatting
-# host-tested, the printing on the target alone).
+# winlogon's one piece of logic: the announcement it makes at its start and the report it makes when
+# the session manager's Initial Command request arrives on its port (the formatting host-tested,
+# the printing on the target alone).
 [lib]
 name = "winlogon"
 path = "src/lib.rs"
 
-# The program: winlogon.exe, the logon subsystem's process, a native image on the native runtime
-# (the target names its images .dll: the Makefile copies it to its name).
+# The program: winlogon.exe, the logon subsystem's process, a Win32 GUI-subsystem image on the
+# native runtime's ntdll calls (the target names its images .dll: the Makefile copies it to its
+# name).
 [[bin]]
 name = "winlogon"
 path = "src/main.rs"

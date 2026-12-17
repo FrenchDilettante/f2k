@@ -1,7 +1,7 @@
 //! winlogon's pieces of logic: the announcement it makes at its start and the report it makes when
 //! the session manager's Initial Command request arrives on its port, both on the debugger's
 //! channel (DbgPrint), as smss reports its own command line. The program itself (src/main.rs) is a
-//! native image that prints them and serves the port.
+//! Win32 image that prints them and serves the port.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -9,7 +9,7 @@ use core::fmt;
 
 use native::Wide;
 
-/// The announcement winlogon makes at its start: its command line, as smss reports its own.
+/// winlogon's announcement at its start: its command line, as smss reports its own.
 pub fn announcement(command_line: &[u16]) -> Announcement<'_> {
     Announcement { command_line }
 }
