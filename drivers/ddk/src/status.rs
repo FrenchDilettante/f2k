@@ -95,6 +95,8 @@ statuses! {
     STATUS_INVALID_DEVICE_REQUEST,
     /// A read at or past the end of the file.
     STATUS_END_OF_FILE,
+    /// A removable-media device with no medium in it (SCSI sense NOT READY, medium not present).
+    STATUS_NO_MEDIA_IN_DEVICE,
     /// A completion routine keeps its IRP: the completion's walk up the stack stops there.
     STATUS_MORE_PROCESSING_REQUIRED,
     /// No virtual memory left to reserve or commit.
@@ -184,12 +186,16 @@ statuses! {
     STATUS_TOO_MANY_PAGING_FILES,
     /// A table the call needs is full (the handle table, a key's records).
     STATUS_INSUFFICIENT_RESOURCES,
+    /// The device could not read or write its medium (SCSI sense MEDIUM ERROR).
+    STATUS_DEVICE_DATA_ERROR,
     /// A release of memory at an address that is not its allocation's base.
     STATUS_FREE_VM_NOT_AT_BASE,
     /// A release of memory that is not allocated.
     STATUS_MEMORY_NOT_ALLOCATED,
     /// The device, or the file, takes no writes.
     STATUS_MEDIA_WRITE_PROTECTED,
+    /// The device is not ready (SCSI sense NOT READY: spinning up, or otherwise unavailable).
+    STATUS_DEVICE_NOT_READY,
     /// A client's open of a named pipe whose instance another client holds.
     STATUS_PIPE_NOT_AVAILABLE,
     /// A peek on a pipe no client has opened yet.
@@ -315,6 +321,9 @@ mod tests {
         assert_eq!(STATUS_NO_SUCH_DEVICE.0, 0xC000_000E);
         assert_eq!(STATUS_IO_TIMEOUT.0, 0xC000_00B5);
         assert_eq!(STATUS_IO_DEVICE_ERROR.0, 0xC000_0185);
+        assert_eq!(STATUS_NO_MEDIA_IN_DEVICE.0, 0xC000_0013);
+        assert_eq!(STATUS_DEVICE_DATA_ERROR.0, 0xC000_009C);
+        assert_eq!(STATUS_DEVICE_NOT_READY.0, 0xC000_00A3);
         assert_eq!(STATUS_UNRECOGNIZED_VOLUME.0, 0xC000_014F);
         assert_eq!(STATUS_NO_SUCH_FILE.0, 0xC000_000F);
         assert_eq!(STATUS_BUFFER_TOO_SMALL.0, 0xC000_0023);

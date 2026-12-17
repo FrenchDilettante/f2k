@@ -68,7 +68,19 @@ pub fn attach<HC: HostController + ?Sized>(
         info.address,
         interface,
     );
-    if let Err(status) = probe.init() {
+    let probed = probe.init();
+    let ready = probe.readiness();
+    crate::klog!(
+        Debug,
+        "usb",
+        sos,
+        "usb: port {path} address {}: msc test unit ready: {} tries, {} unit attention, {} becoming ready",
+        info.address,
+        ready.tries,
+        ready.unit_attentions,
+        ready.not_ready
+    );
+    if let Err(status) = probed {
         crate::klog!(
             Debug,
             "usb",

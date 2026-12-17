@@ -2,117 +2,42 @@
 //! slice that turns an enumerated MSC interface (class 0x08 / subclass 0x06 / protocol 0x50)
 //! into a [`crate::block::BlockDevice`].
 //!
-//! - this file: the BOT framing (the 31-byte CBW and 13-byte CSW, byte-exact) and the SCSI commands
-//!   the transparent command set carries (INQUIRY, READ CAPACITY(10), READ(10), WRITE(10), TEST
-//!   UNIT READY, REQUEST SENSE), one command's BOT transaction ([`run_command`]) over a
-//!   [`BulkPipe`], and the interface discovery ([`find_interface`]) that reads an enumerated
-//!   device's configuration descriptor and finds its MSC interface's bulk endpoints.
+//! - this file: the SCSI commands the transparent command set carries (INQUIRY, READ CAPACITY(10),
+//!   READ(10), WRITE(10), TEST UNIT READY, REQUEST SENSE) and the interface discovery
+//!   ([`find_interface`]) that reads an enumerated device's configuration descriptor and finds its
+//!   MSC interface's bulk endpoints.
+//! - [`bot`]: the BOT framing (the 31-byte CBW and 13-byte CSW, byte-exact) and the transport's
+//!   state machine — one command's CBW, data and CSW with the spec's stall handling, REQUEST SENSE
+//!   after a failed command, and reset recovery when host and device fall out of step.
+//! - [`sense`]: the SCSI sense data a failed command leaves, and the NT status it maps to.
 //! - [`pipe`]: the [`BulkPipe`] seam a LUN runs its commands over (the host tests fake it) and its
-//!   adapters over a [`super::HostController`]'s bulk endpoints — straight over a controller at
-//!   hand, or over a bound controller's registry slot.
+//!   adapters over a [`super::HostController`] — straight over a controller at hand, or over a
+//!   bound controller's registry slot.
 //! - [`lun`]: the LUN itself — a [`crate::block::BlockDevice`] with 512-byte sectors, removable,
-//!   over any [`BulkPipe`].
+//!   over any [`BulkPipe`], with the SCSI-level retries (UNIT ATTENTION, becoming ready).
+//! - `fake` (host tests): a scripted mass-storage device behind a [`BulkPipe`].
 //! - `target` (on target): the discovery wiring that registers an enumerated MSC device's LUN in
 //!   the block registry.
 
+pub mod bot;
+#[cfg(test)]
+mod fake;
 pub mod lun;
 pub mod pipe;
+pub mod sense;
 #[cfg(target_arch = "x86")]
 mod target;
 
-pub use pipe::{BulkPipe, PipeError};
+pub use bot::Stage;
+pub use pipe::BulkPipe;
 #[cfg(target_arch = "x86")]
 pub use target::{attach, block_devices};
 
 use super::r#enum::{self, control_transfer};
 use super::{CompletionStatus, HostController};
-use crate::status::{NtStatus, STATUS_IO_DEVICE_ERROR};
 
-// --- The BOT framing ----------------------------------------------------------------------------
-
-/// The command block wrapper's length: 31 bytes.
-pub const CBW_LEN: usize = 31;
-/// The command status wrapper's length: 13 bytes.
-pub const CSW_LEN: usize = 13;
-/// The CBW's signature, as the packet's first four bytes are ("USBC", little-endian on the wire).
-pub const CBW_SIGNATURE: u32 = 0x4342_5355;
-/// The CSW's signature ("USBS").
-pub const CSW_SIGNATURE: u32 = 0x5342_5355;
 /// The CBWCB's size: the CDB padded to 16 bytes.
 pub const CBWCB_LEN: usize = 16;
-/// The CBW's flags byte, bit 7: the data stage is device-to-host (bulk IN).
-pub const CBW_FLAG_DATA_IN: u8 = 1 << 7;
-
-/// A command block wrapper: the 31-byte packet the host sends on the bulk-OUT endpoint to
-/// start one command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cbw {
-    /// The tag the CSW echoes back.
-    pub tag: u32,
-    /// The data stage's length in bytes (0 for a command with no data stage).
-    pub data_len: u32,
-    /// Whether the data stage runs device-to-host.
-    pub data_in: bool,
-    /// The logical unit number within the device (0 for the single LUN the tests attach).
-    pub lun: u8,
-    /// The command descriptor block, zero-padded to 16 bytes.
-    pub cdb: [u8; CBWCB_LEN],
-    /// The CDB's length in bytes (6 or 10 for the commands this slice sends).
-    pub cdb_len: u8,
-}
-
-impl Cbw {
-    /// The CBW as its 31 bytes on the wire: signature, tag, data length, flags, LUN, CDB
-    /// length, the CDB — every field little-endian where multi-byte.
-    pub fn to_bytes(self) -> [u8; CBW_LEN] {
-        let mut bytes = [0u8; CBW_LEN];
-        bytes[0..4].copy_from_slice(&CBW_SIGNATURE.to_le_bytes());
-        bytes[4..8].copy_from_slice(&self.tag.to_le_bytes());
-        bytes[8..12].copy_from_slice(&self.data_len.to_le_bytes());
-        bytes[12] = if self.data_in { CBW_FLAG_DATA_IN } else { 0 };
-        bytes[13] = self.lun;
-        bytes[14] = self.cdb_len;
-        bytes[15..15 + CBWCB_LEN].copy_from_slice(&self.cdb);
-        bytes
-    }
-}
-
-/// A command status wrapper: the 13-byte packet the device answers with on the bulk-IN
-/// endpoint.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Csw {
-    /// The tag, echoed from the CBW.
-    pub tag: u32,
-    /// The data stage's residue: requested length minus actually moved.
-    pub residue: u32,
-    /// The command's status: [`CSW_STATUS_GOOD`], [`CSW_STATUS_FAILED`] or
-    /// [`CSW_STATUS_PHASE_ERROR`].
-    pub status: u8,
-}
-
-/// The CSW's status byte: the command succeeded.
-pub const CSW_STATUS_GOOD: u8 = 0;
-/// The CSW's status byte: the command failed (REQUEST SENSE carries why).
-pub const CSW_STATUS_FAILED: u8 = 1;
-/// The CSW's status byte: the device wants a different phase than the CBW asked for.
-pub const CSW_STATUS_PHASE_ERROR: u8 = 2;
-
-impl Csw {
-    /// Parse a CSW out of its 13 bytes. None when the buffer is short or the signature is not
-    /// the CSW's.
-    pub fn from_bytes(bytes: &[u8]) -> Option<Csw> {
-        if bytes.len() < CSW_LEN
-            || u32::from_le_bytes(bytes[0..4].try_into().ok()?) != CSW_SIGNATURE
-        {
-            return None;
-        }
-        Some(Csw {
-            tag: u32::from_le_bytes(bytes[4..8].try_into().ok()?),
-            residue: u32::from_le_bytes(bytes[8..12].try_into().ok()?),
-            status: bytes[12],
-        })
-    }
-}
 
 // --- The SCSI transparent command set ------------------------------------------------------------
 
@@ -264,109 +189,6 @@ pub const fn cdb_write_10(lba: u64, count: u16) -> Cdb {
 
 /// The INQUIRY data's peripheral device type: 0x00 is a direct-access block device (a disk).
 pub const INQUIRY_DIRECT_ACCESS: u8 = 0x00;
-/// The sense data's size REQUEST SENSE asks for.
-pub const SENSE_LEN: usize = 18;
-
-/// A command's data stage: received from the device, or sent to it.
-pub enum Stage<'a> {
-    /// Device to host: fill the buffer.
-    In(&'a mut [u8]),
-    /// Host to device: send the buffer's contents.
-    Out(&'a [u8]),
-}
-
-// --- One BOT transaction ------------------------------------------------------------------------
-
-/// Run one command over the pipe: CBW on bulk-OUT, the optional data stage, CSW on bulk-IN. On
-/// success the CSW's residue. On a failed CSW the REQUEST SENSE command goes out before the
-/// error returns (the sense data says why the command failed; the status maps it). Err on any
-/// transport failure, a malformed CSW, or a short data stage.
-pub fn run_command<P: BulkPipe + ?Sized>(
-    pipe: &mut P,
-    ep_out: u8,
-    ep_in: u8,
-    tag: u32,
-    cdb: &Cdb,
-    stage: Option<Stage<'_>>,
-) -> Result<u32, NtStatus> {
-    run_command_inner(pipe, ep_out, ep_in, tag, cdb, stage, true)
-}
-
-/// The transaction itself; `allow_sense` is false for the REQUEST SENSE a failed CSW draws, so
-/// a failing sense fetch cannot recurse.
-fn run_command_inner<P: BulkPipe + ?Sized>(
-    pipe: &mut P,
-    ep_out: u8,
-    ep_in: u8,
-    tag: u32,
-    cdb: &Cdb,
-    stage: Option<Stage<'_>>,
-    allow_sense: bool,
-) -> Result<u32, NtStatus> {
-    let (data_in, data_len) = match &stage {
-        Some(Stage::In(data)) => (true, data.len() as u32),
-        Some(Stage::Out(data)) => (false, data.len() as u32),
-        None => (false, 0),
-    };
-    let cbw = Cbw {
-        tag,
-        data_len,
-        data_in,
-        lun: 0,
-        cdb: cdb.0,
-        cdb_len: cdb.1,
-    };
-    pipe.bulk_out(ep_out, &cbw.to_bytes())
-        .map_err(PipeError::status)?;
-    match stage {
-        Some(Stage::In(data)) => {
-            let want = data.len();
-            let moved = pipe.bulk_in(ep_in, data).map_err(PipeError::status)?;
-            if moved as usize != want {
-                return Err(STATUS_IO_DEVICE_ERROR);
-            }
-        }
-        Some(Stage::Out(data)) => {
-            let moved = pipe.bulk_out(ep_out, data).map_err(PipeError::status)?;
-            if moved as usize != data.len() {
-                return Err(STATUS_IO_DEVICE_ERROR);
-            }
-        }
-        None => {}
-    }
-    let mut csw_bytes = [0u8; CSW_LEN];
-    let moved = pipe
-        .bulk_in(ep_in, &mut csw_bytes)
-        .map_err(PipeError::status)?;
-    if moved as usize != CSW_LEN {
-        return Err(STATUS_IO_DEVICE_ERROR);
-    }
-    let csw = Csw::from_bytes(&csw_bytes).ok_or(STATUS_IO_DEVICE_ERROR)?;
-    if csw.tag != tag {
-        return Err(STATUS_IO_DEVICE_ERROR);
-    }
-    match csw.status {
-        CSW_STATUS_GOOD => Ok(csw.residue),
-        CSW_STATUS_FAILED => {
-            // Fetch the sense data (best effort — the failure stands either way), then fail.
-            if allow_sense {
-                let mut sense = [0u8; SENSE_LEN];
-                let _ = run_command_inner(
-                    pipe,
-                    ep_out,
-                    ep_in,
-                    tag.wrapping_add(1),
-                    &cdb_request_sense(SENSE_LEN as u8),
-                    Some(Stage::In(&mut sense)),
-                    false,
-                );
-            }
-            Err(STATUS_IO_DEVICE_ERROR)
-        }
-        _ => Err(STATUS_IO_DEVICE_ERROR),
-    }
-}
-
 // --- The MSC interface discovery ----------------------------------------------------------------
 
 /// The mass-storage interface class.
@@ -517,74 +339,6 @@ use super::uhci::transfer::SETUP_BYTES;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The CBW is 31 bytes on the wire: "USBC", the tag, the data length, the flags, the LUN,
-    /// the CDB length, then the zero-padded 16-byte CDB — every multi-byte field little-endian.
-    #[test]
-    fn the_cbw_is_byte_exact() {
-        let (cdb, cdb_len) = cdb_read_10(0x0102_0304, 2);
-        let cbw = Cbw {
-            tag: 0xDEAD_BEEF,
-            data_len: 1024,
-            data_in: true,
-            lun: 0,
-            cdb,
-            cdb_len,
-        };
-        assert_eq!(
-            cbw.to_bytes(),
-            [
-                0x55, 0x53, 0x42, 0x43, // "USBC"
-                0xEF, 0xBE, 0xAD, 0xDE, // tag
-                0x00, 0x04, 0x00, 0x00, // data length 1024
-                0x80, // data-in flag
-                0x00, // LUN
-                0x0A, // CDB length
-                0x28, 0x00, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
-                0x00, 0x00, // CDB zero-padded to 16
-            ]
-        );
-        assert_eq!(cbw.to_bytes().len(), CBW_LEN);
-
-        // An OUT command (WRITE) clears the flag.
-        let (cdb, cdb_len) = cdb_write_10(7, 1);
-        let cbw = Cbw {
-            tag: 1,
-            data_len: 512,
-            data_in: false,
-            lun: 0,
-            cdb,
-            cdb_len,
-        };
-        let bytes = cbw.to_bytes();
-        assert_eq!(&bytes[0..4], &[0x55, 0x53, 0x42, 0x43]);
-        assert_eq!(&bytes[8..12], &512u32.to_le_bytes());
-        assert_eq!(bytes[12], 0);
-        assert_eq!(bytes[14], 10);
-        assert_eq!(bytes[15], OP_WRITE_10);
-    }
-
-    /// The CSW parses its 13 bytes ("USBS", tag, residue, status) and refuses a short buffer or
-    /// a wrong signature.
-    #[test]
-    fn the_csw_parses_and_validates() {
-        let mut bytes = [0u8; CSW_LEN];
-        bytes[0..4].copy_from_slice(&CSW_SIGNATURE.to_le_bytes());
-        bytes[4..8].copy_from_slice(&42u32.to_le_bytes());
-        bytes[8..12].copy_from_slice(&3u32.to_le_bytes());
-        bytes[12] = CSW_STATUS_GOOD;
-        assert_eq!(
-            Csw::from_bytes(&bytes),
-            Some(Csw {
-                tag: 42,
-                residue: 3,
-                status: CSW_STATUS_GOOD
-            })
-        );
-        assert_eq!(Csw::from_bytes(&bytes[..12]), None);
-        bytes[0] = 0;
-        assert_eq!(Csw::from_bytes(&bytes), None, "wrong signature");
-    }
 
     /// The SCSI CDBs pack their opcodes and parameters where the device reads them: big-endian
     /// LBA and count in READ(10)/WRITE(10), the allocation length in INQUIRY/REQUEST SENSE.

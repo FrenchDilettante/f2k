@@ -117,6 +117,7 @@ pub const STATUS_NO_SUCH_DEVICE: u32 = 0xC000_000E;
 pub const STATUS_NO_SUCH_FILE: u32 = 0xC000_000F;
 pub const STATUS_INVALID_DEVICE_REQUEST: u32 = 0xC000_0010;
 pub const STATUS_END_OF_FILE: u32 = 0xC000_0011;
+pub const STATUS_NO_MEDIA_IN_DEVICE: u32 = 0xC000_0013;
 pub const STATUS_MORE_PROCESSING_REQUIRED: u32 = 0xC000_0016;
 pub const STATUS_NO_MEMORY: u32 = 0xC000_0017;
 pub const STATUS_CONFLICTING_ADDRESSES: u32 = 0xC000_0018;
@@ -198,9 +199,11 @@ pub const STATUS_RESOURCE_NAME_NOT_FOUND: u32 = 0xC000_008B;
 pub const STATUS_RESOURCE_LANG_NOT_FOUND: u32 = 0xC000_0204;
 pub const STATUS_MESSAGE_NOT_FOUND: u32 = 0xC000_0109;
 pub const STATUS_INSUFFICIENT_RESOURCES: u32 = 0xC000_009A;
+pub const STATUS_DEVICE_DATA_ERROR: u32 = 0xC000_009C;
 pub const STATUS_FREE_VM_NOT_AT_BASE: u32 = 0xC000_009F;
 pub const STATUS_MEMORY_NOT_ALLOCATED: u32 = 0xC000_00A0;
 pub const STATUS_MEDIA_WRITE_PROTECTED: u32 = 0xC000_00A2;
+pub const STATUS_DEVICE_NOT_READY: u32 = 0xC000_00A3;
 /// The named-pipe file system's: an open of an instance another client holds; a peek on a pipe no
 /// client has opened; a second call waiting through one end; a write once the reading end is
 /// closed; a call on a server end no client has opened; a read past what the closed writing end
