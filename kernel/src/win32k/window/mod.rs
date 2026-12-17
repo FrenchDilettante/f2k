@@ -93,6 +93,7 @@ pub use self::manager::*;
 pub use self::query::*;
 pub use self::record::*;
 pub use self::registry::*;
+pub use self::repaint::paint_desktop;
 pub use self::services::*;
 pub use self::session::*;
 pub use self::types::*;

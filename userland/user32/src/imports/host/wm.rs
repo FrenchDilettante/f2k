@@ -204,6 +204,9 @@ pub struct Wm {
     pub posted_extra: VecDeque<u32>,
     pub quit: Option<u32>,
     pub dcs: Vec<u32>,
+    /// The memory DCs made (CreateCompatibleDC's), kept apart from the DCs the GetDC stand-ins
+    /// hand out: the canvas draws on its one DC alone.
+    pub mem_dcs: Vec<u32>,
     /// The system colors SetSysColors set, in order.
     pub colors: Vec<(u32, u32)>,
     /// The calling thread's focus and active windows, and the foreground window (0 for none).
@@ -337,10 +340,23 @@ impl Wm {
 
     /// A new DC's handle, unique across the tests' threads: they share user32's table of DCs.
     pub(super) fn new_dc(&mut self) -> u32 {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x100);
-        let dc = NEXT.fetch_add(4, std::sync::atomic::Ordering::Relaxed) + 4;
+        let dc = self.next_dc();
         self.dcs.push(dc);
         dc
+    }
+
+    /// A new memory DC's handle, from the same counter, kept in [`Wm::mem_dcs`] apart from the
+    /// DCs the GetDC stand-ins hand out.
+    pub(super) fn new_mem_dc(&mut self) -> u32 {
+        let dc = self.next_dc();
+        self.mem_dcs.push(dc);
+        dc
+    }
+
+    /// A fresh DC handle.
+    fn next_dc(&mut self) -> u32 {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x100);
+        NEXT.fetch_add(4, std::sync::atomic::Ordering::Relaxed) + 4
     }
 
     /// A new window's handle, unique across the tests' threads: the process-global state (as
@@ -394,17 +410,23 @@ pub(super) fn status(answer: Result<(), u32>) -> u32 {
     answer.err().unwrap_or(STATUS_SUCCESS)
 }
 
-/// gdi32's DeleteDC of a DC the GetDC stand-ins handed out (the canvas keeps no memory DCs).
+/// gdi32's DeleteDC of a DC the GetDC stand-ins handed out, or a memory DC of CreateCompatibleDC's.
 pub unsafe extern "system" fn DeleteDC(handle: usize) -> u32 {
-    wm(
-        |wm| match wm.dcs.iter().position(|&dc| dc as usize == handle) {
-            Some(at) => {
+    wm(|wm| {
+        let at = wm.dcs.iter().position(|&dc| dc as usize == handle);
+        let mem = wm.mem_dcs.iter().position(|&dc| dc as usize == handle);
+        match (at, mem) {
+            (Some(at), _) => {
                 wm.dcs.remove(at);
                 1
             }
-            None => 0,
-        },
-    )
+            (None, Some(at)) => {
+                wm.mem_dcs.remove(at);
+                1
+            }
+            (None, None) => 0,
+        }
+    })
 }
 
 #[cfg(test)]

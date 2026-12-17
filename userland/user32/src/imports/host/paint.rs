@@ -204,6 +204,24 @@ pub unsafe extern "system" fn NtUserGetWindowDC(window: usize, dc: *mut u32) -> 
     unsafe { NtUserGetDC(window, dc) }
 }
 
+/// NtUserPaintDesktop: the desktop painted into a DC the GetDC stand-ins handed out (1), refused
+/// for a memory DC (0, the call succeeding); STATUS_INVALID_HANDLE for a handle naming no DC.
+pub unsafe extern "system" fn NtUserPaintDesktop(dc: usize, painted: *mut u32) -> u32 {
+    wm(|wm| {
+        let answer = if wm.mem_dcs.contains(&(dc as u32)) {
+            0
+        } else if wm.dcs.contains(&(dc as u32)) {
+            1
+        } else {
+            // SAFETY: no out-pointer is written on a failure.
+            return STATUS_INVALID_HANDLE;
+        };
+        // SAFETY: the caller's out-pointer.
+        unsafe { painted.write(answer) };
+        STATUS_SUCCESS
+    })
+}
+
 pub unsafe extern "system" fn NtUserEnumDisplaySettings(
     device: usize,
     mode: u32,

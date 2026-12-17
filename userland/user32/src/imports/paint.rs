@@ -146,6 +146,13 @@ pub fn end_paint(window: usize, paint: usize) -> Result<(), NtStatus> {
     checked(unsafe { raw::NtUserEndPaint(window, paint) })
 }
 
+/// NtUserPaintDesktop: the desktop's background painted into `dc`; whether it was (0 for a
+/// memory DC, the call still succeeding).
+pub fn paint_desktop(dc: usize) -> Result<u32, NtStatus> {
+    // SAFETY: the kernel writes the answer into the local.
+    written(|painted| unsafe { raw::NtUserPaintDesktop(dc, painted) })
+}
+
 // --- win32k: DCs
 
 /// NtUserGetDC: a DC of `window` (zero: the screen).

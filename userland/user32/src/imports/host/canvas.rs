@@ -306,8 +306,10 @@ pub unsafe extern "system" fn CreateCompatibleBitmap(_: usize, _: i32, _: i32) -
     0
 }
 
+/// A memory DC's handle: the canvas keeps no memory DCs, so the handle names no canvas — the
+/// services that need a real DC (PaintDesktop's) refuse it.
 pub unsafe extern "system" fn CreateCompatibleDC(_: usize) -> usize {
-    0
+    super::wm(|wm| wm.new_mem_dc()) as usize
 }
 
 pub unsafe extern "system" fn CreateDIBitmap(

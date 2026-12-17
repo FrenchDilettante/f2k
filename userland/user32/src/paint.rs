@@ -22,7 +22,7 @@ use rtl::user::{
 };
 
 use crate::imports;
-use crate::{answered, message, Out};
+use crate::{answered, failed_with, message, Out};
 
 /// InvalidateRect: the rectangle (client coordinates; NULL: the whole client area) added to the
 /// window's update region, its background to be erased when `erase` says; TRUE, or FALSE with
@@ -161,6 +161,27 @@ fn begin(window: usize, mut paint: Option<Out<'_, PaintStruct>>) -> usize {
 #[unsafe(export_name = "f2k_export_EndPaint")]
 pub extern "system" fn end_paint(window: usize, paint: *const PaintStruct) -> u32 {
     answered(imports::end_paint(window, paint as usize)).is_some() as u32
+}
+
+/// PaintDesktop: the desktop's background painted into `dc` (the screen's DC for NULL); TRUE,
+/// or FALSE for a memory DC (the last error untouched) or with 6 for a handle naming no DC.
+#[unsafe(export_name = "f2k_export_PaintDesktop")]
+pub extern "system" fn paint_desktop(dc: usize) -> u32 {
+    let ours = dc == 0;
+    let dc = if ours {
+        let Some(screen) = answered(imports::get_dc(0)) else {
+            return 0;
+        };
+        screen as usize
+    } else {
+        dc
+    };
+    let answer = imports::paint_desktop(dc);
+    if ours {
+        let _ = imports::delete_dc(dc);
+    }
+    // A DC handle is no window handle: its failure maps through the generic status mapping (6).
+    failed_with(answer, imports::dos_error).unwrap_or(0)
 }
 
 /// A painting user32's own code makes of a window (the controls' WM_PAINT): BeginPaint over a
@@ -350,5 +371,43 @@ mod tests {
         assert_eq!(LAST_ERROR.with(|error| error.get()), 1400);
         assert_eq!(end_paint(window, core::ptr::null()), 0);
         assert_eq!(LAST_ERROR.with(|error| error.get()), 998);
+    }
+
+    /// PaintDesktop: the desktop's background painted into a window's DC and into the screen's
+    /// (NULL, made for the call and released again); a memory DC answers FALSE with the last
+    /// error untouched; a handle naming no DC is FALSE with 6 (ERROR_INVALID_HANDLE, the
+    /// generic status mapping — a DC handle is no window handle).
+    ///
+    /// Pins: user32.PaintDesktop
+    #[test]
+    fn paint_desktop_paints_the_windows_and_the_screens_dcs() {
+        const UNSET: u32 = 0xF2F2_F2F2;
+        let window = window(true);
+        let dc = crate::dc::get_dc(window);
+        assert_ne!(dc, 0);
+        LAST_ERROR.with(|error| error.set(UNSET));
+        assert_eq!(paint_desktop(dc), 1);
+        assert_eq!(crate::dc::release_dc(window, dc), 1);
+
+        LAST_ERROR.with(|error| error.set(UNSET));
+        assert_eq!(paint_desktop(0), 1, "NULL: the screen's DC");
+        assert!(wm(|wm| wm.dcs.is_empty()), "the screen DC released again");
+
+        // SAFETY: no argument is read.
+        let mem = unsafe { crate::imports::host::CreateCompatibleDC(0) };
+        assert_ne!(mem, 0);
+        LAST_ERROR.with(|error| error.set(UNSET));
+        assert_eq!(paint_desktop(mem), 0);
+        assert_eq!(
+            LAST_ERROR.with(|error| error.get()),
+            UNSET,
+            "a memory DC fails with the error untouched"
+        );
+        // SAFETY: no pointers.
+        assert_eq!(unsafe { crate::imports::host::DeleteDC(mem) }, 1);
+
+        LAST_ERROR.with(|error| error.set(UNSET));
+        assert_eq!(paint_desktop(0x7FFF_FFFC), 0);
+        assert_eq!(LAST_ERROR.with(|error| error.get()), 6);
     }
 }

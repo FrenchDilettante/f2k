@@ -1922,6 +1922,13 @@ impl = { syscall = "crate::win32k::paint::call_hwnd_lock" }
 internal = true
 
 [[export]]
+name = "NtUserPaintDesktop"
+group = "message"
+args = ["handle Dc", "ptr<u32> Painted"]
+impl = { syscall = "crate::win32k::window::paint_desktop" }
+internal = true
+
+[[export]]
 name = "GetMessagePos"
 group = "message"
 args = []
@@ -5242,7 +5249,12 @@ ordinal = 480
 
 [[export]]
 name = "PaintDesktop"
+group = "message"
+args = ["handle hdc"]
+impl = { native = "PaintDesktop" }
 ordinal = 481
+fails = "FALSE"
+note = "the desktop's background painted into the DC (the screen's for NULL); FALSE for a memory DC, the last error untouched"
 
 [[export]]
 name = "PrivateExtractIconExA"

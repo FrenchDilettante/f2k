@@ -15,20 +15,24 @@
 //!   where it reaches outside the client area, its children reached invalidated whole);
 //! - its old visible part less its new one is uncovered: each shown top-level window beneath, top
 //!   first, is invalidated over its part of it, and what no window covers is the desktop's, painted
-//!   at once with COLOR_DESKTOP ([`paint_desktop`]). Windows 2000's desktop window paints itself on
-//!   its thread in csrss (xxxDesktopWndProc's WM_ERASEBKGND, xxxInternalPaintDesktop: the desktop's
-//!   color, no wallpaper here); F2K's desktop window belongs to the window manager's own thread,
-//!   which runs no message loop, so the window manager paints it where it is uncovered, under its
-//!   lock.
+//!   at once with COLOR_DESKTOP ([`fill_desktop`]). Windows 2000's desktop window paints itself on
+//!   its own thread's message loop (its WM_ERASEBKGND: the desktop's color, no wallpaper here);
+//!   F2K's desktop window belongs to the window manager's own thread, which runs no message loop,
+//!   so the window manager paints it where it is uncovered, under its lock.
 //!
 //! SWP_NOREDRAW leaves the screen as it is for a move, a size or a z-order change; a hide always
 //! uncovers what the window covered.
+//!
+//! PaintDesktop's service ([`paint_desktop`]) paints the same background into a DC the caller
+//! names, instead of into the screen where a window was uncovered.
 
 use rtl::gdi::Rect;
 use rtl::user::WS_VISIBLE;
 use rtl::window::{SWP_NOCOPYBITS, SWP_NOREDRAW};
 
 use super::*;
+use crate::nt::call::{Handle, NtCall, NtResult, UserPtr};
+use crate::status::STATUS_SUCCESS;
 use crate::win32k::paint::{self, Clipping};
 use crate::win32k::region::OwnedRegion;
 
@@ -171,7 +175,7 @@ impl Windows {
             && !plan.invalid.is_empty()
             && paint::invalidate_screen(self, window, plan.invalid.rects());
         let desktop = self.expose(&plan.exposed, window);
-        paint_desktop(&desktop);
+        fill_desktop(&desktop);
         frame
     }
 
@@ -251,9 +255,9 @@ fn move_bits(region: &OwnedRegion, dx: i32, dy: i32) {
 fn move_bits(_: &OwnedRegion, _: i32, _: i32) {}
 
 /// The desktop's `region` (screen coordinates) painted with COLOR_DESKTOP's color, the pointer
-/// kept out of it: xxxInternalPaintDesktop's fill.
+/// kept out of it: the desktop background's fill.
 #[cfg(target_arch = "x86")]
-fn paint_desktop(region: &OwnedRegion) {
+fn fill_desktop(region: &OwnedRegion) {
     use crate::win32k::raster::{pat_blt, screen_rgb, Pattern};
 
     if region.is_empty() {
@@ -274,7 +278,42 @@ fn paint_desktop(region: &OwnedRegion) {
 
 /// The host builds have no screen.
 #[cfg(not(target_arch = "x86"))]
-fn paint_desktop(_: &OwnedRegion) {}
+fn fill_desktop(_: &OwnedRegion) {}
+
+// --- The services --------------------------------------------------------------------------------
+
+/// NtUserPaintDesktop(Dc, Painted): the desktop's background painted into the DC `dc` names:
+/// COLOR_DESKTOP's color (no wallpaper) over the DC's whole area, clipped to its final region, as
+/// [`fill_desktop`] paints the screen; 1 into `painted`. A memory DC answers 0 — its bitmap is no
+/// desktop — with the call still succeeding, so the last error stays as it was;
+/// STATUS_INVALID_HANDLE for a handle that names no DC.
+#[cfg(target_arch = "x86")]
+pub fn paint_desktop(call: &mut NtCall, dc: Handle, painted: UserPtr<u32>) -> NtResult {
+    let (_reference, dc) = crate::win32k::dc::dc_of(call, dc)?;
+    if dc.memory {
+        painted.write(0)?;
+        return Ok(STATUS_SUCCESS);
+    }
+    let color = crate::win32k::display::sys_color(rtl::display::COLOR_DESKTOP).unwrap_or(0);
+    let pattern = crate::win32k::raster::Pattern::Solid(crate::win32k::raster::screen_rgb(color));
+    let area = Rect::new(
+        dc.origin.0,
+        dc.origin.1,
+        dc.origin.0 + dc.extent.0,
+        dc.origin.1 + dc.extent.1,
+    );
+    crate::win32k::bitmap::with_surface(&dc, |surface| {
+        crate::win32k::raster::pat_blt(surface, dc.clip(), area, rtl::gdi::PATCOPY, Some(&pattern))
+    });
+    painted.write(1)?;
+    Ok(STATUS_SUCCESS)
+}
+
+/// The host builds have no DCs.
+#[cfg(not(target_arch = "x86"))]
+pub fn paint_desktop(_: &mut NtCall, _: Handle, _: UserPtr<u32>) -> NtResult {
+    Err(crate::status::STATUS_INVALID_HANDLE)
+}
 
 #[cfg(test)]
 mod tests {

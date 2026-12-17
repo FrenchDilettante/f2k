@@ -667,6 +667,8 @@ unsafe extern "system" {
     pub fn NtUserBeginPaint(window: usize, paint: usize) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtUserEndPaint"]
     pub fn NtUserEndPaint(window: usize, paint: usize) -> u32;
+    #[link_name = "\u{1}_f2k_nt_NtUserPaintDesktop"]
+    pub fn NtUserPaintDesktop(dc: usize, painted: *mut u32) -> u32;
 
     // The focus and activation (kernel/src/win32k/focus.rs).
     #[link_name = "\u{1}_f2k_nt_NtUserSetFocus"]

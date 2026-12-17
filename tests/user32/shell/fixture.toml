@@ -19,7 +19,6 @@ setshell = "F2K's user32 lacks GetShellWindow, SetShellWindow and SetShellWindow
 shellhook = "F2K's user32 lacks RegisterShellHookWindow and DeregisterShellHookWindow"
 alttab = "F2K's user32 lacks GetAltTabInfo, GetAltTabInfoA and GetAltTabInfoW"
 endtask = "F2K's user32 lacks EndTask (Windows 2000's goes through CSRSS's end-task path)"
-paintdesk = "F2K's user32 lacks PaintDesktop"
 caption = "F2K's user32 lacks DrawCaptionTempA and DrawCaptionTempW"
 arrange = "F2K's user32 lacks CascadeWindows and TileWindows"
 hotkey = "F2K's user32 lacks RegisterHotKey and UnregisterHotKey"
