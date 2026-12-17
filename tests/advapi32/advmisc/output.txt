@@ -1,0 +1,57 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+advmisc F2KT-SOURCE-CRC=0x0A8C01C3
+>>> advmisc.exe username
+== username
+GetUserNameW(256 units): ret=1 err=- name=present terminated=yes
+GetUserNameW(size 0): ret=0 err=122 needed>0=yes untouched=yes
+GetUserNameW(size 1): ret=0 err=122 needed>1=yes
+GetUserNameW(size=needed): ret=1 err=- size-kept=yes name=present
+GetUserNameW(NULL buffer, size 0): ret=0 err=122 needed>0=yes
+GetUserNameW(NULL buffer, size 256): fault=0xC0000005
+GetUserNameW(NULL size): fault=0xC0000005
+advmisc: done
+<<< exit code=0
+>>> advmisc.exe istext
+== istext
+IsTextUnicode("Hi" W, 4 bytes, result=NULL): ret=1 err=-
+IsTextUnicode("Hi" W, 4 bytes, result=0xFFFF): ret=1 err=- flags=0x0003
+IsTextUnicode("Hi" W, 4 bytes, result=SIGNATURE): ret=0 err=- flags=0x0000
+IsTextUnicode("Hi" W, 4 bytes, result=NULL_BYTES): ret=0 err=- flags=0x0000
+IsTextUnicode("Hi" A, 2 bytes, result=0xFFFF): ret=0 err=- flags=0x0000
+IsTextUnicode("Hello" A, 5 bytes, result=0xFFFF): ret=0 err=- flags=0x0200
+IsTextUnicode("Hi" byte-reversed, 4 bytes, result=0xFFFF): ret=0 err=- flags=0x1030
+IsTextUnicode(BOM+"H" W, 4 bytes, result=0xFFFF): ret=1 err=- flags=0x0008
+IsTextUnicode(reversed-BOM+"H" W, 4 bytes, result=0xFFFF): ret=0 err=- flags=0x0180
+IsTextUnicode("Hi" W, 3 bytes, result=0xFFFF): ret=0 err=- flags=0x0203
+IsTextUnicode(CR/LF W, 4 bytes, result=0xFFFF): ret=1 err=- flags=0x0007
+IsTextUnicode(buffer, 0 bytes, result=0xFFFF): ret=0 err=- flags=0x0005
+IsTextUnicode(buffer, 1 bytes, result=0xFFFF): ret=0 err=- flags=0x0005
+IsTextUnicode("A\0" W, 2 bytes, result=0xFFFF): ret=0 err=- flags=0x0005
+IsTextUnicode("\0A" W, 2 bytes, result=0xFFFF): ret=0 err=- flags=0x1030
+IsTextUnicode(NULL, 0 bytes, result=0xFFFF): ret=0 err=- flags=0x0005
+IsTextUnicode(NULL, 4 bytes, result=0xFFFF): fault=0xC0000005
+IsTextUnicode(zeros, -1 bytes, result=0xFFFF): ret=0 err=- flags=0x1301
+advmisc: done
+<<< exit code=0
+>>> advmisc.exe svcenum
+== svcenum
+OpenSCManagerA(NULL, NULL, ENUMERATE): handle=yes err=-
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, 64K): ret=1 err=- needed=0 returned=57 resume=0
+EnumServicesStatusExA(scm, SERVICE_INFO, WIN32, ALL, 64K): ret=0 err=124 needed=4076008178 returned=4076008178 resume=0
+EnumServicesStatusExA(bogus scm, PROCESS_INFO, WIN32, ALL, 64K): ret=0 err=6 needed-written=no returned-written=no resume-moved=no
+OpenSCManagerA(NULL, NULL, 0): handle=yes err=-
+EnumServicesStatusExA(scm no-access, PROCESS_INFO, WIN32, ALL, 64K): ret=0 err=5 needed-written=yes returned-written=yes resume-moved=no
+CloseServiceHandle(scm no-access): ret=1 err=-
+EnumServicesStatusExA(scm, level 2, WIN32, ALL, 64K): ret=0 err=124 needed-written=no returned-written=no resume-moved=no
+EnumServicesStatusExA(scm, PROCESS_INFO, type 0x80000000, ALL, 64K): ret=0 err=87 needed-written=yes returned-written=yes resume-moved=no
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, state 0x10, 64K): ret=0 err=87 needed-written=yes returned-written=yes resume-moved=no
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, 8 bytes): ret=0 err=234 needed>8=yes returned=0=yes resume-moved=no
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, 64K, resumed): ret=1 err=- needed=0 returned=57 resume=0
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, 64K, group F2KNoSuchGroup): ret=0 err=1060 returned-written=yes
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, NULL 0 bytes): ret=0 err=234 needed>0=yes
+EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, NULL 64K): ret=0 err=234
+EnumServicesStatusExA(scm, ..., NULL needed): ret=0 err=487
+CloseServiceHandle(scm): ret=1 err=-
+CloseServiceHandle(bogus): ret=0 err=6
+advmisc: done
+<<< exit code=0

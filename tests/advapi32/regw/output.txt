@@ -1,0 +1,79 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+regw F2KT-SOURCE-CRC=0xDAB0624E
+>>> regw.exe create
+== create
+RegCreateKeyW(HKCU, "Software\F2K\regw\a\b\c"), nested: ret=0 err=- key=yes
+RegCreateKeyW(HKCU, "Software\F2K\regw\a\b\c"), reopened: ret=0 err=- key=yes
+RegCloseKey(the reopened leaf): ret=0 err=-
+RegSetValueExW through the created handle: ret=0 err=-
+RegQueryValueExW through the created handle: ret=0 err=- type=1 cb=4
+RegCloseKey(the created leaf): ret=0 err=-
+RegCreateKeyW(HKCU, NULL): ret=1010 err=- key=no
+RegCreateKeyW(HKCU, ""), an empty subkey: ret=0 err=- key=yes
+RegCloseKey(the empty-subkey handle): ret=0 err=-
+RegCreateKeyW(HKCU, "Software\F2K\regw\trail\"): ret=0 err=- key=yes
+RegCloseKey(trail): ret=0 err=-
+RegCreateKeyW(bogus root handle): ret=6 err=- key=no
+RegCreateKeyW(HKEY_PERFORMANCE_DATA root): ret=6 err=- key=no
+RegCreateKeyW(HKCU, a 255-char name): ret=0 err=- key=yes
+RegCloseKey(the 255-char key): ret=0 err=-
+RegDeleteKeyW(HKCU, the 255-char key): ret=0 err=-
+RegCreateKeyW(HKCU, a 300-char name): ret=87 err=- key=no
+RegCreateKeyW(..., NULL result): fault=0xC0000005
+RegDeleteKeyW(HKCU, a\b\c): ret=0 err=-
+RegDeleteKeyW(HKCU, a\b): ret=0 err=-
+RegDeleteKeyW(HKCU, a): ret=0 err=-
+RegDeleteKeyW(HKCU, trail): ret=0 err=-
+RegDeleteKeyW(HKCU, g): ret=2 err=-
+RegDeleteKeyW(HKCU, regw): ret=0 err=-
+RegDeleteKeyW(HKCU, F2K): ret=0 err=-
+regw: done
+<<< exit code=0
+>>> regw.exe delvalue
+== delvalue
+RegDeleteValueW(dv, "v"): ret=0 err=-
+RegQueryValueExW(dv, "v") after the delete: ret=2 err=-
+RegDeleteValueW(dv, "v"), already deleted: ret=2 err=-
+RegDeleteValueW(dv, "nope"), a missing value: ret=2 err=-
+RegDeleteValueW(dv, "NAME"), the name in other case: ret=0 err=-
+RegDeleteValueW(dv, NULL), the default value: ret=0 err=-
+RegDeleteValueW(dv, NULL), the default value again: ret=2 err=-
+RegDeleteValueW(dv, ""), the default value through an empty name: ret=0 err=-
+RegOpenKeyExW(dv, KEY_READ): ret=0 err=-
+RegDeleteValueW(dv read-only, "w"): ret=5 err=-
+RegCloseKey(the read-only handle): ret=0 err=-
+RegDeleteValueW(bogus handle, "v"): ret=6 err=-
+RegDeleteValueW(NULL, "v"): ret=6 err=-
+RegDeleteValueW(HKEY_PERFORMANCE_DATA, "v"): ret=6 err=-
+RegCloseKey(dv): ret=0 err=-
+RegDeleteKeyW(HKCU, dv): ret=0 err=-
+RegDeleteKeyW(HKCU, regw): ret=0 err=-
+RegDeleteKeyW(HKCU, F2K): ret=0 err=-
+regw: done
+<<< exit code=0
+>>> regw.exe flush
+== flush
+RegFlushKey(fl): ret=0 err=-
+RegFlushKey(HKEY_CURRENT_USER): ret=0 err=-
+RegFlushKey(HKEY_PERFORMANCE_DATA): ret=0 err=-
+RegFlushKey(bogus handle): ret=6 err=-
+RegFlushKey(NULL): ret=6 err=-
+RegFlushKey(the closed handle): ret=6 err=-
+RegCloseKey(fl): ret=0 err=-
+RegDeleteKeyW(HKCU, fl2): ret=0 err=-
+RegDeleteKeyW(HKCU, fl): ret=0 err=-
+RegDeleteKeyW(HKCU, regw): ret=0 err=-
+RegDeleteKeyW(HKCU, F2K): ret=0 err=-
+regw: done
+<<< exit code=0
+>>> regw.exe connect
+== connect
+RegConnectRegistryW(NULL, HKLM): ret=0 err=- handle-echoed=yes
+RegConnectRegistryW(NULL, HKCU): ret=0 err=- handle-echoed=yes
+RegConnectRegistryW(NULL, HKEY_PERFORMANCE_DATA): ret=0 err=- handle-echoed=yes
+RegConnectRegistryW(NULL, a bogus handle): ret=0 err=- handle-echoed=yes
+RegConnectRegistryW("", HKLM): ret=0 err=- handle-echoed=yes
+RegConnectRegistryW("", a bogus handle): ret=0 err=- handle-echoed=yes
+RegConnectRegistryW(NULL, HKLM, NULL result): fault=0xC0000005
+regw: done
+<<< exit code=0

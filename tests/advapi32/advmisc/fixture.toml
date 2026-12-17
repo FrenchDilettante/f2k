@@ -1,0 +1,59 @@
+# advmisc: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Declared ahead of its real-machine files: tests\build.bat advmisc and tests\capture.bat
+# advmisc land advmisc.exe and output.txt together on the VM trip; until then the suite
+# skips the fixture (f2kboot.awaited).
+#
+# Three advapi32 exports the tracked executables import that F2K does not implement yet
+# (catalogued only, name and ordinal, in userland/advapi32/exports.toml): GetUserNameW
+# (ordinal 252; explorer — tests/compat/explorer.toml), IsTextUnicode (270; notepad —
+# tests/compat/notepad.toml) and EnumServicesStatusExA (175; tlist — tests/compat/tlist.toml).
+# The blocks pin their real-Windows-2000 behavior; the program resolves everything through
+# GetProcAddress on LoadLibraryA("advapi32.dll"), so where F2K lacks the export the section
+# prints "not found" and the block fails, which the [pending] declaration expects.
+# Nothing machine-specific prints: GetUserNameW's account name never prints, not even its
+# length (verdicts about the buffer only); EnumServicesStatusExA's counts are the machine's
+# own service list and print under [masks], its red paths print verdicts; IsTextUnicode's
+# probes are fixed buffers, so its flags are deterministic. F2K's OpenSCManagerA and
+# CloseServiceHandle are stubs ("F2K runs no service manager"), so the svcenum block stays
+# pending until a service manager exists alongside the export.
+description = "advmisc - three advapi32 exports the tracked executables import, pinned for their real-Windows-2000 behavior, all through GetProcAddress on LoadLibraryA(\"advapi32.dll\"): GetUserNameW with an adequate buffer (the name present, NUL terminated within it — the name itself and its length never print), 0- and 1-size buffers (refused, the needed size written back, the buffer untouched), the size query then a call with exactly the reported size, a NULL buffer with a 0 size (refused without a fault) and with an adequate size (fault in __try), a NULL size pointer in __try (username); IsTextUnicode over fixed buffers — UTF-16LE text with no result mask, with all tests and with single-test masks (the input mask limits the evidence), ASCII text, an odd-length buffer, byte-reversed text, a byte-order mark and a reversed one, the size < 2 cases (which write their result unmasked), the two size-2 edges, a NULL buffer with size 0 (no fault) and size 4 (fault in __try), a CR/LF pair, a negative size over a zeroed buffer in __try (istext); EnumServicesStatusExA over OpenSCManagerA handles — the green enumeration at info level 0 (counts under [masks]) and level 1 (refused, ERROR_INVALID_LEVEL), a bogus SCM handle, a handle opened without SC_MANAGER_ENUMERATE_SERVICE (refused), an invalid info level, service type and state, an 8-byte buffer (ERROR_MORE_DATA, the needed size, nothing returned) and the call again with the resume handle it left, a group name no machine has (ERROR_SERVICE_DOES_NOT_EXIST), a NULL buffer with 0 and with an adequate size in __try, a NULL bytes-needed pointer in __try, CloseServiceHandle on the handle and on a bogus one (svcenum)."
+kind = "sectioned"
+gate = true
+
+[pending]
+username = "GetUserNameW (ordinal 252) is catalogued but not implemented: F2K's advapi32 lacks the export, so the section prints 'not found'"
+istext = "IsTextUnicode (ordinal 270) is catalogued but not implemented: F2K's advapi32 lacks the export, so the section prints 'not found'"
+svcenum = "EnumServicesStatusExA (ordinal 175) is catalogued but not implemented, and F2K's OpenSCManagerA/CloseServiceHandle are stubs (no service manager), so the section prints 'not found'"
+
+[masks]
+# The green enumerations' counts are the capture machine's own service list; each * stands
+# for one value, so the block can pass once the call contract matches even though F2K
+# enumerates a different list. The SERVICE_INFO line pins that info level 1 is refused
+# (ERROR_INVALID_LEVEL, 124) with the count out-parameters left untouched.
+svcenum = [
+    "EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, 64K): ret=1 err=- needed=* returned=* resume=*",
+    "EnumServicesStatusExA(scm, SERVICE_INFO, WIN32, ALL, 64K): ret=0 err=124 needed=* returned=* resume=*",
+    "EnumServicesStatusExA(scm, PROCESS_INFO, WIN32, ALL, 64K, resumed): ret=1 err=- needed=* returned=* resume=*",
+]
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, through its own helpers too, never what the C runtime's
+# startup calls.
+username = [
+    "advapi32.GetUserNameW",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+istext = [
+    "advapi32.IsTextUnicode",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
+svcenum = [
+    "advapi32.EnumServicesStatusExA",
+    "advapi32.OpenSCManagerA",
+    "advapi32.CloseServiceHandle",
+    "kernel32.GetLastError",
+    "kernel32.SetLastError",
+]
