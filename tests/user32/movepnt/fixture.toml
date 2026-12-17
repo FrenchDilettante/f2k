@@ -9,11 +9,6 @@ description = "movepnt - what SetWindowPos repaints, two top-most popups, the up
 kind = "sectioned"
 gate = true
 
-[pending]
-move = "the lower window's WM_NCPAINT and WM_ERASEBKGND for the uncovered area arrive at the pump, not before MoveWindow returns"
-size = "the upper window's WM_ERASEBKGND is missing before SetWindowPos returns, and the update region's box prints as the client area"
-hide = "the hidden window's repaint messages are missing before ShowWindow returns (3 of 5)"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers around them (the class and windows, the

@@ -283,19 +283,35 @@ fn default_entry(ansi: bool) -> &'static rtl::stub::Entry {
 }
 
 /// DefWindowProc's WM_ERASEBKGND: the client area of `window` filled through `dc` with its class's
-/// background brush; whether there was one to fill with.
+/// background brush; whether there was one to fill with. A null `dc` — win32k's synchronous
+/// WM_ERASEBKGND (a position change's) hands no DC — takes the window's own DC for the fill, as
+/// the GetUpdateRect erase path does.
 fn erase_background(window: usize, dc: usize) -> bool {
-    let Some(class) = window::class_data(window) else {
-        return false;
+    let own = dc == 0;
+    let dc = if own {
+        match imports::get_dc(window) {
+            Ok(dc) => dc as usize,
+            Err(_) => return false,
+        }
+    } else {
+        dc
     };
-    if class.background == 0 {
-        return false;
+    let answer = (|| {
+        let Some(class) = window::class_data(window) else {
+            return false;
+        };
+        if class.background == 0 {
+            return false;
+        }
+        let Some(client) = window::client_rect(window) else {
+            return false;
+        };
+        crate::draw::fill(dc, client, class.background as usize)
+    })();
+    if own {
+        let _ = imports::delete_dc(dc);
     }
-    let Some(client) = window::client_rect(window) else {
-        return false;
-    };
-    crate::draw::fill(dc, client, class.background as usize);
-    true
+    answer
 }
 
 /// DefWindowProc's WM_CTLCOLOR*: the text color COLOR_WINDOWTEXT and the background color of the
@@ -727,5 +743,34 @@ mod tests {
             def_window_proc_w(window, WM_CTLCOLORBTN, CANVAS_DC as u32, 0) as u32,
             rtl::gdi::sys_color_brush(15).unwrap()
         );
+    }
+
+    /// DefWindowProc's WM_ERASEBKGND with no DC — win32k's synchronous one hands none — takes the
+    /// window's own DC for the fill: the client area is filled with the class's background, TRUE.
+    ///
+    /// Pins: user32.DefWindowProcW
+    #[test]
+    fn the_erase_without_a_dc_takes_the_windows_own() {
+        use crate::imports::host::canvas::{canvas, CANVAS_DC, PAPER};
+        let window = window();
+        wm(|wm| {
+            let atom = wm
+                .windows
+                .iter()
+                .find(|w| w.handle as usize == window)
+                .unwrap()
+                .atom;
+            wm.classes
+                .iter_mut()
+                .find(|c| c.atom == atom)
+                .unwrap()
+                .class
+                .background = 6;
+        });
+        assert_eq!(canvas(|canvas| canvas.pixels[0]), PAPER);
+        // The next GetDC hands out the canvas's DC, so the fill lands on it.
+        crate::imports::host::get_dc_override(CANVAS_DC as u32);
+        assert_eq!(def_window_proc_w(window, WM_ERASEBKGND, 0, 0), 1);
+        assert_eq!(canvas(|canvas| canvas.pixels[0]), 0x00FF_FFFF);
     }
 }

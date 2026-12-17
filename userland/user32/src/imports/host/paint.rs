@@ -175,8 +175,22 @@ pub unsafe extern "system" fn NtUserEndPaint(window: usize, paint: usize) -> u32
     STATUS_SUCCESS
 }
 
+std::thread_local! {
+    /// A test's override for the DC the next NtUserGetDC hands out (the canvas's own, to draw on
+    /// it); none for the window manager's table's fresh DC, as without one.
+    static GET_DC_OVERRIDE: core::cell::Cell<Option<u32>> = const { core::cell::Cell::new(None) };
+}
+
+/// Make the next GetDC hand out `dc` instead of a fresh DC of the table's (a test drawing through
+/// a window's own DC).
+pub fn get_dc_override(dc: u32) {
+    GET_DC_OVERRIDE.with(|next| next.set(Some(dc)));
+}
+
 pub unsafe extern "system" fn NtUserGetDC(_window: usize, dc: *mut u32) -> u32 {
-    let handle = wm(Wm::new_dc);
+    let handle = GET_DC_OVERRIDE
+        .with(|next| next.take())
+        .unwrap_or_else(|| wm(Wm::new_dc));
     // SAFETY: the caller's out-pointer.
     unsafe { dc.write(handle) };
     STATUS_SUCCESS

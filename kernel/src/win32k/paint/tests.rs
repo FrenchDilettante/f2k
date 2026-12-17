@@ -298,9 +298,11 @@ fn the_update_region_goes_with_the_window() {
     } = &mut *m;
     Windows::destroy_window_handle(&mut QueueSession::new(windows, classes), t, h).unwrap();
     deliver(m, t);
+    // The uncovered window's erase was sent at once with the destroy's position change, so it is
+    // no longer pending.
     assert_eq!(
         update_of(&m.windows, other),
-        Some((Rect::new(0, 0, 320, 200), true))
+        Some((Rect::new(0, 0, 320, 200), false))
     );
     validate(&mut m.windows, other, None);
     assert_eq!(read(m, t, &all(), 0), Taken::Nothing { due: None });

@@ -325,6 +325,9 @@ pub(super) struct Rec {
     pub(super) destroy_on_destroy: Option<(WindowId, WindowId)>,
     /// When this message reaches any window, its handler destroys that window.
     pub(super) destroy_self_on: Option<u32>,
+    /// When `message` reaches `watch`, destroy `victim` (a handler destroying a sibling on any
+    /// message, once).
+    pub(super) destroy_on_send: Option<(u32, WindowId, WindowId)>,
     next_menu_handle: Hwnd,
 }
 
@@ -355,6 +358,7 @@ impl Rec {
             title_done: false,
             destroy_on_destroy: None,
             destroy_self_on: None,
+            destroy_on_send: None,
             next_menu_handle: 0x5000,
         }
     }
@@ -507,6 +511,14 @@ impl Session for RecSession<'_> {
             self.rec.destroy_self_on = None;
             let caller = self.rec.caller;
             let _ = Windows::destroy_window(self, caller, target);
+        }
+        if let Some((m, watch, victim)) = self.rec.destroy_on_send {
+            if m == message.message && target == watch {
+                // Once, like above.
+                self.rec.destroy_on_send = None;
+                let caller = self.rec.caller;
+                let _ = Windows::destroy_window(self, caller, victim);
+            }
         }
         if message.message == WM_DESTROY {
             if let Some((watch, victim)) = self.rec.destroy_on_destroy {

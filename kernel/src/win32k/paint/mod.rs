@@ -75,6 +75,8 @@ use rtl::user::{
     UPDATE_ERASE,
     UPDATE_FRAME,
     UPDATE_NOT_EMPTY,
+    WM_ERASEBKGND,
+    WM_NCPAINT,
     WM_PAINT,
     WS_CHILD,
     WS_CLIPCHILDREN,
@@ -576,6 +578,71 @@ pub fn invalidate_screen(windows: &mut Windows, window: WindowId, area: &[Rect])
 /// WM_NCPAINT), its update region left as it is.
 pub fn invalidate_frame(windows: &mut Windows, window: WindowId) {
     add(windows, window, OwnedRegion::empty(), false, true);
+}
+
+/// A position change's synchronous painting of `window`: WM_NCPAINT when its frame is pending,
+/// then WM_ERASEBKGND when an erase is pending over a non-empty region, as a move, size, z-order
+/// change or hide sends them before the call returns. The pending flags are cleared as they are
+/// sent, so the window's next WM_PAINT sends neither again and reports fErase 0.
+pub fn paint_now(s: &mut dyn Session, window: WindowId) {
+    let frame = {
+        let windows = s.windows();
+        match windows.queues.updates.record_mut(window) {
+            Some(record) => core::mem::replace(&mut record.frame, false),
+            None => false,
+        }
+    };
+    if frame {
+        s.send(
+            window,
+            &mut Message {
+                message: WM_NCPAINT,
+                wparam: 1,
+                lparam: 0,
+                payload: Payload::None,
+            },
+        );
+    }
+    if !s.windows().is_live(window) {
+        return;
+    }
+    erase_now(s, window);
+    let windows = s.windows();
+    if windows.is_live(window) {
+        drop_if_done(windows, window);
+    }
+}
+
+/// A position change's synchronous erase of `window`: WM_ERASEBKGND when an erase is pending
+/// over a non-empty region, the pending erase cleared (the window's next WM_PAINT then reports
+/// fErase 0). The message carries no DC: win32k has none to hand, and the background fill is the
+/// procedure's own, at its next WM_PAINT at the latest.
+pub fn erase_now(s: &mut dyn Session, window: WindowId) {
+    let erase = {
+        let windows = s.windows();
+        match windows.queues.updates.record_mut(window) {
+            Some(record) if record.erase && !record.region.is_empty() => {
+                record.erase = false;
+                true
+            }
+            _ => false,
+        }
+    };
+    if erase {
+        s.send(
+            window,
+            &mut Message {
+                message: WM_ERASEBKGND,
+                wparam: 0,
+                lparam: 0,
+                payload: Payload::None,
+            },
+        );
+        let windows = s.windows();
+        if windows.is_live(window) {
+            drop_if_done(windows, window);
+        }
+    }
 }
 
 /// The window's update region: its box (client coordinates) and whether an erase is pending; none

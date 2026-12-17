@@ -14,6 +14,7 @@ use rtl::window::{
     SWP_NOCLIENTMOVE,
     SWP_NOCLIENTSIZE,
     SWP_NOMOVE,
+    SWP_NOREDRAW,
     SWP_NOSENDCHANGING,
     SWP_NOSIZE,
     SWP_NOZORDER,
@@ -185,7 +186,8 @@ impl Windows {
             rect.left.saturating_sub(old.left),
             rect.top.saturating_sub(old.top),
         );
-        let reframe = windows.repaint_after(window, shown_before, shift, sized, flags);
+        let was_shown = shown_before.shown;
+        let repaint = repaint::repaint_after(s, window, shown_before, shift, sized, flags);
 
         // The activation. A child asked to activate is told so (WM_CHILDACTIVATE) and becomes
         // none's active window; any other window is activated when visible.
@@ -215,7 +217,7 @@ impl Windows {
         // bits, or its frame changed; left to the window's WM_PAINT when a parent still to paint
         // would draw over it.
         if windows.pool.is_live(window)
-            && (sized || reframe || flags & (SWP_SHOWWINDOW | SWP_FRAMECHANGED) != 0)
+            && (sized || repaint.frame || flags & (SWP_SHOWWINDOW | SWP_FRAMECHANGED) != 0)
             && owned_show == 0
             && crate::win32k::paint::is_shown(windows, window)
             && windows.has_frame(window)
@@ -223,7 +225,26 @@ impl Windows {
         {
             s.paint_frame(window);
         }
+        // The erase alike is sent at once, but only for what this change invalidated of a window
+        // that was shown and still is, and never under SWP_NOREDRAW (Windows 2000's SetWindowPos
+        // sends WM_ERASEBKGND before it returns), so the window's next WM_PAINT reports fErase 0.
+        let erase_now_too = {
+            let windows = s.windows();
+            was_shown
+                && repaint.invalidated
+                && flags & SWP_NOREDRAW == 0
+                && windows.pool.is_live(window)
+                && crate::win32k::paint::is_shown(windows, window)
+        };
+        if erase_now_too {
+            crate::win32k::paint::erase_now(s, window);
+        }
+        // The frame's or the erase's send may have run a handler that destroyed the window: stop
+        // at once, like the activation block above, before touching its record again.
         let windows = s.windows();
+        if !windows.pool.is_live(window) {
+            return Err(Failure::InvalidWindowHandle);
+        }
 
         // What the client area did: the default procedure's WM_SIZE and WM_MOVE follow from it. A
         // minimized window hidden reports its client area sized (the guigeo capture's minmax: its
@@ -684,15 +705,16 @@ mod tests {
         }
     }
 
-    /// A resize of a shown window leaves its whole client in the update region, to be erased, so
-    /// the next BeginPaint's rectangle is the new client (Windows 2000 erases it at once, its
-    /// SetWindowPos's synchronous WM_ERASEBKGND, and the guipaint capture's BeginPaint reports
-    /// fErase 0; F2K's erase is user32's, at BeginPaint, whose fErase is 0 too once the procedure
-    /// answered WM_ERASEBKGND); SWP_NOREDRAW keeps the client valid, and a hidden window's resize
-    /// leaves nothing (its first show invalidates then).
+    /// A resize of a shown window keeps its old client area valid — as WM_NCCALCSIZE's valid
+    /// rectangles say — and invalidates only what the new place adds, to be erased; the erase is
+    /// sent at once (WM_ERASEBKGND before the call returns), so it is no longer pending and the
+    /// next BeginPaint reports fErase 0; SWP_NOREDRAW keeps the client valid, and a hidden window's
+    /// resize leaves nothing (its first show invalidates then).
     #[test]
-    fn a_shown_windows_resize_invalidates_its_whole_client() {
-        use crate::win32k::paint::{begin_validate, update_of};
+    fn a_shown_windows_resize_invalidates_only_its_new_part() {
+        use rtl::user::WM_ERASEBKGND;
+
+        use crate::win32k::paint::{begin_validate, update_of, update_region_of};
         let (w, c, t, atom, _, _) = setup();
         let mut pump = Rec::new(t);
         pump.nccalc_inset = 4;
@@ -719,6 +741,7 @@ mod tests {
         );
         begin_validate(w, top);
         assert_eq!(update_of(w, top), None);
+        pump.events.clear();
         Windows::set_window_pos(
             &mut pump.on(w, c),
             top,
@@ -730,7 +753,26 @@ mod tests {
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
         )
         .unwrap();
-        // The window at 10,20 of 400x260, the client inset by 4: the whole client, erased.
+        // The window at 10,20 of 400x260, the client inset by 4: the old client (14,24)-(306,216)
+        // stays valid; the new right and bottom strips are the update region, their box the whole
+        // client, and the erase was sent at once, before WM_WINDOWPOSCHANGED.
+        assert_eq!(
+            update_region_of(w, top).map(|r| r.rects().to_vec()),
+            Some(vec![
+                Rect {
+                    left: 292,
+                    top: 0,
+                    right: 392,
+                    bottom: 192
+                },
+                Rect {
+                    left: 0,
+                    top: 192,
+                    right: 392,
+                    bottom: 252
+                }
+            ])
+        );
         assert_eq!(
             update_of(w, top),
             Some((
@@ -740,12 +782,23 @@ mod tests {
                     right: 392,
                     bottom: 252
                 },
-                true
+                false
             ))
         );
+        let sends = pump.sends();
+        let erase = sends
+            .iter()
+            .position(|&(target, m)| target == top && m == WM_ERASEBKGND)
+            .expect("WM_ERASEBKGND sent before the call returned");
+        let changed = sends
+            .iter()
+            .position(|&(target, m)| target == top && m == WM_WINDOWPOSCHANGED)
+            .expect("WM_WINDOWPOSCHANGED sent");
+        assert!(erase < changed);
 
         // SWP_NOREDRAW: the client stays valid through a resize.
         begin_validate(w, top);
+        pump.events.clear();
         Windows::set_window_pos(
             &mut pump.on(w, c),
             top,
@@ -758,6 +811,48 @@ mod tests {
         )
         .unwrap();
         assert_eq!(update_of(w, top), None);
+        assert!(!pump.sends().iter().any(|&(_, m)| m == WM_ERASEBKGND));
+    }
+
+    /// The synchronous erase's WM_ERASEBKGND may run a handler that destroys the window: the
+    /// decision then stops at once with ERROR_INVALID_WINDOW_HANDLE, like the activation
+    /// block's guard, instead of touching the dead window's record or sending
+    /// WM_WINDOWPOSCHANGED to it.
+    #[test]
+    fn an_erase_handler_destroying_the_window_ends_the_call() {
+        use rtl::user::{WM_ERASEBKGND, WM_WINDOWPOSCHANGED, WS_VISIBLE};
+
+        use crate::win32k::paint::begin_validate;
+        let (w, c, t, atom, _, _) = setup();
+        let mut pump = Rec::new(t);
+        let top = create(w, c, t, atom, WS_POPUP | WS_VISIBLE, &mut pump).unwrap();
+        // The first show invalidated the client whole; validate it away, so the resize below
+        // is what leaves the erase this change sends at once.
+        begin_validate(w, top);
+        pump.destroy_on_send = Some((WM_ERASEBKGND, top, top));
+        pump.events.clear();
+        assert_eq!(
+            Windows::set_window_pos(
+                &mut pump.on(w, c),
+                top,
+                InsertAfter::Top,
+                10,
+                20,
+                400,
+                260,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            ),
+            Err(Failure::InvalidWindowHandle)
+        );
+        assert!(!w.is_live(top));
+        // The only WM_WINDOWPOSCHANGED is the destroy's own hide's; the call sent none.
+        assert_eq!(
+            pump.sends()
+                .iter()
+                .filter(|&&(target, m)| target == top && m == WM_WINDOWPOSCHANGED)
+                .count(),
+            1
+        );
     }
 
     /// SetWindowPos(h, 0, 0x7FFFFFF0, 0, 100, 100, SWP_NOZORDER): the window goes where it was
