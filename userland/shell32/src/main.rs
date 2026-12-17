@@ -1,4 +1,5 @@
-//! shell32.dll: the Windows shell's DLL; for now the one export calc.exe imports, a stub.
+//! shell32.dll: the Windows shell's DLL; the drag-and-drop and command-line exports, and the rest
+//! of its exports stubbed.
 //!
 //! The library (src/lib.rs) is the home of shell32's user-mode code; this binary links it into the
 //! DLL beside its entry point, which ntdll's loader calls with each DLL_PROCESS_ and DLL_THREAD_

@@ -1,18 +1,30 @@
 # dragdrop: one test per block of the real-machine capture (output.txt); see tests/README.md.
 # Awaited: built and captured on the owner's VM trip (tests\build.bat dragdrop, tests\capture.bat
 # dragdrop). The HDROPs are fabricated (a GlobalAlloc'd DROPFILES plus file list), so no real drag
-# and no UI is needed; F2K has no shell32 implementation yet, so every block is pending.
+# and no UI is needed; the She* drive/dir helpers' block stays pending until shell32 has them.
 description = "dragdrop - shell32's drag-and-drop and small utilities: DragQueryFileA/W on a fabricated HDROP (the 0xFFFFFFFF count query, per-index copy excluding the NUL, out-of-range index, NULL and too-small buffer, NULL HDROP), DragQueryPoint, DragAcceptFiles on the fixture's own window, DragFinish freeing the fabricated HDROP, CommandLineToArgvW quoting and whitespace cases, and the She* helpers SheChangeDirExW, SheGetCurDrive and SheFullPathW over the fixture's SCRATCH directory."
 kind = "sectioned"
 gate = true
 
 [pending]
-# Every export observed here is catalogued only in F2K's shell32 (userland/shell32/exports.toml): the
-# program resolves each through GetProcAddress and prints it absent.
-query = "F2K's shell32 lacks DragQueryFileA, DragQueryFileW, DragQueryPoint and DragFinish"
-accept-finish = "F2K's shell32 lacks DragAcceptFiles and DragFinish"
-argv = "F2K's shell32 lacks CommandLineToArgvW"
-shellextra = "F2K's shell32 lacks SheChangeDirExW, SheGetCurDrive and SheFullPathW"
+# The She* helpers are exported by F2K's shell32 only as stubs, so the section's answers are the
+# stubs' failures, not the capture's.
+shellextra = "F2K's shell32 stubs SheChangeDirExW, SheGetCurDrive and SheFullPathW (not implemented)"
+
+[masks]
+# The fabricated HDROP lists the fixture's own directory's paths, whose lengths follow where the
+# fixture sits (Z:\shell32\dragdrop\SCRATCH\... on the capture machine, C:\CORPUS\SCRATCH\... on
+# F2K's disk): the ret= lengths and the empty command line's argv[0] path follow it.
+query = [
+    "DragQueryFileA index 0: ret=* leaf=KID.EXE err=-",
+    "DragQueryFileA index 1: ret=* leaf=NOTE.TXT err=-",
+    "DragQueryFileA NULL buffer: ret=* err=-",
+    "DragQueryFileA 3-byte buffer: ret=* err=-",
+    "DragQueryFileW index 0: ret=* leaf=KID.EXE err=-",
+]
+argv = [
+    "  arg[0]=*\\dragdrop.exe",
+]
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

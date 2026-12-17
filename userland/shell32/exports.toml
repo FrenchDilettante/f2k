@@ -1,9 +1,10 @@
 # SHELL32.dll's exports: the one source every list of them derives from (the format is
 # kernel32's, documented in userland/kernel32/exports.toml).
 #
-# F2K's shell32 exports what calc.exe imports: ShellAboutW, a stub (there is no dialog manager to
-# show the About box with), its stub routine over kernel32 as Windows 2000's shell32 imports it.
-# The rest of the records are catalogued from SHELL32.dll 5.0.3700.6705's export table
+# F2K's shell32 exports what the corpus's programs import: ShellAboutW, a stub (there is no dialog
+# manager to show the About box with), and the drag-and-drop and command-line exports notepad.exe
+# and mspaint.exe import, over kernel32 and user32 as Windows 2000's shell32 imports them. The rest
+# of the records are catalogued from SHELL32.dll 5.0.3700.6705's export table
 # (scripts/catalogue_exports.py): their name and ordinal. Implementing one gives it its group,
 # prototype and implementation.
 
@@ -21,6 +22,102 @@ impl = { stub = "not yet implemented" }
 ordinal = 365
 fails = "FALSE"
 
+[[group]]
+key = "dragdrop"
+title = "drag-and-drop"
+
+# --- drag-and-drop: a drop's HDROP (a global block whose head is a DROPFILES) ---------------------
+
+[[export]]
+name = "DragAcceptFiles"
+group = "dragdrop"
+args = ["handle hWnd", "bool fAccept"]
+impl = { native = "DragAcceptFiles" }
+ordinal = 245
+fails = "void"
+note = "sets or clears the window's WS_EX_ACCEPTFILES extended style (user32's GetWindowLongA/SetWindowLongW)"
+
+[[export]]
+name = "DragFinish"
+group = "dragdrop"
+args = ["handle hDrop"]
+impl = { native = "DragFinish" }
+ordinal = 246
+fails = "void"
+note = "frees the drop's HDROP (kernel32's GlobalFree)"
+
+[[export]]
+name = "DragQueryFileA"
+group = "dragdrop"
+args = ["handle hDrop", "u32 iFile", "ptr lpFile", "u32 cb"]
+impl = { native = "DragQueryFileA" }
+ordinal = 248
+fails = "0"
+note = "0xFFFFFFFF iFile counts the files; otherwise the iFile-th path copied into lpFile (cb bytes, NUL included, the length without the NUL answered)"
+
+[[export]]
+name = "DragQueryFileW"
+group = "dragdrop"
+args = ["handle hDrop", "u32 iFile", "ptr lpFile", "u32 cb"]
+impl = { native = "DragQueryFileW" }
+ordinal = 254
+fails = "0"
+note = "as DragQueryFileA, the path and the buffer in UTF-16 units"
+
+[[export]]
+name = "DragQueryPoint"
+group = "dragdrop"
+args = ["handle hDrop", "ptr pt"]
+impl = { native = "DragQueryPoint" }
+ordinal = 255
+fails = "NULL"
+note = "the drop's point into pt; nonzero (the window the drop would land on) where the drop is in the client area"
+
+[[group]]
+key = "she"
+title = "the She* drive and directory helpers"
+
+# --- the She* helpers: exported as stubs, so the corpus fixtures resolve them; not implemented -----
+
+[[export]]
+name = "SheChangeDirExW"
+group = "she"
+args = ["strW path"]
+impl = { stub = "not yet implemented" }
+ordinal = 349
+fails = "-1"
+
+[[export]]
+name = "SheFullPathW"
+group = "she"
+args = ["strW path", "u32 size", "ptr buffer"]
+impl = { stub = "not yet implemented" }
+ordinal = 353
+fails = "-1"
+
+[[export]]
+name = "SheGetCurDrive"
+group = "she"
+args = []
+impl = { stub = "not yet implemented" }
+ordinal = 354
+fails = "-1"
+
+[[group]]
+key = "argv"
+title = "command line arguments"
+
+# --- command line arguments ------------------------------------------------------------------------
+
+[[export]]
+name = "CommandLineToArgvW"
+group = "argv"
+args = ["strW lpCmdLine", "ptr pnNumArgs"]
+impl = { native = "CommandLineToArgvW" }
+ordinal = 133
+fails = "NULL"
+note = "the command line split into a LocalAlloc'd argv (NUL-terminated, its count into pnNumArgs); an empty command line's argv[0] is the program's own path"
+
 # --- not implemented yet: the rest of SHELL32.dll 5.0.3700.6705's export table, by ordinal -------
 
 [[export]]
@@ -34,10 +131,6 @@ ordinal = 81
 [[export]]
 name = "CheckEscapesW"
 ordinal = 125
-
-[[export]]
-name = "CommandLineToArgvW"
-ordinal = 133
 
 [[export]]
 name = "Control_FillCache_RunDLL"
@@ -108,32 +201,12 @@ name = "DoEnvironmentSubstW"
 ordinal = 241
 
 [[export]]
-name = "DragAcceptFiles"
-ordinal = 245
-
-[[export]]
-name = "DragFinish"
-ordinal = 246
-
-[[export]]
 name = "DragQueryFile"
 ordinal = 247
 
 [[export]]
-name = "DragQueryFileA"
-ordinal = 248
-
-[[export]]
 name = "DragQueryFileAorW"
 ordinal = 253
-
-[[export]]
-name = "DragQueryFileW"
-ordinal = 254
-
-[[export]]
-name = "DragQueryPoint"
-ordinal = 255
 
 [[export]]
 name = "DuplicateIcon"
@@ -492,10 +565,6 @@ name = "SheChangeDirExA"
 ordinal = 348
 
 [[export]]
-name = "SheChangeDirExW"
-ordinal = 349
-
-[[export]]
 name = "SheChangeDirW"
 ordinal = 350
 
@@ -506,14 +575,6 @@ ordinal = 351
 [[export]]
 name = "SheFullPathA"
 ordinal = 352
-
-[[export]]
-name = "SheFullPathW"
-ordinal = 353
-
-[[export]]
-name = "SheGetCurDrive"
-ordinal = 354
 
 [[export]]
 name = "SheGetDirA"

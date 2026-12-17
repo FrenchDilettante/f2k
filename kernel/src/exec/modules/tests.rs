@@ -478,9 +478,28 @@ fn the_loaded_dlls_export_their_specs() {
             && gdi32::DATA_EXPORTS.is_empty()
             && shell32::DATA_EXPORTS.is_empty()
     );
-    // shell32 exports what calc.exe imports from it, a stub, and nothing it implements.
-    assert!(shell32::DLL_EXPORTS.is_empty());
-    assert_eq!(shell32::STUB_EXPORTS, [("ShellAboutW", 16)]);
+    // shell32 implements the drag-and-drop and command-line exports notepad.exe and mspaint.exe
+    // import; the dialog and the She* helper stay stubs.
+    assert_eq!(
+        shell32::DLL_EXPORTS,
+        [
+            ("DragAcceptFiles", 8),
+            ("DragFinish", 4),
+            ("DragQueryFileA", 16),
+            ("DragQueryFileW", 16),
+            ("DragQueryPoint", 8),
+            ("CommandLineToArgvW", 8),
+        ]
+    );
+    assert_eq!(
+        shell32::STUB_EXPORTS,
+        [
+            ("ShellAboutW", 16),
+            ("SheChangeDirExW", 4),
+            ("SheFullPathW", 12),
+            ("SheGetCurDrive", 0),
+        ]
+    );
 }
 
 /// The variables are writable data: each lies in a writable section that holds no code,
