@@ -432,6 +432,28 @@ pub unsafe extern "system" fn reg_set_value_ex_a(
     }
 }
 
+/// RegDeleteValueW: `name`'s value of `key` deleted — a null or empty name: the key's default
+/// value — the names compared case-insensitively. A handle without KEY_SET_VALUE is
+/// ERROR_ACCESS_DENIED, a null, bogus or performance handle ERROR_INVALID_HANDLE, a name the key
+/// has not ERROR_FILE_NOT_FOUND.
+///
+/// # Safety
+///
+/// The name is NUL-terminated or null.
+#[unsafe(export_name = "f2k_export_RegDeleteValueW")]
+pub unsafe extern "system" fn reg_delete_value_w(key: u32, name: *const u16) -> u32 {
+    if key == 0 {
+        return ERROR_INVALID_HANDLE;
+    }
+    let key = match map(key) {
+        Ok(key) => key,
+        Err(code) => return code,
+    };
+    // SAFETY: the caller's string.
+    let name = unsafe { wide_text(name) };
+    code(nt::delete_value_key(key, &Counted::new(name)))
+}
+
 /// RegSetValue's core: the default value of `path` below `key` (made with every missing key above
 /// it; `key` itself for the empty path) set to the Unicode text `text`, its terminator included.
 fn set_default(key: u32, path: &Counted, text: &[u8]) -> u32 {
@@ -630,5 +652,22 @@ mod tests {
         let code =
             unsafe { reg_set_value_ex_w(0x1234, core::ptr::null(), 0, 4, core::ptr::null(), 4) };
         assert_eq!(code, ERROR_NOACCESS);
+    }
+
+    /// RegDeleteValueW checks its handle first: a null one is ERROR_INVALID_HANDLE, a performance
+    /// key's too (it has no key to map). A null name is the default value's and reaches the key
+    /// services, so only the handle checks are pinned here (the target fixture pins the rest).
+    #[test]
+    fn delete_value_w_checks_its_handle_first() {
+        // SAFETY: the tests' own NUL-terminated name.
+        unsafe {
+            let name = [b'v' as u16, 0];
+            assert_eq!(reg_delete_value_w(0, name.as_ptr()), ERROR_INVALID_HANDLE);
+            assert_eq!(
+                reg_delete_value_w(0x8000_0004, name.as_ptr()),
+                ERROR_INVALID_HANDLE,
+                "a performance key has no key"
+            );
+        }
     }
 }

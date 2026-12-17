@@ -1,28 +1,19 @@
 # regw: one test per block of the real-machine capture (output.txt); see tests/README.md.
-# Declared ahead of its real-machine files: tests\build.bat regw and tests\capture.bat regw
-# land regw.exe and output.txt together on the VM trip; until then the suite skips the
-# fixture (f2kboot.awaited).
+# The real-machine capture has landed: regw.exe and output.txt are checked in (commit
+# 99c36fd8), so the suite runs this fixture against the capture.
 #
-# The four W-form registry exports the tracked executables import that F2K does not
-# implement yet (catalogued only, name and ordinal, in userland/advapi32/exports.toml):
-# RegCreateKeyW (ordinal 402; explorer, mfc42u, mspaint, notepad, regedit), RegDeleteValueW
-# (406; explorer, mfc42u, regedit), RegFlushKey (414; regedit) and RegConnectRegistryW
-# (398; regedit) — tests/compat/explorer.toml, mfc42u.toml, mspaint.toml, notepad.toml,
-# regedit.toml. The blocks pin their real-Windows-2000 behavior; the program resolves
-# everything through GetProcAddress on LoadLibraryA("advapi32.dll"), so where F2K lacks
-# the export the section prints "not found" and the block fails, which the [pending]
-# declaration expects. The registry probes work under HKEY_CURRENT_USER\Software\F2K
-# alone and delete what they create; RegConnectRegistryW's remote-machine path (network
-# protocol binders, name resolution) is deliberately not probed — only its local path.
+# The four W-form registry exports the tracked executables import, implemented in
+# userland/advapi32 (their exports.toml records and the registry module): RegCreateKeyW
+# (ordinal 402; explorer, mfc42u, mspaint, notepad, regedit), RegDeleteValueW (406; explorer,
+# mfc42u, regedit), RegFlushKey (414; regedit) and RegConnectRegistryW (398; regedit) —
+# tests/compat/explorer.toml, mfc42u.toml, mspaint.toml, notepad.toml, regedit.toml. The blocks
+# pin their real-Windows-2000 behavior; the program resolves everything through GetProcAddress
+# on LoadLibraryA("advapi32.dll"). The registry probes work under HKEY_CURRENT_USER\Software\F2K
+# alone and delete what they create; RegConnectRegistryW's remote-machine path (network protocol
+# binders, name resolution) is deliberately not probed — only its local path.
 description = "regw - the W-form advapi32 registry exports the tracked executables import, pinned for their real-Windows-2000 behavior, all through GetProcAddress on LoadLibraryA(\"advapi32.dll\"), under HKEY_CURRENT_USER\\Software\\F2K with cleanup: RegCreateKeyW creating a nested path a\\b\\c at once and reopening it (no disposition returned), a value written and read back through the created handle, a NULL subkey, an empty subkey, a trailing backslash, a bogus root handle, HKEY_PERFORMANCE_DATA as root, 255- and 300-character names, a NULL result pointer in __try (create); RegDeleteValueW deleting an existing value (read back gone), the same value again, a missing one, a name in other case, the default value through a NULL and an empty name, through a KEY_READ handle (refused), a bogus handle, a NULL handle, HKEY_PERFORMANCE_DATA (delvalue); RegFlushKey on an open key, on HKEY_CURRENT_USER, on HKEY_PERFORMANCE_DATA (a no-op), on a bogus handle, on NULL, on a closed handle (flush); RegConnectRegistryW's local path — a NULL and an empty machine name with HKLM, HKCU, HKEY_PERFORMANCE_DATA and a bogus handle (the handle echoed back unvalidated), a NULL result pointer in __try (connect)."
 kind = "sectioned"
 gate = true
-
-[pending]
-create = "RegCreateKeyW (ordinal 402) is catalogued but not implemented: F2K's advapi32 lacks the export, so the section prints 'not found'"
-delvalue = "RegDeleteValueW (ordinal 406) is catalogued but not implemented: F2K's advapi32 lacks the export, so the section prints 'not found'"
-flush = "RegFlushKey (ordinal 414) is catalogued but not implemented: F2K's advapi32 lacks the export, so the section prints 'not found'"
-connect = "RegConnectRegistryW (ordinal 398) is catalogued but not implemented: F2K's advapi32 lacks the export, so the section prints 'not found'"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

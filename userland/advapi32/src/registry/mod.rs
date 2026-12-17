@@ -1,8 +1,17 @@
 //! The registry calls: RegCreateKeyEx, RegOpenKeyEx and RegOpenKey, RegCloseKey, RegDeleteKey,
-//! RegEnumKey, RegSetValueEx and RegQueryValueEx, RegSetValue and RegQueryValue, W and A, as
+//! RegEnumKey, RegSetValueEx and RegQueryValueEx, RegSetValue and RegQueryValue, W and A, and the
+//! Win 3.1-era W forms RegCreateKeyW, RegDeleteValueW, RegFlushKey and RegConnectRegistryW, as
 //! Windows 2000's advapi32 runs them: user-mode code over ntdll's key services (NtCreateKey,
 //! NtOpenKey...), a failed service's NTSTATUS mapped to the Win32 error the call returns through
 //! RtlNtStatusToDosError. The calls return their error and leave the last error alone.
+//!
+//! The W forms carry their wrapper's own rules, on top of the shared core: RegCreateKeyW answers
+//! a null subkey with ERROR_BADKEY (an empty one names the root itself), a name past the key-name
+//! limit with ERROR_INVALID_PARAMETER rather than the Ex calls' ERROR_MORE_DATA, and writes the
+//! result (NULL) before the key is made, so a null result place faults the caller with no key left
+//! behind; RegFlushKey answers the performance keys with a no-op success; RegConnectRegistryW's
+//! local path (a null or empty machine name) echoes the handle back unvalidated, a named machine
+//! going to the network binders F2K does not have (ERROR_BAD_NETPATH).
 //!
 //! The predefined keys (HKEY_CLASSES_ROOT 0x80000000 to HKEY_DYN_DATA 0x80000006) stand for
 //! their NT keys: HKEY_LOCAL_MACHINE `\Registry\Machine`, HKEY_USERS `\Registry\User`,
@@ -37,6 +46,8 @@ use rtl::status::{
     STATUS_OBJECT_NAME_NOT_FOUND,
 };
 use rtl::winerror::{
+    ERROR_BADKEY,
+    ERROR_BAD_NETPATH,
     ERROR_FILE_NOT_FOUND,
     ERROR_INVALID_DATA,
     ERROR_INVALID_HANDLE,
@@ -65,6 +76,15 @@ const PARTIAL_DATA: usize = 12;
 /// The predefined keys: their first handle value and how many there are.
 const PREDEFINED_FIRST: u32 = 0x8000_0000;
 const PREDEFINED_COUNT: usize = 7;
+
+/// The performance keys: HKEY_PERFORMANCE_DATA (the predefined table's index 4),
+/// HKEY_PERFORMANCE_TEXT and HKEY_PERFORMANCE_NLSTEXT, which stand for no key of their own.
+pub(crate) const PERFORMANCE_KEYS: [u32; 3] = [0x8000_0004, 0x8000_0050, 0x8000_0060];
+
+/// Whether `key` is one of the performance keys.
+pub(crate) fn is_performance_key(key: u32) -> bool {
+    PERFORMANCE_KEYS.contains(&key)
+}
 
 /// The longest key name, in units (a subkey's name, as RegEnumKey reads it).
 const MAX_KEY_NAME: usize = 255;

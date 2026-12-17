@@ -71,6 +71,11 @@ pub(crate) mod raw {
         ) -> u32;
         /// NtDeleteKey: the key the handle names deleted (not one with subkeys).
         pub fn NtDeleteKey(key: u32) -> u32;
+        /// NtFlushKey: the key the handle names flushed to its backing store.
+        pub fn NtFlushKey(key: u32) -> u32;
+        /// NtDeleteValueKey: the value `name` of the key the handle names deleted (the empty
+        /// name: the key's default value).
+        pub fn NtDeleteValueKey(key: u32, name: *const UnicodeString) -> u32;
         /// NtEnumerateKey: a subkey's information of a class, by its place in the key's listing.
         pub fn NtEnumerateKey(
             key: u32,
@@ -439,6 +444,19 @@ pub fn delete_key(key: u32) -> Result<(), NtStatus> {
     checked(unsafe { raw::NtDeleteKey(key) })
 }
 
+/// NtFlushKey: the key `key` names flushed to its backing store.
+pub fn flush_key(key: u32) -> Result<(), NtStatus> {
+    // SAFETY: no pointers.
+    checked(unsafe { raw::NtFlushKey(key) })
+}
+
+/// NtDeleteValueKey: `name`'s value of the key `key` names deleted (the empty name: the key's
+/// default value).
+pub fn delete_value_key(key: u32, name: &Counted) -> Result<(), NtStatus> {
+    // SAFETY: the name lives across the call.
+    checked(unsafe { raw::NtDeleteValueKey(key, &raw const name.string) })
+}
+
 /// NtEnumerateKey: subkey `index` of `key`'s information of `class`, into `information`: the
 /// bytes the information takes.
 pub fn enumerate_key(
@@ -660,6 +678,14 @@ pub mod host {
     }
 
     pub unsafe extern "system" fn NtDeleteKey(_: u32) -> u32 {
+        STATUS_NOT_IMPLEMENTED
+    }
+
+    pub unsafe extern "system" fn NtFlushKey(_: u32) -> u32 {
+        STATUS_NOT_IMPLEMENTED
+    }
+
+    pub unsafe extern "system" fn NtDeleteValueKey(_: u32, _: *const UnicodeString) -> u32 {
         STATUS_NOT_IMPLEMENTED
     }
 

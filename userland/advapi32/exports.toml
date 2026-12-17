@@ -2296,6 +2296,9 @@ ordinal = 397
 
 [[export]]
 name = "RegConnectRegistryW"
+group = "registry"
+args = ["strW? lpMachineName", "handle hKey", "ptr<u32> phkResult"]
+impl = { native = "RegConnectRegistryW" }
 ordinal = 398
 
 [[export]]
@@ -2307,6 +2310,9 @@ ordinal = 399
 
 [[export]]
 name = "RegCreateKeyW"
+group = "registry"
+args = ["handle hKey", "strW? lpSubKey", "ptr<u32> phkResult"]
+impl = { native = "RegCreateKeyW" }
 ordinal = 402
 
 [[export]]
@@ -2315,6 +2321,9 @@ ordinal = 405
 
 [[export]]
 name = "RegDeleteValueW"
+group = "registry"
+args = ["handle hKey", "strW? lpValueName"]
+impl = { native = "RegDeleteValueW" }
 ordinal = 406
 
 [[export]]
@@ -2323,6 +2332,9 @@ ordinal = 407
 
 [[export]]
 name = "RegFlushKey"
+group = "registry"
+args = ["handle hKey"]
+impl = { native = "RegFlushKey" }
 ordinal = 414
 
 [[export]]

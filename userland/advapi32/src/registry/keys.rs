@@ -26,6 +26,23 @@ pub extern "system" fn reg_close_key(key: u32) -> u32 {
     code(nt::close(key))
 }
 
+/// RegFlushKey: the key `key` flushed to its backing store — the registry lives in memory, so a
+/// live key is done. The performance keys stand for no key: a no-op success. A null handle is
+/// ERROR_INVALID_HANDLE, a bogus or closed one the service's.
+#[unsafe(export_name = "f2k_export_RegFlushKey")]
+pub extern "system" fn reg_flush_key(key: u32) -> u32 {
+    if key == 0 {
+        return ERROR_INVALID_HANDLE;
+    }
+    if is_performance_key(key) {
+        return ERROR_SUCCESS;
+    }
+    match map(key) {
+        Ok(root) => code(nt::flush_key(root)),
+        Err(code) => code,
+    }
+}
+
 /// RegCreateKeyExW: the key `sub_key` names below `key`, made with every missing key above it,
 /// opened when it exists; the handle (NULL on a failure) and, when asked, the disposition.
 ///
@@ -134,6 +151,66 @@ pub unsafe extern "system" fn reg_create_key_a(
         Some(&mut result),
         None,
     )
+}
+
+/// RegCreateKeyW: the key `sub_key` names below `key`, made with every missing key above it and
+/// opened when it exists, with every right the key allows and no class — the Win 3.1 wrapper over
+/// the create, with its own rules: a null subkey is ERROR_BADKEY (an empty one names `key`
+/// itself), a performance key as the root is ERROR_INVALID_HANDLE, a name past the key-name limit
+/// is ERROR_INVALID_PARAMETER (not the Ex calls' ERROR_MORE_DATA), and the result is written
+/// (NULL) before the key is made.
+///
+/// # Safety
+///
+/// The subkey is NUL-terminated or null; `result` is the address of the handle place, a null one
+/// faulting the caller when the call writes it, before any key is made, as on the platform.
+#[unsafe(export_name = "f2k_export_RegCreateKeyW")]
+pub unsafe extern "system" fn reg_create_key_w(
+    key: u32,
+    sub_key: *const u16,
+    result: *mut u32,
+) -> u32 {
+    if is_performance_key(key) {
+        return ERROR_INVALID_HANDLE;
+    }
+    if sub_key.is_null() {
+        return ERROR_BADKEY;
+    }
+    if key == 0 {
+        return ERROR_INVALID_HANDLE;
+    }
+    // SAFETY: the caller's string, non-null here.
+    let path = unsafe { wide_text(sub_key) };
+    // SAFETY: the caller's result place: a null one faults the caller when the call writes it.
+    let mut result = unsafe { Out::new(result) };
+    create_key_w31(key, &Counted::new(path), &mut result)
+}
+
+/// RegCreateKeyW's core over the shared pieces ([super]): the root mapped, the result zeroed
+/// before anything is made (a place the caller cannot reach faults first, and no key is left
+/// behind), the name checked, then the create.
+fn create_key_w31(key: u32, path: &Counted, result: &mut Out<'_, u32>) -> u32 {
+    let root = match map(key) {
+        Ok(root) => root,
+        Err(code) => return code,
+    };
+    result.set(0);
+    if !names_fit(path) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    let created = match nt::create_key(&attributes(root, path, false), MAXIMUM_ALLOWED, None, 0) {
+        Err(NtStatus(STATUS_OBJECT_NAME_NOT_FOUND)) => {
+            create_levels(root, path, None, 0, MAXIMUM_ALLOWED, false)
+        }
+        created => created,
+    };
+    match created {
+        Ok((handle, _)) => {
+            result.set(handle);
+            ERROR_SUCCESS
+        }
+        Err(status) => error(status),
+    }
 }
 
 /// RegCreateKeyEx's places besides its strings: whether the caller's SECURITY_ATTRIBUTES (none
@@ -281,10 +358,132 @@ pub unsafe extern "system" fn reg_delete_key_a(key: u32, sub_key: *const u8) -> 
     }
 }
 
+/// RegConnectRegistryW: a connection to the predefined handle `key` on the machine `machine`
+/// names. A null or empty machine name is the local machine: the handle echoed back unvalidated
+/// (even a bogus one or a performance key's), success. A named machine goes to the network
+/// protocol binders F2K does not have: ERROR_BAD_NETPATH.
+///
+/// # Safety
+///
+/// The machine name is NUL-terminated or null; `result` is the address of the handle place, a null
+/// one faulting the caller when the call writes it, as on the platform.
+#[unsafe(export_name = "f2k_export_RegConnectRegistryW")]
+pub unsafe extern "system" fn reg_connect_registry_w(
+    machine: *const u16,
+    key: u32,
+    result: *mut u32,
+) -> u32 {
+    // SAFETY: the caller's string.
+    let machine = unsafe { wide_text(machine) };
+    if !machine.is_empty() {
+        return ERROR_BAD_NETPATH;
+    }
+    // SAFETY: the caller's result place: a null one faults the caller when the call writes it.
+    let mut result = unsafe { Out::new(result) };
+    result.set(key);
+    ERROR_SUCCESS
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::registry::{reg_query_value_ex_w, reg_set_value_w};
+
+    /// RegCreateKeyW checks its arguments before anything else: a performance key as the root is
+    /// ERROR_INVALID_HANDLE, a null subkey ERROR_BADKEY (an empty one is not: it names the root
+    /// itself, as the target fixture pins), a null root ERROR_INVALID_HANDLE — each leaving the
+    /// result alone. A name past the 255-unit limit is ERROR_INVALID_PARAMETER with the result
+    /// already zeroed (written before the name is checked); a name at the limit passes the check
+    /// (the host's key services then answer what they answer).
+    #[test]
+    fn create_key_w_checks_its_arguments_first() {
+        // SAFETY: the tests' own NUL-terminated names and result place.
+        unsafe {
+            let mut result = 0x00F2_F2F0u32;
+            let mut name = [b'k' as u16; 301];
+            name[300] = 0;
+            for root in [0x8000_0004u32, 0x8000_0050, 0x8000_0060] {
+                assert_eq!(
+                    reg_create_key_w(root, name.as_ptr(), &mut result),
+                    ERROR_INVALID_HANDLE,
+                    "a performance key as the root"
+                );
+            }
+            assert_eq!(
+                reg_create_key_w(0x8000_0001, core::ptr::null(), &mut result),
+                ERROR_BADKEY,
+                "a null subkey"
+            );
+            assert_eq!(
+                reg_create_key_w(0, name.as_ptr(), &mut result),
+                ERROR_INVALID_HANDLE,
+                "a null root"
+            );
+            assert_eq!(
+                result, 0x00F2_F2F0,
+                "the early returns leave the result alone"
+            );
+            // A root that is no predefined key passes the map, so the name check is reached.
+            assert_eq!(
+                reg_create_key_w(0x1234, name.as_ptr(), &mut result),
+                ERROR_INVALID_PARAMETER,
+                "a 300-unit name"
+            );
+            assert_eq!(
+                result, 0,
+                "the result is written before the name is checked"
+            );
+            name[255] = 0;
+            assert_ne!(
+                reg_create_key_w(0x1234, name.as_ptr(), &mut result),
+                ERROR_INVALID_PARAMETER,
+                "a 255-unit name fits"
+            );
+        }
+    }
+
+    /// RegFlushKey: a null handle is ERROR_INVALID_HANDLE; the performance keys are a no-op
+    /// success, answered before the root is looked at (a performance key has no key to map).
+    #[test]
+    fn flush_key_performance_roots_are_a_no_op() {
+        assert_eq!(reg_flush_key(0), ERROR_INVALID_HANDLE);
+        for root in [0x8000_0004u32, 0x8000_0050, 0x8000_0060] {
+            assert_eq!(reg_flush_key(root), ERROR_SUCCESS, "a performance key");
+        }
+    }
+
+    /// RegConnectRegistryW's local path: a null or empty machine name echoes the handle back
+    /// unvalidated — a predefined key, a performance key, a bogus handle — and a named machine is
+    /// ERROR_BAD_NETPATH (the network binders F2K does not have).
+    #[test]
+    fn connect_registry_w_echoes_the_handle_back() {
+        // SAFETY: the tests' own NUL-terminated machine names and result place.
+        unsafe {
+            let mut result = 0u32;
+            assert_eq!(
+                reg_connect_registry_w(core::ptr::null(), 0x8000_0002, &mut result),
+                ERROR_SUCCESS
+            );
+            assert_eq!(result, 0x8000_0002, "a null machine name echoes HKLM");
+            let empty = [0u16];
+            for key in [0x8000_0001u32, 0x8000_0004, 0x7FFF_FFFC] {
+                assert_eq!(
+                    reg_connect_registry_w(empty.as_ptr(), key, &mut result),
+                    ERROR_SUCCESS
+                );
+                assert_eq!(
+                    result, key,
+                    "an empty machine name echoes the handle unvalidated"
+                );
+            }
+            let named = [b'\\' as u16, b'\\' as u16, b'x' as u16, 0];
+            assert_eq!(
+                reg_connect_registry_w(named.as_ptr(), 0x8000_0002, &mut result),
+                ERROR_BAD_NETPATH,
+                "a named machine"
+            );
+        }
+    }
 
     /// The calls check their arguments first.
     #[test]

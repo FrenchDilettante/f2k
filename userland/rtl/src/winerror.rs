@@ -13,6 +13,7 @@ pub const ERROR_INVALID_DRIVE: u32 = 15;
 pub const ERROR_NO_MORE_FILES: u32 = 18;
 pub const ERROR_BAD_LENGTH: u32 = 24;
 pub const ERROR_NOT_SUPPORTED: u32 = 50;
+pub const ERROR_BAD_NETPATH: u32 = 53;
 pub const ERROR_FILE_EXISTS: u32 = 80;
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
 pub const ERROR_BROKEN_PIPE: u32 = 109;
@@ -40,6 +41,7 @@ pub const ERROR_IO_INCOMPLETE: u32 = 996;
 pub const ERROR_IO_PENDING: u32 = 997;
 pub const ERROR_NOACCESS: u32 = 998;
 pub const ERROR_INVALID_FLAGS: u32 = 1004;
+pub const ERROR_BADKEY: u32 = 1010;
 pub const ERROR_NO_UNICODE_TRANSLATION: u32 = 1113;
 pub const ERROR_OLD_WIN_VERSION: u32 = 1150;
 /// A process's USER objects at its quota (USERProcessHandleQuota), or the window manager's handle
