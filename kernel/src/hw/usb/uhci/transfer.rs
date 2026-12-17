@@ -112,7 +112,8 @@ fn chain_td(i: usize, count: usize, tds_bus: u32, token: u32, buffer: u32) -> td
 /// return the pending transfer tracking it. The chain is not reachable by the controller yet —
 /// the caller hangs it off the control queue head ([`qh::link`]).
 ///
-/// Err([`UrbError::Unsupported`]) when the TD array or the data buffer cannot hold the chain.
+/// Err([`UrbError::TooLarge`]) when the TD array or the data buffer cannot hold the chain,
+/// [`UrbError::Invalid`] when the buffer is shorter than the SETUP packet.
 pub fn build_control_chain(
     urb: &Urb<'_>,
     tds: &mut [td::Td],
@@ -121,14 +122,17 @@ pub fn build_control_chain(
     data_bus: u32,
 ) -> Result<Pending, UrbError> {
     if tds.len() < CHAIN_TDS {
-        return Err(UrbError::Unsupported);
+        return Err(UrbError::TooLarge);
     }
     let (setup, stage) = match &urb.transfer {
         Transfer::In(buffer) => (&buffer[..], buffer.len().saturating_sub(SETUP_BYTES)),
         Transfer::Out(buffer) => (&buffer[..], buffer.len().saturating_sub(SETUP_BYTES)),
     };
-    if setup.len() < SETUP_BYTES || data.len() < SETUP_BYTES + stage {
-        return Err(UrbError::Unsupported);
+    if setup.len() < SETUP_BYTES {
+        return Err(UrbError::Invalid);
+    }
+    if data.len() < SETUP_BYTES + stage {
+        return Err(UrbError::TooLarge);
     }
     let data_len = stage as u32;
 
@@ -202,8 +206,9 @@ pub fn build_control_chain(
 /// `toggle_start` flipped once per packet the earlier TDs moved. Only the last TD carries
 /// IOC — the transfer completes when it retires.
 ///
-/// Err([`UrbError::Unsupported`]) when the TD array or the data buffer cannot hold the chain,
-/// or the buffer is empty (a zero-length bulk transfer has no meaning here).
+/// Err([`UrbError::TooLarge`]) when the TD array or the data buffer cannot hold the chain,
+/// [`UrbError::Invalid`] when the buffer is empty (a zero-length bulk transfer has no meaning
+/// here).
 pub fn build_bulk_chain(
     urb: &Urb<'_>,
     tds: &mut [td::Td],
@@ -217,12 +222,12 @@ pub fn build_bulk_chain(
         Transfer::Out(buffer) => buffer,
     };
     let len = buffer.len();
-    if len == 0 || len > data.len() {
-        return Err(UrbError::Unsupported);
+    if len == 0 {
+        return Err(UrbError::Invalid);
     }
     let chunks = len.div_ceil(BULK_TD_BYTES);
-    if chunks > tds.len() {
-        return Err(UrbError::Unsupported);
+    if len > data.len() || chunks > tds.len() {
+        return Err(UrbError::TooLarge);
     }
     data[..len].copy_from_slice(buffer);
 
@@ -529,14 +534,14 @@ mod tests {
         };
         assert_eq!(
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false),
-            Err(UrbError::Unsupported)
+            Err(UrbError::TooLarge)
         );
         // More TDs than the chain area holds.
         let mut tds = [td::Td::default(); 1];
         let mut data = [0u8; DATA_BYTES];
         assert_eq!(
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false),
-            Err(UrbError::Unsupported)
+            Err(UrbError::TooLarge)
         );
         // An empty bulk buffer is refused.
         let mut tds = [td::Td::default(); TD_SLOTS];
@@ -548,7 +553,7 @@ mod tests {
         };
         assert_eq!(
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false),
-            Err(UrbError::Unsupported)
+            Err(UrbError::Invalid)
         );
     }
 
@@ -599,13 +604,13 @@ mod tests {
         let mut data = [0u8; 64];
         assert_eq!(
             build_control_chain(&urb, &mut short_tds, TDS_BUS, &mut data, DATA_BUS),
-            Err(UrbError::Unsupported)
+            Err(UrbError::TooLarge)
         );
         let mut tds = fresh_tds();
         let mut tiny_data = [0u8; 8];
         assert_eq!(
             build_control_chain(&urb, &mut tds, TDS_BUS, &mut tiny_data, DATA_BUS),
-            Err(UrbError::Unsupported)
+            Err(UrbError::TooLarge)
         );
     }
 }

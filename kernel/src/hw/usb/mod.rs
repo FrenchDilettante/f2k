@@ -18,6 +18,8 @@
 //!   hub tree.
 //! - [`msc`]: USB mass storage — the bulk-only transport (CBW/CSW) and the SCSI transparent command
 //!   set over a bulk pipe, registered as a [`crate::block::BlockDevice`].
+//! - [`wait`]: the wait for a submitted transfer every caller shares — bounded in time, the
+//!   transfer cancelled when the bound runs out so the controller stays usable.
 //! - the registry of bound controllers ([`registry`]), one per claimed PCI function.
 //!
 //! The binding itself is the device tree's ([`crate::dev`]): when the tree is filled from the
@@ -33,6 +35,7 @@ pub mod r#enum;
 pub mod hub;
 pub mod msc;
 pub mod uhci;
+pub mod wait;
 
 use core::fmt;
 
@@ -164,11 +167,21 @@ pub struct Urb<'a> {
     pub transfer: Transfer<'a>,
 }
 
-/// Why a transfer could not be submitted.
+/// Why a transfer could not be submitted. Each condition is its own variant, so a caller can
+/// tell "try again once the outstanding transfer is done" from "this will never run".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UrbError {
-    /// The controller runs no transfers yet (the schedule carries the frame list only).
-    Unsupported,
+    /// A transfer is already outstanding on the controller (it runs one at a time): poll it to
+    /// its completion or [`HostController::cancel`] it first.
+    Busy,
+    /// The transfer is larger than the controller can run as one (its descriptors or staging
+    /// buffer cannot hold it): split it.
+    TooLarge,
+    /// The URB is malformed: a control transfer without its 8-byte SETUP packet, or an empty
+    /// bulk transfer.
+    Invalid,
+    /// The controller runs no transfers: it has no schedule, or it is halted or faulted.
+    NotRunning,
     /// The port the device sits on is not enabled.
     NotEnabled,
 }
@@ -180,8 +193,14 @@ pub enum CompletionStatus {
     Completed,
     /// The device stalled the endpoint.
     Stalled,
-    /// The transfer failed (timeout, CRC, Babble).
+    /// The transfer failed on the bus (CRC/timeout after the retries, babble), or the controller
+    /// halted or faulted under it.
     Error,
+    /// The transfer was abandoned by [`HostController::cancel`] before it completed.
+    Cancelled,
+    /// The transfer did not complete within its caller's time bound and was cancelled
+    /// ([`wait::await_completion`]); never reported by a controller itself.
+    TimedOut,
 }
 
 /// A submitted transfer's completion.
@@ -294,8 +313,34 @@ pub trait HostController: Send {
     /// The next completed transfer, if one is done. None while transfers are outstanding or the
     /// controller runs none. `in_dest` is the submitted URB's data stage (the buffer's bytes
     /// after the SETUP packet): a completed IN transfer's data is copied into it here, so the
-    /// caller passes the live buffer's slice at every poll.
+    /// caller passes the live buffer's slice at every poll. A controller that halted or faulted
+    /// fails the outstanding transfer here at once ([`CompletionStatus::Error`]) rather than
+    /// leaving it to its caller's timeout.
     fn poll_completion(&mut self, in_dest: &mut [u8]) -> Option<Completion>;
+
+    /// Abandon the outstanding transfer, if any, so the controller accepts the next one: the
+    /// transfer is taken off the schedule, and its descriptors and staging memory are not
+    /// reused before the controller can no longer be executing them. Returns the abandoned
+    /// transfer's completion ([`CompletionStatus::Cancelled`], `transferred` the bytes the
+    /// controller confirmed moved before the cancel; no IN data is copied back), or None when
+    /// nothing was outstanding.
+    ///
+    /// The data toggle afterwards: the host side has advanced by the packets the controller
+    /// confirmed, and no further. A packet the controller had on the wire at the cancel may or
+    /// may not have reached the device, so the device's toggle can differ from the host's by
+    /// one: before the endpoint is trusted again, the caller resynchronizes both sides —
+    /// CLEAR_FEATURE(ENDPOINT_HALT) to the device (which returns its toggle to DATA0, USB 2.0
+    /// §9.4.5), then [`HostController::reset_toggle`] — as the bulk-only transport's reset
+    /// recovery does. A [`HostController::reset_toggle`] made after the cancel always takes
+    /// effect for the endpoint's next transfer: nothing of the abandoned transfer touches the
+    /// toggle later.
+    fn cancel(&mut self) -> Option<Completion>;
+
+    /// Wait at least `microseconds` on the controller's clock: real time on target (the
+    /// performance counter), simulated time in the host tests. The time base the callers'
+    /// transfer timeouts ([`wait`]) count in, so they bound a wait in time, not in polls. It
+    /// busy-waits, yielding nothing.
+    fn delay_us(&mut self, microseconds: u32);
 
     /// Return one endpoint's data toggle to DATA0 on the host side: `address` is the device,
     /// `endpoint` the endpoint number with bit 7 set for IN (the two directions toggle
@@ -512,12 +557,18 @@ mod tests {
         fn port_enable(&mut self, _port: u8, _on: bool) {}
 
         fn submit(&mut self, _urb: &Urb<'_>) -> Result<(), UrbError> {
-            Err(UrbError::Unsupported)
+            Err(UrbError::NotRunning)
         }
 
         fn poll_completion(&mut self, _in_dest: &mut [u8]) -> Option<Completion> {
             None
         }
+
+        fn cancel(&mut self) -> Option<Completion> {
+            None
+        }
+
+        fn delay_us(&mut self, _microseconds: u32) {}
 
         fn reset_toggle(&mut self, _address: u8, _endpoint: u8) {}
 

@@ -340,6 +340,15 @@ impl HostController for Bus {
         Some(completion)
     }
 
+    fn cancel(&mut self) -> Option<Completion> {
+        self.pending.take().map(|(completion, _)| Completion {
+            status: CompletionStatus::Cancelled,
+            ..completion
+        })
+    }
+
+    fn delay_us(&mut self, _microseconds: u32) {}
+
     fn reset_toggle(&mut self, _address: u8, _endpoint: u8) {}
 
     fn reset_device_toggles(&mut self, _address: u8) {}

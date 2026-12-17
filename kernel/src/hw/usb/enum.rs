@@ -14,7 +14,7 @@
 use core::fmt;
 
 use super::uhci::transfer::SETUP_BYTES;
-use super::{CompletionStatus, HostController, Transfer, Urb};
+use super::{wait, CompletionStatus, HostController, Transfer, Urb};
 
 // --- The standard device requests the enumeration sends ------------------------------------------
 
@@ -213,18 +213,15 @@ pub struct DeviceInfo {
 // --- The control transfer over the seam
 // -----------------------------------------------------------
 
-/// How many times a control transfer polls for its completion (pumping between polls) before
-/// giving up: a running controller retires a chain within a few frames, so this only bounds a
-/// dead controller.
-const MAX_POLLS: u32 = 1_000_000;
-
-/// Run one control transfer to completion: submit it, then poll — running `pump` between polls,
-/// so the host tests drive the simulated controller's frames while the target's pump lets the
-/// real controller run by itself — until the completion is reported. The URB's buffer carries
-/// the whole transfer: bytes 0..8 the SETUP packet, the rest the data stage. None when the
-/// submission was refused or the completion never came, reported as [`EnumStep::Failed`] `at`.
-/// Shared with the hub driver's class requests ([`super::hub`]), which map the failure report
-/// onto their own step type.
+/// Run one control transfer to completion: submit it, then wait for it
+/// ([`wait::await_completion`]) — polling, running `pump` between polls so the host tests drive
+/// the simulated controller's frames while the target's pump lets the real controller run by
+/// itself — for at most [`wait::CONTROL_TIMEOUT_US`]; a transfer that has not completed by then
+/// is cancelled, so the controller takes the next one. The URB's buffer carries the whole
+/// transfer: bytes 0..8 the SETUP packet, the rest the data stage. None when the submission was
+/// refused or the completion never came, reported as [`EnumStep::Failed`] `at`. Shared with the
+/// hub driver's class requests ([`super::hub`]), which map the failure report onto their own
+/// step type.
 pub(crate) fn control_transfer<HC: HostController + ?Sized>(
     controller: &mut HC,
     address: u8,
@@ -251,19 +248,22 @@ pub(crate) fn control_transfer<HC: HostController + ?Sized>(
         },
         transfer,
     };
-    if controller.submit(&urb).is_err() {
+    if wait::submit(controller, &urb).is_err() {
         report(EnumStep::Failed { at });
         return None;
     }
-    for _ in 0..MAX_POLLS {
-        // The poll takes the URB's live data stage as the IN copy-back destination.
-        if let Some(completion) = controller.poll_completion(&mut buffer[SETUP_BYTES..]) {
-            return Some(completion);
-        }
-        pump(controller);
+    // The wait takes the URB's live data stage as the IN copy-back destination.
+    let completion = wait::await_completion(
+        controller,
+        &mut buffer[SETUP_BYTES..],
+        wait::CONTROL_TIMEOUT_US,
+        pump,
+    );
+    if completion.status == CompletionStatus::TimedOut {
+        report(EnumStep::Failed { at });
+        return None;
     }
-    report(EnumStep::Failed { at });
-    None
+    Some(completion)
 }
 
 /// Why an enumeration stopped short of a configured device.

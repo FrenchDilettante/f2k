@@ -5,30 +5,74 @@
 
 use super::delay::Delay;
 use super::*;
-use crate::hw::usb::{Completion, HostController, InterruptEvent, PortStatus, Step, Urb, UrbError};
+use crate::hw::usb::{
+    Completion,
+    CompletionStatus,
+    HostController,
+    InterruptEvent,
+    PortStatus,
+    Step,
+    Urb,
+    UrbError,
+};
 
 /// How long [`Uhci::await_unlinked_frame`] waits between reads of the frame number, in µs.
 const UNLINK_POLL_US: u32 = 100;
 /// The longest [`Uhci::await_unlinked_frame`] waits, in µs: two frames. A running controller
 /// moves the frame number on within one; one that does not is halted and reads no schedule.
 const UNLINK_WAIT_US: u32 = 2_000;
+/// How many frame boundaries [`Uhci::await_unlinked_frame`] waits out at most while repairing
+/// controller write-backs ([`qh::quiesce`]): each repair follows a TD that completed, and a
+/// chain is at most the chain area long.
+const UNLINK_ROUNDS: usize = TD_SLOTS - qh::QH_SLOTS + 1;
 
 impl<IO: Io + Delay> Uhci<'_, IO> {
     /// Before the TD slots and staging buffer are reused: when the last transfer's queue
     /// stopped early and was unlinked, wait until the frame number has moved past the frame it
     /// was unlinked in, so the controller is no longer running any of its TDs (UHCI 1.1 section
-    /// 3.4: the controller reads a queue's element only while it walks that frame's schedule).
-    /// The wait goes through [`Delay`], at most [`UNLINK_WAIT_US`]; it holds no lock of the
-    /// driver's own (a caller's lock, if any, stays held across it).
+    /// 3.4: the controller reads a queue's element only while it walks that frame's schedule,
+    /// and finishes a transaction and its write-back inside the frame). A transfer abandoned
+    /// while a TD was active ([`qh::abandon`]) may have had its queue re-linked by the
+    /// write-back of the TD the controller was running: once the frame has moved on, the queue
+    /// heads are checked and, if so, repaired ([`qh::quiesce`]) and one more frame boundary
+    /// awaited. Each wait goes through [`Delay`], at most [`UNLINK_WAIT_US`] a round; it holds
+    /// no lock of the driver's own (a caller's lock, if any, stays held across it).
     fn await_unlinked_frame(&mut self) {
-        let Some(frame) = self.unlinked_at.take() else {
+        let Some(mut frame) = self.unlinked_at.take() else {
             return;
         };
-        let mut waited = 0;
-        while self.frame_number() == frame && waited < UNLINK_WAIT_US {
-            self.io.delay_us(UNLINK_POLL_US);
-            waited += UNLINK_POLL_US;
+        for _ in 0..UNLINK_ROUNDS {
+            let mut waited = 0;
+            while self.frame_number() == frame && waited < UNLINK_WAIT_US {
+                self.io.delay_us(UNLINK_POLL_US);
+                waited += UNLINK_POLL_US;
+            }
+            let Some(tds) = self.tds.as_deref_mut() else {
+                return;
+            };
+            if !qh::quiesce(tds) {
+                return;
+            }
+            frame = self.frame_number();
         }
+    }
+
+    /// Take the outstanding transfer back before it finished ([`qh::abandon`]) and report it
+    /// with `status`: pending cleared, the frame noted so the next submit waits out the frame
+    /// boundary, and a bulk endpoint's toggle advanced by the packets the retired TDs moved —
+    /// the host's best knowledge; the packet on the wire at the abandon is not counted (see
+    /// [`HostController::cancel`] for the contract). None when nothing was outstanding.
+    fn abandon(&mut self, status: CompletionStatus) -> Option<Completion> {
+        let pending = self.pending.take()?;
+        let tds = self.tds.as_deref_mut()?;
+        let completion = qh::abandon(tds, &pending, status).completion;
+        self.unlinked_at = Some(self.frame_number());
+        if pending.bulk {
+            let packets = transfer::bulk_packets(completion.transferred);
+            self.toggles
+                .advance(pending.address, pending.endpoint, packets);
+        }
+        Some(completion)
     }
 }
 
@@ -86,12 +130,14 @@ impl<IO: Io + Delay + Send> HostController for Uhci<'_, IO> {
     /// hung off its queue head ([`qh::link`]), which the controller visits every frame. When the
     /// previous transfer's queue stopped early, the TD slots are reused only after the frame
     /// boundary ([`Uhci::await_unlinked_frame`]). The completion comes back through
-    /// [`HostController::poll_completion`]. One transfer is outstanding at a time; a second
-    /// submit while one is pending, and a controller built without a schedule, are refused
-    /// with [`UrbError::Unsupported`].
+    /// [`HostController::poll_completion`]. One transfer is outstanding at a time: a second
+    /// submit while one is pending is refused with [`UrbError::Busy`]; a controller built
+    /// without a schedule, or halted or faulted ([`Uhci::check_health`]), with
+    /// [`UrbError::NotRunning`]; a chain the chain area or staging buffer cannot hold with
+    /// [`UrbError::TooLarge`].
     fn submit(&mut self, urb: &Urb<'_>) -> Result<(), UrbError> {
         if self.pending.is_some() {
-            return Err(UrbError::Unsupported);
+            return Err(UrbError::Busy);
         }
         if self
             .tds
@@ -99,8 +145,9 @@ impl<IO: Io + Delay + Send> HostController for Uhci<'_, IO> {
             .is_none_or(|tds| tds.len() <= qh::QH_SLOTS)
             || self.data.is_none()
             || self.frame_list.is_none()
+            || self.check_health().is_err()
         {
-            return Err(UrbError::Unsupported);
+            return Err(UrbError::NotRunning);
         }
         self.await_unlinked_frame();
         let tds = self.tds.as_deref_mut().expect("checked above");
@@ -125,11 +172,19 @@ impl<IO: Io + Delay + Send> HostController for Uhci<'_, IO> {
     /// poll, so no destination is stored in the controller to go stale. The chain is unlinked
     /// from its queue head (noting the frame when the queue stopped early, so the next submit
     /// waits for the frame boundary), a bulk endpoint's data toggle advances by the packets
-    /// that moved, and the completion is reported exactly once.
+    /// that moved, and the completion is reported exactly once. A transfer still running on a
+    /// controller that halted or faulted ([`Uhci::check_health`]) will never complete: it is
+    /// abandoned at once and reported as [`CompletionStatus::Error`].
     fn poll_completion(&mut self, in_dest: &mut [u8]) -> Option<Completion> {
         let pending = *self.pending.as_ref()?;
         let tds = self.tds.as_deref_mut()?;
-        let done = qh::poll(tds, self.tds_bus, &pending)?;
+        let Some(done) = qh::poll(tds, self.tds_bus, &pending) else {
+            if self.check_health().is_err() {
+                return self.abandon(CompletionStatus::Error);
+            }
+            return None;
+        };
+        let tds = self.tds.as_deref_mut()?;
         qh::unlink(tds, pending.queue);
         if done.stopped {
             self.unlinked_at = Some(self.frame_number());
@@ -145,6 +200,19 @@ impl<IO: Io + Delay + Send> HostController for Uhci<'_, IO> {
         }
         self.pending = None;
         Some(completion)
+    }
+
+    /// Abandon the outstanding transfer ([`Uhci::abandon`]): its chain unlinked and its TDs
+    /// made inactive at once, the TD slots and staging buffer reused only after the frame
+    /// boundary (the next submit's wait), the bulk toggle advanced by the packets the retired
+    /// TDs moved. Reported as [`CompletionStatus::Cancelled`].
+    fn cancel(&mut self) -> Option<Completion> {
+        self.abandon(CompletionStatus::Cancelled)
+    }
+
+    /// The register access's clock ([`Delay`]).
+    fn delay_us(&mut self, microseconds: u32) {
+        self.io.delay_us(microseconds);
     }
 
     /// Return one bulk endpoint's tracked toggle to DATA0 (endpoint 0's control transfers
@@ -273,63 +341,127 @@ mod tests {
         );
     }
 
-    /// Unsupported submissions stay refused: a second submit while one transfer is outstanding,
-    /// and any transfer on a controller built without a schedule, return
-    /// [`UrbError::Unsupported`].
+    /// Each refusal says why: no schedule is [`UrbError::NotRunning`] (and so is a halted
+    /// controller); a second submit while one transfer is outstanding is [`UrbError::Busy`],
+    /// until the outstanding one completes or is cancelled; a transfer larger than the staging
+    /// buffer is [`UrbError::TooLarge`]; an empty bulk transfer or a control transfer without
+    /// its SETUP packet is [`UrbError::Invalid`].
     #[test]
-    fn unsupported_transfers_are_refused() {
+    fn each_refused_submission_says_why() {
         let mut sim = Sim::new(0xC000);
         let mut uhci = Uhci::new(&mut sim, 0xC000);
-        // No schedule: even a control transfer is refused.
-        let mut buffer = [0u8; 8];
-        let urb = Urb {
+        let setup = [0u8; 8];
+        let control = Urb {
             address: 1,
             endpoint: 0x00,
-            transfer: Transfer::Out(&buffer),
+            transfer: Transfer::Out(&setup),
+        };
+        let refused = |uhci: &mut Uhci<'_, &mut Sim>, urb: &Urb<'_>| {
+            HostController::submit(uhci, urb).expect_err("refused")
         };
         assert_eq!(
-            HostController::submit(&mut uhci, &urb),
-            Err(UrbError::Unsupported),
+            refused(&mut uhci, &control),
+            UrbError::NotRunning,
             "no schedule"
         );
         assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
-        assert!(HostController::reset(&mut uhci));
-
-        // With a schedule (on a controller left running: the reset above halted this one), a second
-        // submit while one transfer is outstanding is refused (for a bulk endpoint too — the bulk
-        // round trip below submits one at a time).
-        let mut sim = Sim::new(0xC000);
-        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
-        let mut tds = [Td::default(); TD_SLOTS];
-        let mut data = [0u8; DATA_BYTES];
-        sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
-        sim.attach_data(&mut data, 0x0050_2000);
-        let mut uhci = Uhci::with_schedule(
-            &mut sim,
-            0xC000,
-            0x0050_0000,
-            &mut entries,
-            0x0050_1000,
-            &mut tds,
-            0x0050_2000,
-            &mut data,
+        assert_eq!(
+            HostController::cancel(&mut uhci),
+            None,
+            "nothing outstanding"
         );
-        let mut buffer = [0u8; 64];
+
+        let mut sim = Sim::new(0xC000);
+        let mut uhci = rig(&mut sim);
+        let bulk = Urb {
+            address: 1,
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[0x5A; 64]),
+        };
+        HostController::submit(&mut uhci, &bulk).expect("accepted");
+        assert_eq!(refused(&mut uhci, &bulk), UrbError::Busy);
+        assert_eq!(refused(&mut uhci, &control), UrbError::Busy, "any endpoint");
+        let cancelled = HostController::cancel(&mut uhci).expect("it was outstanding");
+        assert_eq!(cancelled.status, CompletionStatus::Cancelled);
+        HostController::submit(&mut uhci, &bulk).expect("accepted after the cancel");
+        assert!(HostController::cancel(&mut uhci).is_some());
+
+        let too_large = Urb {
+            address: 1,
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[0u8; DATA_BYTES + 1]),
+        };
+        assert_eq!(refused(&mut uhci, &too_large), UrbError::TooLarge);
+        let empty = Urb {
+            address: 1,
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[]),
+        };
+        assert_eq!(refused(&mut uhci, &empty), UrbError::Invalid);
+        let no_setup = Urb {
+            address: 1,
+            endpoint: 0x00,
+            transfer: Transfer::Out(&setup[..4]),
+        };
+        assert_eq!(refused(&mut uhci, &no_setup), UrbError::Invalid);
+
+        uhci.write(USBCMD, 0);
+        assert_eq!(refused(&mut uhci, &bulk), UrbError::NotRunning, "halted");
+    }
+
+    /// A transfer cancelled while its TD is active (the device NAKing it): the queue is
+    /// emptied and every TD of the chain inactive at once, the toggle advanced by nothing (no
+    /// packet was confirmed), and the next submit reuses the TD slots only after the frame
+    /// boundary. If the controller's write-back re-linked the queue in that frame (the TD it
+    /// was running completed), the submit repairs it and waits out one more boundary before
+    /// building the new chain.
+    #[test]
+    fn a_transfer_cancelled_while_a_td_is_active_is_quiesced_before_reuse() {
+        let mut sim = Sim::new(0xC000);
+        sim.regs[USBCMD as usize / 2] |= CMD_RUN;
+        sim.set_naks(u32::MAX);
+        let mut uhci = rig(&mut sim);
         let urb = Urb {
             address: 1,
-            endpoint: 0x81,
-            transfer: Transfer::In(&mut buffer),
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[0x5A; 512]),
         };
-        HostController::submit(&mut uhci, &urb).expect("the bulk transfer is accepted");
-        assert_eq!(
-            HostController::submit(&mut uhci, &urb),
-            Err(UrbError::Unsupported),
-            "one transfer at a time"
+        HostController::submit(&mut uhci, &urb).expect("accepted");
+        uhci.io_mut().run_frame();
+        assert!(uhci.io_mut().td(qh::QH_SLOTS).control & td::CTL_NAKED != 0);
+        let cancelled = HostController::cancel(&mut uhci).expect("outstanding");
+        assert_eq!(cancelled.status, CompletionStatus::Cancelled);
+        assert_eq!(cancelled.transferred, 0);
+        assert_eq!(uhci.io_mut().td(qh::QH_BULK).control, td::LINK_TERMINATE);
+        for slot in qh::QH_SLOTS..qh::QH_SLOTS + 2 {
+            assert!(td::is_retired(uhci.io_mut().td(slot).control));
+        }
+        assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
+
+        // The controller's write-back after the unlink: the queue points at TD 1 again.
+        uhci.tds.as_deref_mut().unwrap()[qh::QH_BULK].control =
+            qh::slot_bus(qh::chain_bus(TDS_BUS), 1);
+        uhci.io_mut().set_naks(0);
+        let (frame, now) = (uhci.frame_number(), uhci.io_mut().now_us());
+        let next = Urb {
+            address: 1,
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[0x5A; 64]),
+        };
+        HostController::submit(&mut uhci, &next).expect("accepted");
+        assert!(
+            uhci.frame_number().wrapping_sub(frame) >= 2,
+            "two frame boundaries: the unlink's, and the repair's"
         );
-        // Complete it so the controller is reusable.
-        uhci.io_mut().run_frame();
-        uhci.io_mut().run_frame();
-        assert!(HostController::poll_completion(&mut uhci, &mut []).is_some());
+        assert!(uhci.io_mut().now_us() - now <= 2 * u64::from(UNLINK_WAIT_US));
+        assert_eq!(
+            uhci.io_mut().td(qh::QH_SLOTS).token,
+            td::token(td::PID_OUT, 1, 0x02, false, 63),
+            "the cancelled transfer confirmed no packet: the toggle is still DATA0"
+        );
+        let (completion, _) = run(&mut uhci, &mut [], 3);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(completion.transferred, 64);
     }
 
     /// A bulk transfer completes through its queue head like a control one: the chain hangs off

@@ -1,15 +1,15 @@
-//! On target: the bulk pipe over a bound controller's registry slot, the table of discovered
-//! LUNs, and the discovery wiring — an enumerated device whose configuration carries an MSC
-//! interface (class 0x08/0x06/0x50) is probed (INQUIRY, TEST UNIT READY, READ CAPACITY) and
-//! its LUN registered as a block device, so the boot's block scan walks it like any disk.
+//! On target: the table of discovered LUNs, and the discovery wiring — an enumerated device
+//! whose configuration carries an MSC interface (class 0x08/0x06/0x50) is probed (INQUIRY,
+//! TEST UNIT READY, READ CAPACITY) and its LUN registered as a block device over its controller's
+//! registry slot ([`RegistryPipe`]), so the boot's block scan walks it like any disk.
 
+use super::find_interface;
 use super::lun::{MscLun, SECTOR_SIZE};
-use super::{find_interface, BulkPipe, DirectPipe, PipeError};
+use super::pipe::{DirectPipe, RegistryPipe};
 use crate::block::BlockDevice;
 use crate::hw::usb::hub::PortPath;
 use crate::hw::usb::r#enum::DeviceInfo;
-use crate::hw::usb::uhci::DATA_BYTES;
-use crate::hw::usb::{HostController, Registry};
+use crate::hw::usb::HostController;
 use crate::sync::SyncCell;
 
 /// How many LUNs the table holds (one per enumerated MSC device, in discovery order).
@@ -42,47 +42,6 @@ fn register_lun(lun: MscLun<RegistryPipe>) -> bool {
     };
     *slot = Some(lun);
     true
-}
-
-/// The bulk pipe over the controller bound at `index` in the USB registry: the LUN's
-/// transactions run on that controller after the boot's enumeration is done.
-pub struct RegistryPipe {
-    registry: &'static Registry,
-    index: usize,
-    address: u8,
-}
-
-impl BulkPipe for RegistryPipe {
-    fn max_transfer(&self) -> usize {
-        // The schedule's packet staging buffer: a bulk transfer stages its whole data there.
-        DATA_BYTES
-    }
-
-    fn bulk_out(&mut self, ep: u8, data: &[u8]) -> Result<u32, PipeError> {
-        let mut moved = None;
-        let ran = self.registry.with_at(self.index, |controller| {
-            moved = super::bulk_out(controller, self.address, ep, data, &mut |_| {}).ok();
-        });
-        if !ran {
-            return Err(PipeError::Unavailable);
-        }
-        moved
-            .map(|completion| completion.transferred)
-            .ok_or(PipeError::Error)
-    }
-
-    fn bulk_in(&mut self, ep: u8, buffer: &mut [u8]) -> Result<u32, PipeError> {
-        let mut moved = None;
-        let ran = self.registry.with_at(self.index, |controller| {
-            moved = super::bulk_in(controller, self.address, ep, buffer, &mut |_| {}).ok();
-        });
-        if !ran {
-            return Err(PipeError::Unavailable);
-        }
-        moved
-            .map(|completion| completion.transferred)
-            .ok_or(PipeError::Error)
-    }
 }
 
 /// Probe an enumerated device for mass storage and, when it is one, register its LUN as a block
@@ -137,11 +96,7 @@ pub fn attach<HC: HostController + ?Sized>(
             return false;
         }
     };
-    let pipe = RegistryPipe {
-        registry: super::super::registry(),
-        index: controller_index,
-        address: info.address,
-    };
+    let pipe = RegistryPipe::new(super::super::registry(), controller_index, info.address);
     let lun = MscLun::adopted(pipe, info.address, interface, sectors, false);
     if !register_lun(lun) {
         crate::klog!(

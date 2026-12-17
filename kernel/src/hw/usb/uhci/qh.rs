@@ -22,7 +22,10 @@
 //! element pointer that makes it reachable ([`link`]); taking it back is the single store of
 //! terminate ([`unlink`]). A transfer whose queue stopped early may still be in the controller's
 //! hands in the frame it is unlinked in, so its TD slots and staging buffer are reused only once
-//! the frame number has moved on (the controller's wait in `submit`). The element pointer and the
+//! the frame number has moved on (the controller's wait in `submit`). A transfer taken back
+//! while its TDs are still active (cancelled, or failed because the controller stopped) is
+//! abandoned ([`abandon`]): unlinked and its TDs made inactive, the element pointer checked
+//! again once the frame has moved on ([`quiesce`]). The element pointer and the
 //! TDs' status words are read with volatile loads, the poll ordered before the data copy-back by
 //! an acquire fence.
 
@@ -118,6 +121,60 @@ pub fn link(tds: &mut [Td], tds_bus: u32, pending: &Pending) {
 /// be running a TD of it in the current frame; see the module's note on reuse.
 pub fn unlink(tds: &mut [Td], queue: usize) {
     store_element(&mut tds[queue], td::LINK_TERMINATE);
+}
+
+/// Store a TD's control/status word: a volatile write, racing only the controller's own
+/// write-back of the same word.
+fn store_control(td: &mut Td, value: u32) {
+    // SAFETY: the pointer comes from a live reference, so it is valid and aligned.
+    unsafe { core::ptr::write_volatile(&raw mut td.control, value) }
+}
+
+/// Take back `pending`'s chain before it finished (a cancel, or a controller that stopped): the
+/// element pointer terminates, then every TD of the chain is made inactive, so whatever the
+/// controller does with the TD it may be running in this frame, it runs none of the chain
+/// after it. Its completion, `status`, with the bytes the retired TDs moved; the queue counts
+/// as stopped early (the TD slots wait for the frame boundary before reuse).
+///
+/// Why both stores: a controller that read the element pointer before the unlink and is
+/// running TD `k` writes the queue head's element pointer back when TD `k` succeeds — to TD
+/// `k + 1`, undoing the unlink. With TD `k + 1` inactive, that element runs nothing; the
+/// controller's other write-back, of TD `k`'s own status, may set TD `k` active again (a NAK),
+/// but no element pointer reaches TD `k` any more. [`quiesce`] repairs the element pointers
+/// once the frame has moved on.
+pub fn abandon(tds: &mut [Td], pending: &Pending, status: CompletionStatus) -> Done {
+    unlink(tds, pending.queue);
+    let chain = &mut tds[QH_SLOTS..];
+    for td in &mut chain[pending.first..=pending.last] {
+        let control = load_control(td);
+        store_control(td, control & !td::CTL_ACTIVE);
+    }
+    // The lengths are read after the stores; nothing is copied back from an abandoned transfer.
+    fence(Ordering::Acquire);
+    finish(chain, pending, status, true)
+}
+
+/// After the frame an abandoned chain was taken back in has passed, with no transfer
+/// outstanding: whether a queue head's element pointer was written back to a TD by the
+/// controller (see [`abandon`]). If so it is terminated again and the chain area's TDs made
+/// inactive, and the caller waits for one more frame boundary before reusing the slots: each
+/// such write-back follows a TD that completed, so the repair converges within the chain's
+/// length (in practice once).
+pub fn quiesce(tds: &mut [Td]) -> bool {
+    let relinked = [QH_CONTROL, QH_BULK]
+        .into_iter()
+        .filter(|&queue| element(&tds[queue]) & td::LINK_TERMINATE == 0)
+        .count();
+    if relinked == 0 {
+        return false;
+    }
+    unlink(tds, QH_CONTROL);
+    unlink(tds, QH_BULK);
+    for td in &mut tds[QH_SLOTS..] {
+        let control = load_control(td);
+        store_control(td, control & !td::CTL_ACTIVE);
+    }
+    true
 }
 
 /// A finished transfer: its completion, and whether its queue stopped before the chain's end (an
@@ -391,6 +448,40 @@ mod tests {
         let done = poll(&mut tds, TDS_BUS, &pending).expect("the status stage completed");
         assert!(!done.stopped);
         assert_eq!(done.completion.transferred, 9);
+    }
+
+    /// Abandoning a chain mid-run: the element pointer terminates, every TD of the chain is
+    /// inactive, the completion carries the bytes the retired TDs moved. A controller write-back
+    /// that re-linked the queue after the unlink (the TD it was running completed) is found
+    /// and undone by [`quiesce`]; with nothing re-linked it reports nothing to repair.
+    #[test]
+    fn an_abandoned_chain_runs_nothing_more() {
+        let urb = Urb {
+            address: 2,
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[0u8; 768]),
+        };
+        let (mut tds, pending) = linked(&urb);
+        advance(&mut tds, &pending, 0, 256);
+        tds[QH_SLOTS + 1].control |= td::CTL_NAKED;
+        let done = abandon(&mut tds, &pending, CompletionStatus::Cancelled);
+        assert!(done.stopped);
+        assert_eq!(done.completion.status, CompletionStatus::Cancelled);
+        assert_eq!(done.completion.transferred, 256);
+        assert_eq!(element(&tds[QH_BULK]), td::LINK_TERMINATE);
+        for index in pending.first..=pending.last {
+            assert!(td::is_retired(tds[QH_SLOTS + index].control), "TD {index}");
+        }
+        assert!(!quiesce(&mut tds), "nothing re-linked");
+
+        // The controller was running TD 1 at the unlink: it completes, and its write-back
+        // points the queue at TD 2 (inactive) and may mark TD 1 active again.
+        tds[QH_BULK].control = slot_bus(chain_bus(TDS_BUS), 2);
+        tds[QH_SLOTS + 1].control |= td::CTL_ACTIVE;
+        assert!(quiesce(&mut tds), "the write-back was undone");
+        assert_eq!(element(&tds[QH_BULK]), td::LINK_TERMINATE);
+        assert!(tds[QH_SLOTS..].iter().all(|td| td::is_retired(td.control)));
+        assert!(!quiesce(&mut tds));
     }
 
     /// An element pointer outside the chain (nothing the driver linked) fails the transfer.

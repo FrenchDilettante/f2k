@@ -4,26 +4,29 @@
 //!
 //! - this file: the BOT framing (the 31-byte CBW and 13-byte CSW, byte-exact) and the SCSI commands
 //!   the transparent command set carries (INQUIRY, READ CAPACITY(10), READ(10), WRITE(10), TEST
-//!   UNIT READY, REQUEST SENSE), the [`BulkPipe`] seam a LUN runs its commands over (the host tests
-//!   fake it; the target's adapter drives a [`super::HostController`]'s bulk endpoints through it),
-//!   one command's BOT transaction ([`run_command`]), and the interface discovery
-//!   ([`find_interface`]) that reads an enumerated device's configuration descriptor and finds its
-//!   MSC interface's bulk endpoints.
+//!   UNIT READY, REQUEST SENSE), one command's BOT transaction ([`run_command`]) over a
+//!   [`BulkPipe`], and the interface discovery ([`find_interface`]) that reads an enumerated
+//!   device's configuration descriptor and finds its MSC interface's bulk endpoints.
+//! - [`pipe`]: the [`BulkPipe`] seam a LUN runs its commands over (the host tests fake it) and its
+//!   adapters over a [`super::HostController`]'s bulk endpoints — straight over a controller at
+//!   hand, or over a bound controller's registry slot.
 //! - [`lun`]: the LUN itself — a [`crate::block::BlockDevice`] with 512-byte sectors, removable,
 //!   over any [`BulkPipe`].
-//! - `target` (on target): the pipe over the bound controllers' bulk endpoints, and the discovery
-//!   wiring that registers an enumerated MSC device's LUN in the block registry.
+//! - `target` (on target): the discovery wiring that registers an enumerated MSC device's LUN in
+//!   the block registry.
 
 pub mod lun;
+pub mod pipe;
 #[cfg(target_arch = "x86")]
 mod target;
 
+pub use pipe::{BulkPipe, PipeError};
 #[cfg(target_arch = "x86")]
 pub use target::{attach, block_devices};
 
 use super::r#enum::{self, control_transfer};
-use super::{Completion, CompletionStatus, HostController, Transfer, Urb};
-use crate::status::{NtStatus, STATUS_IO_DEVICE_ERROR, STATUS_NO_SUCH_DEVICE};
+use super::{CompletionStatus, HostController};
+use crate::status::{NtStatus, STATUS_IO_DEVICE_ERROR};
 
 // --- The BOT framing ----------------------------------------------------------------------------
 
@@ -264,59 +267,6 @@ pub const INQUIRY_DIRECT_ACCESS: u8 = 0x00;
 /// The sense data's size REQUEST SENSE asks for.
 pub const SENSE_LEN: usize = 18;
 
-// --- The bulk pipe seam --------------------------------------------------------------------------
-
-/// Why a bulk transfer could not run.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum PipeError {
-    /// The device stalled the endpoint.
-    Stalled,
-    /// The transfer failed (timeout, CRC, babble) or never completed.
-    Error,
-    /// The pipe has no controller to run it on (or refused the submission).
-    Unavailable,
-}
-
-impl PipeError {
-    /// The NT status a failed transfer surfaces as.
-    pub const fn status(self) -> NtStatus {
-        match self {
-            PipeError::Stalled | PipeError::Error => STATUS_IO_DEVICE_ERROR,
-            PipeError::Unavailable => STATUS_NO_SUCH_DEVICE,
-        }
-    }
-}
-
-/// The bulk pipe a LUN runs its BOT transactions over: the bulk-OUT endpoint sends the CBW
-/// (and a WRITE's data), the bulk-IN one receives the data stage and the CSW. The host tests
-/// fake the pipe with an in-memory disk behind it; the target's adapter
-/// ([`target::RegistryPipe`]) drives a bound controller's bulk endpoints.
-pub trait BulkPipe {
-    /// The largest single bulk transfer the pipe moves (its staging buffer's size). Data
-    /// stages are chunked to this.
-    fn max_transfer(&self) -> usize;
-
-    /// Send `data` on the bulk-OUT endpoint `ep`. Err when the transfer failed.
-    fn bulk_out(&mut self, ep: u8, data: &[u8]) -> Result<u32, PipeError>;
-
-    /// Receive into `buffer` on the bulk-IN endpoint `ep`, returning how many bytes moved.
-    fn bulk_in(&mut self, ep: u8, buffer: &mut [u8]) -> Result<u32, PipeError>;
-}
-
-impl<P: BulkPipe + ?Sized> BulkPipe for &mut P {
-    fn max_transfer(&self) -> usize {
-        (**self).max_transfer()
-    }
-
-    fn bulk_out(&mut self, ep: u8, data: &[u8]) -> Result<u32, PipeError> {
-        (**self).bulk_out(ep, data)
-    }
-
-    fn bulk_in(&mut self, ep: u8, buffer: &mut [u8]) -> Result<u32, PipeError> {
-        (**self).bulk_in(ep, buffer)
-    }
-}
-
 /// A command's data stage: received from the device, or sent to it.
 pub enum Stage<'a> {
     /// Device to host: fill the buffer.
@@ -414,99 +364,6 @@ fn run_command_inner<P: BulkPipe + ?Sized>(
             Err(STATUS_IO_DEVICE_ERROR)
         }
         _ => Err(STATUS_IO_DEVICE_ERROR),
-    }
-}
-
-// --- The bulk transfer over a host controller (the target pipes' engine) -----------------------
-
-/// How many times a bulk transfer polls for its completion (pumping between polls) before
-/// giving up: the same bound the control seam uses.
-const MAX_POLLS: u32 = 1_000_000;
-
-/// Run one bulk-OUT transfer over a [`HostController`]: submit the URB on `endpoint` and poll
-/// (running `pump` between polls) until the completion is reported. Err when the submission was
-/// refused, the completion never came, or the device stalled/failed.
-pub(crate) fn bulk_out<HC: HostController + ?Sized>(
-    controller: &mut HC,
-    address: u8,
-    endpoint: u8,
-    data: &[u8],
-    pump: &mut dyn FnMut(&mut HC),
-) -> Result<Completion, PipeError> {
-    let urb = Urb {
-        address,
-        endpoint,
-        transfer: Transfer::Out(data),
-    };
-    controller
-        .submit(&urb)
-        .map_err(|_| PipeError::Unavailable)?;
-    poll(controller, &mut [], pump)
-}
-
-/// Run one bulk-IN transfer over a [`HostController`]: submit the URB on `endpoint` and poll
-/// (running `pump` between polls) until the completion is reported, the data copied back into
-/// `buffer`. Err as [`bulk_out`].
-pub(crate) fn bulk_in<HC: HostController + ?Sized>(
-    controller: &mut HC,
-    address: u8,
-    endpoint: u8,
-    buffer: &mut [u8],
-    pump: &mut dyn FnMut(&mut HC),
-) -> Result<Completion, PipeError> {
-    let urb = Urb {
-        address,
-        endpoint,
-        transfer: Transfer::In(&mut *buffer),
-    };
-    controller
-        .submit(&urb)
-        .map_err(|_| PipeError::Unavailable)?;
-    poll(controller, buffer, pump)
-}
-
-/// The shared poll loop: poll the outstanding transfer (running `pump` between polls) until
-/// it completes; `in_dest` is the IN copy-back destination handed to every poll.
-fn poll<HC: HostController + ?Sized>(
-    controller: &mut HC,
-    in_dest: &mut [u8],
-    pump: &mut dyn FnMut(&mut HC),
-) -> Result<Completion, PipeError> {
-    for _ in 0..MAX_POLLS {
-        if let Some(completion) = controller.poll_completion(in_dest) {
-            return match completion.status {
-                CompletionStatus::Completed => Ok(completion),
-                CompletionStatus::Stalled => Err(PipeError::Stalled),
-                CompletionStatus::Error => Err(PipeError::Error),
-            };
-        }
-        pump(controller);
-    }
-    Err(PipeError::Error)
-}
-
-/// A bulk pipe straight over one host controller (the discovery-time pipe: the controller is at
-/// hand, not yet — or already — in the registry).
-pub struct DirectPipe<'a, HC: HostController + ?Sized> {
-    /// The controller the transfers run on.
-    pub controller: &'a mut HC,
-    /// The device's address.
-    pub address: u8,
-}
-
-impl<HC: HostController + ?Sized> BulkPipe for DirectPipe<'_, HC> {
-    fn max_transfer(&self) -> usize {
-        super::uhci::DATA_BYTES
-    }
-
-    fn bulk_out(&mut self, ep: u8, data: &[u8]) -> Result<u32, PipeError> {
-        bulk_out(self.controller, self.address, ep, data, &mut |_| {})
-            .map(|completion| completion.transferred)
-    }
-
-    fn bulk_in(&mut self, ep: u8, buffer: &mut [u8]) -> Result<u32, PipeError> {
-        bulk_in(self.controller, self.address, ep, buffer, &mut |_| {})
-            .map(|completion| completion.transferred)
     }
 }
 
@@ -660,7 +517,6 @@ use super::uhci::transfer::SETUP_BYTES;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::status::{STATUS_INVALID_PARAMETER, STATUS_IO_TIMEOUT};
 
     /// The CBW is 31 bytes on the wire: "USBC", the tag, the data length, the flags, the LUN,
     /// the CDB length, then the zero-padded 16-byte CDB — every multi-byte field little-endian.
@@ -945,15 +801,5 @@ mod tests {
             None,
             "descriptor type 0x03 is not a configuration"
         );
-    }
-
-    /// The pipe error maps to its NT status.
-    #[test]
-    fn the_pipe_errors_map_to_statuses() {
-        assert_eq!(PipeError::Stalled.status(), STATUS_IO_DEVICE_ERROR);
-        assert_eq!(PipeError::Error.status(), STATUS_IO_DEVICE_ERROR);
-        assert_eq!(PipeError::Unavailable.status(), STATUS_NO_SUCH_DEVICE);
-        assert_ne!(STATUS_IO_TIMEOUT, STATUS_IO_DEVICE_ERROR);
-        assert_ne!(STATUS_INVALID_PARAMETER, STATUS_IO_DEVICE_ERROR);
     }
 }
