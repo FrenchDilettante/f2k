@@ -100,8 +100,8 @@ unsafe fn take(s: &mut File) -> u8 {
 }
 
 /// A character written through the stream's buffer when it is full, or has none yet (MSVC's
-/// `_flsbuf`): the character, or EOF (`_IOERR`). `index` is the stream's in `_iob`.
-pub(super) fn flush_and_put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
+/// `_flsbuf`): the character, or EOF (`_IOERR`).
+pub(super) fn flush_and_put(c: u8, s: &mut File) -> i32 {
     if s.flag & (IOWRT | IORW) == 0 || s.flag & IOSTRG != 0 {
         s.flag |= IOERR;
         return EOF;
@@ -120,10 +120,7 @@ pub(super) fn flush_and_put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
     s.cnt = 0;
     let fd = s.file;
     if s.flag & BUFFERED == 0 {
-        let standard = matches!(index, Some(1 | 2));
-        if !(standard && lowio::is_device(fd)) {
-            give_buffer(s);
-        }
+        give_buffer(s);
     }
     let ok = if s.flag & (IOMYBUF | IOYOURBUF) != 0 {
         let (count, bytes) = pending(s);
@@ -144,14 +141,14 @@ pub(super) fn flush_and_put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
 }
 
 /// A character written to the stream (`putc`).
-pub(super) fn put(c: u8, s: &mut File, index: Option<usize>) -> i32 {
+pub(super) fn put(c: u8, s: &mut File) -> i32 {
     s.cnt -= 1;
     if s.cnt >= 0 {
         // SAFETY: `_cnt` counted the room.
         unsafe { store(s, c) };
         return c as i32;
     }
-    flush_and_put(c, s, index)
+    flush_and_put(c, s)
 }
 
 /// The stream's buffer refilled from its descriptor, its first character taken (MSVC's

@@ -18,15 +18,14 @@ use crate::unwind;
 static LENT: [Locked<[u8; STREAM_BUFFER], UnwindLock>; 2] =
     [const { Locked::new(UnwindLock::new(), [0; STREAM_BUFFER]) }; 2];
 
-/// A stream the formatter writes to, under its lock: its `FILE` and its index in `_iob`.
+/// A stream the formatter writes to, under its lock: its `FILE`.
 pub(super) struct Stream<'a> {
     pub(super) file: &'a mut File,
-    pub(super) index: Option<usize>,
 }
 
 impl Output for Stream<'_> {
     fn put(&mut self, unit: u32) {
-        put(unit as u8, self.file, self.index);
+        put(unit as u8, self.file);
     }
 }
 
@@ -56,16 +55,16 @@ impl Output for WideStream<'_, '_> {
         if self.unconverted {
             return;
         }
-        let Stream { file, index } = &mut *self.stream;
+        let Stream { file, .. } = &mut *self.stream;
         if !self.text {
             for byte in (unit as u16).to_le_bytes() {
-                put(byte, file, *index);
+                put(byte, file);
             }
             return;
         }
         match ctype::wide_to_byte(unit as u16) {
             Some(byte) => {
-                put(byte, file, *index);
+                put(byte, file);
             }
             None => self.unconverted = true,
         }
@@ -165,7 +164,7 @@ pub(super) unsafe fn output(stream: *mut File, emit: impl FnOnce(&mut Stream<'_>
                 // outside this one let them go, keep every other thread from the stream.
                 finish(unsafe { &mut *stream });
             };
-            let count = unwind::on_unwind(&abandon, || emit(&mut Stream { file: s, index }));
+            let count = unwind::on_unwind(&abandon, || emit(&mut Stream { file: s }));
             if finish(s) {
                 -1
             } else {
@@ -599,10 +598,7 @@ mod tests {
                 file: 2000,
                 ..File::UNUSED
             };
-            let mut stream = Stream {
-                file: &mut file,
-                index: None,
-            };
+            let mut stream = Stream { file: &mut file };
             let mut out = WideStream {
                 stream: &mut stream,
                 text,

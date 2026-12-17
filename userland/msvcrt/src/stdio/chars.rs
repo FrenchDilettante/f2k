@@ -3,9 +3,9 @@
 
 use rtl::cstr::bytes_until_nul;
 
-use super::buffer::{get, give_buffer};
+use super::buffer::{get, give_buffer, put};
 use super::print::{output, wide_output, Stream, WideStream};
-use super::table::with_stream;
+use super::table::{stream_at, with_stream};
 use super::{BUFFERED, EOF, IOEOF, IOREAD, IORW, IOSTRG, IOWRT};
 use crate::ctype;
 use crate::data::File;
@@ -106,6 +106,66 @@ pub unsafe extern "C" fn fputws(text: *const u16, stream: *mut File) -> i32 {
     }
 }
 
+/// fgetc: the stream's next character, as an unsigned char; EOF at its end or on an error. The
+/// stream's lock is held across the read.
+///
+/// # Safety
+///
+/// `stream` is a stream.
+#[unsafe(export_name = "f2k_export_fgetc")]
+pub unsafe extern "C" fn fgetc(stream: *mut File) -> i32 {
+    // SAFETY: the caller's stream.
+    unsafe { with_stream(stream, |s, _| get(s)) }
+}
+
+/// getc: the stream's next character, as fgetc reads it.
+///
+/// # Safety
+///
+/// `stream` is a stream.
+#[unsafe(export_name = "f2k_export_getc")]
+pub unsafe extern "C" fn getc(stream: *mut File) -> i32 {
+    // SAFETY: the caller's stream.
+    unsafe { with_stream(stream, |s, _| get(s)) }
+}
+
+/// getchar: stdin's next character, as fgetc reads it.
+#[unsafe(export_name = "f2k_export_getchar")]
+pub extern "C" fn getchar() -> i32 {
+    // SAFETY: stdin is `_iob[0]`.
+    unsafe { with_stream(stream_at(0), |s, _| get(s)) }
+}
+
+/// fputc: `c` (as an unsigned char) written to the stream; it, or EOF on an error. The stream's
+/// lock is held across the write.
+///
+/// # Safety
+///
+/// `stream` is a stream.
+#[unsafe(export_name = "f2k_export_fputc")]
+pub unsafe extern "C" fn fputc(c: i32, stream: *mut File) -> i32 {
+    // SAFETY: the caller's stream.
+    unsafe { with_stream(stream, |s, _| put(c as u8, s)) }
+}
+
+/// putc: `c` written to the stream, as fputc writes it.
+///
+/// # Safety
+///
+/// `stream` is a stream.
+#[unsafe(export_name = "f2k_export_putc")]
+pub unsafe extern "C" fn putc(c: i32, stream: *mut File) -> i32 {
+    // SAFETY: the caller's stream.
+    unsafe { with_stream(stream, |s, _| put(c as u8, s)) }
+}
+
+/// putchar: `c` written to stdout, as fputc writes it.
+#[unsafe(export_name = "f2k_export_putchar")]
+pub extern "C" fn putchar(c: i32) -> i32 {
+    // SAFETY: stdout is `_iob[1]`.
+    unsafe { with_stream(stream_at(1), |s, _| put(c as u8, s)) }
+}
+
 /// A wide character read from the stream: in text mode a byte, as mbtowc reads it in the LC_CTYPE
 /// locale's code page; in binary mode two bytes, low first. None at the end (a lone last byte in
 /// binary mode is no character) or on an error.
@@ -122,6 +182,91 @@ pub(super) fn get_wide(s: &mut File, text: bool) -> Option<u16> {
         return None;
     }
     Some(u16::from_le_bytes([low as u8, high as u8]))
+}
+
+/// A wide character written to the stream as [`get_wide`] reads it back: in text mode its byte in
+/// the LC_CTYPE locale's code page (one the page lacks: errno EILSEQ, nothing written), in binary
+/// mode its two bytes, low first. Whether it went out.
+pub(super) fn put_wide(c: u16, s: &mut File, text: bool) -> bool {
+    if text {
+        match ctype::wide_to_byte(c) {
+            Some(byte) => put(byte, s) != EOF,
+            None => {
+                set_errno(EILSEQ);
+                false
+            }
+        }
+    } else {
+        let bytes = c.to_le_bytes();
+        put(bytes[0], s) != EOF && put(bytes[1], s) != EOF
+    }
+}
+
+/// fgetwc: the stream's next wide character, as [`get_wide`] reads it; WEOF at its end or on an
+/// error. The stream's lock is held across the read.
+///
+/// # Safety
+///
+/// `stream` is a stream.
+#[unsafe(export_name = "f2k_export_fgetwc")]
+pub unsafe extern "C" fn fgetwc(stream: *mut File) -> u32 {
+    let body = |s: &mut File, _| {
+        let text = lowio::is_text(s.file);
+        get_wide(s, text).map_or(u32::from(ctype::WEOF), u32::from)
+    };
+    // SAFETY: the caller's stream.
+    unsafe { with_stream(stream, body) }
+}
+
+/// getwchar: stdin's next wide character, as fgetwc reads it.
+#[unsafe(export_name = "f2k_export_getwchar")]
+pub extern "C" fn getwchar() -> u32 {
+    // SAFETY: stdin is `_iob[0]`.
+    unsafe {
+        with_stream(stream_at(0), |s, _| {
+            let text = lowio::is_text(s.file);
+            get_wide(s, text).map_or(u32::from(ctype::WEOF), u32::from)
+        })
+    }
+}
+
+/// fputwc: the wide character `c` written to the stream as the descriptor's mode takes it
+/// ([`put_wide`]); it, or WEOF when the text mode's code page has no character for it (errno
+/// EILSEQ) or a write failed. The stream's lock is held across the write.
+///
+/// # Safety
+///
+/// `stream` is a stream.
+#[unsafe(export_name = "f2k_export_fputwc")]
+pub unsafe extern "C" fn fputwc(c: u32, stream: *mut File) -> u32 {
+    let c = c as u16;
+    let body = |s: &mut File, _| {
+        let text = lowio::is_text(s.file);
+        if put_wide(c, s, text) {
+            u32::from(c)
+        } else {
+            u32::from(ctype::WEOF)
+        }
+    };
+    // SAFETY: the caller's stream.
+    unsafe { with_stream(stream, body) }
+}
+
+/// putwchar: the wide character `c` written to stdout, as fputwc writes it.
+#[unsafe(export_name = "f2k_export_putwchar")]
+pub extern "C" fn putwchar(c: u32) -> u32 {
+    let c = c as u16;
+    // SAFETY: stdout is `_iob[1]`.
+    unsafe {
+        with_stream(stream_at(1), |s, _| {
+            let text = lowio::is_text(s.file);
+            if put_wide(c, s, text) {
+                u32::from(c)
+            } else {
+                u32::from(ctype::WEOF)
+            }
+        })
+    }
 }
 
 /// `bytes` pushed back into the stream, the first of them the next byte read (VC6's
@@ -263,8 +408,10 @@ pub unsafe extern "C" fn fgetws(buffer: *mut u16, n: i32, stream: *mut File) -> 
 mod tests {
     use super::*;
     use crate::stdio::buffer::free_buffer;
+    use crate::stdio::buffer::pending;
     use crate::stdio::buffer::tests::{reading, writing};
-    use crate::stdio::{IOMYBUF, IOYOURBUF};
+    use crate::stdio::table::with_iob;
+    use crate::stdio::{IOERR, IOMYBUF, IOYOURBUF};
 
     /// ungetc's one character: a stream that has read nothing takes one (a buffer given first),
     /// read back next, and refuses a second at the buffer's start; one that has read from its
@@ -381,5 +528,131 @@ mod tests {
         assert_eq!(get_wide(&mut file, false), Some(0x61));
         assert_eq!(get_wide(&mut file, false), Some(0x3B1));
         assert_eq!(get_wide(&mut file, false), None);
+    }
+
+    /// fgetc and getc read the stream's bytes in order, each answered as an unsigned char, and EOF
+    /// (-1) once the buffer is empty and the refill fails.
+    #[test]
+    fn fgetc_and_getc_read_bytes_then_eof() {
+        let mut text = *b"ab\ncd";
+        let mut file = reading(&mut text);
+        let stream = core::ptr::addr_of_mut!(file);
+        // SAFETY: the test's stream.
+        unsafe {
+            assert_eq!(fgetc(stream), 0x61);
+            assert_eq!(getc(stream), 0x62);
+            assert_eq!(fgetc(stream), b'\n' as i32);
+            assert_eq!(getc(stream), b'c' as i32);
+            assert_eq!(fgetc(stream), b'd' as i32);
+            assert_eq!(fgetc(stream), EOF);
+            assert_eq!((*stream).flag & IOERR, IOERR);
+        }
+    }
+
+    /// fputc and putc store the character in the stream's buffer and answer it as an unsigned
+    /// char; a stream that cannot write answers EOF.
+    #[test]
+    fn fputc_and_putc_write_the_character_and_answer_it() {
+        let mut buffer = [0u8; 8];
+        let mut file = writing(&mut buffer);
+        let stream = core::ptr::addr_of_mut!(file);
+        // SAFETY: the test's stream.
+        unsafe {
+            assert_eq!(fputc('x' as i32, stream), 120);
+            assert_eq!(putc('y' as i32, stream), 121);
+            assert_eq!(fputc(0x141, stream), 0x41);
+            assert_eq!(pending(&*stream).1, b"xyA");
+        }
+        let mut file = File {
+            flag: IOREAD,
+            file: 2000,
+            ..File::UNUSED
+        };
+        let stream = core::ptr::addr_of_mut!(file);
+        // SAFETY: the test's stream.
+        unsafe {
+            assert_eq!(fputc('x' as i32, stream), EOF);
+            assert_eq!((*stream).flag & IOERR, IOERR)
+        };
+    }
+
+    /// fgetwc reads the stream's wide characters as the descriptor's mode takes them and answers
+    /// WEOF (0xFFFF) at the end; the test descriptor is not open, so the mode is binary: two
+    /// bytes each, low first.
+    #[test]
+    fn fgetwc_reads_wide_characters_then_weof() {
+        let mut binary = *b"a\0b\0";
+        let mut file = reading(&mut binary);
+        let stream = core::ptr::addr_of_mut!(file);
+        // SAFETY: the test's stream.
+        unsafe {
+            assert_eq!(fgetwc(stream), 0x0061);
+            assert_eq!(fgetwc(stream), 0x0062);
+            assert_eq!(fgetwc(stream), u32::from(ctype::WEOF));
+        }
+    }
+
+    /// fputwc stores the wide character as the descriptor's mode takes it and answers it; binary
+    /// mode (the test descriptor's): two bytes, low first.
+    #[test]
+    fn fputwc_writes_the_wide_character_and_answers_it() {
+        let mut buffer = [0u8; 8];
+        let mut file = writing(&mut buffer);
+        let stream = core::ptr::addr_of_mut!(file);
+        // SAFETY: the test's stream.
+        unsafe {
+            assert_eq!(fputwc(0x3B1, stream), 0x3B1);
+            assert_eq!(pending(&*stream).1, &[0xB1, 0x03]);
+        }
+    }
+
+    /// In text mode a wide character goes out as its byte in the LC_CTYPE locale's code page
+    /// when the page has it, and is refused with errno EILSEQ when it has not (the capture's 233
+    /// for U+00E9, WEOF for U+03B1).
+    #[test]
+    fn put_wide_in_text_mode_uses_the_locales_code_page() {
+        let _locale = ctype::tests::LOCALE.lock().unwrap();
+        // SAFETY: setlocale over a NUL-terminated name.
+        unsafe { ctype::setlocale(0, b"C\0".as_ptr()) };
+        let mut buffer = [0u8; 8];
+        let mut file = writing(&mut buffer);
+        set_errno(0);
+        assert!(put_wide(0x00E9, &mut file, true));
+        assert!(!put_wide(0x03B1, &mut file, true));
+        assert_eq!(crate::thread::errno(), EILSEQ);
+        assert_eq!(pending(&file).1, &[0xE9]);
+    }
+
+    /// getchar and getwchar read stdin (`_iob[0]`), putchar and putwchar write stdout
+    /// (`_iob[1]`), each as the matching f* call over that stream (the test descriptors are not
+    /// open, so the wide forms take binary mode).
+    #[test]
+    fn the_short_forms_use_the_standard_streams() {
+        let _iob = crate::data::IOB_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        crate::data::open_standard_streams();
+        let mut input = *b"Z\xB1\x03";
+        with_iob(0, |s, _| {
+            *s = File {
+                flag: IOREAD | IOYOURBUF,
+                file: 2000,
+                ..reading(&mut input)
+            };
+        });
+        let mut buffer = [0u8; 8];
+        with_iob(1, |s, _| {
+            *s = File {
+                flag: IOWRT | IOYOURBUF,
+                file: 2000,
+                ..writing(&mut buffer)
+            };
+        });
+        // The process's standard streams, under the IOB_TESTS lock.
+        assert_eq!(getchar(), 0x5A);
+        assert_eq!(getwchar(), 0x03B1);
+        assert_eq!(putchar('P' as i32), 80);
+        assert_eq!(putwchar(u32::from(b'a')), 97);
+        with_iob(1, |s, _| assert_eq!(pending(s).1, b"P\x61\0"));
     }
 }

@@ -3925,7 +3925,11 @@ ordinal = 612
 
 [[export]]
 name = "fgetc"
+group = "stdio"
+args = ["ptr stream"]
+impl = { native = "fgetc" }
 ordinal = 614
+fails = "-1"
 
 [[export]]
 name = "fgetpos"
@@ -3933,7 +3937,11 @@ ordinal = 615
 
 [[export]]
 name = "fgetwc"
+group = "stdio"
+args = ["ptr stream"]
+impl = { native = "fgetwc" }
 ordinal = 617
+fails = "0xFFFF"
 
 [[export]]
 name = "fmod"
@@ -3941,11 +3949,19 @@ ordinal = 620
 
 [[export]]
 name = "fputc"
+group = "stdio"
+args = ["i32 c", "ptr stream"]
+impl = { native = "fputc" }
 ordinal = 623
+fails = "-1"
 
 [[export]]
 name = "fputwc"
+group = "stdio"
+args = ["u32 c", "ptr stream"]
+impl = { native = "fputwc" }
 ordinal = 625
+fails = "0xFFFF"
 
 [[export]]
 name = "freopen"
@@ -3961,11 +3977,19 @@ ordinal = 633
 
 [[export]]
 name = "getc"
+group = "stdio"
+args = ["ptr stream"]
+impl = { native = "getc" }
 ordinal = 638
+fails = "-1"
 
 [[export]]
 name = "getchar"
+group = "stdio"
+args = []
+impl = { native = "getchar" }
 ordinal = 639
+fails = "-1"
 
 [[export]]
 name = "gets"
@@ -3977,7 +4001,11 @@ ordinal = 642
 
 [[export]]
 name = "getwchar"
+group = "stdio"
+args = []
+impl = { native = "getwchar" }
 ordinal = 643
+fails = "0xFFFF"
 
 [[export]]
 name = "is_wctype"
@@ -4075,11 +4103,19 @@ ordinal = 691
 
 [[export]]
 name = "putc"
+group = "stdio"
+args = ["i32 c", "ptr stream"]
+impl = { native = "putc" }
 ordinal = 693
+fails = "-1"
 
 [[export]]
 name = "putchar"
+group = "stdio"
+args = ["i32 c"]
+impl = { native = "putchar" }
 ordinal = 694
+fails = "-1"
 
 [[export]]
 name = "puts"
@@ -4091,7 +4127,11 @@ ordinal = 696
 
 [[export]]
 name = "putwchar"
+group = "stdio"
+args = ["u32 c"]
+impl = { native = "putwchar" }
 ordinal = 697
+fails = "0xFFFF"
 
 [[export]]
 name = "raise"

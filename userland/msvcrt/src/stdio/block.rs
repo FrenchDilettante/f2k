@@ -36,11 +36,11 @@ fn read_bytes(s: &mut File, bytes: &mut [u8]) -> usize {
 
 /// A byte written to the stream: through its buffer while it is writing, else as the buffer's
 /// first (a stream reading cannot switch at once: `_IOERR`, as flush_and_put sets it).
-fn write_byte(c: u8, s: &mut File, index: Option<usize>) -> i32 {
+fn write_byte(c: u8, s: &mut File) -> i32 {
     if s.flag & IOWRT != 0 {
-        put(c, s, index)
+        put(c, s)
     } else {
-        flush_and_put(c, s, index)
+        flush_and_put(c, s)
     }
 }
 
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn fwrite(
     unsafe {
         output(stream, |out| {
             for &byte in bytes.iter() {
-                if write_byte(byte, out.file, out.index) == EOF {
+                if write_byte(byte, out.file) == EOF {
                     break;
                 }
                 written += 1;

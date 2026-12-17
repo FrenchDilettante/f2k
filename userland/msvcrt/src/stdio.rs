@@ -6,12 +6,19 @@
 //!   room left in it while writing (0 once flushed: the next character starts it again), the bytes
 //!   left to read while reading. Text mode is the descriptor's, applied when the buffer goes out or
 //!   comes in.
-//! - stdout and stderr writing to a character device have no buffer of their own: each call's
-//!   output goes out at its end, through a buffer lent for the call (MSDN: "flushed … after each
-//!   library call" on a device). Writing to a file, they are buffered like any stream.
+//! - stdout and stderr writing to a character device flush each formatted call's output at the
+//!   call's end, through a buffer lent for the call (MSDN: "flushed … after each library call" on a
+//!   device); a putc to them takes the stream's own buffer, like any stream. Writing to a file,
+//!   both are buffered like any stream.
 //! - setvbuf flushes, then gives the stream the caller's buffer (`_IOYOURBUF | _IOSETVBUF`), one of
 //!   its own of that size, or none (`_IONBF`).
 //! - fflush(NULL) flushes every stream writing; fflush of a stream reading drops what it holds.
+//! - fgetc and getc read one character through the buffer, answering it as an unsigned char or EOF;
+//!   fputc and putc write one the same way, answering it or EOF; getchar, putchar, getwchar and
+//!   putwchar are those over stdin and stdout. fgetwc and fputwc (and getwchar, putwchar) do the
+//!   same for a wide character, as fgetws reads and fputws writes it: in text mode one byte in the
+//!   LC_CTYPE locale's code page (a character the page lacks: errno EILSEQ, fputwc answers WEOF),
+//!   in binary mode its two bytes.
 //! - fgets reads to a newline (kept), to `n - 1` bytes, or to the end; NULL when the end comes
 //!   first; the end sets `_IOEOF` (feof).
 //! - ungetc pushes a character back into the buffer, before `_ptr` ([`unget`](chars::unget),
@@ -92,7 +99,24 @@ mod variadic;
 
 pub use block::{fread, fwrite};
 pub use buffer::{fflush, setvbuf};
-pub use chars::{fgets, fgetws, fputs, fputws, ungetc, ungetwc};
+pub use chars::{
+    fgetc,
+    fgets,
+    fgetwc,
+    fgetws,
+    fputc,
+    fputs,
+    fputwc,
+    fputws,
+    getc,
+    getchar,
+    getwchar,
+    putc,
+    putchar,
+    putwchar,
+    ungetc,
+    ungetwc,
+};
 pub use open::{close_at, fclose, fdopen, fopen, open_over};
 pub use position::{clearerr, fseek, ftell};
 pub use print::{

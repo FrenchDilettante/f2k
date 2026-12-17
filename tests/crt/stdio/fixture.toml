@@ -7,7 +7,6 @@ kind = "sectioned"
 gate = true
 
 [pending]
-char = "msvcrt has no fgetc, getc, fputc, putc, getchar, putchar, fgetwc, fputwc, getwchar or putwchar yet: catalogued only in userland/msvcrt/exports.toml"
 line = "msvcrt has no gets, puts, _putw or _getw yet: catalogued only"
 state = "msvcrt has no feof, ferror, rewind, setbuf, fgetpos or fsetpos yet: catalogued only"
 fileops = "msvcrt has no remove, rename, tmpnam, freopen or perror yet: catalogued only"
