@@ -124,17 +124,19 @@ pub fn bring_up_hub<HC: HostController + ?Sized>(io: &mut HubIo<'_, HC>, hub: &H
 
 /// Discover the device tree below one root-hub port: enumerate the device on `path`
 /// (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION through [`r#enum::enumerate_device`], each
-/// step reported through `enum_report` with its path); when it is a hub ([`HUB_DEVICE_CLASS`]),
-/// read its hub class descriptor, bring its downstream ports up ([`bring_up_hub`]), and recurse
-/// into each port left with a connected, enabled device. Device addresses come from
-/// `next_address` (1..=127, advanced once per enumerated device). The device on `path`, or
-/// None when its enumeration failed.
+/// step reported through `enum_report` with its path); every enumerated device is reported to
+/// `on_device` (the mass-storage slice claims the MSC ones there); when it is a hub
+/// ([`HUB_DEVICE_CLASS`]), read its hub class descriptor, bring its downstream ports up
+/// ([`bring_up_hub`]), and recurse into each port left with a connected, enabled device.
+/// Device addresses come from `next_address` (1..=127, advanced once per enumerated device).
+/// The device on `path`, or None when its enumeration failed.
 pub fn discover<HC: HostController + ?Sized>(
     controller: &mut HC,
     path: PortPath,
     next_address: &mut u8,
     enum_report: &mut dyn FnMut(PortPath, EnumStep),
     hub_report: &mut dyn FnMut(HubStep),
+    on_device: &mut dyn FnMut(&mut HC, &DeviceInfo, PortPath),
     pump: &mut dyn FnMut(&mut HC),
 ) -> Option<DeviceInfo> {
     /// USB device addresses run 1..=127 (0 is the default before SET_ADDRESS).
@@ -150,6 +152,7 @@ pub fn discover<HC: HostController + ?Sized>(
     let mut enum_map = |step: EnumStep| enum_report(path, step);
     let info = r#enum::enumerate_device(controller, path.port(), address, &mut enum_map, pump)?;
     *next_address += 1;
+    on_device(controller, &info, path);
     if info.class != HUB_DEVICE_CLASS {
         return Some(info);
     }
@@ -185,6 +188,7 @@ pub fn discover<HC: HostController + ?Sized>(
             next_address,
             &mut *enum_report,
             &mut *io.report,
+            &mut *on_device,
             &mut *io.pump,
         );
     }
@@ -308,6 +312,7 @@ mod tests {
             &mut next_address,
             &mut |_, _| {},
             &mut |step| hub_steps.push(step),
+            &mut |_, _, _| {},
             &mut recording_pump(&mut setups),
         );
         (info, hub_steps, setups, next_address)
@@ -345,6 +350,7 @@ mod tests {
             &mut next_address,
             &mut |path, step| enum_steps.push((path, step)),
             &mut |step| hub_steps.push(step),
+            &mut |_, _, _| {},
             &mut recording_pump(&mut setups),
         )
         .expect("the hub and the keyboard behind it both enumerate");

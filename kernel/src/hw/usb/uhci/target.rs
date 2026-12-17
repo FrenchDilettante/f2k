@@ -68,14 +68,21 @@ pub fn init(node: &DeviceNode, registry: &Registry) -> bool {
     let (slot, _after) = at_and_after
         .split_first_mut()
         .expect("the index is in range");
-    probe_node(node, slot, registry)
+    probe_node(node, slot, registry, index)
 }
 
 /// Probe one node: take its I/O BAR4, build the frame list in a common buffer, run the
 /// bring-up over the real ports, power up the root hub's ports, and connect the routed pin's
 /// vector (the node's interrupt carries the pin's ISA line, its vector and, through
-/// [`routing::line_irql`], its level). True when the node was claimed.
-fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -> bool {
+/// [`routing::line_irql`], its level). True when the node was claimed. `index` is the node's
+/// slot (and so its registration) index in the USB registry, which the mass-storage slice's
+/// LUNs use to reach this controller after the enumeration.
+fn probe_node(
+    node: &DeviceNode,
+    slot: &'static mut Slot,
+    registry: &Registry,
+    index: usize,
+) -> bool {
     let at = |what: &str| {
         crate::klog!(
             Debug,
@@ -206,12 +213,22 @@ fn probe_node(node: &DeviceNode, slot: &'static mut Slot, registry: &Registry) -
         // On target the controller runs by itself; the pump between completion polls is a
         // no-op.
         let mut pump = |_: &mut Uhci<'static, Ports>| {};
+        // Every enumerated device is offered to the mass-storage slice: an MSC interface
+        // (class 0x08/0x06/0x50) becomes a block device in the block registry.
+        let mut on_device = |controller: &mut Uhci<'static, Ports>,
+                             info: &usb_enum::DeviceInfo,
+                             path: hub::PortPath| {
+            // A fresh no-op pump: `pump` itself is discover's, borrowed below.
+            let mut noop = |_: &mut Uhci<'static, Ports>| {};
+            crate::hw::usb::msc::attach(controller, info, index, path, &mut noop);
+        };
         hub::discover(
             &mut uhci,
             hub::PortPath::root(port),
             &mut next_address,
             &mut enum_report,
             &mut hub_report,
+            &mut on_device,
             &mut pump,
         );
     }

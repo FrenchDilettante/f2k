@@ -16,6 +16,8 @@
 //! - [`r#enum`]: device enumeration on a connected port — GET_DESCRIPTOR/SET_ADDRESS/
 //!   SET_CONFIGURATION over the control seam, which [`hub`]'s discovery drives at every level of a
 //!   hub tree.
+//! - [`msc`]: USB mass storage — the bulk-only transport (CBW/CSW) and the SCSI transparent command
+//!   set over a bulk pipe, registered as a [`crate::block::BlockDevice`].
 //! - the registry of bound controllers ([`registry`]), one per claimed PCI function.
 //!
 //! The binding itself is the device tree's ([`crate::dev`]): when the tree is filled from the
@@ -29,6 +31,7 @@
 
 pub mod r#enum;
 pub mod hub;
+pub mod msc;
 pub mod uhci;
 
 use core::fmt;
@@ -317,6 +320,23 @@ impl Registry {
         let slots = unsafe { &mut *self.slots.get() };
         for slot in slots.iter_mut().flatten() {
             f(&mut **slot);
+        }
+    }
+
+    /// Run `f` on the controller bound at `index` (its position in binding order — the slots
+    /// are filled first-empty and never freed, so the registration order is the slot order).
+    /// False when no controller is bound at `index`. The mass-storage slice reaches its
+    /// device's controller this way, after the boot's enumeration is done.
+    pub fn with_at(&self, index: usize, f: impl FnOnce(&mut dyn HostController)) -> bool {
+        // SAFETY: read-only walk of the slots to find the index, then the one bound controller
+        // is handed to `f` alone; the boot's bind is done before this is called.
+        let slots = unsafe { &mut *self.slots.get() };
+        match slots.get_mut(index).and_then(|slot| slot.as_mut()) {
+            Some(controller) => {
+                f(&mut **controller);
+                true
+            }
+            None => false,
         }
     }
 }

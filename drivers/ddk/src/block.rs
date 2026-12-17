@@ -28,6 +28,8 @@ pub enum DeviceKind {
 pub enum BusType {
     /// A parallel ATA (IDE) disk.
     Ata,
+    /// A USB mass-storage LUN (bulk-only transport).
+    Usb,
     /// A device with no hardware behind it: memory (the host tests' disks).
     Virtual,
 }

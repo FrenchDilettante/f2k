@@ -256,14 +256,20 @@ fn init(id: subsys::Subsystem) {
         // keyboard's bytes to the console's input buffer (or win32k), the mouse's records to the
         // mouse class. Its bring-up waits read the tick, so it comes after the interrupt core too.
         S::Keyboard => crate::hw::i8042::init(),
-        // The block devices: the RAM disk and the IDE disk, those there are (the IDE disk's only
-        // when it was started), in that order, and a view per primary partition on each.
+        // The block devices: the RAM disk, the IDE disk (when it was started), and the USB
+        // mass-storage LUNs the device tree found, in that order, and a view per primary
+        // partition on each.
         S::Block => crate::block::registry::boot_scan(
-            crate::block::ramdisk::block_device().into_iter().chain(
-                subsys::started(S::Ide)
-                    .then(crate::hw::ide::disk::block_device)
-                    .flatten(),
-            ),
+            crate::block::ramdisk::block_device()
+                .into_iter()
+                .chain(
+                    subsys::started(S::Ide)
+                        .then(crate::hw::ide::disk::block_device)
+                        .flatten(),
+                )
+                // The USB mass-storage LUNs the device tree's enumeration found, after the
+                // RAM and IDE disks.
+                .chain(crate::hw::usb::msc::block_devices()),
         ),
         // The boot volume: the first registered partition (the RAM disk's, when there is one),
         // mounted as FAT32. Silent — a boot without a volume is normal, and a refused volume is

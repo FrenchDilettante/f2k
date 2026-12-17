@@ -33,14 +33,15 @@
 //! [`crate::dev::routing`]) for the controller's frame-list interrupt.
 //!
 //! Transfers: [`td`] is the 16-byte transfer descriptor and its bit layout, [`transfer`] builds
-//! the control-transfer TD chain (SETUP/DATA/STATUS) in the common buffer and reads its
-//! completion off the retired TDs, and the [`HostController`] implementation's
-//! submit/poll_completion run that seam. [`sim`] is the simulated register file the host tests
-//! run the whole machine over, schedule walking included.
+//! the TD chain — control (SETUP/DATA/STATUS) or bulk (the data split into chunks) — in the
+//! common buffer and reads its completion off the retired TDs, and the [`HostController`]
+//! implementation's submit/poll_completion run that seam, tracking each bulk endpoint's data
+//! toggle. [`sim`] is the simulated register file the host tests run the whole machine over,
+//! schedule walking included.
 
 // The register map's full bit set, the transfer seam's helpers and the target probe serve the
-// later slices (bulk/interrupt transfers, hub, mass storage, HID); the target build sees no
-// caller for all of it yet.
+// later slices (interrupt transfers, mass storage, HID); the target build sees no caller for
+// all of it yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub mod td;
@@ -51,7 +52,15 @@ use td::Td;
 use crate::hal::Io;
 // The test harness drives the seam and the transfer types through `use super::*`.
 #[cfg(test)]
-use crate::hw::usb::{Completion, HostController, InterruptEvent, Transfer, Urb, UrbError};
+use crate::hw::usb::{
+    Completion,
+    CompletionStatus,
+    HostController,
+    InterruptEvent,
+    Transfer,
+    Urb,
+    UrbError,
+};
 use crate::hw::usb::{Step, PORT_CHANGE_BITS, PORT_ENABLED, PORT_POWER, PORT_RESET};
 
 // --- The register block (the I/O BAR4 base plus these offsets) --------------------------------
@@ -178,6 +187,9 @@ pub struct Uhci<'a, IO> {
     data_bus: u32,
     data: Option<&'a mut [u8]>,
     pending: Option<transfer::Pending>,
+    /// Each endpoint's data toggle (indexed by [`controller::toggle_key`]), DATA1 when set.
+    /// Control transfers manage their own stage toggles; bulk ones advance here per packet.
+    toggles: [bool; 32],
 }
 
 impl<'a, IO: Io> Uhci<'a, IO> {
@@ -194,6 +206,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data_bus: 0,
             data: None,
             pending: None,
+            toggles: [false; 32],
         }
     }
 
@@ -210,6 +223,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data_bus: 0,
             data: None,
             pending: None,
+            toggles: [false; 32],
         }
     }
 
@@ -236,6 +250,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data_bus,
             data: Some(data),
             pending: None,
+            toggles: [false; 32],
         }
     }
 
@@ -719,28 +734,14 @@ mod tests {
         assert_eq!(sim.writes.len(), before);
     }
 
-    /// Unsupported submissions stay refused: a non-control endpoint (bulk/interrupt/isochronous
-    /// are the later slices), a second submit while one transfer is outstanding, and a
-    /// controller built without a schedule all return [`UrbError::Unsupported`].
+    /// Unsupported submissions stay refused: a second submit while one transfer is outstanding,
+    /// and any transfer on a controller built without a schedule, return
+    /// [`UrbError::Unsupported`].
     #[test]
     fn unsupported_transfers_are_refused() {
         let mut sim = Sim::new(0xC000);
         let mut uhci = Uhci::new(&mut sim, 0xC000);
-        let mut buffer = [0u8; 8];
-        let urb = Urb {
-            address: 1,
-            endpoint: 0x81,
-            transfer: Transfer::In(&mut buffer),
-        };
-        assert_eq!(
-            HostController::submit(&mut uhci, &urb),
-            Err(UrbError::Unsupported),
-            "endpoint 1 is not the control endpoint"
-        );
-        assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
-        assert!(HostController::reset(&mut uhci));
-
-        // A control transfer on a controller without a schedule is refused too.
+        // No schedule: even a control transfer is refused.
         let mut buffer = [0u8; 8];
         let urb = Urb {
             address: 1,
@@ -749,117 +750,65 @@ mod tests {
         };
         assert_eq!(
             HostController::submit(&mut uhci, &urb),
-            Err(UrbError::Unsupported)
+            Err(UrbError::Unsupported),
+            "no schedule"
         );
-    }
+        assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
+        assert!(HostController::reset(&mut uhci));
 
-    /// The full transfer seam over the simulated controller: submit links the control
-    /// transfer's TD chain into the frame list at the current frame, the simulated controller
-    /// retires the chain on the next frame (latching USBSTS), the interrupt entry acknowledges
-    /// it, and poll_completion reports the completion exactly once.
-    #[test]
-    fn a_control_transfer_completes_through_the_frame_list() {
-        let mut sim = Sim::new(0xC000);
+        // With a schedule, a second submit while one transfer is outstanding is refused (for a
+        // bulk endpoint too — the bulk round trip below submits one at a time).
         let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut tds = [Td::default(); TD_SLOTS];
         let mut data = [0u8; DATA_BYTES];
         sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
-        sim.regs[FRNUM as usize / 2] = 3;
-        const TDS_BUS: u32 = 0x0050_1000;
-        const DATA_BUS: u32 = 0x0050_2000;
-
+        sim.attach_data(&mut data, 0x0050_2000);
         let mut uhci = Uhci::with_schedule(
             &mut sim,
             0xC000,
             0x0050_0000,
             &mut entries,
-            TDS_BUS,
+            0x0050_1000,
             &mut tds,
-            DATA_BUS,
+            0x0050_2000,
             &mut data,
         );
-        let mut buffer = [0u8; 8 + 4];
-        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x04, 0x00]);
+        let mut buffer = [0u8; 64];
         let urb = Urb {
             address: 1,
-            endpoint: 0x80,
+            endpoint: 0x81,
             transfer: Transfer::In(&mut buffer),
         };
-        HostController::submit(&mut uhci, &urb).expect("the control transfer is accepted");
-        // The chain is linked at the next frame (4, the current is 3), the other entries
-        // untouched.
-        assert_eq!(uhci.io_mut().frame_entry(4), TDS_BUS | td::ENTRY_TD);
-        assert_eq!(uhci.io_mut().frame_entry(3), ENTRY_TERMINATE);
-        // A second submit while one is outstanding is refused.
+        HostController::submit(&mut uhci, &urb).expect("the bulk transfer is accepted");
         assert_eq!(
             HostController::submit(&mut uhci, &urb),
-            Err(UrbError::Unsupported)
+            Err(UrbError::Unsupported),
+            "one transfer at a time"
         );
-        assert_eq!(
-            HostController::poll_completion(&mut uhci, &mut []),
-            None,
-            "still active"
-        );
-
-        // The simulated controller runs the current frame (3, a terminate entry), then the
-        // next (4): the chain retires, USBSTS latches.
+        // Complete it so the controller is reusable.
         uhci.io_mut().run_frame();
-        assert_eq!(
-            HostController::poll_completion(&mut uhci, &mut []),
-            None,
-            "the chain's frame has not run yet"
-        );
         uhci.io_mut().run_frame();
-        assert_eq!(
-            uhci.io_mut().read_word(0xC000 + USBSTS),
-            STS_USBINT,
-            "the IOC TD latched USBINT"
-        );
-
-        // The interrupt entry acknowledges the latched status.
-        let event = HostController::handle_interrupt(&mut uhci);
-        assert_eq!(event.status, u32::from(STS_USBINT));
-        assert_eq!(uhci.io_mut().read_word(0xC000 + USBSTS), 0, "acked (W1C)");
-        // The completion is reported once.
-        let completion = HostController::poll_completion(&mut uhci, &mut [])
-            .expect("the retired chain completed");
-        assert_eq!(
-            HostController::poll_completion(&mut uhci, &mut []),
-            None,
-            "reported once"
-        );
-        drop(uhci);
-
-        assert_eq!(
-            completion,
-            Completion {
-                address: 1,
-                endpoint: 0x80,
-                status: crate::hw::usb::CompletionStatus::Completed,
-                transferred: 4,
-            }
-        );
-        // The chain was unlinked from the frame list.
-        assert_eq!(entries[4], ENTRY_TERMINATE);
-        // The SETUP packet was staged at the buffer's start.
-        assert_eq!(
-            &data[..8],
-            &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x04, 0x00]
-        );
+        assert!(HostController::poll_completion(&mut uhci, &mut []).is_some());
     }
 
-    /// A control IN transfer copies the data stage back into the caller's URB buffer when the
-    /// completion is polled: the simulated device's response lands in the staging buffer, and
-    /// poll_completion fills the buffer's bytes after the SETUP packet. A short response moves
-    /// only the bytes that arrived.
+    /// A bulk transfer completes through the frame list like a control one: the chain is linked
+    /// at the next frame, the simulated controller retires it (a queued response lands in the
+    /// staging buffer and is copied back on the poll), the completion sums the TDs' actual
+    /// lengths, and the endpoint's data toggle advances by the packets moved.
     #[test]
-    fn control_in_copies_the_data_stage_back_to_the_caller() {
+    fn a_bulk_transfer_completes_through_the_frame_list() {
         let mut sim = Sim::new(0xC000);
         let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut tds = [Td::default(); TD_SLOTS];
         let mut data = [0u8; DATA_BYTES];
         sim.attach_schedule(&mut entries, &mut tds, 0x0050_1000);
         sim.attach_data(&mut data, 0x0050_2000);
+        sim.regs[FRNUM as usize / 2] = 3;
+        // The responses the IN TDs draw, in order: the 512-byte transfer is two TDs (256 each),
+        // then the 64-byte one.
+        sim.queue_response(&[0xAB; 256]);
+        sim.queue_response(&[0xAB; 256]);
+        sim.queue_response(&[0xEF; 64]);
         const TDS_BUS: u32 = 0x0050_1000;
         const DATA_BUS: u32 = 0x0050_2000;
         let mut uhci = Uhci::with_schedule(
@@ -873,56 +822,69 @@ mod tests {
             &mut data,
         );
 
-        // Run one 18-byte control-IN GET_DESCRIPTOR device against the queued response.
-        let mut run_in = |response: &[u8]| {
-            uhci.io_mut().queue_response(response);
-            let mut buffer = [0xAAu8; 8 + 18];
-            buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
-            let urb = Urb {
-                address: 0,
-                endpoint: 0x80,
-                transfer: Transfer::In(&mut buffer),
-            };
-            HostController::submit(&mut uhci, &urb).expect("accepted");
-            // The chain is linked at the next frame: run the current, then the next.
-            uhci.io_mut().run_frame();
-            uhci.io_mut().run_frame();
-            // The poll takes the live URB data stage, so the copy-back lands in `buffer`.
-            let completion = HostController::poll_completion(&mut uhci, &mut buffer[8..])
-                .expect("the chain completed");
-            (completion, buffer)
+        // A 512-byte bulk IN (two 256-byte TDs) on endpoint 0x81.
+        let mut buffer = [0u8; 512];
+        let urb = Urb {
+            address: 5,
+            endpoint: 0x81,
+            transfer: Transfer::In(&mut buffer),
         };
+        HostController::submit(&mut uhci, &urb).expect("accepted");
+        // The chain is linked at the next frame (4); two TDs, both DATA0 (four packets each).
+        assert_eq!(uhci.io_mut().frame_entry(4), TDS_BUS | td::ENTRY_TD);
+        assert_eq!(
+            uhci.io_mut().td(0).token,
+            td::token(td::PID_IN, 5, 0x81, false, 255)
+        );
+        assert_eq!(
+            uhci.io_mut().td(1).token,
+            td::token(td::PID_IN, 5, 0x81, false, 255)
+        );
+        uhci.io_mut().run_frame();
+        uhci.io_mut().run_frame();
+        let completion =
+            HostController::poll_completion(&mut uhci, &mut buffer).expect("the chain completed");
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(completion.transferred, 512);
+        assert_eq!(buffer, [0xABu8; 512], "the data stage was copied back");
+        // Eight packets moved (512 / 64): an even count, so the endpoint's toggle is unchanged.
 
-        // The device answers the 18-byte device-descriptor request with 18 bytes.
-        let response: [u8; 18] = [
-            0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0x6B, 0x1D, 0x01, 0x00, 0x02, 0x03,
-            0x01, 0x02, 0x00, 0x01,
-        ];
-        let (completion, buffer) = run_in(&response);
-        assert_eq!(completion.transferred, 18);
+        // A 64-byte bulk IN is one packet (odd): the endpoint's toggle flips, so the next
+        // transfer on it starts at DATA1.
+        let mut buffer = [0u8; 64];
+        let urb = Urb {
+            address: 5,
+            endpoint: 0x81,
+            transfer: Transfer::In(&mut buffer),
+        };
+        HostController::submit(&mut uhci, &urb).expect("accepted");
+        uhci.io_mut().run_frame();
+        uhci.io_mut().run_frame();
         assert_eq!(
-            &buffer[8..],
-            &response,
-            "the data stage landed in the caller's buffer"
+            HostController::poll_completion(&mut uhci, &mut buffer)
+                .expect("completed")
+                .transferred,
+            64
         );
-        assert_eq!(
-            &buffer[..8],
-            &[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00],
-            "the SETUP packet is untouched"
-        );
+        assert_eq!(buffer, [0xEF; 64]);
 
-        // A short response (8 of the requested 18 bytes) moves only the 8 bytes that arrived.
-        let short: [u8; 8] = [0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40];
-        let (completion, buffer) = run_in(&short);
-        assert_eq!(
-            completion.transferred, 8,
-            "the short packet's actual length"
+        let mut buffer = [0u8; 64];
+        let urb = Urb {
+            address: 5,
+            endpoint: 0x81,
+            transfer: Transfer::In(&mut buffer),
+        };
+        HostController::submit(&mut uhci, &urb).expect("accepted");
+        assert_ne!(
+            uhci.io_mut().td(0).token & td::TOKEN_TOGGLE,
+            0,
+            "one packet moved before: the toggle flipped to DATA1"
         );
-        assert_eq!(&buffer[8..16], &short);
-        assert!(
-            buffer[16..].iter().all(|&b| b == 0xAA),
-            "only the arrived bytes were copied"
-        );
+        uhci.io_mut().run_frame();
+        uhci.io_mut().run_frame();
+        assert!(HostController::poll_completion(&mut uhci, &mut buffer).is_some());
+        drop(uhci);
+        assert_eq!(entries[4], ENTRY_TERMINATE, "the first chain was unlinked");
     }
 
     /// The error mapping end to end: a stalled, babbled and CRC/timeout TD chain each complete

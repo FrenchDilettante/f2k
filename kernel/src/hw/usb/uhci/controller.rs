@@ -5,6 +5,13 @@
 use super::*;
 use crate::hw::usb::{Completion, HostController, InterruptEvent, PortStatus, Step, Urb, UrbError};
 
+/// The data-toggle slot an endpoint's transfers track: the endpoint number in the low 4
+/// bits, the direction (bit 7) in the fifth, so IN and OUT endpoints of one number toggle
+/// independently.
+const fn toggle_key(endpoint: u8) -> usize {
+    (endpoint & 0x0F) as usize * 2 + (endpoint >> 7) as usize
+}
+
 // --- The HostController seam ---------------------------------------------------------------------
 
 impl<IO: Io + Send> HostController for Uhci<'_, IO> {
@@ -71,15 +78,16 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         self.write_portsc(port, value);
     }
 
-    /// Submit one control transfer (endpoint 0): build its SETUP/DATA/STATUS TD chain in the
-    /// schedule's common buffer ([`transfer::build_control_chain`]) and link the chain into the
-    /// frame list at the current frame. The completion comes back through
-    /// [`HostController::poll_completion`]. One transfer is outstanding at a time; a bulk,
-    /// interrupt or isochronous endpoint, a second submit while one is pending, and a
-    /// controller built without a schedule are all refused with [`UrbError::Unsupported`]
-    /// (the later slices fill those).
+    /// Submit one transfer: endpoint 0 as a control transfer (its SETUP/DATA/STATUS TD
+    /// chain, [`transfer::build_control_chain`]), any other endpoint as a bulk one (its data
+    /// TD chain, [`transfer::build_bulk_chain`], starting at the endpoint's tracked data
+    /// toggle). The chain is built in the schedule's common buffer and linked into the frame
+    /// list at the current frame. The completion comes back through
+    /// [`HostController::poll_completion`]. One transfer is outstanding at a time; a second
+    /// submit while one is pending, and a controller built without a schedule, are refused
+    /// with [`UrbError::Unsupported`].
     fn submit(&mut self, urb: &Urb<'_>) -> Result<(), UrbError> {
-        if !transfer::is_control(urb) || self.pending.is_some() {
+        if self.pending.is_some() {
             return Err(UrbError::Unsupported);
         }
         // Link at the next frame, not the current one: the controller may already be past the
@@ -92,7 +100,19 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         }
         let tds = self.tds.as_deref_mut().expect("checked above");
         let data = self.data.as_deref_mut().expect("checked above");
-        let mut built = transfer::build_control_chain(urb, tds, self.tds_bus, data, self.data_bus)?;
+        let mut built = if transfer::is_control(urb) {
+            transfer::build_control_chain(urb, tds, self.tds_bus, data, self.data_bus)?
+        } else {
+            let key = toggle_key(urb.endpoint);
+            transfer::build_bulk_chain(
+                urb,
+                tds,
+                self.tds_bus,
+                data,
+                self.data_bus,
+                self.toggles[key],
+            )?
+        };
         built.frame = frame;
         transfer::link(
             self.frame_list.as_deref_mut().expect("checked above"),
@@ -103,12 +123,13 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         Ok(())
     }
 
-    /// The next completed transfer, if the outstanding one's chain is done: the STATUS TD
-    /// retired, or any TD in the chain retired with an error bit
+    /// The next completed transfer, if the outstanding one's chain is done: the chain's last
+    /// TD retired, or any TD in the chain retired with an error bit
     /// ([`transfer::completion`]). A completed IN transfer's data stage is copied back into
     /// `in_dest` ([`transfer::copy_back_in`]) — the caller hands the live URB data-stage slice
     /// at each poll, so no destination is stored in the controller to go stale. The chain is
-    /// unlinked from the frame list and the completion is reported exactly once.
+    /// unlinked from the frame list, a bulk endpoint's data toggle advances by the packets
+    /// that moved, and the completion is reported exactly once.
     fn poll_completion(&mut self, in_dest: &mut [u8]) -> Option<Completion> {
         let pending = *self.pending.as_ref()?;
         let tds = self.tds.as_deref()?;
@@ -118,6 +139,10 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         }
         if let Some(frame_list) = self.frame_list.as_deref_mut() {
             transfer::unlink(frame_list, &pending);
+        }
+        if pending.bulk {
+            let key = toggle_key(pending.endpoint);
+            self.toggles[key] ^= transfer::bulk_packets(completion.transferred) & 1 == 1;
         }
         self.pending = None;
         Some(completion)
