@@ -2,10 +2,10 @@
 //! opens, with what it says about its holder (its user and groups, its privileges, its defaults)
 //! and the privileges' state.
 //!
-//! No logon makes a token: a token's contents are those of one of the two logons there are
-//! ([`logon`]), as Windows 2000 makes them, so that the calls programs make to look at their token
-//! (GetTokenInformation class by class, the "am I an administrator" checks) answer as Windows
-//! 2000's do ([`TokenBody::information`]):
+//! A token's contents are those of one of the two logons there are ([`logon`]), as Windows 2000
+//! makes them, so that the calls programs make to look at their token (GetTokenInformation class by
+//! class, the "am I an administrator" checks) answer as Windows 2000's do
+//! ([`TokenBody::information`]):
 //! - the interactive administrator's ([`ADMINISTRATOR`], the account the corpus is captured on):
 //!   the user an account of the machine's domain, the groups the well-known ones an interactive
 //!   administrator's logon holds and the logon's own SID, the default owner BUILTIN\Administrators,
@@ -37,8 +37,10 @@
 //! token with the process; F2K makes it on demand, since nothing reads it before it is opened).
 //! smss gets a copy of the System process's at its start, and a process whose creator holds a
 //! SYSTEM token gets a primary copy of its creator's at its creation
-//! ([`TokenBody::subprocess`], PspInitializeProcessSecurity's): SYSTEM runs from smss down until a
-//! creator names another token (winlogon's CreateProcessAsUser, later). The
+//! ([`TokenBody::subprocess`], the process-security initialization's): SYSTEM runs from smss down
+//! until the logon flow applies the logon token — the logon process gives the session's process a
+//! primary token of the administrator's logon ([`logon::logon_token`], the SYS_LOGON_TOKEN service)
+//! and records the logon ([`logon::record`]). The
 //! token names its process (see [`TokenBody::owner`]), as EPROCESS.Token names the token; the
 //! process's reference on it goes at the process's end (see `crate::ob`). NtDuplicateToken makes
 //! tokens of no process: a copy, primary or impersonation, of another ([`TokenBody::duplicate`]) —
@@ -58,6 +60,10 @@ pub mod system;
 // Named one by one: `sec` names some of the same SIDs and group attributes, and these are the
 // token's.
 pub(crate) use logon::sid_bytes;
+// The logon flow's application of the logon token: the token, the caller rule, the record, and
+// the internal service the dispatcher raises SYS_LOGON_TOKEN into.
+#[cfg_attr(not(test), allow(unused_imports))]
+pub use logon::{logon_token, may_apply, record, recorded, LogonRecord, LOGON_SERVICE};
 pub use logon::{
     Logon,
     Sid,
@@ -276,8 +282,9 @@ impl TokenBody {
     }
 
     /// The primary token a process this token's holder creates starts with, for the process
-    /// `owner` (PspInitializeProcessSecurity's copy of the parent's): a new TokenId, the rest —
-    /// the logon, the privileges' state as it stands, the defaults, the session — as this one's.
+    /// `owner` (the process-security initialization's copy of the parent's): a new TokenId, the
+    /// rest — the logon, the privileges' state as it stands, the defaults, the session — as
+    /// this one's.
     pub fn subprocess(&self, owner: ObjectId) -> Self {
         TokenBody {
             owner: Some(owner),

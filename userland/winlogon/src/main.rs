@@ -11,10 +11,16 @@
 //! takes the connection, receives the request and reports it, then waits for ever, as the session
 //! manager's start ends by waiting on the subsystems it started.
 //!
-//! The logon flow's rest (the token the logon hands over, the SAS routing, the shell start) is
-//! later work; what the boot needs of winlogon here is the GINA driven once over the Wlx* seam and
-//! the port the Initial Command goes through — so the command runs in the started session, not as
-//! a direct child of smss.
+//! When the GINA answers the logon attempt with the logon, the logon flow applies the session's
+//! logon token: winlogon gives its own process — the session's process — the token the kernel
+//! makes from the interactive logon (the SYS_LOGON_TOKEN service), which records the logon, and
+//! reports the applied token's contents read back through the token itself (its user, its groups,
+//! its logon session's id). The application waits until the Initial Command has arrived on the
+//! port: the session manager requires the port's server to be LocalSystem's at its connect, so the
+//! token is applied only once the session is up. The SAS routing and the shell start are later
+//! work; what the boot needs of winlogon here is the GINA driven once over the Wlx* seam, the
+//! logon applied, and the port the Initial Command goes through — so the command runs in the
+//! started session, not as a direct child of smss.
 
 #![no_std]
 #![no_main]
@@ -111,6 +117,7 @@ fn main() -> u32 {
     debug!("{}", winlogon::announcement(command_line()));
     // The GINA: load it from the registry's GinaDll, negotiate and initialize it, then make the
     // one logon attempt — the stub answers it with the auto-logon.
+    let mut logon = false;
     if let Some(loaded) = load_gina() {
         // SAFETY: the GINA's export, the interface's signature; the stub reads none of the
         // out parameters.
@@ -127,14 +134,53 @@ fn main() -> u32 {
             )
         };
         debug!("{}", gina::logged_out_sas(action));
+        logon = gina::applies_logon(action);
     }
     // The port served below never returns; a port that cannot be made is reported and the wait
     // still holds, so the session manager's wait on this process is never left early.
-    if let Err(status) = serve() {
+    if let Err(status) = serve(logon) {
         debug!("winlogon: port not served ({:#010x})\n", status);
     }
     loop {
         native::delay(FOREVER);
+    }
+}
+
+/// Apply the session's logon token, the logon flow's step after the GINA's logon answer: give this
+/// process the token the kernel makes from the interactive logon (the logon application, which
+/// records the logon), then report the applied token's contents as they read back through the
+/// token itself — its user, its groups and its logon session's id. A refusal is reported and
+/// changes nothing.
+fn apply_logon() {
+    let Ok(client) = native::current_client_id() else {
+        return;
+    };
+    let status = match native::apply_logon_token(client.process) {
+        Ok(()) => 0,
+        Err(status) => status,
+    };
+    debug!("{}", winlogon::logon_applied(status));
+    if status != 0 {
+        return;
+    }
+    let Ok(token) = native::token::open_process_token() else {
+        return;
+    };
+    let mut answer = [0u8; winlogon::ANSWER_ROOM];
+    if let Ok(read) = native::token::query(&token, winlogon::TOKEN_USER, &mut answer) {
+        if let Some(sid) = native::token::user_sid(read) {
+            debug!("{}", winlogon::token_user(sid));
+        }
+    }
+    if let Ok(read) = native::token::query(&token, winlogon::TOKEN_GROUPS, &mut answer) {
+        if let Some(count) = winlogon::groups_count(read) {
+            debug!("{}", winlogon::token_groups(count));
+        }
+    }
+    if let Ok(read) = native::token::query(&token, winlogon::TOKEN_STATISTICS, &mut answer) {
+        if let Some(id) = winlogon::authentication_id(read) {
+            debug!("{}", winlogon::token_logon_id(id));
+        }
     }
 }
 
@@ -334,14 +380,16 @@ fn command_line() -> &'static [u16] {
 }
 
 /// Serve winlogon's port: take the session manager's connection, then each request on it, and
-/// report the Initial Command's (see the module notes).
+/// report the Initial Command's (see the module notes). Once the first request has arrived — the
+/// session is up, and the connect's LocalSystem check on this process is behind — a logon the
+/// GINA answered applies the session's logon token to this process (see the module notes).
 ///
 /// The port is made with no security descriptor, so any process can connect to it today; the
 /// session manager at least requires the port's server to be LocalSystem's (S-1-5-18) on its
 /// connect. A security descriptor on the port itself — and a check of the client, not only the
-/// server — is required once the port does real work (the logon flow, milestone 11); until then
-/// the port only answers a debug print.
-fn serve() -> Result<(), Status> {
+/// server — is required once the port does real work beyond the logon flow (milestone 11); until
+/// then the port only answers a debug print.
+fn serve(logon: bool) -> Result<(), Status> {
     let name = WideBuf::<64>::of(PORT).map_err(|_| STATUS_NAME_TOO_LONG)?;
     let connection = port::create_port(&PortRequest {
         name: Some(name.units()),
@@ -349,6 +397,7 @@ fn serve() -> Result<(), Status> {
         max_connection_info: 256,
         max_message: 256,
     })?;
+    let mut applied = false;
     loop {
         let request = port::listen(&connection)?;
         let Some(server) = port::accept(&request, 0, true)? else {
@@ -358,6 +407,10 @@ fn serve() -> Result<(), Status> {
         port::complete(&server)?;
         if let Some(received) = port::receive(&server, None)? {
             debug!("{}", winlogon::initial_command(received.message.data()));
+            if logon && !applied {
+                applied = true;
+                apply_logon();
+            }
         }
     }
 }

@@ -22,7 +22,9 @@
 //!   process as a subsystem (`process::subsys`);
 //! - [`SYS_SUBSYS_QUERY`]: the query of the subsystem registrations (`process::subsys`);
 //! - [`SYS_SUBSYS_STOP`]: the subsystem stop, the session manager's way of stopping the machine
-//!   when a required subsystem fails to start (`process::subsys`).
+//!   when a required subsystem fails to start (`process::subsys`);
+//! - [`SYS_LOGON_TOKEN`]: the logon-token application, the logon process's way of giving the
+//!   session's process the logon token and recording the logon (`se`).
 //!
 //! With the `callback-smoke` feature, NtQuerySystemInformation of the class
 //! `rtl::callback::SMOKE_INFORMATION_CLASS` is the user-mode callback diagnostic's own entry
@@ -89,6 +91,13 @@ pub const SYS_SUBSYS_QUERY: u32 = 0x8000_0013;
 /// never returns.
 pub const SYS_SUBSYS_STOP: u32 = 0x8000_0014;
 
+/// The internal logon-token application (the logon process's way of applying the session's logon
+/// token): EDX points at its one argument — the client id of the process the logon token is given
+/// to — which the kernel tokens with a primary token of the interactive logon and records as the
+/// session's logon ([`crate::se`]), STATUS_SUCCESS in EAX. Only a caller holding LocalSystem's
+/// token is served; any other caller is refused.
+pub const SYS_LOGON_TOKEN: u32 = 0x8000_0015;
+
 /// Largest argument block the dispatcher copies onto the kernel stack. Sized up front so the gate
 /// path stays allocation-free: Windows 2000's largest service F2K serves,
 /// NtAccessCheckByTypeResultListAndAuditAlarmByHandle, takes seventeen arguments.
@@ -130,6 +139,9 @@ pub fn find_service(number: u32) -> Result<(u32, ServiceFn), NtStatus> {
     }
     if number == SYS_SUBSYS_STOP {
         return Ok(crate::process::subsys::STOP_SERVICE);
+    }
+    if number == SYS_LOGON_TOKEN {
+        return Ok(crate::se::LOGON_SERVICE);
     }
     let index = number & SERVICE_INDEX_MASK;
     match service_table(number) {

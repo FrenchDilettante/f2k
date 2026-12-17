@@ -74,6 +74,12 @@ pub fn negotiation_supported(gina_level: u32) -> bool {
     gina_level <= WLX_CURRENT_VERSION
 }
 
+/// Whether a WlxLoggedOutSAS answer applies the logon — the session's logon token is made and
+/// given to the session's process: only WLX_SAS_ACTION_LOGON does.
+pub fn applies_logon(action: i32) -> bool {
+    action == WLX_SAS_ACTION_LOGON
+}
+
 /// A WLX_SAS_ACTION_*'s name, for the report.
 pub fn action_name(action: i32) -> &'static str {
     match action {
@@ -257,6 +263,15 @@ mod tests {
         assert!(negotiation_supported(WLX_CURRENT_VERSION));
         assert!(negotiation_supported(0x0001_0002));
         assert!(!negotiation_supported(0x0001_0004));
+    }
+
+    /// Only the LOGON answer applies the logon; any other action does not.
+    #[test]
+    fn only_the_logon_action_applies_the_logon() {
+        assert!(applies_logon(WLX_SAS_ACTION_LOGON));
+        for action in [2, 3, 4, 5, 9, 11, 14, 0, -1] {
+            assert!(!applies_logon(action), "{action}");
+        }
     }
 
     /// The dispatch table winlogon passes has the 1.3 table's 25 entries.

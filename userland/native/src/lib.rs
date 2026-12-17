@@ -57,6 +57,7 @@ pub mod token;
 pub use startup::{start, Startup};
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub use sys::{
+    apply_logon_token,
     create_process,
     create_thread,
     current_client_id,

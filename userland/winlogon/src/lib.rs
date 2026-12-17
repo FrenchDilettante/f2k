@@ -1,9 +1,11 @@
 //! winlogon's pieces of logic: the announcement it makes at its start, the report it makes when
-//! the session manager's Initial Command request arrives on its port, and the seam to the GINA
-//! ([`gina`]): the registry read that names the GINA DLL, the version negotiation, and the reports
-//! of the GINA's answers — all on the debugger's channel (DbgPrint), as smss reports its own
-//! command line. The program itself (src/main.rs) is a Win32 image that prints them and serves
-//! the port.
+//! the session manager's Initial Command request arrives on its port, the reports of the logon
+//! token it applies to the session's process once the GINA answers a logon (the token's user, its
+//! groups and its logon session's id, read back through the token itself), and the seam to the
+//! GINA ([`gina`]): the registry read that names the GINA DLL, the version negotiation, and the
+//! reports of the GINA's answers — all on the debugger's channel (DbgPrint), as smss reports its
+//! own command line. The program itself (src/main.rs) is a Win32 image that prints them and
+//! serves the port.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -11,6 +13,7 @@ pub mod gina;
 
 use core::fmt;
 
+use native::token::SidText;
 use native::Wide;
 
 /// winlogon's announcement at its start: its command line, as smss reports its own.
@@ -63,9 +66,119 @@ impl fmt::Display for Ascii<'_> {
     }
 }
 
+/// The token information classes the logon report reads back: TokenUser, TokenGroups and
+/// TokenStatistics.
+pub const TOKEN_USER: u32 = 1;
+pub const TOKEN_GROUPS: u32 = 2;
+pub const TOKEN_STATISTICS: u32 = 10;
+
+/// The room of the buffer a token information answer is read into: TokenGroups of the eight-group
+/// logon takes the most.
+pub const ANSWER_ROOM: usize = 256;
+
+/// TOKEN_GROUPS's answer: its first word is the groups' count; none when the answer is short.
+pub fn groups_count(answer: &[u8]) -> Option<u32> {
+    answer
+        .get(..4)
+        .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+}
+
+/// TOKEN_STATISTICS' answer: the AuthenticationId's low part, the word at offset 8 (the TokenId is
+/// the one before it); none when the answer is short.
+pub fn authentication_id(answer: &[u8]) -> Option<u32> {
+    answer
+        .get(8..12)
+        .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+}
+
+/// The report of the logon token's application to the session's process, answered `status`:
+/// `winlogon: logon token applied (0x00000000)` on success, `winlogon: logon token not applied
+/// ({status:#010x})` on a refusal.
+pub fn logon_applied(status: u32) -> LogonApplied {
+    LogonApplied { status }
+}
+
+/// winlogon's report of the logon token application's answer.
+pub struct LogonApplied {
+    status: u32,
+}
+
+impl fmt::Display for LogonApplied {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.status == 0 {
+            write!(f, "winlogon: logon token applied (0x00000000)\n")
+        } else {
+            write!(
+                f,
+                "winlogon: logon token not applied ({:#010x})\n",
+                self.status
+            )
+        }
+    }
+}
+
+/// The report of the applied token's user, `sid` its TOKEN_USER answer's SID bytes:
+/// `winlogon: token user: S-1-5-…`.
+pub fn token_user(sid: &[u8]) -> TokenUser<'_> {
+    TokenUser { sid }
+}
+
+/// winlogon's report of the applied token's user.
+pub struct TokenUser<'a> {
+    sid: &'a [u8],
+}
+
+impl fmt::Display for TokenUser<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "winlogon: token user: {}\n", SidText(self.sid))
+    }
+}
+
+/// The report of the applied token's groups: `winlogon: token groups: <count>`.
+pub fn token_groups(count: u32) -> TokenGroups {
+    TokenGroups { count }
+}
+
+/// winlogon's report of the applied token's groups.
+pub struct TokenGroups {
+    count: u32,
+}
+
+impl fmt::Display for TokenGroups {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "winlogon: token groups: {}\n", self.count)
+    }
+}
+
+/// The report of the applied token's logon session's id (its AuthenticationId's low part):
+/// `winlogon: token logon id: 0x0000c1a5`.
+pub fn token_logon_id(id: u32) -> TokenLogonId {
+    TokenLogonId { id }
+}
+
+/// winlogon's report of the applied token's logon session's id.
+pub struct TokenLogonId {
+    id: u32,
+}
+
+impl fmt::Display for TokenLogonId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "winlogon: token logon id: {:#010x}\n", self.id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{announcement, initial_command};
+    use super::{
+        announcement,
+        authentication_id,
+        groups_count,
+        initial_command,
+        logon_applied,
+        token_groups,
+        token_logon_id,
+        token_user,
+    };
 
     /// `text` as UTF-16 units.
     fn units(text: &str) -> Vec<u16> {
@@ -95,6 +208,53 @@ mod tests {
         assert_eq!(
             initial_command(b"").to_string(),
             "winlogon: Initial Command received: \n"
+        );
+    }
+
+    /// The token answers' parsers: TokenGroups' count is the first word, TokenStatistics'
+    /// AuthenticationId's low part the word at offset 8, and a short answer gives none.
+    #[test]
+    fn the_token_answers_parse() {
+        let mut groups = 8u32.to_le_bytes().to_vec();
+        groups.extend_from_slice(&[0; 196]);
+        assert_eq!(groups_count(&groups), Some(8));
+        assert_eq!(groups_count(&[8, 0, 0]), None);
+        let mut statistics = vec![0u8; 56];
+        statistics[0..4].copy_from_slice(&0x0002_0001u32.to_le_bytes());
+        statistics[8..12].copy_from_slice(&0x0000_C1A5u32.to_le_bytes());
+        assert_eq!(authentication_id(&statistics), Some(0x0000_C1A5));
+        assert_eq!(authentication_id(&statistics[..8]), None);
+    }
+
+    /// The logon reports: the application's answer, and the applied token's user (its SID as
+    /// text), its groups' count and its logon session's id.
+    #[test]
+    fn the_logon_reports_are_the_debug_lines() {
+        assert_eq!(
+            logon_applied(0).to_string(),
+            "winlogon: logon token applied (0x00000000)\n"
+        );
+        assert_eq!(
+            logon_applied(0xC000_0061).to_string(),
+            "winlogon: logon token not applied (0xc0000061)\n"
+        );
+        let account: Vec<u8> = [
+            &[1u8, 5, 0, 0, 0, 0, 0, 5][..],
+            &21u32.to_le_bytes(),
+            &0x3B8F_43D1u32.to_le_bytes(),
+            &0x6A21_9C0Eu32.to_le_bytes(),
+            &0x2E57_B6A9u32.to_le_bytes(),
+            &1000u32.to_le_bytes(),
+        ]
+        .concat();
+        assert_eq!(
+            token_user(&account).to_string(),
+            "winlogon: token user: S-1-5-21-999244753-1780587534-777500329-1000\n"
+        );
+        assert_eq!(token_groups(8).to_string(), "winlogon: token groups: 8\n");
+        assert_eq!(
+            token_logon_id(0x0000_C1A5).to_string(),
+            "winlogon: token logon id: 0x0000c1a5\n"
         );
     }
 }
