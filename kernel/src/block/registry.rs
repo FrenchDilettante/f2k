@@ -8,7 +8,7 @@
 use rtl::array_vec::ArrayVec;
 
 use super::partition::{walk_mbr, MbrEntry, MbrError, Partition};
-use super::{BlockDevice, DeviceKind};
+use super::{BlockDevice, BusType, DeviceKind};
 use crate::status::NtStatus;
 
 /// How many devices the table holds.
@@ -103,7 +103,43 @@ impl Registry {
             .enumerate()
             .map(|(index, entry)| (DeviceId(index), entry))
     }
+
+    /// The device the boot volume mounts on. The boot key — a USB-bus, removable disk (a
+    /// mass-storage LUN) — wins when the scan registered one: its first partition whose MBR
+    /// type byte is FAT32 (0x0B/0x0C), else its first partition, the first in registration
+    /// order across keys. Without a key, the first registered partition. None when no disk
+    /// yielded a partition.
+    pub fn boot_volume(&self) -> Option<&dyn BlockDevice> {
+        let mut first = None;
+        let mut key = None;
+        let mut key_fat32 = None;
+        for (_, entry) in self.iter() {
+            let Role::Partition { disk, entry: mbr } = entry.role else {
+                continue;
+            };
+            let partition = entry.device();
+            if first.is_none() {
+                first = Some(partition);
+            }
+            let key_disk = self.get(disk).is_some_and(|disk| {
+                let info = disk.device().info();
+                info.bus == BusType::Usb && info.removable
+            });
+            if key_disk {
+                if key.is_none() {
+                    key = Some(partition);
+                }
+                if key_fat32.is_none() && FAT32_KINDS.contains(&mbr.kind) {
+                    key_fat32 = Some(partition);
+                }
+            }
+        }
+        key_fat32.or(key).or(first)
+    }
 }
+
+/// The FAT32 partition type bytes (CHS and LBA).
+const FAT32_KINDS: [u8; 2] = [0x0B, 0x0C];
 
 /// What scanning a disk found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -163,7 +199,28 @@ mod target {
         crate::fs::bootvol::install();
         let mut registry = Registry::new();
         for disk in disks {
-            scan(&mut registry, disk);
+            let (id, outcome) = scan(&mut registry, disk);
+            let info = disk.info();
+            crate::klog!(
+                Debug,
+                "block",
+                sos,
+                "block: disk {id:?} bus {:?} removable {}: {outcome:?}",
+                info.bus,
+                info.removable
+            );
+        }
+        if let Some(device) = registry.boot_volume() {
+            let info = device.info();
+            crate::klog!(
+                Debug,
+                "block",
+                sos,
+                "block: boot volume on bus {:?}, removable {}, {} sectors",
+                info.bus,
+                info.removable,
+                info.sectors
+            );
         }
         REGISTRY.set(registry);
     }
@@ -182,6 +239,7 @@ pub use target::{boot_scan, registry};
 mod tests {
     use super::super::memory::MemoryDisk;
     use super::super::partition::mbr;
+    use super::super::DeviceInfo;
     use super::*;
     use crate::status::STATUS_INVALID_PARAMETER;
 
@@ -277,5 +335,168 @@ mod tests {
         for _ in 0..=CAPACITY {
             registry.register(disk, Role::Disk);
         }
+    }
+
+    /// A disk on the USB bus: a mass-storage LUN's description over a memory image.
+    struct UsbLun {
+        disk: &'static MemoryDisk,
+        removable: bool,
+    }
+
+    impl BlockDevice for UsbLun {
+        fn info(&self) -> DeviceInfo {
+            DeviceInfo {
+                bus: BusType::Usb,
+                removable: self.removable,
+                ..self.disk.info()
+            }
+        }
+
+        fn read(&self, lba: u64, buffer: &mut [u8]) -> Result<(), NtStatus> {
+            self.disk.read(lba, buffer)
+        }
+    }
+
+    /// A USB-bus disk of `sectors` sectors whose sector 0 is `mbr`, with each mark at its
+    /// partition's first sector so the selected view is identifiable.
+    fn usb_lun_with(
+        mbr: [u8; 512],
+        sectors: usize,
+        marks: &[(u8, usize)],
+        removable: bool,
+    ) -> &'static UsbLun {
+        let mut image = vec![0u8; sectors * 512];
+        image[..512].copy_from_slice(&mbr);
+        for &(mark, at) in marks {
+            image[at * 512] = mark;
+        }
+        Box::leak(Box::new(UsbLun {
+            disk: Box::leak(Box::new(MemoryDisk::new(Box::leak(
+                image.into_boxed_slice(),
+            )))),
+            removable,
+        }))
+    }
+
+    /// The boot volume's sector 0, first byte: the mark of the selected partition.
+    fn boot_mark(registry: &Registry) -> u8 {
+        let boot = registry.boot_volume().expect("a partition is registered");
+        let mut sector = [0u8; 512];
+        boot.read(0, &mut sector).unwrap();
+        sector[0]
+    }
+
+    /// The boot volume is the USB LUN's partition when a removable mass-storage disk is
+    /// registered — whatever the registration order — and the first partition when no key is.
+    #[test]
+    fn the_boot_volume_prefers_the_usb_luns_partition() {
+        let ram = disk_with(table(&[(0, 0x0C, 10, 20)]), 64);
+        let lun = usb_lun_with(table(&[(0, 0x0C, 20, 20)]), 64, &[(0xAB, 20)], true);
+        let mut registry = Registry::new();
+        scan(&mut registry, ram);
+        scan(&mut registry, lun);
+        assert_eq!(
+            boot_mark(&registry),
+            0xAB,
+            "the LUN's partition, not the RAM disk's"
+        );
+
+        // Registration order does not matter: the LUN first, the selection is the same.
+        let mut registry = Registry::new();
+        scan(
+            &mut registry,
+            usb_lun_with(table(&[(0, 0x0C, 20, 20)]), 64, &[(0xCD, 20)], true),
+        );
+        scan(&mut registry, disk_with(table(&[(0, 0x0C, 10, 20)]), 64));
+        assert_eq!(boot_mark(&registry), 0xCD);
+    }
+
+    /// Among the key's primaries, the first FAT32-typed one (0x0B/0x0C) wins over other type
+    /// bytes; a key with no FAT32 partition falls back to its first partition.
+    #[test]
+    fn the_keys_fat32_partition_wins_over_other_types() {
+        // First primary 0xEF (an EFI system partition), second FAT32 (LBA): the FAT32 one.
+        let key = usb_lun_with(
+            table(&[(0, 0xEF, 20, 10), (1, 0x0C, 40, 10)]),
+            64,
+            &[(0xEF, 20), (0x42, 40)],
+            true,
+        );
+        let mut registry = Registry::new();
+        scan(&mut registry, key);
+        assert_eq!(
+            boot_mark(&registry),
+            0x42,
+            "the FAT32 primary, not the first"
+        );
+
+        // No FAT32 type anywhere: the key's first partition.
+        let key = usb_lun_with(
+            table(&[(0, 0xEF, 20, 10), (1, 0x07, 40, 10)]),
+            64,
+            &[(0xEF, 20), (0x07, 40)],
+            true,
+        );
+        let mut registry = Registry::new();
+        scan(&mut registry, key);
+        assert_eq!(
+            boot_mark(&registry),
+            0xEF,
+            "the fallback is the key's first partition"
+        );
+    }
+
+    /// Two keys: the first in registration order wins.
+    #[test]
+    fn two_usb_luns_select_the_first_registered() {
+        let first = usb_lun_with(table(&[(0, 0x0C, 20, 20)]), 64, &[(0x11, 20)], true);
+        let second = usb_lun_with(table(&[(0, 0x0C, 20, 20)]), 64, &[(0x22, 20)], true);
+        let mut registry = Registry::new();
+        scan(&mut registry, first);
+        scan(&mut registry, second);
+        assert_eq!(boot_mark(&registry), 0x11);
+    }
+
+    /// A USB-bus disk that is not removable is not the key: the boot volume falls back to the
+    /// first registered partition.
+    #[test]
+    fn a_non_removable_usb_disk_is_not_the_key() {
+        let ram = disk_with(table(&[(0, 0x0C, 10, 20)]), 64);
+        let fixed = usb_lun_with(table(&[(0, 0x0C, 20, 20)]), 64, &[(0x5A, 20)], false);
+        let mut registry = Registry::new();
+        scan(&mut registry, ram);
+        scan(&mut registry, fixed);
+        let boot = registry.boot_volume().unwrap();
+        assert_eq!(boot.info().sectors, 20);
+        let mut sector = [0u8; 512];
+        boot.read(0, &mut sector).unwrap();
+        assert!(
+            sector.iter().all(|&byte| byte == 9),
+            "the RAM disk's first partition (sector 10), not the non-removable USB disk's"
+        );
+    }
+
+    /// Without a key, the boot volume is the first registered partition; with no partitioned
+    /// disk at all, there is none.
+    #[test]
+    fn without_a_usb_disk_the_boot_volume_is_the_first_partition() {
+        let mut registry = Registry::new();
+        assert!(registry.boot_volume().is_none());
+        scan(&mut registry, disk_with(table(&[(0, 0x0C, 10, 20)]), 64));
+        let boot = registry.boot_volume().unwrap();
+        assert_eq!(boot.info().sectors, 20);
+        let mut sector = [0u8; 512];
+        boot.read(0, &mut sector).unwrap();
+        assert!(
+            sector.iter().all(|&byte| byte == 9),
+            "the RAM disk's partition (sector 10)"
+        );
+
+        let mut registry = Registry::new();
+        scan(&mut registry, disk_with([0u8; 512], 64));
+        assert!(
+            registry.boot_volume().is_none(),
+            "a refused table yields none"
+        );
     }
 }

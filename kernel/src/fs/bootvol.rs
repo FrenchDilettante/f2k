@@ -11,23 +11,22 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use ddk::spine::Spine;
 
 use crate::block::lock::DeviceLock;
-use crate::block::registry::{registry, Role};
+use crate::block::registry::registry;
 use crate::block::BlockDevice;
 
 /// The volume's lock: serializes the boot volume's users (its FAT cache is shared state), taken
 /// only inside a critical region.
 static VOLUME_LOCK: DeviceLock = DeviceLock::new(());
 
-/// The kernel's spine: the first registered partition's device, the nonpaged pool, and the volume
-/// lock under a critical region.
+/// The kernel's spine: the boot volume's device (the USB key's partition when a mass-storage LUN
+/// is registered), the nonpaged pool, and the volume lock under a critical region.
 struct KernelSpine;
 
 impl Spine for KernelSpine {
+    /// The boot volume's device: the key's partition when the scan registered a USB
+    /// mass-storage LUN, else the first registered partition ([`Registry::boot_volume`]).
     fn first_partition(&self) -> Option<&'static dyn BlockDevice> {
-        registry()
-            .iter()
-            .find(|(_, entry)| matches!(entry.role, Role::Partition { .. }))
-            .map(|(_, entry)| entry.device())
+        registry().boot_volume()
     }
 
     fn pool_allocate(&self, bytes: usize) -> Option<&'static mut [u8]> {

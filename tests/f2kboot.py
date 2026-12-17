@@ -11,7 +11,8 @@ Three pieces the test modules share:
   for the kernel's RAM disk (`storage_args`), or attached to the IDE controller as a snapshot (a
   test declaring `storage = "ide"`, a Limine boot, or a run with F2K_STORAGE=ide), or attached
   through a USB controller as a key while the module carries it to the kernel (a run with
-  F2K_STORAGE=usb), so boots run side by side, or a kept copy of it attached as it is, for a boot
+  F2K_STORAGE=usb, whose kernel enumerates the key's LUN itself and mounts the key's partition as
+  the boot volume), so boots run side by side, or a kept copy of it attached as it is, for a boot
   whose writes a later boot or the host reads (`kept_disk`, `read_volume`), stopped as soon as the
   caller's check has its answer;
 - checks: the kernel cases' expected-string rules (`Expectation`, `matches`; a whole line,
@@ -625,14 +626,15 @@ class FirstProgram:
 
 # Where a kernel boot reads its disk: "ide", the image attached to the IDE controller as a snapshot;
 # "ram", the image loaded into guest memory as a Multiboot module, which the kernel's RAM disk reads
-# in place (kernel/src/block/ramdisk.rs), with no disk attached; "usb", the boot from a USB key:
-# the same image attached through a qemu-xhci + usb-storage device, which the firmware serves as an
-# INT 13h drive (SeaBIOS enumerates it, and a disk boot's Limine reads the kernel off it), and the
-# module as well, so the boot loader hands the kernel its disk with no USB driver in the kernel. A
-# test declares "ide" when it exercises the IDE path (the disk's interrupts, a read that blocks); one
-# declaring nothing boots by the run's storage, F2K_STORAGE: "ram" by default, "ide" for a run that
-# boots everything from the IDE disk, as every boot did before the RAM disk, "usb" for one that
-# boots with the key attached.
+# in place (kernel/src/block/ramdisk.rs), with no disk attached; "usb", the boot with a USB key
+# attached: the same image attached through a piix3-usb-uhci + usb-storage device (which the
+# firmware also serves as an INT 13h drive, so a disk boot's Limine still reads the kernel off it)
+# beside the module, and the kernel's own USB stack enumerates the key's mass-storage LUN and
+# registers it in the block registry (kernel/src/hw/usb/msc), so the boot volume mounts the key's
+# FAT32 partition through the LUN. A test declares "ide" when it exercises the IDE path (the
+# disk's interrupts, a read that blocks); one declaring nothing boots by the run's storage,
+# F2K_STORAGE: "ram" by default, "ide" for a run that boots everything from the IDE disk, as every
+# boot did before the RAM disk, "usb" for one that boots with the key attached.
 STORAGES = ("ide", "ram", "usb")
 DEFAULT_STORAGE = "ram"
 # The module's name, a word of its command line: the kernel takes the module so named for its disk
@@ -641,8 +643,11 @@ DISK_MODULE = "f2k-disk"
 # Guest memory for a boot from memory: the 64 MiB image beside the memory the boot itself uses
 # (the frame database is sized from the memory map at boot, up to 4 GiB: kernel/src/mem/bootmem.rs).
 RAM_MEMORY = "256M"
-# The id of the USB drive a "usb" boot attaches its disk as, for the usb-storage device's `drive=`.
+# The id of the USB drive a "usb" boot attaches its disk as, for the usb-storage device's `drive=`,
+# and of the UHCI controller the key sits on (the kernel's UHCI driver claims it, so the kernel
+# itself enumerates the LUN).
 USB_DRIVE = "f2k-usb-disk"
+USB_CONTROLLER = "f2k-uhci"
 
 
 def run_storage() -> str:
@@ -656,9 +661,10 @@ def run_storage() -> str:
 def storage_args(disk: Path, storage: str, memory: str, *, kept: bool = False) -> list[str]:
     """QEMU's options that give the machine `disk` by `storage` (see STORAGES), and its guest
     memory: the module and RAM_MEMORY for "ram" and "usb", the drive (`drive`) and `memory` for
-    "ide". "usb" attaches the image through a qemu-xhci + usb-storage device (`USB_DRIVE`) beside
-    the module, so the firmware serves the key as an INT 13h drive while the boot loader hands the
-    kernel its disk."""
+    "ide". "usb" attaches the image through a piix3-usb-uhci (`USB_CONTROLLER`) + usb-storage
+    device (`USB_DRIVE`) beside the module: the firmware serves the key as an INT 13h drive, and the
+    kernel's UHCI driver claims the controller, enumerates the LUN and registers it in the block
+    registry, so the boot volume is the key's partition read through the LUN."""
     if storage == "ram" or storage == "usb":
         if kept:
             raise ValueError("a kept disk boots from the IDE disk: its writes must reach the image")
@@ -667,7 +673,8 @@ def storage_args(disk: Path, storage: str, memory: str, *, kept: bool = False) -
         args = ["-initrd", f"{disk} {DISK_MODULE}"]
         if storage == "usb":
             args += ["-drive", f"if=none,id={USB_DRIVE},file={disk},format=raw,snapshot=on",
-                     "-device", "qemu-xhci", "-device", f"usb-storage,drive={USB_DRIVE}"]
+                     "-device", f"piix3-usb-uhci,id={USB_CONTROLLER}",
+                     "-device", f"usb-storage,bus={USB_CONTROLLER}.0,drive={USB_DRIVE}"]
         return [*args, "-m", RAM_MEMORY]
     if storage == "ide":
         return ["-drive", drive(disk, kept=kept), "-m", memory]
@@ -829,13 +836,19 @@ def undeclared_subsystem(log: str) -> str | None:
 
 def boot_subsystems(needs, *, cmdline: str | None, storage: str, kernel_options: str) -> str | None:
     """The `subsys=` option a boot passes (None: none, every subsystem starts): `needs` (None:
-    `command_needs(cmdline)`), and `ide` for a boot from the IDE disk. None under FULL_SYSTEM, and
-    for kernel options that already choose."""
+    `command_needs(cmdline)`), `ide` for a boot from the IDE disk, and `pci` + `devtree` for a
+    "usb" boot, whose kernel enumerates the key's LUN itself. None under FULL_SYSTEM, and for
+    kernel options that already choose."""
     if FULL_SYSTEM or SUBSYS_OPTION.search(kernel_options):
         return None
     chosen = command_needs(cmdline) if needs is None else subsystem_names(needs, "boot")
     if storage == "ide":
         chosen |= {"ide"}
+    if storage == "usb":
+        # Only where the harness builds the subsys= option: a case supplying its own subsys=
+        # without pci/devtree starts no USB enumeration, so no LUN is registered and the boot
+        # volume falls back to the RAM-disk module's partition (block::registry::boot_volume).
+        chosen |= {"pci", "devtree"}
     return subsys_value(chosen)
 
 
