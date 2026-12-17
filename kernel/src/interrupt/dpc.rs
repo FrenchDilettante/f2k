@@ -52,7 +52,7 @@ use core::cell::Cell;
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 
-use crate::level::{Above, At, Dispatch, High, Level, LevelCell};
+use crate::level::{raised, Above, At, Dispatch, High, Level, LevelCell};
 use crate::pcr::pcr;
 
 /// A deferred routine: `(dispatch, dpc, context, argument1, argument2)`. It runs at the dispatch
@@ -440,6 +440,14 @@ where
     pcr()
         .dpc_queue
         .insert(&mut at.raise::<High>(), dpc, argument1, argument2)
+}
+
+/// Enqueue a DPC on the processor's queue from code that holds no level token (an untyped
+/// interrupt service, whose claim raised the processor to its line's level, say): raised to
+/// the high level for the insert, as [`enqueue_at`] does from a token below it. Returns whether
+/// it was queued.
+pub fn enqueue(dpc: &'static Dpc, argument1: usize, argument2: usize) -> bool {
+    raised::<High, _>(|high| pcr().dpc_queue.insert(high, dpc, argument1, argument2))
 }
 
 /// Dequeue a DPC from whichever queue holds it (KeRemoveQueueDpc), from code that holds a level

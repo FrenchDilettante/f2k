@@ -18,6 +18,9 @@
 //!   hub tree.
 //! - [`msc`]: USB mass storage — the bulk-only transport (CBW/CSW) and the SCSI transparent command
 //!   set over a bulk pipe, registered as a [`crate::block::BlockDevice`].
+//! - [`hid`]: USB HID — the boot-protocol keyboard and mouse: an enumerated device's HID interface
+//!   (class 0x03) is claimed, put in the boot protocol, and its interrupt-IN reports decoded into
+//!   input events on the console's key-event seam.
 //! - [`wait`]: the wait for a submitted transfer every caller shares — bounded in time, the
 //!   transfer cancelled when the bound runs out so the controller stays usable.
 //! - the registry of bound controllers ([`registry`]), one per claimed PCI function.
@@ -32,6 +35,7 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub mod r#enum;
+pub mod hid;
 pub mod hub;
 pub mod msc;
 pub mod uhci;
@@ -513,6 +517,10 @@ pub fn init(nodes: &crate::dev::Nodes) {
         sos,
         "usb: {claimed} host controller(s) claimed"
     );
+    // Every controller is probed and enumerated by now, so the HID devices' table is fully
+    // written: start the HID poller thread here, once (the start is guarded), as the table's
+    // boot-time write-once phase is over and the poller only reads it from here on.
+    hid::start_poller();
 }
 
 #[cfg(test)]

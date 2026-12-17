@@ -33,8 +33,8 @@ pub use pipe::BulkPipe;
 #[cfg(target_arch = "x86")]
 pub use target::{attach, block_devices};
 
-use super::r#enum::{self, control_transfer};
-use super::{CompletionStatus, HostController};
+use super::r#enum;
+use super::HostController;
 
 /// The CBWCB's size: the CDB padded to 16 bytes.
 pub const CBWCB_LEN: usize = 16;
@@ -232,32 +232,15 @@ pub fn find_interface<HC: HostController + ?Sized>(
     // The transfer's buffer is sized to exactly the read: the control DATA stage asks for
     // wLength bytes, and the device answers with no more.
     let mut buffer = [0u8; SETUP_BYTES + CONFIG_READ];
-    let want = read as u16;
-    buffer[..SETUP_BYTES].copy_from_slice(&r#enum::setup_packet(
-        r#enum::BM_DEVICE_TO_HOST,
-        r#enum::REQ_GET_DESCRIPTOR,
-        r#enum::DESC_CONFIG << 8,
-        0,
-        want,
-    ));
-    let completion = control_transfer(
+    let got = r#enum::read_config_descriptor(
         controller,
         address,
-        &mut buffer[..SETUP_BYTES + read],
-        true,
-        "get config descriptor",
+        config_total_len,
+        &mut buffer,
         &mut |_| {},
         pump,
     )?;
-    if completion.status != CompletionStatus::Completed
-        || completion.transferred < 9
-        || completion.transferred as usize > read
-    {
-        return None;
-    }
-    let got = completion.transferred as usize;
-    let desc = &buffer[SETUP_BYTES..SETUP_BYTES + got];
-    parse_msc_interface(desc)
+    parse_msc_interface(&buffer[SETUP_BYTES..SETUP_BYTES + got])
 }
 
 /// Walk a configuration descriptor's TLV chain: the interface descriptors (type 0x04) mark

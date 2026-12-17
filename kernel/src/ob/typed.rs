@@ -206,8 +206,8 @@ mod tests {
             crate::mem::phys::PhysAddr::new(0x00A0_0000),
             8,
         ))) as *mut SchedProcess;
-        // A's main thread, B's main thread, then a created thread of A's: records 4, 5, 6 (past
-        // the system threads'), client ids 12, 16, 20 from the client-id table.
+        // A's main thread, B's main thread, then a created thread of A's: the records just past
+        // the system threads', client ids 12, 16, 20 from the client-id table.
         let threads = [a, b, a].map(|owner| {
             let id = directory.create_thread().unwrap();
             let thread = directory.renew_thread(id);
@@ -220,7 +220,8 @@ mod tests {
             crate::process::cid::fill(client_id, crate::process::cid::Named::Object(id));
             id
         });
-        assert_eq!(threads.map(|id| id.index), [4, 5, 6]);
+        let first = u16::from(crate::sched::database::SYSTEM_THREADS);
+        assert_eq!(threads.map(|id| id.index), [first, first + 1, first + 2]);
         assert_eq!(directory.thread_by_client_id(a, 20), Some(threads[2]));
         assert_eq!(directory.thread_by_client_id(a, 12), Some(threads[0]));
         assert_eq!(directory.thread_by_client_id(b, 16), Some(threads[1]));

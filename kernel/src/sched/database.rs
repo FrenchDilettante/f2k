@@ -51,9 +51,12 @@ pub const RAW_INPUT_THREAD: ThreadId = ThreadId(2);
 /// The log file's writer's record (see `crate::log::file`), started under `bootlog` alone.
 pub const LOG_WRITER_THREAD: ThreadId = ThreadId(3);
 
+/// The USB HID poller's record (see `crate::hw::usb::hid`): a system thread's.
+pub const HID_POLL_THREAD: ThreadId = ThreadId(4);
+
 /// How many thread records the system threads hold, from index 0: the thread objects' indices
 /// start past them (the object directory never hands these out), so no object names one.
-pub const SYSTEM_THREADS: u16 = 4;
+pub const SYSTEM_THREADS: u16 = 5;
 
 /// The thread records to a chunk: a page-aligned run of 16 (15 pages).
 const THREADS_PER_CHUNK: usize = 16;

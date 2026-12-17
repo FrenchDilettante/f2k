@@ -701,26 +701,17 @@ pub fn key_byte(
     show_input(server.release(), input, raised);
 }
 
-/// Append one key event record to the console's input buffer, as a transport-independent
-/// producer submits it, and report what became of it: how the buffer took the record, and the
-/// control event a keydown the input mode holds back raised (Ctrl+C's or Ctrl+Break's), if
-/// any. The line-read abort a control key also ends lives in the rtl console's
-/// `Console::key_event`, the userland half of this seam; this side appends and raises.
-// No producer calls the seam yet (the PS/2 byte path is the one in use), so the target build
-// sees no caller.
+/// Hand one key event record to the console, as a transport-independent producer submits it,
+/// and report what became of it: how the input buffer took the record, and the control event
+/// a keydown the input mode holds back raised (Ctrl+C's or Ctrl+Break's), if any. The append,
+/// the raise and the line-read abort a control key also ends all live in the rtl console's
+/// [`Console::key_event`], the userland half of this seam; this side just hands the record over.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn submit_key_event(
     console: &mut Console,
     record: rtl::console::input::KeyEventRecord,
 ) -> (rtl::console::input::Append, Option<u32>) {
-    use rtl::console::input::{is_break, Append};
-    let outcome = console.input.append(record);
-    let held_back = outcome == Append::Filtered && record.key_down != 0;
-    let event = match is_break(&record) {
-        true => rtl::console::CTRL_BREAK_EVENT,
-        false => rtl::console::CTRL_C_EVENT,
-    };
-    (outcome, held_back.then_some(event))
+    console.key_event(record)
 }
 
 /// The transport-independent key-event seam: a producer that decoded its transport itself
@@ -735,6 +726,27 @@ pub fn key_event(dispatch: &mut At<Dispatch>, record: rtl::console::input::KeyEv
     let mut server = SERVER.get(dispatch);
     let foreground = server.consoles.foreground();
     let (outcome, raised) = submit_key_event(&mut server.consoles.slot(foreground).console, record);
+    #[cfg(feature = "test-hooks")]
+    if crate::boot::testhook::is(crate::boot::testhook::Hook::KbdSmoke) {
+        use rtl::console::input::Append;
+        crate::klog!(
+            Debug,
+            "kbd",
+            "kbd: record {} vk={:#04x} scan={:#04x} char={:#06x} state={:#06x} repeat={}{}",
+            if record.key_down != 0 { "down" } else { "up" },
+            record.virtual_key_code,
+            record.virtual_scan_code,
+            record.char,
+            record.control_key_state,
+            record.repeat_count,
+            match outcome {
+                Append::Stored => "",
+                Append::Coalesced => " (coalesced)",
+                Append::Filtered => " (filtered)",
+                Append::Dropped => " (dropped)",
+            }
+        );
+    }
     // A control key's event goes to every process of the console, group 0.
     let lost = raised.is_some_and(|event| !server.ctrl.raise(event, 0, foreground));
     // A recognized SAS chord waits for the control thread to deliver to winlogon's port.

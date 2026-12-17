@@ -201,10 +201,11 @@ mod tests {
         record(ThreadId(first.index)).teb_va = 0x7FFD_E000;
         assert_eq!(directory.dereference(first), None);
         // A record no thread object was handed: written here as nothing in the kernel would.
-        record(ThreadId(5)).teb_va = 0x7FFD_D000;
+        let untouched = ThreadId(first.index + 2);
+        record(untouched).teb_va = 0x7FFD_D000;
         assert_eq!(sweep(directory).0, 0);
         assert_eq!(record(ThreadId(first.index)).teb_va(), 0, "renewed");
-        assert_eq!(record(ThreadId(5)).teb_va(), 0x7FFD_D000, "not renewed");
+        assert_eq!(record(untouched).teb_va(), 0x7FFD_D000, "not renewed");
 
         // The next sweep renews only what was handed out after this one: the first record again,
         // and none other.
@@ -217,7 +218,7 @@ mod tests {
         assert_eq!(sweep(directory).0, 1, "the thread object still held");
         assert_eq!(record(ThreadId(again.index)).teb_va(), 0);
         assert_eq!(record(ThreadId(other.index)).teb_va(), 0);
-        assert_eq!(record(ThreadId(5)).teb_va(), 0x7FFD_D000);
+        assert_eq!(record(untouched).teb_va(), 0x7FFD_D000);
         assert_eq!(sweep(directory).0, 0);
     }
 

@@ -187,6 +187,29 @@ impl Console {
         raised
     }
 
+    /// Take one key event record, as a transport-independent producer submits it (a HID driver's,
+    /// say, instead of the console's byte producer): the record goes to the input buffer under
+    /// its filter, and a control key's keydown the input mode holds back raises its event
+    /// (CTRL_C_EVENT for a Ctrl+C keydown, CTRL_BREAK_EVENT for a Break keydown) and ends a
+    /// waiting line-mode read, as [`Console::key_byte`] does. The answer: how the buffer took
+    /// the record, and the control event raised, if any.
+    pub fn key_event(&mut self, key: KeyEventRecord) -> (Append, Option<u32>) {
+        let outcome = self.input.append(key);
+        let raised = if outcome == Append::Filtered && key.key_down != 0 {
+            Some(if input::is_break(&key) {
+                CTRL_BREAK_EVENT
+            } else {
+                CTRL_C_EVENT
+            })
+        } else {
+            None
+        };
+        if raised.is_some() {
+            self.end_line_read();
+        }
+        (outcome, raised)
+    }
+
     /// A control key's work on a waiting line-mode read: it ends, its next ask answered
     /// STATUS_ALERTED, its line dropped (its echo stays). The records since its last ask go too:
     /// Windows 2000's waiting read takes each key as it arrives (a Ctrl keydown before the C that
@@ -501,5 +524,46 @@ mod tests {
         server.console.input.flush();
         assert_eq!(server.control_keys(&CTRL_BREAK_KEYS), [CTRL_BREAK_EVENT]);
         assert_eq!(vks(&server), [(1, 0x11), (0, 0x11)]);
+    }
+
+    /// A transport-independent producer's records go through the same seam: appended under
+    /// the filter, a Ctrl+C keydown taken by the console and raising CTRL_C_EVENT and ending a
+    /// waiting line-mode read (its next ask STATUS_ALERTED), a Break keydown raising
+    /// CTRL_BREAK_EVENT.
+    #[test]
+    fn key_events_raise_events_and_end_the_waiting_line_read() {
+        use crate::status::{STATUS_ALERTED, STATUS_PENDING};
+        let record = |down: u32, vk: u16, ch: u16| KeyEventRecord {
+            key_down: down,
+            repeat_count: 1,
+            virtual_key_code: vk,
+            virtual_scan_code: vk,
+            char: ch,
+            control_key_state: 0,
+        };
+        let mut server = Server::new();
+        // A line read waiting: "abc" queued, the read pending.
+        assert_eq!(server.queue("abc", true), 6);
+        assert_eq!(server.read(64, true).0, STATUS_PENDING);
+        // Ctrl down, then Ctrl+C's keydown: stored, then filtered with the event raised.
+        assert_eq!(
+            server.console.key_event(record(1, 0x11, 0)),
+            (Append::Stored, None)
+        );
+        assert_eq!(
+            server.console.key_event(record(1, 0x43, 0x03)),
+            (Append::Filtered, Some(CTRL_C_EVENT))
+        );
+        assert!(
+            server.console.input_waiting(),
+            "the aborted read's reader asks again"
+        );
+        let (status, data) = server.call(Api::ReadConsole, &[3, BASE + 0xC00, 64, 0xCC, 1]);
+        assert_eq!((status, data[3]), (STATUS_ALERTED, 0));
+        // The Break key's keydown raises CTRL_BREAK_EVENT the same way.
+        assert_eq!(
+            server.console.key_event(record(1, 0x03, 0)),
+            (Append::Filtered, Some(CTRL_BREAK_EVENT))
+        );
     }
 }

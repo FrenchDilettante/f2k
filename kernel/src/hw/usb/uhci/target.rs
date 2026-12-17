@@ -57,6 +57,8 @@ fn service(_object: &InterruptObject, context: usize) -> bool {
     if status & (STS_HOST_SYSTEM_ERROR | STS_PROCESS_ERROR) != 0 {
         HOST_ERRORS.fetch_add(1, Ordering::Relaxed);
     }
+    // A completed transfer (an armed HID poll among them) is the poller's to harvest.
+    crate::hw::usb::hid::wake();
     true
 }
 
@@ -214,14 +216,18 @@ fn probe_node(
             node.address.func
         );
     };
-    // Every enumerated device is offered to the mass-storage slice: an MSC interface
-    // (class 0x08/0x06/0x50) becomes a block device in the block registry.
+    // Every enumerated device is offered to the mass-storage and HID slices: an MSC interface
+    // (class 0x08/0x06/0x50) becomes a block device in the block registry, a HID interface
+    // (class 0x03) becomes a polled boot-protocol keyboard or mouse.
     let mut on_device = |controller: &mut Uhci<'static, Ports>,
                          info: &usb_enum::DeviceInfo,
                          path: hub::PortPath| {
         // A fresh no-op pump: discover's own is borrowed while this runs.
         let mut noop = |_: &mut Uhci<'static, Ports>| {};
         crate::hw::usb::msc::attach(controller, info, index, path, &mut noop);
+        if let Some(device) = crate::hw::usb::hid::attach(controller, info, index, &mut noop) {
+            crate::hw::usb::hid::claim(device, path, info);
+        }
     };
     let mut next_address = 1u8;
     let mut enumerate = |controller: &mut Uhci<'static, Ports>, port: u8| {
@@ -257,6 +263,8 @@ fn probe_node(
     let controller: &'static mut dyn HostController = slot.controller.insert(uhci);
     let bound = registry.register(controller);
     debug_assert!(bound, "the slot came from the registry's capacity");
+    // The HID poller thread is started once, at the end of the USB init, after every
+    // controller's probing (see usb::init) — not per probed function.
     true
 }
 

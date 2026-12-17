@@ -266,6 +266,50 @@ pub(crate) fn control_transfer<HC: HostController + ?Sized>(
     Some(completion)
 }
 
+/// Read the device at `address`'s configuration descriptor over the control seam into
+/// `buffer` (its length past the 8-byte SETUP packet bounds the read), reported through `report`
+/// as [`control_transfer`] does. How many descriptor bytes came back, or None when the
+/// transfer did not complete cleanly or came back short. Shared by the class drivers' interface
+/// discovery (mass storage, HID), which parse what it read.
+pub(crate) fn read_config_descriptor<HC: HostController + ?Sized>(
+    controller: &mut HC,
+    address: u8,
+    config_total_len: u16,
+    buffer: &mut [u8],
+    report: &mut dyn FnMut(EnumStep),
+    pump: &mut dyn FnMut(&mut HC),
+) -> Option<usize> {
+    let room = buffer.len().saturating_sub(SETUP_BYTES);
+    let read = (config_total_len as usize).min(room);
+    if read < 9 {
+        return None;
+    }
+    let want = read as u16;
+    buffer[..SETUP_BYTES].copy_from_slice(&setup_packet(
+        BM_DEVICE_TO_HOST,
+        REQ_GET_DESCRIPTOR,
+        DESC_CONFIG << 8,
+        0,
+        want,
+    ));
+    let completion = control_transfer(
+        controller,
+        address,
+        &mut buffer[..SETUP_BYTES + read],
+        true,
+        "get config descriptor",
+        report,
+        pump,
+    )?;
+    if completion.status != CompletionStatus::Completed
+        || completion.transferred < 9
+        || completion.transferred as usize > read
+    {
+        return None;
+    }
+    Some(completion.transferred as usize)
+}
+
 /// Why an enumeration stopped short of a configured device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EnumFailed {
