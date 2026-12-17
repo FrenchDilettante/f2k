@@ -3,7 +3,8 @@
 //! pixels, each over its win32k service ([`imports`]: gdi32's own stubs, as Windows 2000's gdi32
 //! enters the kernel itself), the screen's size over user32's GetSystemMetrics, and the DC's layout
 //! (GetLayout, SetLayout), which gdi32 keeps here in user memory, keyed by the DC's handle, as
-//! Windows 2000's gdi32 keeps it in the DC's user-mode attributes. What the kernel
+//! Windows 2000's gdi32 keeps it in the DC's user-mode attributes, and the DC's origin
+//! (GetDCOrgEx), which the kernel's DC keeps. What the kernel
 //! serves is in its DC services' notes (kernel/src/win32k/dc.rs): the screen's and the windows'
 //! DCs, stock objects as constant handles, brushes ([`crate::brush`]), one font.
 
@@ -377,6 +378,32 @@ pub extern "system" fn set_layout(dc: usize, layout: u32) -> u32 {
     set_layout_of(dc as u32, layout)
 }
 
+// --- The DC's origin
+// ------------------------------------------------------------------------------
+
+/// GetDCOrgEx: the DC's origin — screen coordinates: a window DC's area's top left (its client
+/// area's for GetDC's, its window rectangle's for GetWindowDC's), (0, 0) for the screen's and a
+/// memory DC's — into the caller's POINT; FALSE, with no error and the point untouched, for a DC
+/// that is none (as the dcstate capture's GetDCOrgEx(NULL) has it). The origin is the kernel's DC
+/// state, served through the point service's DCPT_DC_ORG.
+///
+/// # Safety
+///
+/// `point`, when not null, a POINT's room.
+#[unsafe(export_name = "f2k_export_GetDCOrgEx")]
+pub unsafe extern "system" fn get_dc_org_ex(dc: usize, point: *mut Point) -> u32 {
+    let mut origin = Point::default();
+    // A DC that is none fails the service; the capture pins no error and the point untouched.
+    if imports::dc_point(dc, imports::DCPT_DC_ORG, Caller::of_mut(&mut origin)).is_err() {
+        return 0;
+    }
+    // SAFETY: the caller's POINT, when given.
+    if let Some(mut out) = unsafe { crate::Out::optional(point) } {
+        out.set(origin);
+    }
+    1
+}
+
 /// GetCurrentObject: the brush, pen or font selected into the DC (OBJ_BRUSH, OBJ_PEN, OBJ_FONT);
 /// NULL with the last error for another kind or a DC that is none.
 #[unsafe(export_name = "f2k_export_GetCurrentObject")]
@@ -696,6 +723,35 @@ mod tests {
             DC
         );
         assert_eq!(get_layout(DC), 0x0);
+    }
+
+    /// The dcstate capture's org block: the screen's and a memory DC's origin is (0, 0), a window
+    /// DC's its area's top left on the screen (its client area's for GetDC's, its window
+    /// rectangle's for GetWindowDC's); a DC that is none (NULL too) answers FALSE with no error
+    /// and the point untouched.
+    ///
+    /// Pins: gdi32.GetDCOrgEx
+    #[test]
+    fn dc_org_ex_answers_the_dc_origin() {
+        reset();
+        let mut point = Point { x: -7, y: -7 };
+        // SAFETY: the tests' own POINT.
+        assert_eq!(unsafe { get_dc_org_ex(DC, &mut point) }, 1);
+        assert_eq!(point, Point { x: 0, y: 0 });
+        assert_eq!(last_error(), 0xF2F2, "a success leaves the last error");
+        // A window DC's origin is its area's top left on the screen.
+        HOST_DC.with(|state| state.borrow_mut().origin = (101, 81));
+        point = Point { x: -7, y: -7 };
+        // SAFETY: the tests' own POINT.
+        assert_eq!(unsafe { get_dc_org_ex(DC, &mut point) }, 1);
+        assert_eq!(point, Point { x: 101, y: 81 });
+        // A DC that is none: FALSE, the point and the last error untouched.
+        point = Point { x: -7, y: -7 };
+        // SAFETY: the tests' own POINT.
+        assert_eq!(unsafe { get_dc_org_ex(0, &mut point) }, 0);
+        assert_eq!(unsafe { get_dc_org_ex(BAD, &mut point) }, 0);
+        assert_eq!(point, Point { x: -7, y: -7 }, "the point is untouched");
+        assert_eq!(last_error(), 0xF2F2, "the failure sets no error");
     }
 
     /// The guidc capture's pixel: SetPixel(100, 100, RGB(1,2,3)) answers 0x030201, GetPixel reads

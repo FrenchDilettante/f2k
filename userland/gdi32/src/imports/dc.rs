@@ -64,7 +64,13 @@ pub fn set_dc_dword(dc: usize, index: u32, value: u32) -> Result<u32, NtStatus> 
     written(|previous| unsafe { raw::NtGdiGetAndSetDCDword(dc, index, value, previous) })
 }
 
-/// NtGdiGetDCPoint: `dc`'s point `which` (rtl::gdi's DCPT_ indexes) into the POINT at `point`.
+/// NtGdiGetDCPoint's index for the DC's own origin (screen coordinates: a window DC's area's top
+/// left, (0, 0) for the screen's and a memory DC's): F2K's own index, as the kernel's point
+/// service serves it (kernel/src/win32k/shape.rs).
+pub const DCPT_DC_ORG: u32 = 5;
+
+/// NtGdiGetDCPoint: `dc`'s point `which` (rtl::gdi's DCPT_ indexes, or DCPT_DC_ORG) into the
+/// POINT at `point`.
 pub fn dc_point(dc: usize, which: u32, point: Caller) -> Result<(), NtStatus> {
     // SAFETY: the kernel writes the POINT through its fault-tolerant copies.
     checked(unsafe { raw::NtGdiGetDCPoint(dc, which, point.0 as *mut Point) })

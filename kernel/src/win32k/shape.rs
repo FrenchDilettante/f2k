@@ -15,8 +15,10 @@
 //! - NtGdiMoveTo(handle Dc, i32 X, i32 Y, ptr Previous): the current position moved, the one it had
 //!   into the POINT at `Previous` (unless null);
 //! - NtGdiGetDCPoint(handle Dc, u32 Which, ptr Point): with DCPT_CURRENT_POSITION, the current
-//!   position; with DCPT_VIEWPORT_EXT, DCPT_WINDOW_EXT, DCPT_VIEWPORT_ORG or DCPT_WINDOW_ORG, the
-//!   mapping's extents or origins ([`super::mapping`]); STATUS_INVALID_PARAMETER for another point;
+//!   position; with DCPT_DC_ORG, the DC's origin (screen coordinates: a window DC's area's top
+//!   left, the screen's own for the others); with DCPT_VIEWPORT_EXT, DCPT_WINDOW_EXT,
+//!   DCPT_VIEWPORT_ORG or DCPT_WINDOW_ORG, the mapping's extents or origins ([`super::mapping`]);
+//!   STATUS_INVALID_PARAMETER for another point;
 //! - NtGdiLineTo(handle Dc, i32 X, i32 Y): a line from the current position to the point, which
 //!   becomes the current position;
 //! - NtGdiPolyPolyDraw(u32 Dc, ptr Points, ptr Counts, u32 Count, u32 Function, ptr<u32> Result)
@@ -38,6 +40,10 @@ use super::region::{polygon, rect_buf, Buf, Crossing, SmallBuf, MOST_POINTS};
 use super::stroke::{draw, draw_shape, Fx, Ink, Interior, Painter, Shape, Stroke};
 use crate::nt::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
 use crate::status::*;
+
+/// NtGdiGetDCPoint's index for the DC's own origin (screen coordinates): F2K's own, as gdi32's
+/// imports name it too (userland/gdi32/src/imports/dc.rs).
+const DCPT_DC_ORG: u32 = 5;
 
 /// Run `f` with a painter over the surface `dc` draws on (its final region, its mix mode), its
 /// pen's stroke, the pen's pixel, the gaps' pixel (a cosmetic pen's dashes under OPAQUE) and the
@@ -115,6 +121,7 @@ pub fn get_dc_point(call: &mut NtCall, dc: Handle, which: u32, point: UserAddr) 
         DCPT_WINDOW_EXT => mapping.window_ext,
         DCPT_VIEWPORT_ORG => mapping.viewport_org,
         DCPT_WINDOW_ORG => mapping.window_org,
+        DCPT_DC_ORG => state.origin,
         _ => return Err(STATUS_INVALID_PARAMETER),
     };
     point.cast::<Point>().write(Point { x, y })?;

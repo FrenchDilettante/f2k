@@ -72,6 +72,9 @@ pub struct HostDc {
     /// The pixel at (100, 100), the one the stand-in's screen has.
     pub pixel: u32,
     pub open: bool,
+    /// The DC's origin on the screen: (0, 0) for the screen's and a memory DC's, a window's
+    /// area's top left for a window DC's.
+    pub origin: (i32, i32),
     /// The mapping, its attributes taken as set (the kernel's rules are its own tests').
     pub map_mode: u32,
     pub window_org: (i32, i32),
@@ -101,6 +104,7 @@ impl HostDc {
             font: stock_handle(SYSTEM_FONT).unwrap(),
             pixel: 0x00A5_6E3A,
             open: true,
+            origin: (0, 0),
             map_mode: MM_TEXT,
             window_org: (0, 0),
             window_ext: (1, 1),

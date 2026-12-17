@@ -84,10 +84,12 @@ pub unsafe extern "system" fn NtGdiCreateSolidBrush(color: u32, brush: *mut u32)
     answer(brush, handle)
 }
 
-/// The mapping's extents and origins, as the kernel keeps them; another point is not served.
+/// The DC's points, as the kernel keeps them: its origin, its current position and the mapping's
+/// extents and origins; another point is not served.
 pub unsafe extern "system" fn NtGdiGetDCPoint(dc: usize, which: u32, point: *mut Point) -> u32 {
     with_dc(dc, |state| {
         let (x, y) = match which {
+            crate::imports::DCPT_DC_ORG => state.origin,
             DCPT_CURRENT_POSITION => state.current,
             DCPT_VIEWPORT_EXT => state.viewport_ext,
             DCPT_WINDOW_EXT => state.window_ext,

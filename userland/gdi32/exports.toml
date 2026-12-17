@@ -2972,9 +2972,9 @@ ordinal = 297
 
 [[export]]
 name = "GetDCOrgEx"
-group = "dc"
+group = "attributes"
 args = ["handle hdc", "ptr lpPoint"]
-impl = { stub = "not yet implemented" }
+impl = { native = "GetDCOrgEx" }
 ordinal = 298
 fails = "FALSE"
 

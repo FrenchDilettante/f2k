@@ -10,7 +10,6 @@ gate = true
 
 [pending]
 # G3 and G8 of .scratch/plans/user32-gdi32-completeness.md: drop each entry once its block passes.
-org = "F2K's gdi32 has no GetDCOrgEx (a stub; plan G8)"
 ic = "F2K's gdi32 has no CreateICA/W (plan G8)"
 resetdc = "F2K's gdi32 has no ResetDCA/W or CancelDC (plan G8)"
 bounds = "F2K's gdi32 has no GetBoundsRect/SetBoundsRect (plan G8)"
