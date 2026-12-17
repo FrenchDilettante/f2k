@@ -98,10 +98,12 @@ pub const DO_DEVICE_INITIALIZING: u32 = 0x0000_0080;
 
 // The documented FILE_DEVICE_* device types (winioctl.h) the kernel names, rtl's (rtl::device has
 // the list). CD_ROM, DISK, TAPE and VIRTUAL_DISK are the types that carry a volume (a VPB made
-// with the device).
+// with the device); DISK_FILE_SYSTEM is a file system's control device's type (and its volume
+// device objects').
 pub use rtl::device::{
     FILE_DEVICE_CD_ROM,
     FILE_DEVICE_DISK,
+    FILE_DEVICE_DISK_FILE_SYSTEM,
     FILE_DEVICE_NAMED_PIPE,
     FILE_DEVICE_NULL,
     FILE_DEVICE_TAPE,

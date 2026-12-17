@@ -1,13 +1,14 @@
 //! The C library's memory routines the compiler lowers to on the target: `memcmp`, `memset`,
-//! `memcpy` and `memmove`, in assembly.
+//! `memcpy` and `memmove`, in assembly. The kernel's link and every driver image's link get
+//! them through this crate.
 //!
 //! Target only: host builds (the unit tests) link the host's C library, whose routines these must
 //! not replace.
 
-// The string instructions. They must not be Rust loops: the kernel crate builds unoptimized under
-// the dev profile (see Cargo.toml), where a `for` over `ptr::add` costs a range step and two
-// precondition checks per byte — every struct move goes through these symbols, so a byte loop
-// makes a thread's creation take milliseconds. memset, memcpy and a forward memmove move whole
+// The string instructions. They must not be Rust loops: a crate built unoptimized (the dev
+// profile) turns a `for` over `ptr::add` into a range step and two precondition checks per byte —
+// every struct move goes through these symbols, so a byte loop makes a thread's creation take
+// milliseconds. memset, memcpy and a forward memmove move whole
 // dwords (`rep stosd`, `rep movsd`) and then the last 0-3 bytes, as Windows 2000's own
 // RtlCopyMemory and RtlFillMemory do: an emulator steps a `rep` one element at a time, so a page's
 // fill or copy (a fresh frame zeroed, a page-in's copy, a write-out's copy) takes a quarter of the

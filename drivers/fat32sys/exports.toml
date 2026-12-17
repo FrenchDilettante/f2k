@@ -1,0 +1,41 @@
+# fat32.sys's spec: the loadable driver image's import table (its .idata) and its one export
+# (its .edata, naming DriverEntry). tools/exportgen reads this file (pe::driver): the build
+# script turns it into the IAT's slot indices the image's code calls through, and the emitted
+# image's import directory; the export names the image's entry point in its export directory.
+#
+# [[import]]  one entry point the image imports, from `module`: the .sys loader resolves it
+#             against that module's export table (ntoskrnl.exe's export directory, or the
+#             HAL's name table for hal.dll) and writes the address into the IAT slot the spec's
+#             order gives the import. A module's records must be contiguous: a descriptor's IAT
+#             is one run of the array.
+#
+# [[export]]  the image's single export: DriverEntry, its own code (the f2k_export_<body>
+#             symbol the link carries, which the image's entry point is too).
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "IoCreateDevice"
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "IoAttachDeviceToDeviceStack"
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "IoRegisterFileSystem"
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "IofCompleteRequest"
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "F2kBootVolumeDevice"
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "F2kSetMountedVolume"
+
+[[export]]
+name = "DriverEntry"
+impl = { native = "DriverEntry" }

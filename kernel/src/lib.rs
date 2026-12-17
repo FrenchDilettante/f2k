@@ -116,6 +116,12 @@ mod block;
 // devices and the requests sent down to them
 mod dev;
 
+// The .sys loader, re-exported for the driver crates' host tests, which read an emitted driver
+// image through it end to end (drivers/fat32sys's). Host only: on the target the kernel links
+// its own loaders, and the rest of dev stays crate-private.
+#[cfg(not(target_arch = "x86"))]
+pub use dev::loader::{load_staged, ImportName, LoadError, Snap, StagedModule};
+
 // File systems: the FAT32 volume over a block device
 mod fs;
 
@@ -166,10 +172,6 @@ mod perf;
 
 // ntoskrnl.exe's exports: the bodies kernel/exports.toml implements, kept in the link
 mod exports;
-
-// The C library's memory routines for the target (linker support).
-#[cfg(target_arch = "x86")]
-mod c_lib;
 
 #[cfg(target_arch = "x86")]
 use core::arch::asm;

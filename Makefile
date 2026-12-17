@@ -22,6 +22,9 @@ OUT_DIR = $(BUILD_DIR)/$(TARGET)/$(PROFILE_DIR)
 # and debugging information) and the PE32 image the loader's build emits from it, ntoskrnl.exe.
 KERNEL_ELF ?= $(OUT_DIR)/f2k-kernel
 NTOSKRNL_EXE = $(OUT_DIR)/ntoskrnl.exe
+# The loadable driver image: fat32.sys (the PE32 kernel module the drivers/fat32sys build emits
+# beside its link), carried by the disk as the f2k-sys boot module.
+FAT32SYS = $(OUT_DIR)/fat32.sys
 # Cargo features for kernel builds (comma-separated, no spaces). The
 # on-target suite passes them per case; manual builds accept them too
 # (e.g. `make disk CARGO_FEATURES=run-ret0`).
@@ -205,6 +208,8 @@ help:
 	@echo "                 tests/screens/)"
 	@echo "  kernel       - Build the kernel (the system DLLs first), its image ntoskrnl.exe, and the"
 	@echo "                 boot loader that carries it (f2k-kernel, what the loaders boot)"
+	@echo "  drivers      - Build the loadable driver image fat32.sys (drivers/fat32sys), the disk"
+	@echo "                 carries as the f2k-sys boot module"
 	@echo "  test        - Run every on-target QEMU test (kernel boots and the corpus)"
 	@echo "  run-tests    - Run host unit tests (cargo test --lib, and the kernel's doc tests)"
 	@echo "  compat       - The tests' pins checked against the export specs, the host scenarios run,"
@@ -283,8 +288,22 @@ kernel: userland
 	printf '$(BUILD_STAMP)\n' > $(KERNEL_STAMP)
 	@echo "Kernel built: $(NTOSKRNL_EXE), booted as $(KERNEL_ELF)"
 
+# The loadable driver images (today fat32.sys, from drivers/fat32sys): the crate's binary links
+# by scripts/driver.x86 (preferred base = the modules region's start), and its build script emits
+# the PE32 module beside the link. Like `make kernel` for the boot loader, the second cargo run
+# passes the link's checksum (F2K_DRIVER_LINK_CHECKSUM), so the build script — which runs before
+# the link on the first pass — emits the image from it on the second.
+.PHONY: drivers
+drivers:
+	@echo "Building the loadable driver image (fat32.sys)..."
+	cd $(DRIVERS_DIR)/fat32sys && cargo build --profile $(KERNEL_PROFILE)
+	cd $(DRIVERS_DIR)/fat32sys && F2K_DRIVER_LINK_CHECKSUM="$$(cksum < $(abspath $(OUT_DIR))/fat32sys)" \
+		cargo build --profile $(KERNEL_PROFILE)
+	test -f $(FAT32SYS)
+	@echo "Driver image built: $(FAT32SYS)"
+
 .PHONY: disk
-disk: kernel limine
+disk: kernel drivers limine
 	@echo "Creating Limine-bootable disk image..."
 	rm -f $(DISK_IMG) $(DISK_STAMP)
 	$(DD) if=/dev/zero of=$(DISK_IMG) bs=512 count=$(DISK_SIZE)
@@ -298,6 +317,9 @@ disk: kernel limine
 	mcopy -i $(DISK_IMG)@@1M $(call fixture_dir,hello)/hello.exe ::/HELLO.EXE
 	mmd -i $(DISK_IMG)@@1M ::/boot ::/boot/limine
 	mcopy -i $(DISK_IMG)@@1M $(KERNEL_ELF) ::/f2k-kernel
+	# The fat32.sys driver image, carried as the f2k-sys boot module (boot/limine.conf names it;
+	# the boot wiring's later slice loads it — until then it is inert).
+	mcopy -i $(DISK_IMG)@@1M $(FAT32SYS) ::/f2k-sys
 	mcopy -i $(DISK_IMG)@@1M $(LIMINE_SYS) $(LIMINE_CONF) ::/boot/limine/
 	# Limine's UEFI loaders, so the one image boots under BIOS (the MBR's Limine) and UEFI alike:
 	# the firmware runs \EFI\BOOT\BOOTX64.EFI off the FAT32 partition, which finds the same
@@ -546,11 +568,15 @@ run-tests-loader:
 run-tests-exportgen:
 	cd $(EXPORTGEN_DIR) && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --target $(RUST_HOST_TARGET)
 
-# The shared driver crates: the DDK layouts and the FAT32 file system the kernel links.
+# The shared driver crates and the fat32.sys driver image: the DDK layouts, the FAT32 file
+# system the kernel links, and the driver image's logic (its host tests read the emitted
+# fat32.sys through the kernel's .sys loader, so the image builds first, and the kernel's
+# library, so the system DLLs build first).
 .PHONY: run-tests-drivers
-run-tests-drivers:
+run-tests-drivers: userland drivers
 	cd $(DRIVERS_DIR)/ddk && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
 	cd $(DRIVERS_DIR)/fat32 && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
+	cd $(DRIVERS_DIR)/fat32sys && CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --lib --target $(RUST_HOST_TARGET)
 
 # The userland runtime's host tests, under the root configuration as the kernel's are (std
 # built from source): the userland workspace's own configuration would hand them a from-source

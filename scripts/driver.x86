@@ -1,0 +1,50 @@
+/* Linker script for F2K's loadable driver images (drivers/fat32sys's fat32.sys, 32-bit x86).
+ * The link is an ELF the export generator turns into the PE32 kernel module fat32.sys
+ * (tools/exportgen/src/pe/driver.rs), which the .sys loader maps into the modules region and
+ * enters at its DriverEntry; the build script links it with --emit-relocs, so the image carries
+ * its base relocations. */
+
+OUTPUT_FORMAT("elf32-i386")
+OUTPUT_ARCH(i386)
+
+/* The image's entry point (AddressOfEntryPoint): the driver crate's f2k_export_DriverEntry. The
+ * linking wrapper passes -e _start, so _start is provided as the same routine: whichever the
+ * linker takes, the entry is DriverEntry. */
+ENTRY(f2k_export_DriverEntry)
+PROVIDE(_start = f2k_export_DriverEntry);
+
+/* The image's preferred base: the modules region's start (layout::MODULES in
+ * kernel/src/mem/layout.rs), so the first module the loader maps lands at its base. */
+__ImageBase = 0xC6800000;
+
+SECTIONS
+{
+    /* The image as its PE32 form maps it: a page for the headers at the base, then code,
+     * constant data, data and BSS, each starting on a page right after the previous one (the
+     * layout the export generator reads back from the link). KEEP holds every section's inputs:
+     * the driver's anchors keep all four present even where the code alone would leave one
+     * empty, and nothing is garbage-collected out of an image the loader maps whole. */
+    . = __ImageBase + 0x1000;
+
+    .text : {
+        *(.text .text.*)
+    }
+
+    . = ALIGN(4096);
+    .rdata : {
+        KEEP(*(.rodata .rodata.*))
+    }
+
+    . = ALIGN(4096);
+    .data : {
+        /* The import slots (the F2K_IAT array) live in .data, writable: the .sys loader writes
+         * the resolved addresses into them at the load. */
+        KEEP(*(.data .data.*))
+    }
+
+    . = ALIGN(4096);
+    .bss (NOLOAD) : {
+        KEEP(*(.bss .bss.*))
+        *(COMMON)
+    }
+}

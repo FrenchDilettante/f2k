@@ -1,28 +1,43 @@
-//! The kernel's image, `ntoskrnl.exe`: a PE32 image emitted from the kernel's ELF link, as the
-//! Microsoft PE/COFF specification lays one out.
+//! PE32 images emitted from ELF links, as the Microsoft PE/COFF specification lays them out:
+//! the kernel's image `ntoskrnl.exe` ([`emit`], from the kernel's link and its export spec), and
+//! the loadable driver images `fat32.sys` ([`emit_driver`], from a driver's link and its spec —
+//! [`driver`]), which carry an import directory the `.sys` loader snaps at load.
 //!
-//! The link ([`Linked::from_elf`]) lays the kernel out the way the image maps it: its headers'
+//! The link ([`Linked::from_elf`]) lays the image out the way its PE32 form maps it: the headers'
 //! page at the image base, then `.text`, `.rdata`, `.data` and `.bss`, each page-aligned and
 //! adjacent, so their RVAs are final when the linker is done. What only the finished link can
-//! give comes after them, as the two sections the specification names for it: `.edata`, the
-//! export directory, generated from the kernel's spec (each implemented export's name and its
-//! ordinal to its `f2k_export_<body>` symbol's RVA), and `.reloc`, the base relocations, one
-//! `IMAGE_REL_BASED_HIGHLOW` per absolute address the link wrote into the image (from the
-//! relocations `--emit-relocs` keeps). The image imports nothing.
+//! give comes after them, as the sections the specification names for it: `.edata`, the export
+//! directory, generated from the spec (each implemented export's name and its ordinal to its
+//! `f2k_export_<body>` symbol's RVA), `.idata`, a driver image's import directory (its import
+//! slots live in the link's data, one slot per import, in the spec's order), and `.reloc`, the
+//! base relocations, one `IMAGE_REL_BASED_HIGHLOW` per absolute address the link wrote into the
+//! image (from the relocations `--emit-relocs` keeps). The kernel's image imports nothing.
 //!
 //! The section and file alignments are both a page, so the headers and the initialized sections
-//! lie in the file where they lie in the image; only `.edata` and `.reloc`, which follow `.bss`
+//! lie in the file where they lie in the image; only the generated sections, which follow `.bss`
 //! in the image, sit lower in the file than in memory. The checksum is the image checksum Windows
 //! computes (CheckSumMappedFile's): the file's 16-bit words summed with their carries folded
 //! back, the checksum field counted as zero, plus the file's length.
 //!
-//! [`read`] reads an image back; [`check`] holds an emitted image to what it was emitted from.
+//! [`read`] reads an image back; [`check`] and [`check_driver`] hold an emitted image to what it
+//! was emitted from.
 
-use std::collections::HashMap;
-
-use crate::bytes::{Fields, Out};
 use crate::elf::{self, Elf};
-use crate::{Implementation, Spec};
+
+mod driver;
+mod emit;
+mod read;
+
+pub use driver::{
+    check_driver,
+    emit_driver,
+    load_driver_spec,
+    DriverExport,
+    DriverImport,
+    DriverSpec,
+};
+pub use emit::{checksum, emit, exports, Exported, ImageSection};
+pub use read::{check, read, Image, ImportEntry, Imported};
 
 /// The headers' size, and both alignments: a page.
 pub const ALIGNMENT: u32 = 0x1000;
@@ -57,8 +72,9 @@ pub const SCN_MEM_DISCARDABLE: u32 = 0x0200_0000;
 pub const SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 pub const SCN_MEM_READ: u32 = 0x4000_0000;
 pub const SCN_MEM_WRITE: u32 = 0x8000_0000;
-/// The data directories the image fills: the export table, the base relocation table; and the
-/// format's count of them.
+/// The data directories the image fills: the import table (a driver image's), the export table,
+/// the base relocation table; and the format's count of them.
+pub const DIRECTORY_IMPORT: usize = 1;
 pub const DIRECTORY_EXPORT: usize = 0;
 pub const DIRECTORY_BASERELOC: usize = 5;
 pub const NUMBER_OF_DIRECTORIES: usize = 16;
@@ -332,641 +348,16 @@ impl Linked {
     }
 }
 
-/// One exported entry point: its name, its ordinal, its RVA.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Exported {
-    pub name: String,
-    pub ordinal: u16,
-    pub rva: u32,
-}
-
-/// The exports `spec` gives the image linked as `linked`: each implemented export (a native, the
-/// only kind the kernel's spec has), at its ordinal ([`Spec::ordinals`]) and its body's symbol's
-/// RVA, in spec order.
-pub fn exports(linked: &Linked, spec: &Spec) -> Result<Vec<Exported>, String> {
-    let symbols: HashMap<&str, u32> = linked
-        .symbols
-        .iter()
-        .rev()
-        .map(|s| (s.name.as_str(), s.rva))
-        .collect();
-    let mut ordinals = spec.ordinals();
-    spec.exports
-        .iter()
-        .map(|export| {
-            if !matches!(export.implementation, Implementation::Native(_)) {
-                return Err(format!(
-                    "{}: only a native is the image's own entry point",
-                    export.name
-                ));
-            }
-            let symbol = format!("{EXPORT_PREFIX}{}", export.body());
-            let rva = *symbols
-                .get(symbol.as_str())
-                .ok_or_else(|| format!("{}: the link defines no {symbol}", export.name))?;
-            Ok(Exported {
-                name: export.name.clone(),
-                ordinal: ordinals.assign(export.ordinal),
-                rva,
-            })
-        })
-        .collect()
-}
-
-/// The export directory for `exports` of the module `module`, laid out at `rva`: the directory,
-/// the address table (one slot per ordinal from the lowest to the highest, a gap's slot zero), the
-/// name pointer table in the names' byte order (the loader's binary search relies on it), the
-/// ordinal table beside it, then the module's name and the export names.
-fn export_directory(rva: u32, module: &str, exports: &[Exported]) -> Vec<u8> {
-    let base = exports.iter().map(|e| e.ordinal).min().unwrap_or(1) as u32;
-    let functions = exports
-        .iter()
-        .map(|e| e.ordinal as u32 - base + 1)
-        .max()
-        .unwrap_or(0);
-    let mut named: Vec<&Exported> = exports.iter().collect();
-    named.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
-    let address_table = rva + EXPORT_DIRECTORY_SIZE as u32;
-    let name_pointers = address_table + 4 * functions;
-    let ordinal_table = name_pointers + 4 * named.len() as u32;
-    let strings = align_up(ordinal_table + 2 * named.len() as u32, 4);
-
-    let mut text = Out(Vec::new());
-    let module_name = strings;
-    text.bytes(module.as_bytes());
-    text.u8(0);
-    let mut name_rvas = Vec::new();
-    for export in &named {
-        name_rvas.push(strings + text.0.len() as u32);
-        text.bytes(export.name.as_bytes());
-        text.u8(0);
-    }
-
-    let mut out = Out(Vec::new());
-    out.u32(0); // Characteristics
-    out.u32(0); // TimeDateStamp
-    out.u16(0); // MajorVersion
-    out.u16(0); // MinorVersion
-    out.u32(module_name);
-    out.u32(base);
-    out.u32(functions);
-    out.u32(named.len() as u32);
-    out.u32(address_table);
-    out.u32(name_pointers);
-    out.u32(ordinal_table);
-    let mut slots = vec![0u32; functions as usize];
-    for export in exports {
-        slots[(export.ordinal as u32 - base) as usize] = export.rva;
-    }
-    for slot in slots {
-        out.u32(slot);
-    }
-    for name in name_rvas {
-        out.u32(name);
-    }
-    for export in &named {
-        out.u16((export.ordinal as u32 - base) as u16);
-    }
-    out.align(4);
-    out.bytes(&text.0);
-    out.0
-}
-
-/// The base relocation table for `fixups` (RVAs, ascending): one block per page holding any, its
-/// HIGHLOW entries in order, padded with an ABSOLUTE entry to a dword.
-fn base_relocations(fixups: &[u32]) -> Vec<u8> {
-    let mut out = Out(Vec::new());
-    let mut rest = fixups;
-    while let Some(&first) = rest.first() {
-        let page = first & !(ALIGNMENT - 1);
-        let count = rest
-            .iter()
-            .take_while(|&&rva| rva & !(ALIGNMENT - 1) == page)
-            .count();
-        let padded = count.next_multiple_of(2);
-        out.u32(page);
-        out.u32(8 + 2 * padded as u32);
-        for &rva in &rest[..count] {
-            out.u16(REL_BASED_HIGHLOW << 12 | (rva - page) as u16);
-        }
-        if padded > count {
-            out.u16(REL_BASED_ABSOLUTE << 12);
-        }
-        rest = &rest[count..];
-    }
-    out.0
-}
-
-/// The image checksum of `file`, whose checksum field lies at `field` (counted as zero): its
-/// 16-bit little-endian words (an odd last byte the low byte of a last word) summed, each carry
-/// out of the low 16 bits folded back in, plus the file's length.
-pub fn checksum(file: &[u8], field: usize) -> u32 {
-    let mut sum: u32 = 0;
-    for (index, pair) in file.chunks(2).enumerate() {
-        let at = index * 2;
-        let word = if (field..field + 4).contains(&at) {
-            0
-        } else {
-            u16::from_le_bytes([pair[0], pair.get(1).copied().unwrap_or(0)]) as u32
-        };
-        sum += word;
-        sum = (sum & 0xFFFF) + (sum >> 16);
-    }
-    sum = (sum & 0xFFFF) + (sum >> 16);
-    sum.wrapping_add(file.len() as u32)
-}
-
-/// One section of an emitted image, as its header describes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ImageSection {
-    pub name: String,
-    pub virtual_size: u32,
-    pub virtual_address: u32,
-    pub raw_size: u32,
-    pub raw_offset: u32,
-    pub characteristics: u32,
-}
-
-/// The PE32 image of the link `linked`, named `module`, exporting what `spec` implements.
-pub fn emit(linked: &Linked, spec: &Spec, module: &str) -> Result<Vec<u8>, String> {
-    let exported = exports(linked, spec)?;
-    let edata_rva = linked.end();
-    let edata = export_directory(edata_rva, module, &exported);
-    let reloc_rva = align_up(edata_rva + edata.len() as u32, ALIGNMENT);
-    let relocations = base_relocations(&linked.fixups);
-
-    // Every section: (name, characteristics, rva, size in memory, contents; none for .bss).
-    let mut sections: Vec<(&str, u32, u32, u32, Option<&[u8]>)> = linked
-        .sections
-        .iter()
-        .map(|s| {
-            let contents = (s.kind != SectionKind::Uninitialized).then_some(s.data.as_slice());
-            (
-                s.name.as_str(),
-                s.kind.characteristics(),
-                s.rva,
-                s.size,
-                contents,
-            )
-        })
-        .collect();
-    sections.push((
-        ".edata",
-        SCN_CNT_INITIALIZED_DATA | SCN_MEM_READ,
-        edata_rva,
-        edata.len() as u32,
-        Some(&edata),
-    ));
-    if !relocations.is_empty() {
-        sections.push((
-            ".reloc",
-            SCN_CNT_INITIALIZED_DATA | SCN_MEM_DISCARDABLE | SCN_MEM_READ,
-            reloc_rva,
-            relocations.len() as u32,
-            Some(&relocations),
-        ));
-    }
-    let size_of_image = {
-        let (_, _, rva, size, _) = sections.last().unwrap();
-        align_up(rva + size, ALIGNMENT)
-    };
-
-    // The file: the headers' page, then each initialized section's contents, page-aligned.
-    let mut rows = Vec::new();
-    let mut body = Out(Vec::new());
-    let (mut code, mut initialized, mut uninitialized) = (0, 0, 0);
-    for &(name, characteristics, rva, size, contents) in &sections {
-        let (raw_offset, raw_size) = match contents {
-            Some(contents) => {
-                let offset = ALIGNMENT + body.0.len() as u32;
-                body.bytes(contents);
-                body.align(ALIGNMENT as usize);
-                (offset, align_up(contents.len() as u32, ALIGNMENT))
-            }
-            None => (0, 0),
-        };
-        if characteristics & SCN_CNT_CODE != 0 {
-            code += raw_size;
-        } else if characteristics & SCN_CNT_INITIALIZED_DATA != 0 {
-            initialized += raw_size;
-        } else {
-            uninitialized += align_up(size, ALIGNMENT);
-        }
-        rows.push(ImageSection {
-            name: name.to_string(),
-            virtual_size: size,
-            virtual_address: rva,
-            raw_size,
-            raw_offset,
-            characteristics,
-        });
-    }
-
-    let lfanew = (DOS_HEADER_SIZE + DOS_PROGRAM.len() + DOS_MESSAGE.len()).next_multiple_of(8);
-    let mut headers = Out(Vec::new());
-    // IMAGE_DOS_HEADER: the stub is the header and its program, `lfanew` bytes.
-    headers.u16(DOS_MAGIC); // e_magic, "MZ"
-    headers.u16((lfanew % 512) as u16); // e_cblp: the bytes in the last page
-    headers.u16(lfanew.div_ceil(512) as u16); // e_cp: the pages
-    headers.u16(0); // e_crlc: no relocations
-    headers.u16((DOS_HEADER_SIZE / 16) as u16); // e_cparhdr: the header's paragraphs
-    headers.u16(0); // e_minalloc
-    headers.u16(0xFFFF); // e_maxalloc
-    headers.u16(0); // e_ss
-    headers.u16(0x00B8); // e_sp
-    headers.u16(0); // e_csum
-    headers.u16(0); // e_ip
-    headers.u16(0); // e_cs
-    headers.u16(DOS_HEADER_SIZE as u16); // e_lfarlc
-    headers.u16(0); // e_ovno
-    headers.bytes(&[0; 8]); // e_res
-    headers.u16(0); // e_oemid
-    headers.u16(0); // e_oeminfo
-    headers.bytes(&[0; 20]); // e_res2
-    headers.u32(lfanew as u32); // e_lfanew
-    headers.bytes(&DOS_PROGRAM);
-    headers.bytes(DOS_MESSAGE);
-    headers.align(8);
-    debug_assert_eq!(headers.0.len(), lfanew);
-    headers.u32(NT_SIGNATURE); // "PE\0\0"
-                               // IMAGE_FILE_HEADER.
-    headers.u16(MACHINE_I386);
-    headers.u16(rows.len() as u16);
-    headers.u32(0); // TimeDateStamp: none, so a build is reproducible
-    headers.u32(0); // PointerToSymbolTable
-    headers.u32(0); // NumberOfSymbols
-    headers.u16(OPTIONAL_HEADER_SIZE as u16);
-    headers.u16(if relocations.is_empty() {
-        CHARACTERISTICS | FILE_RELOCS_STRIPPED
-    } else {
-        CHARACTERISTICS
-    });
-    // IMAGE_OPTIONAL_HEADER32.
-    let optional = headers.0.len();
-    headers.u16(PE32_MAGIC);
-    headers.u8(0); // MajorLinkerVersion
-    headers.u8(0); // MinorLinkerVersion
-    headers.u32(code); // SizeOfCode
-    headers.u32(initialized); // SizeOfInitializedData
-    headers.u32(uninitialized); // SizeOfUninitializedData
-    headers.u32(linked.entry); // AddressOfEntryPoint
-    headers.u32(linked.sections[0].rva); // BaseOfCode
-    headers.u32(linked.sections[1].rva); // BaseOfData
-    headers.u32(linked.image_base); // ImageBase
-    headers.u32(ALIGNMENT); // SectionAlignment
-    headers.u32(ALIGNMENT); // FileAlignment
-    headers.u16(5); // MajorOperatingSystemVersion: Windows 2000's, 5.0
-    headers.u16(0); // MinorOperatingSystemVersion
-    headers.u16(5); // MajorImageVersion
-    headers.u16(0); // MinorImageVersion
-    headers.u16(5); // MajorSubsystemVersion
-    headers.u16(0); // MinorSubsystemVersion
-    headers.u32(0); // Win32VersionValue
-    headers.u32(size_of_image); // SizeOfImage
-    headers.u32(ALIGNMENT); // SizeOfHeaders
-    headers.u32(0); // CheckSum, set below
-    headers.u16(SUBSYSTEM_NATIVE); // Subsystem
-    headers.u16(0); // DllCharacteristics
-                    // The stack and heap reservations: the linker's defaults, 1 MiB reserved and a
-                    // page committed, which nothing loading a kernel reads.
-    headers.u32(0x0010_0000); // SizeOfStackReserve
-    headers.u32(ALIGNMENT); // SizeOfStackCommit
-    headers.u32(0x0010_0000); // SizeOfHeapReserve
-    headers.u32(ALIGNMENT); // SizeOfHeapCommit
-    headers.u32(0); // LoaderFlags
-    headers.u32(NUMBER_OF_DIRECTORIES as u32); // NumberOfRvaAndSizes
-    for index in 0..NUMBER_OF_DIRECTORIES {
-        let (rva, size) = match index {
-            DIRECTORY_EXPORT => (edata_rva, edata.len() as u32),
-            DIRECTORY_BASERELOC if !relocations.is_empty() => (reloc_rva, relocations.len() as u32),
-            _ => (0, 0),
-        };
-        headers.u32(rva);
-        headers.u32(size);
-    }
-    debug_assert_eq!(headers.0.len() - optional, OPTIONAL_HEADER_SIZE);
-    // The section table.
-    for row in &rows {
-        let mut name = [0u8; 8];
-        name[..row.name.len()].copy_from_slice(row.name.as_bytes());
-        headers.bytes(&name);
-        headers.u32(row.virtual_size);
-        headers.u32(row.virtual_address);
-        headers.u32(row.raw_size);
-        headers.u32(row.raw_offset);
-        headers.u32(0); // PointerToRelocations
-        headers.u32(0); // PointerToLinenumbers
-        headers.u16(0); // NumberOfRelocations
-        headers.u16(0); // NumberOfLinenumbers
-        headers.u32(row.characteristics);
-    }
-    if headers.0.len() > ALIGNMENT as usize {
-        return Err("the headers outgrow their page".into());
-    }
-    headers.align(ALIGNMENT as usize);
-    headers.bytes(&body.0);
-    let mut file = headers.0;
-    let field = optional + CHECKSUM_FIELD;
-    let sum = checksum(&file, field);
-    file[field..field + 4].copy_from_slice(&sum.to_le_bytes());
-    Ok(file)
-}
-
-/// An image read back: what its headers say, its export directory, its base relocations.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Image {
-    pub machine: u16,
-    pub characteristics: u16,
-    pub image_base: u32,
-    pub entry: u32,
-    pub section_alignment: u32,
-    pub file_alignment: u32,
-    pub size_of_image: u32,
-    pub size_of_headers: u32,
-    pub subsystem: u16,
-    pub subsystem_version: (u16, u16),
-    pub checksum: u32,
-    /// The checksum field's offset in the file.
-    pub checksum_field: usize,
-    /// The data directories: (RVA, size).
-    pub directories: Vec<(u32, u32)>,
-    pub sections: Vec<ImageSection>,
-    /// The export directory's module name, and its exports, by ordinal.
-    pub module: String,
-    pub exports: Vec<Exported>,
-    /// The HIGHLOW fixups' RVAs, ascending.
-    pub fixups: Vec<u32>,
-}
-
-impl Image {
-    /// The file offset of `rva`, through the section holding it in the file.
-    pub fn offset_of(&self, rva: u32) -> Option<usize> {
-        if rva < self.size_of_headers {
-            return Some(rva as usize);
-        }
-        self.sections
-            .iter()
-            .find(|s| (s.virtual_address..s.virtual_address + s.raw_size).contains(&rva))
-            .map(|s| (rva - s.virtual_address + s.raw_offset) as usize)
-    }
-}
-
-/// Read `file` as a PE32 image.
-pub fn read(file: &[u8]) -> Result<Image, String> {
-    let mut dos = Fields::at(file, 0, DOS_HEADER_SIZE, "the DOS header")?;
-    if dos.u16() != DOS_MAGIC {
-        return Err("no MZ signature".into());
-    }
-    let _stub: [u8; 0x3A] = dos.take();
-    let lfanew = dos.u32() as usize;
-    // The signature, the file header, and the optional header up to its data directories.
-    let fixed = OPTIONAL_HEADER_SIZE - 8 * NUMBER_OF_DIRECTORIES;
-    let mut nt = Fields::at(file, lfanew, 4 + FILE_HEADER_SIZE + fixed, "the NT headers")?;
-    if nt.u32() != NT_SIGNATURE {
-        return Err("no PE signature".into());
-    }
-    let machine = nt.u16();
-    let section_count = nt.u16() as usize;
-    let _timestamp = nt.u32();
-    let _symbols = nt.u32();
-    let _symbol_count = nt.u32();
-    let optional_size = nt.u16() as usize;
-    let characteristics = nt.u16();
-    let optional = lfanew + 4 + FILE_HEADER_SIZE;
-    if nt.u16() != PE32_MAGIC {
-        return Err("not a PE32 optional header".into());
-    }
-    let _linker: [u8; 2] = nt.take();
-    let _code = nt.u32();
-    let _initialized = nt.u32();
-    let _uninitialized = nt.u32();
-    let entry = nt.u32();
-    let _base_of_code = nt.u32();
-    let _base_of_data = nt.u32();
-    let image_base = nt.u32();
-    let section_alignment = nt.u32();
-    let file_alignment = nt.u32();
-    let _os: [u8; 4] = nt.take();
-    let _image_version: [u8; 4] = nt.take();
-    let subsystem_version = (nt.u16(), nt.u16());
-    let _win32 = nt.u32();
-    let size_of_image = nt.u32();
-    let size_of_headers = nt.u32();
-    let checksum = nt.u32();
-    let subsystem = nt.u16();
-    let _dll_characteristics = nt.u16();
-    let _reservations: [u8; 16] = nt.take();
-    let _loader_flags = nt.u32();
-    let directory_count = (nt.u32() as usize).min(NUMBER_OF_DIRECTORIES);
-    let mut table = Fields::at(
-        file,
-        optional + fixed,
-        8 * directory_count,
-        "the data directories",
-    )?;
-    let directories = (0..directory_count)
-        .map(|_| (table.u32(), table.u32()))
-        .collect();
-    let mut table = Fields::at(
-        file,
-        optional + optional_size,
-        SECTION_HEADER_SIZE * section_count,
-        "the section table",
-    )?;
-    let mut sections = Vec::new();
-    for _ in 0..section_count {
-        let name: [u8; 8] = table.take();
-        let end = name.iter().position(|&b| b == 0).unwrap_or(8);
-        let section = ImageSection {
-            name: String::from_utf8_lossy(&name[..end]).into_owned(),
-            virtual_size: table.u32(),
-            virtual_address: table.u32(),
-            raw_size: table.u32(),
-            raw_offset: table.u32(),
-            characteristics: {
-                let _rest: [u8; 12] = table.take();
-                table.u32()
-            },
-        };
-        sections.push(section);
-    }
-    let mut image = Image {
-        machine,
-        characteristics,
-        image_base,
-        entry,
-        section_alignment,
-        file_alignment,
-        size_of_image,
-        size_of_headers,
-        subsystem,
-        subsystem_version,
-        checksum,
-        checksum_field: optional + CHECKSUM_FIELD,
-        directories,
-        sections,
-        module: String::new(),
-        exports: Vec::new(),
-        fixups: Vec::new(),
-    };
-    let string_at = |image: &Image, rva: u32| -> Result<String, String> {
-        let offset = image.offset_of(rva).ok_or("a name outside the file")?;
-        let tail = file.get(offset..).ok_or("a name outside the file")?;
-        let end = tail
-            .iter()
-            .position(|&b| b == 0)
-            .ok_or("an unterminated name")?;
-        Ok(String::from_utf8_lossy(&tail[..end]).into_owned())
-    };
-    let word_at = |image: &Image, rva: u32| -> Result<u32, String> {
-        let offset = image.offset_of(rva).ok_or("a table outside the file")?;
-        Ok(u32::from_le_bytes(
-            file.get(offset..offset + 4)
-                .ok_or("a table outside the file")?
-                .try_into()
-                .unwrap(),
-        ))
-    };
-    if let Some(&(rva, _)) = image.directories.get(DIRECTORY_EXPORT).filter(|d| d.0 != 0) {
-        let offset = image
-            .offset_of(rva)
-            .ok_or("the export directory lies outside the file")?;
-        let mut directory =
-            Fields::at(file, offset, EXPORT_DIRECTORY_SIZE, "the export directory")?;
-        let _fixed: [u8; 12] = directory.take();
-        let name = directory.u32();
-        let base = directory.u32();
-        let functions = directory.u32();
-        let names = directory.u32();
-        let address_table = directory.u32();
-        let name_pointers = directory.u32();
-        let ordinal_table = directory.u32();
-        image.module = string_at(&image, name)?;
-        let mut exports = Vec::new();
-        for index in 0..names {
-            let name = string_at(&image, word_at(&image, name_pointers + 4 * index)?)?;
-            let slot_offset = image
-                .offset_of(ordinal_table + 2 * index)
-                .ok_or("the ordinal table lies outside the file")?;
-            let slot = u16::from_le_bytes(
-                file.get(slot_offset..slot_offset + 2)
-                    .ok_or("the ordinal table lies outside the file")?
-                    .try_into()
-                    .unwrap(),
-            ) as u32;
-            if slot >= functions {
-                return Err(format!(
-                    "{name}: its ordinal slot {slot} is past the address table"
-                ));
-            }
-            exports.push(Exported {
-                name,
-                ordinal: (base + slot) as u16,
-                rva: word_at(&image, address_table + 4 * slot)?,
-            });
-        }
-        image.exports = exports;
-    }
-    if let Some(&(rva, size)) = image
-        .directories
-        .get(DIRECTORY_BASERELOC)
-        .filter(|d| d.0 != 0)
-    {
-        let mut at = 0;
-        while at < size {
-            let page = word_at(&image, rva + at)?;
-            let block = word_at(&image, rva + at + 4)?;
-            if block < 8 || block % 2 != 0 {
-                return Err(format!("a base relocation block of {block} bytes"));
-            }
-            for entry in (8..block).step_by(2) {
-                let offset = image
-                    .offset_of(rva + at + entry)
-                    .ok_or("the base relocations lie outside the file")?;
-                let value = u16::from_le_bytes([file[offset], file[offset + 1]]);
-                match value >> 12 {
-                    REL_BASED_ABSOLUTE => {}
-                    REL_BASED_HIGHLOW => image.fixups.push(page + (value & 0xFFF) as u32),
-                    other => return Err(format!("base relocation type {other}")),
-                }
-            }
-            at += block;
-        }
-    }
-    Ok(image)
-}
-
-/// Hold the emitted image `file` to what it was emitted from (the link `linked`, the spec `spec`,
-/// the module name `module`): a PE32 image of a native subsystem at the link's base, with a
-/// correct checksum, the link's sections and contents where the link put them, its entry point,
-/// the spec's export directory, and the link's fixups. The boot image's build runs it on every
-/// image it embeds; the tests on the images they emit.
-pub fn check(file: &[u8], linked: &Linked, spec: &Spec, module: &str) -> Result<(), String> {
-    let image = read(file)?;
-    let expect = |holds: bool, what: &str| {
-        if holds {
-            Ok(())
-        } else {
-            Err(format!("the emitted image: {what}"))
-        }
-    };
-    expect(image.machine == MACHINE_I386, "not an i386 image")?;
-    expect(
-        image.image_base == linked.image_base,
-        "not at the link's base",
-    )?;
-    expect(image.subsystem == SUBSYSTEM_NATIVE, "not a native image")?;
-    expect(
-        image.checksum == checksum(file, image.checksum_field),
-        "its checksum is wrong",
-    )?;
-    expect(image.entry == linked.entry, "not the link's entry point")?;
-    for section in &linked.sections {
-        let found = image
-            .sections
-            .iter()
-            .find(|s| s.name == section.name)
-            .ok_or_else(|| format!("the emitted image has no {}", section.name))?;
-        expect(
-            found.virtual_address == section.rva && found.virtual_size == section.size,
-            &format!("{} is not where the link put it", section.name),
-        )?;
-        expect(
-            found.characteristics == section.kind.characteristics(),
-            &format!("{}'s characteristics", section.name),
-        )?;
-        if section.kind != SectionKind::Uninitialized {
-            let start = found.raw_offset as usize;
-            expect(
-                file.get(start..start + section.data.len()) == Some(&section.data[..]),
-                &format!("{}'s contents differ from the link's", section.name),
-            )?;
-        }
-    }
-    let mut expected = exports(linked, spec)?;
-    let mut found = image.exports.clone();
-    expected.sort();
-    found.sort();
-    expect(found == expected, "its exports are not the spec's")?;
-    expect(
-        image.module == module,
-        "its export directory names another module",
-    )?;
-    expect(
-        image.fixups == linked.fixups,
-        "its base relocations are not the link's",
-    )?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use super::emit::{base_relocations, export_directory};
     use super::*;
     use crate::elf::tests::Built;
     use crate::elf::{SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
     use crate::parse_spec;
+    use crate::Spec;
 
-    const BASE: u32 = 0x8040_0000;
+    pub(crate) const BASE: u32 = 0x8040_0000;
 
     /// A kernel spec: two natives (one a variable, one with the platform's ordinal), and the
     /// catalogue, one record numbered and one not.
@@ -999,7 +390,7 @@ name = "KeBugCheckEx"
 
     /// A link of the four sections: .text at a page past the base (two pages of it), .rdata,
     /// .data, then .bss; the natives' bodies and two other symbols; fixups on two pages.
-    fn linked() -> Linked {
+    pub(crate) fn linked() -> Linked {
         let section = |name: &str, kind, rva, data: Vec<u8>, size| LinkedSection {
             name: name.into(),
             kind,
@@ -1056,7 +447,7 @@ name = "KeBugCheckEx"
         }
     }
 
-    fn spec() -> Spec {
+    pub(crate) fn spec() -> Spec {
         let spec = parse_spec(KERNEL).unwrap();
         crate::check_kernel(&spec).unwrap();
         spec
