@@ -4,8 +4,9 @@
 //!
 //! A control transfer is a chain of TDs linked through their link pointers and hung off one
 //! frame list entry: SETUP (DATA0, 8 bytes), the optional DATA stage (DATA1), and the STATUS
-//! handshake (DATA0, zero length, direction opposite the data stage — IN when there is no data
-//! stage). [`super::transfer`] builds the chain; this module owns the raw layout.
+//! handshake (DATA1 as USB 2.0 section 8.5.3 requires, zero length, direction opposite the data
+//! stage — IN when there is no data stage). [`super::transfer`] builds the chain; this module owns
+//! the raw layout.
 
 use crate::hw::usb::CompletionStatus;
 

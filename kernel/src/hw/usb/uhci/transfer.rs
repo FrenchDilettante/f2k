@@ -130,15 +130,16 @@ pub fn build_control_chain(
         data[SETUP_BYTES..SETUP_BYTES + stage].copy_from_slice(stage_bytes);
     }
 
-    // The chain: SETUP (DATA0, 8 bytes), the DATA stage (DATA1) when present, STATUS (DATA0,
-    // zero length). Only the STATUS TD carries IOC — the transfer completes when it retires.
+    // The chain: SETUP (DATA0, 8 bytes), the DATA stage (DATA1) when present, STATUS (DATA1,
+    // zero length — USB 2.0 section 8.5.3: the status stage is always DATA1, whatever the data
+    // stage ended on). Only the STATUS TD carries IOC — the transfer completes when it retires.
     for i in 0..chain_len {
         let (pid, data1, maxlen, buffer) = if i == 0 {
             (td::PID_SETUP, false, (SETUP_BYTES - 1) as u32, data_bus)
         } else if Some(i) == data_td {
             (data_pid, true, data_len - 1, data_bus + SETUP_BYTES as u32)
         } else {
-            (status_pid, false, td::MAXLEN_ZERO, data_bus)
+            (status_pid, true, td::MAXLEN_ZERO, data_bus)
         };
         // The actual length field starts at the zero encoding: the controller overwrites it
         // when it retires the TD, so a TD that never ran reads back as zero bytes.
@@ -347,7 +348,7 @@ mod tests {
     }
 
     /// A control OUT transfer with a data stage builds SETUP (DATA0, 8 bytes) -> DATA OUT
-    /// (DATA1) -> STATUS IN (DATA0, zero length), linked in order, IOC on the STATUS TD only,
+    /// (DATA1) -> STATUS IN (DATA1, zero length), linked in order, IOC on the STATUS TD only,
     /// and the frame list entry pointing at the chain's head.
     #[test]
     fn a_control_out_transfer_builds_the_setup_data_status_chain() {
@@ -385,10 +386,10 @@ mod tests {
             tds[1].control,
             td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
         );
-        // The STATUS TD: IN, DATA0, zero length, terminated, IOC set.
+        // The STATUS TD: IN, DATA1 (USB 2.0 section 8.5.3), zero length, terminated, IOC set.
         assert_eq!(
             tds[2].token,
-            td::token(td::PID_IN, 3, 0, false, td::MAXLEN_ZERO)
+            td::token(td::PID_IN, 3, 0, true, td::MAXLEN_ZERO)
         );
         assert_eq!(tds[2].link, td::LINK_TERMINATE);
         assert_eq!(
@@ -437,9 +438,9 @@ mod tests {
             "18-byte device descriptor"
         );
         assert_eq!(
-            tds[2].token & 0xFF,
-            td::PID_OUT,
-            "status runs opposite the data"
+            tds[2].token,
+            td::token(td::PID_OUT, 0, 0, true, td::MAXLEN_ZERO),
+            "status runs opposite the data, DATA1, zero length"
         );
         assert_eq!(pending.data_len, 18);
         assert_eq!(
@@ -463,7 +464,8 @@ mod tests {
         assert_eq!(pending.last, 1);
         assert_eq!(
             tds[1].token,
-            td::token(td::PID_IN, 2, 0, false, td::MAXLEN_ZERO)
+            td::token(td::PID_IN, 2, 0, true, td::MAXLEN_ZERO),
+            "a no-data status IN is DATA1 too"
         );
         assert_eq!(tds[1].control & td::CTL_IOC, td::CTL_IOC);
     }

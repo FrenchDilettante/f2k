@@ -12,6 +12,15 @@
 //! untouched, latching USBSTS when the TD carries IOC or faulted), and advances FRNUM. A scripted
 //! [`Fault`] makes the next retired TD fail, so the tests can pin the error mapping.
 //!
+//! The simulated device checks the data toggle of control transfers on endpoint 0 the way USB
+//! 2.0 section 8.5.3 sets it: SETUP is DATA0, the data stage alternates from DATA1 (one packet
+//! per TD), and the zero-length status stage is DATA1. A TD carrying the wrong toggle does not
+//! retire: it stays active and the frame's walk stops there, as a real controller retries a
+//! packet the device keeps answering out of sequence, so the transfer never completes and
+//! [`Sim::toggle_mismatches`] counts the refusals. The stages are tracked per device address
+//! from the SETUP the simulated device saw; a lone endpoint-0 TD with no SETUP before it is not
+//! checked. Bulk toggles are not checked here.
+//!
 //! A simulated external hub ([`SimHub`], attached with [`Sim::attach_hub`]) answers the
 //! hub-class control requests (recipient "other") against its downstream ports' state —
 //! GET_PORT_STATUS reads it, SET_FEATURE/CLEAR_FEATURE move it — while the device requests
@@ -45,6 +54,14 @@ pub enum Fault {
     Babble,
     /// CRC/timeout after the retries (bit 18).
     CrcTimeout,
+}
+
+/// The stage of a control transfer an endpoint-0 TD runs, for the toggle check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ControlStage {
+    Setup,
+    Data,
+    Status,
 }
 
 /// How many downstream ports the simulated hub can carry.
@@ -118,6 +135,12 @@ pub struct Sim {
     /// The simulated external hub, when the test attached one: it answers the hub-class
     /// requests instead of the queued responses.
     hub: Option<SimHub>,
+    /// Per device address, the toggle the next endpoint-0 data-stage TD must carry (DATA1
+    /// when true): Some from a retired SETUP until the status stage retires or a stage faults,
+    /// None outside a control transfer.
+    control_toggle: [Option<bool>; 128],
+    /// How many endpoint-0 TDs the simulated device refused for carrying the wrong toggle.
+    pub toggle_mismatches: u32,
 }
 
 // The schedule's raw views are test-only: the test owns the arrays for the Sim's whole
@@ -135,6 +158,8 @@ impl Sim {
             short_packet: None,
             responses: VecDeque::new(),
             hub: None,
+            control_toggle: [None; 128],
+            toggle_mismatches: 0,
         }
     }
 
@@ -441,12 +466,62 @@ impl Sim {
             }
             // SAFETY: the index is in range (checked above) and the test owns the array.
             let td = unsafe { &mut *tds.add(index) };
-            if !td::is_retired(td.control) && !self.retire(td) {
-                // A faulted TD retires with its error bit and stops the chain.
-                break;
+            if !td::is_retired(td.control) {
+                if !self.control_toggle_matches(td.token) {
+                    // The device answers out of sequence: the TD stays active and the
+                    // controller retries it on a later frame, never retiring it as a success.
+                    self.toggle_mismatches += 1;
+                    break;
+                }
+                let retired = self.retire(td);
+                self.advance_control_toggle(td.token, retired);
+                if !retired {
+                    // A faulted TD retires with its error bit and stops the chain.
+                    break;
+                }
             }
             link = td.link;
         }
+    }
+
+    /// The control stage a TD's token belongs to and the toggle the stage requires, for an
+    /// endpoint-0 TD inside a control transfer the simulated device saw start: SETUP is DATA0,
+    /// the zero-length status stage DATA1, a data-stage TD the toggle tracked since the SETUP.
+    /// None for a TD that is not checked (another endpoint, or no SETUP seen on the address).
+    fn control_stage(&self, token: u32) -> Option<(ControlStage, bool)> {
+        if (token >> td::TOKEN_EP_SHIFT) & 0xF != 0 {
+            return None;
+        }
+        if token & 0xFF == td::PID_SETUP {
+            return Some((ControlStage::Setup, false));
+        }
+        let next = self.control_toggle[((token >> td::TOKEN_ADDR_SHIFT) & 0x7F) as usize]?;
+        if td::maxlen_field(token) == td::MAXLEN_ZERO {
+            Some((ControlStage::Status, true))
+        } else {
+            Some((ControlStage::Data, next))
+        }
+    }
+
+    /// Whether the TD carries the toggle its control stage requires (true when unchecked).
+    fn control_toggle_matches(&self, token: u32) -> bool {
+        self.control_stage(token)
+            .is_none_or(|(_, data1)| (token & td::TOKEN_TOGGLE != 0) == data1)
+    }
+
+    /// Move the address's control-transfer toggle on past a TD that just ran: a retired SETUP
+    /// starts the data stage at DATA1, each retired data-stage TD (one packet) flips it, and the
+    /// status stage or any fault ends the transfer.
+    fn advance_control_toggle(&mut self, token: u32, retired: bool) {
+        let Some((stage, data1)) = self.control_stage(token) else {
+            return;
+        };
+        let slot = &mut self.control_toggle[((token >> td::TOKEN_ADDR_SHIFT) & 0x7F) as usize];
+        *slot = match (retired, stage) {
+            (false, _) | (true, ControlStage::Status) => None,
+            (true, ControlStage::Setup) => Some(true),
+            (true, ControlStage::Data) => Some(!data1),
+        };
     }
 
     /// Retire one active TD: clear the active bit, write the actual length into the
@@ -603,7 +678,7 @@ mod tests {
     fn run_frame_retires_the_frame_s_td_chain_and_advances_the_frame_number() {
         let mut sim = Sim::new(0xC000);
         let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
-        let tds_token = td::token(td::PID_IN, 1, 0, false, td::MAXLEN_ZERO);
+        let tds_token = td::token(td::PID_IN, 1, 0, true, td::MAXLEN_ZERO);
         let mut tds = [
             Td {
                 link: td::link(0x1010, true),
@@ -731,6 +806,79 @@ mod tests {
             td::token(td::PID_IN, 1, 0, true, 63),
             "the controller never modifies the token"
         );
+    }
+
+    /// The simulated device checks control-transfer toggles (USB 2.0 section 8.5.3): the
+    /// driver's chains (SETUP DATA0, data DATA1, status DATA1) retire, while a chain whose
+    /// status stage carries DATA0 — the bug the status stage once had — leaves the status TD
+    /// active frame after frame, so the transfer never completes; a DATA0 data stage likewise.
+    #[test]
+    fn control_transfers_with_the_wrong_toggle_never_complete() {
+        use super::super::transfer;
+        use crate::hw::usb::{CompletionStatus, Transfer, Urb};
+        const TDS_BUS: u32 = 0x0050_1000;
+        const DATA_BUS: u32 = 0x0050_2000;
+
+        // Run `urb`'s chain, with `patch` applied to the built TDs, over three frames; the
+        // completion (if any) and the refusals counted.
+        let run = |urb: &Urb<'_>, patch: &dyn Fn(&mut [Td])| {
+            let mut sim = Sim::new(0xC000);
+            let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
+            let mut tds = [Td::default(); TD_SLOTS];
+            let mut data = [0u8; DATA_BYTES];
+            let mut pending =
+                transfer::build_control_chain(urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
+                    .expect("the chain fits");
+            patch(&mut tds);
+            // The chain hangs off frames 0, 1 and 2, so the controller retries it each frame.
+            for frame in 0..3 {
+                pending.frame = frame;
+                transfer::link(&mut frame_list, TDS_BUS, &mut pending);
+            }
+            sim.attach_schedule(&mut frame_list, &mut tds, TDS_BUS);
+            sim.attach_data(&mut data, DATA_BUS);
+            for _ in 0..3 {
+                sim.run_frame();
+            }
+            let mismatches = sim.toggle_mismatches;
+            drop(sim);
+            (transfer::completion(&tds, &pending), mismatches)
+        };
+
+        // A no-data SET_ADDRESS: SETUP + status IN. As built, it completes.
+        let set_address = [0x00, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
+        let urb = Urb {
+            address: 0,
+            endpoint: 0,
+            transfer: Transfer::Out(&set_address),
+        };
+        let (done, mismatches) = run(&urb, &|_| {});
+        assert_eq!(done.map(|d| d.status), Some(CompletionStatus::Completed));
+        assert_eq!(mismatches, 0);
+        // The status stage forced back to DATA0: the status TD never retires.
+        let (done, mismatches) = run(&urb, &|tds| tds[1].token &= !td::TOKEN_TOGGLE);
+        assert_eq!(done, None, "a DATA0 status IN never completes");
+        assert_eq!(mismatches, 3, "refused on every frame");
+
+        // A GET_DESCRIPTOR with an IN data stage and a status OUT: as built, it completes.
+        let mut buffer = [0u8; 8 + 18];
+        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
+        let urb = Urb {
+            address: 1,
+            endpoint: 0,
+            transfer: Transfer::In(&mut buffer),
+        };
+        let (done, mismatches) = run(&urb, &|_| {});
+        assert_eq!(done.map(|d| d.status), Some(CompletionStatus::Completed));
+        assert_eq!(mismatches, 0);
+        // A DATA0 status OUT, or a DATA0 data stage, never completes either.
+        let (done, _) = run(&urb, &|tds| tds[2].token &= !td::TOKEN_TOGGLE);
+        assert_eq!(done, None, "a DATA0 status OUT never completes");
+        let (done, _) = run(&urb, &|tds| tds[1].token &= !td::TOKEN_TOGGLE);
+        assert_eq!(done, None, "a DATA0 data stage never completes");
+        // A DATA1 SETUP is refused too.
+        let (done, _) = run(&urb, &|tds| tds[0].token |= td::TOKEN_TOGGLE);
+        assert_eq!(done, None, "a DATA1 SETUP never completes");
     }
 
     /// End to end over the simulated controller: a device answering a control IN or a bulk
