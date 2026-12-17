@@ -35,9 +35,9 @@
 //! Transfers: [`td`] is the 16-byte transfer descriptor and its bit layout, [`transfer`] builds
 //! the TD chain — control (SETUP/DATA/STATUS) or bulk (the data split into chunks) — in the
 //! common buffer and reads its completion off the retired TDs, and the [`HostController`]
-//! implementation's submit/poll_completion run that seam, tracking each bulk endpoint's data
-//! toggle. [`sim`] is the simulated register file the host tests run the whole machine over,
-//! schedule walking included.
+//! implementation's submit/poll_completion run that seam, tracking each device's bulk endpoints'
+//! data toggles ([`toggle`]). [`sim`] is the simulated register file the host tests run the
+//! whole machine over, schedule walking included.
 
 // The register map's full bit set, the transfer seam's helpers and the target probe serve the
 // later slices (interrupt transfers, mass storage, HID); the target build sees no caller for
@@ -45,6 +45,7 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub mod td;
+pub mod toggle;
 pub mod transfer;
 
 use td::Td;
@@ -187,9 +188,9 @@ pub struct Uhci<'a, IO> {
     data_bus: u32,
     data: Option<&'a mut [u8]>,
     pending: Option<transfer::Pending>,
-    /// Each endpoint's data toggle (indexed by [`controller::toggle_key`]), DATA1 when set.
+    /// Each device's bulk endpoints' data toggles, per (address, endpoint, direction).
     /// Control transfers manage their own stage toggles; bulk ones advance here per packet.
-    toggles: [bool; 32],
+    toggles: toggle::Toggles,
 }
 
 impl<'a, IO: Io> Uhci<'a, IO> {
@@ -206,7 +207,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data_bus: 0,
             data: None,
             pending: None,
-            toggles: [false; 32],
+            toggles: toggle::Toggles::new(),
         }
     }
 
@@ -223,7 +224,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data_bus: 0,
             data: None,
             pending: None,
-            toggles: [false; 32],
+            toggles: toggle::Toggles::new(),
         }
     }
 
@@ -250,7 +251,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data_bus,
             data: Some(data),
             pending: None,
-            toggles: [false; 32],
+            toggles: toggle::Toggles::new(),
         }
     }
 

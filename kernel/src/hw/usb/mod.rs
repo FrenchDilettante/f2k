@@ -272,6 +272,19 @@ pub trait HostController: Send {
     /// caller passes the live buffer's slice at every poll.
     fn poll_completion(&mut self, in_dest: &mut [u8]) -> Option<Completion>;
 
+    /// Return one endpoint's data toggle to DATA0 on the host side: `address` is the device,
+    /// `endpoint` the endpoint number with bit 7 set for IN (the two directions toggle
+    /// independently). The device side resets its own toggle after CLEAR_FEATURE(ENDPOINT_HALT)
+    /// and SET_INTERFACE (USB 2.0 §9.4.5), so the caller makes this call when such a request
+    /// completes. A controller that keeps the toggle in hardware (an endpoint or queue head's
+    /// toggle field) clears it there.
+    fn reset_toggle(&mut self, address: u8, endpoint: u8);
+
+    /// Return every endpoint of one device, both directions, to DATA0 on the host side: the
+    /// device resets all of its toggles after SET_CONFIGURATION (USB 2.0 §9.4.5), and a new
+    /// device given a reused address must not inherit the old one's state.
+    fn reset_device_toggles(&mut self, address: u8);
+
     /// The interrupt/status-change entry: read the latched status, acknowledge it (the
     /// status-change path included), and report what was found.
     fn handle_interrupt(&mut self) -> InterruptEvent;
@@ -469,6 +482,10 @@ mod tests {
         fn poll_completion(&mut self, _in_dest: &mut [u8]) -> Option<Completion> {
             None
         }
+
+        fn reset_toggle(&mut self, _address: u8, _endpoint: u8) {}
+
+        fn reset_device_toggles(&mut self, _address: u8) {}
 
         fn handle_interrupt(&mut self) -> InterruptEvent {
             InterruptEvent {

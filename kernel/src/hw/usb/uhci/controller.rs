@@ -5,13 +5,6 @@
 use super::*;
 use crate::hw::usb::{Completion, HostController, InterruptEvent, PortStatus, Step, Urb, UrbError};
 
-/// The data-toggle slot an endpoint's transfers track: the endpoint number in the low 4
-/// bits, the direction (bit 7) in the fifth, so IN and OUT endpoints of one number toggle
-/// independently.
-const fn toggle_key(endpoint: u8) -> usize {
-    (endpoint & 0x0F) as usize * 2 + (endpoint >> 7) as usize
-}
-
 // --- The HostController seam ---------------------------------------------------------------------
 
 impl<IO: Io + Send> HostController for Uhci<'_, IO> {
@@ -103,15 +96,8 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
         let mut built = if transfer::is_control(urb) {
             transfer::build_control_chain(urb, tds, self.tds_bus, data, self.data_bus)?
         } else {
-            let key = toggle_key(urb.endpoint);
-            transfer::build_bulk_chain(
-                urb,
-                tds,
-                self.tds_bus,
-                data,
-                self.data_bus,
-                self.toggles[key],
-            )?
+            let toggle = self.toggles.get(urb.address, urb.endpoint);
+            transfer::build_bulk_chain(urb, tds, self.tds_bus, data, self.data_bus, toggle)?
         };
         built.frame = frame;
         transfer::link(
@@ -141,11 +127,23 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
             transfer::unlink(frame_list, &pending);
         }
         if pending.bulk {
-            let key = toggle_key(pending.endpoint);
-            self.toggles[key] ^= transfer::bulk_packets(completion.transferred) & 1 == 1;
+            let packets = transfer::bulk_packets(completion.transferred);
+            self.toggles
+                .advance(pending.address, pending.endpoint, packets);
         }
         self.pending = None;
         Some(completion)
+    }
+
+    /// Return one bulk endpoint's tracked toggle to DATA0 (endpoint 0's control transfers
+    /// carry their own stage toggles, so nothing is tracked for it).
+    fn reset_toggle(&mut self, address: u8, endpoint: u8) {
+        self.toggles.reset(address, endpoint);
+    }
+
+    /// Return every bulk endpoint of one device to DATA0.
+    fn reset_device_toggles(&mut self, address: u8) {
+        self.toggles.reset_device(address);
     }
 
     /// The interrupt entry: acknowledge the latched status (USBSTS is write-1-to-clear — the
@@ -171,5 +169,96 @@ impl<IO: Io + Send> HostController for Uhci<'_, IO> {
             status: u32::from(status),
             changed_ports,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::sim::Sim;
+    use super::*;
+    use crate::hw::usb::Transfer;
+
+    const TDS_BUS: u32 = 0x0050_1000;
+    const DATA_BUS: u32 = 0x0050_2000;
+
+    /// Submit one 64-byte (one-packet) bulk transfer, returning the toggle its first TD carries
+    /// (DATA1 when true), and run it to completion.
+    fn one_packet(uhci: &mut Uhci<'_, &mut Sim>, address: u8, endpoint: u8) -> bool {
+        let mut buffer = [0u8; 64];
+        let urb = Urb {
+            address,
+            endpoint,
+            transfer: if endpoint & 0x80 != 0 {
+                Transfer::In(&mut buffer)
+            } else {
+                Transfer::Out(&[0x5A; 64])
+            },
+        };
+        HostController::submit(uhci, &urb).expect("accepted");
+        let data1 = uhci.io_mut().td(0).token & td::TOKEN_TOGGLE != 0;
+        uhci.io_mut().run_frame();
+        uhci.io_mut().run_frame();
+        let completion = HostController::poll_completion(uhci, &mut buffer).expect("completed");
+        assert_eq!(completion.transferred, 64);
+        data1
+    }
+
+    /// The seam end to end: two devices on the same endpoint numbers keep their own toggles,
+    /// IN and OUT of one number stay apart, and the reset operations return the next transfer
+    /// to DATA0.
+    #[test]
+    fn bulk_toggles_are_kept_per_device_and_direction_and_reset_through_the_seam() {
+        let mut sim = Sim::new(0xC000);
+        let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
+        let mut tds = [Td::default(); TD_SLOTS];
+        let mut data = [0u8; DATA_BYTES];
+        sim.attach_schedule(&mut entries, &mut tds, TDS_BUS);
+        sim.attach_data(&mut data, DATA_BUS);
+        for _ in 0..8 {
+            sim.queue_response(&[0xEF; 64]);
+        }
+        let mut uhci = Uhci::with_schedule(
+            &mut sim,
+            0xC000,
+            0x0050_0000,
+            &mut entries,
+            TDS_BUS,
+            &mut tds,
+            DATA_BUS,
+            &mut data,
+        );
+
+        // Device 1's IN 0x81 moves one packet at DATA0: its next transfer is DATA1.
+        assert!(!one_packet(&mut uhci, 1, 0x81));
+        // Device 2's 0x81 is untouched by device 1's: it starts at DATA0.
+        assert!(!one_packet(&mut uhci, 2, 0x81), "device 2 starts at DATA0");
+        // Device 1's OUT 0x01 is apart from its IN 0x81.
+        assert!(!one_packet(&mut uhci, 1, 0x01), "OUT 0x01 starts at DATA0");
+        assert!(
+            one_packet(&mut uhci, 1, 0x81),
+            "device 1's IN flipped to DATA1"
+        );
+        assert!(
+            one_packet(&mut uhci, 2, 0x81),
+            "device 2's IN flipped to DATA1"
+        );
+
+        // Device 1's IN moves one more packet (now at DATA1 again); the endpoint reset
+        // returns its next transfer to DATA0.
+        assert!(!one_packet(&mut uhci, 1, 0x81));
+        HostController::reset_toggle(&mut uhci, 1, 0x81);
+        assert!(
+            !one_packet(&mut uhci, 1, 0x81),
+            "the endpoint reset returned it to DATA0"
+        );
+
+        // Device 2's OUT 0x02 moves one packet (now at DATA1); the device-wide reset returns
+        // it to DATA0.
+        assert!(!one_packet(&mut uhci, 2, 0x02));
+        HostController::reset_device_toggles(&mut uhci, 2);
+        assert!(
+            !one_packet(&mut uhci, 2, 0x02),
+            "the device reset returned OUT to DATA0"
+        );
     }
 }

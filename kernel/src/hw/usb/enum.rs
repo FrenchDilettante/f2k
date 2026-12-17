@@ -442,6 +442,8 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         });
         return None;
     }
+    // The device's endpoints are back at DATA0 (USB 2.0 §9.4.5): so are the host's.
+    controller.reset_device_toggles(address);
     report(EnumStep::SetConfiguration {
         address,
         value: u16::from(value),
