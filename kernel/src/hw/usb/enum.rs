@@ -550,8 +550,8 @@ mod tests {
 
         let mut steps: Vec<EnumStep> = Vec::new();
         let mut setups: Vec<[u8; 8]> = Vec::new();
-        // The chain is linked at the next frame, so the pump runs twice per transfer; record
-        // the staged SETUP packet once per transfer (no two consecutive requests are equal).
+        // The pump runs at least once per transfer; record the staged SETUP packet once per
+        // transfer (no two consecutive requests are equal).
         let mut pump = |hc: &mut Uhci<'_, &mut Sim>| {
             let setup: [u8; 8] = hc.io_mut().staged(0, 8).try_into().unwrap();
             if setups.last() != Some(&setup) {
@@ -657,9 +657,9 @@ mod tests {
         let mut calls = 0u32;
         let mut pump = |hc: &mut Uhci<'_, &mut Sim>| {
             calls += 1;
-            if calls == 3 {
-                // The SET_ADDRESS's first frame run stalls it (the first transfer's two pump
-                // calls come before it).
+            if calls == 2 {
+                // The SET_ADDRESS's first frame run stalls it (the first transfer's one pump
+                // call comes before it).
                 hc.io_mut().set_fault(Some(Fault::Stall));
             }
             let setup: [u8; 8] = hc.io_mut().staged(0, 8).try_into().unwrap();

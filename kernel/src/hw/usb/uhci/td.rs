@@ -2,11 +2,11 @@
 //! bit layout, and the helpers that read a retired TD back (the actual length and the error
 //! bits the controller writes into the control/status word; it never modifies the token).
 //!
-//! A control transfer is a chain of TDs linked through their link pointers and hung off one
-//! frame list entry: SETUP (DATA0, 8 bytes), the optional DATA stage (DATA1), and the STATUS
-//! handshake (DATA1 as USB 2.0 section 8.5.3 requires, zero length, direction opposite the data
-//! stage — IN when there is no data stage). [`super::transfer`] builds the chain; this module owns
-//! the raw layout.
+//! A control transfer is a chain of TDs linked depth-first through their link pointers and hung
+//! off a queue head's element pointer ([`super::qh`]): SETUP (DATA0, 8 bytes), the optional DATA
+//! stage (DATA1), and the STATUS handshake (DATA1 as USB 2.0 section 8.5.3 requires, zero length,
+//! direction opposite the data stage — IN when there is no data stage). [`super::transfer`] builds
+//! the chain; this module owns the raw layout.
 
 use crate::hw::usb::CompletionStatus;
 
@@ -37,6 +37,10 @@ pub const TD_BYTES: usize = 16;
 pub const LINK_TERMINATE: u32 = 1 << 0;
 /// Link bit 1: the link points at a queue head instead of a TD.
 pub const LINK_QUEUE_HEAD: u32 = 1 << 1;
+/// Link bit 2 (Vf, TD link pointers only): depth first — once this TD completes, the controller
+/// goes on down the same queue within the frame instead of moving to the next queue head (UHCI
+/// 1.1 section 3.2.1).
+pub const LINK_DEPTH_FIRST: u32 = 1 << 2;
 /// A frame list entry pointing at a TD (both low flag bits clear).
 pub const ENTRY_TD: u32 = 0x0;
 
@@ -92,7 +96,9 @@ pub const CTL_STALLED: u32 = 1 << 22;
 pub const CTL_DBE: u32 = 1 << 21;
 /// Bit 20: babble detected (the device kept talking past the packet's end).
 pub const CTL_BABBLE: u32 = 1 << 20;
-/// Bit 19: the device NAKed (retired without completing; the retry count governs).
+/// Bit 19: the device NAKed. Not an error: a NAKed TD stays active and is retried on a later
+/// frame, and the bit may still be set on a TD that later completed (the controller does not
+/// clear it), so a retired TD's NAK bit says nothing about its outcome.
 pub const CTL_NAKED: u32 = 1 << 19;
 /// Bit 18: CRC error or timeout.
 pub const CTL_CRC_TIMEOUT: u32 = 1 << 18;
@@ -104,9 +110,9 @@ pub const CTL_IOC: u32 = 1 << 24;
 pub const CTL_LS: u32 = 1 << 26;
 /// Bit 29: short packet detect.
 pub const CTL_SPD: u32 = 1 << 29;
-/// Every status bit a retired TD can carry as an error.
-pub const CTL_ERROR_MASK: u32 =
-    CTL_STALLED | CTL_DBE | CTL_BABBLE | CTL_NAKED | CTL_CRC_TIMEOUT | CTL_BITSTUFF;
+/// Every status bit a retired TD can carry as an error (the NAK bit is not one: see
+/// [`CTL_NAKED`]).
+pub const CTL_ERROR_MASK: u32 = CTL_STALLED | CTL_DBE | CTL_BABBLE | CTL_CRC_TIMEOUT | CTL_BITSTUFF;
 /// The retry counter field (bits 28:27): 3 attempts.
 pub const CTL_RETRIES: u32 = 3 << 27;
 /// The actual length field (bits 10:0): the controller writes the bytes it moved, encoded
@@ -134,6 +140,17 @@ pub const fn actual_len(control: u32) -> u32 {
 /// Whether a TD is retired (the controller cleared the active bit).
 pub const fn is_retired(control: u32) -> bool {
     control & CTL_ACTIVE == 0
+}
+
+/// Whether a retired TD stopped its queue on a short packet: an IN TD (the only direction a
+/// device can cut short) that moved fewer bytes than its max length asked. With SPD set the
+/// controller leaves the queue's element pointer on it (UHCI 1.1 section 3.2.2).
+pub const fn is_short(control: u32, token: u32) -> bool {
+    let maxlen = maxlen_field(token);
+    is_retired(control)
+        && token & 0xFF == PID_IN
+        && maxlen != MAXLEN_ZERO
+        && actual_len(control) < maxlen + 1
 }
 
 /// The completion status a retired TD's control word maps to: a stall is a stall, any other
@@ -187,15 +204,14 @@ mod tests {
         assert!(!is_retired(CTL_ACTIVE));
         assert_eq!(status_of(0), CompletionStatus::Completed);
         assert_eq!(status_of(CTL_STALLED), CompletionStatus::Stalled);
-        for bit in [
-            CTL_DBE,
-            CTL_BABBLE,
-            CTL_NAKED,
-            CTL_CRC_TIMEOUT,
-            CTL_BITSTUFF,
-        ] {
+        for bit in [CTL_DBE, CTL_BABBLE, CTL_CRC_TIMEOUT, CTL_BITSTUFF] {
             assert_eq!(status_of(bit), CompletionStatus::Error, "bit {bit:#x}");
         }
+        assert_eq!(
+            status_of(CTL_NAKED),
+            CompletionStatus::Completed,
+            "a NAK left on a retired TD is not an error"
+        );
         assert_eq!(
             status_of(CTL_STALLED | CTL_CRC_TIMEOUT),
             CompletionStatus::Stalled,
@@ -229,5 +245,21 @@ mod tests {
             "an active TD never ran"
         );
         assert_eq!(actual_len(CTL_ACTIVE | CTL_RETRIES | ACTLEN_ZERO), 0);
+    }
+
+    /// A short packet is an IN TD that retired with fewer bytes than its max length; a full
+    /// IN, any OUT and a zero-length handshake are not short.
+    #[test]
+    fn a_short_packet_is_an_in_td_that_moved_less_than_asked() {
+        let in64 = token(PID_IN, 1, 1, false, 63);
+        assert!(is_short(actlen_field(13), in64));
+        assert!(is_short(ACTLEN_ZERO, in64), "a zero-length answer is short");
+        assert!(!is_short(actlen_field(64), in64));
+        assert!(!is_short(actlen_field(13), token(PID_OUT, 1, 1, false, 63)));
+        assert!(!is_short(
+            ACTLEN_ZERO,
+            token(PID_IN, 1, 0, true, MAXLEN_ZERO)
+        ));
+        assert!(!is_short(CTL_ACTIVE, in64), "an active TD is not short yet");
     }
 }

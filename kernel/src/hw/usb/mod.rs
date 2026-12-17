@@ -246,7 +246,7 @@ impl fmt::Display for Step {
                 )
             }
             Step::FrameList { bus, entries } => {
-                write!(f, "frame list at {bus:#010x}, {entries} terminate entries")
+                write!(f, "frame list at {bus:#010x}, {entries} entries")
             }
             Step::Interrupts { mask } => write!(f, "interrupts enabled {mask:#06x}"),
             Step::Running { frame_number } => write!(f, "running, frame {frame_number}"),

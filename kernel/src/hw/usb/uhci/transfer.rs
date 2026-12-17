@@ -1,6 +1,7 @@
-//! Transfer submission for UHCI: building the TD chain in the schedule's common buffer, linking
-//! it into the frame list at the current frame, and reading the chain back once the controller
-//! retires it.
+//! Transfer submission for UHCI: building a transfer's TD chain in the schedule's common buffer
+//! (the chain area after the queue heads, [`super::qh`]), and copying an IN transfer's data back
+//! once the chain completed. Hanging the chain off its queue head and reading the completion back
+//! are [`super::qh`]'s.
 //!
 //! Two transfer shapes run:
 //!
@@ -13,18 +14,24 @@
 //!   toggle where `toggle_start` says (the caller tracks the endpoint's toggle per packet across
 //!   transfers).
 //!
+//! Every chain is linked depth first (each TD's link carries Vf), so the controller runs the
+//! queue's TDs back to back within a frame, and every IN data TD carries SPD, so a short packet
+//! stops the queue there (UHCI 1.1 sections 3.2.1-3.2.2). Each TD is built by [`chain_td`] from
+//! its token and buffer alone, so a chain of one packet per TD is a change to the builders' split
+//! only.
+//!
 //! Nothing borrowed from the URB is stored past [`HostController::submit`]: the IN data
 //! stage's destination is handed to [`HostController::poll_completion`] as a plain slice at
 //! the poll, so safe code cannot leave a stale destination behind (the caller holds the
 //! buffer across the submit→poll sequence).
 
+use super::qh;
 use super::td;
-use super::{ENTRY_TERMINATE, FRAME_LIST_ENTRIES};
 use crate::hw::usb::{Completion, CompletionStatus, Transfer, Urb, UrbError};
 
 /// The SETUP packet's size in bytes: the first 8 bytes of a control transfer's buffer.
 pub const SETUP_BYTES: usize = 8;
-/// The TD slots one control transfer uses in the TD array: SETUP, DATA, STATUS.
+/// The TD slots one control transfer uses in the chain area: SETUP, DATA, STATUS.
 pub const CHAIN_TDS: usize = 3;
 
 /// One bulk TD's maximum data: a full-speed bulk endpoint's packet is at most
@@ -35,16 +42,18 @@ pub const BULK_TD_BYTES: usize = 256;
 /// full-speed hub carries).
 pub const BULK_PACKET: u32 = 64;
 
-/// One outstanding transfer: where its TD chain sits and how to read its completion.
+/// One outstanding transfer: which queue its TD chain hangs off, where the chain sits, and how
+/// to read its completion. The TD indexes count from the chain area's start (the TD slot right
+/// after the queue heads).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pending {
     /// The device address the transfer runs on.
     pub address: u8,
     /// The endpoint it runs on (0 for a control transfer).
     pub endpoint: u8,
-    /// The frame list index the chain's head was linked at.
-    pub frame: usize,
-    /// The chain's first TD index in the TD array.
+    /// The queue head slot the chain hangs off ([`qh::QH_CONTROL`] or [`qh::QH_BULK`]).
+    pub queue: usize,
+    /// The chain's first TD index in the chain area.
     pub first: usize,
     /// The DATA stage TD's index, for a control transfer with a data stage (None for a bulk
     /// transfer, whose every TD carries data, and for a no-data control transfer).
@@ -74,10 +83,34 @@ pub const fn bulk_packets(len: u32) -> u32 {
     len.div_ceil(BULK_PACKET)
 }
 
-/// Build the control-transfer TD chain for `urb` in `tds` (the schedule's TD array at bus
+/// TD `i` of an `count`-TD chain at bus address `tds_bus`, carrying `token` and pointing at
+/// `buffer`: active, three retries, the actual length at its zero encoding (the controller
+/// overwrites it when it retires the TD, so a TD that never ran reads back as zero bytes),
+/// linked depth first to TD `i + 1` or terminating the chain (with IOC) when it is the last, and
+/// with SPD when it is an IN TD that moves data (a short packet stops the queue there).
+fn chain_td(i: usize, count: usize, tds_bus: u32, token: u32, buffer: u32) -> td::Td {
+    let last = i + 1 == count;
+    let data_in = token & 0xFF == td::PID_IN && td::maxlen_field(token) != td::MAXLEN_ZERO;
+    td::Td {
+        link: if last {
+            td::LINK_TERMINATE
+        } else {
+            td::link(tds_bus + (i as u32 + 1) * td::TD_BYTES as u32, false) | td::LINK_DEPTH_FIRST
+        },
+        control: td::CTL_ACTIVE
+            | td::CTL_RETRIES
+            | td::ACTLEN_ZERO
+            | if last { td::CTL_IOC } else { 0 }
+            | if data_in { td::CTL_SPD } else { 0 },
+        token,
+        buffer,
+    }
+}
+
+/// Build the control-transfer TD chain for `urb` in `tds` (the schedule's chain area at bus
 /// address `tds_bus`) with the packet data staged in `data` (at bus address `data_bus`), and
-/// return the pending transfer tracking it. The chain is not linked into the frame list yet —
-/// the caller does that at the current frame.
+/// return the pending transfer tracking it. The chain is not reachable by the controller yet —
+/// the caller hangs it off the control queue head ([`qh::link`]).
 ///
 /// Err([`UrbError::Unsupported`]) when the TD array or the data buffer cannot hold the chain.
 pub fn build_control_chain(
@@ -133,7 +166,7 @@ pub fn build_control_chain(
     // The chain: SETUP (DATA0, 8 bytes), the DATA stage (DATA1) when present, STATUS (DATA1,
     // zero length — USB 2.0 section 8.5.3: the status stage is always DATA1, whatever the data
     // stage ended on). Only the STATUS TD carries IOC — the transfer completes when it retires.
-    for i in 0..chain_len {
+    for (i, slot) in tds.iter_mut().enumerate().take(chain_len) {
         let (pid, data1, maxlen, buffer) = if i == 0 {
             (td::PID_SETUP, false, (SETUP_BYTES - 1) as u32, data_bus)
         } else if Some(i) == data_td {
@@ -141,28 +174,14 @@ pub fn build_control_chain(
         } else {
             (status_pid, true, td::MAXLEN_ZERO, data_bus)
         };
-        // The actual length field starts at the zero encoding: the controller overwrites it
-        // when it retires the TD, so a TD that never ran reads back as zero bytes.
-        let control = td::CTL_ACTIVE
-            | td::CTL_RETRIES
-            | td::ACTLEN_ZERO
-            | if i == last { td::CTL_IOC } else { 0 };
-        tds[i] = td::Td {
-            link: if i == last {
-                td::LINK_TERMINATE
-            } else {
-                td::link(tds_bus + (i as u32 + 1) * td::TD_BYTES as u32, false)
-            },
-            token: td::token(pid, urb.address, urb.endpoint, data1, maxlen),
-            control,
-            buffer,
-        };
+        let token = td::token(pid, urb.address, urb.endpoint, data1, maxlen);
+        *slot = chain_td(i, chain_len, tds_bus, token, buffer);
     }
 
     Ok(Pending {
         address: urb.address,
         endpoint: urb.endpoint,
-        frame: 0,
+        queue: qh::QH_CONTROL,
         first,
         data_td,
         last,
@@ -171,10 +190,10 @@ pub fn build_control_chain(
     })
 }
 
-/// Build the bulk-transfer TD chain for `urb` in `tds` (the schedule's TD array at bus
+/// Build the bulk-transfer TD chain for `urb` in `tds` (the schedule's chain area at bus
 /// address `tds_bus`) with the whole buffer staged in `data` (at bus address `data_bus`), and
-/// return the pending transfer tracking it. The chain is not linked into the frame list yet —
-/// the caller does that at the current frame.
+/// return the pending transfer tracking it. The chain is not reachable by the controller yet —
+/// the caller hangs it off the bulk queue head ([`qh::link`]).
 ///
 /// The buffer is pure data (no SETUP prefix): it is staged at the buffer's start and split
 /// into TDs of at most [`BULK_TD_BYTES`] each. `toggle_start` is the endpoint's current data
@@ -213,23 +232,11 @@ pub fn build_bulk_chain(
     };
     let mut offset = 0usize;
     let mut packets_before = 0u32;
-    for i in 0..chunks {
+    for (i, slot) in tds.iter_mut().enumerate().take(chunks) {
         let chunk = (len - offset).min(BULK_TD_BYTES);
         let data1 = toggle_start ^ ((packets_before & 1) == 1);
-        let last = i == chunks - 1;
-        tds[i] = td::Td {
-            link: if last {
-                td::LINK_TERMINATE
-            } else {
-                td::link(tds_bus + (i as u32 + 1) * td::TD_BYTES as u32, false)
-            },
-            token: td::token(pid, urb.address, urb.endpoint, data1, (chunk - 1) as u32),
-            control: td::CTL_ACTIVE
-                | td::CTL_RETRIES
-                | td::ACTLEN_ZERO
-                | if last { td::CTL_IOC } else { 0 },
-            buffer: data_bus + offset as u32,
-        };
+        let token = td::token(pid, urb.address, urb.endpoint, data1, (chunk - 1) as u32);
+        *slot = chain_td(i, chunks, tds_bus, token, data_bus + offset as u32);
         offset += chunk;
         packets_before += bulk_packets(chunk as u32);
     }
@@ -237,64 +244,12 @@ pub fn build_bulk_chain(
     Ok(Pending {
         address: urb.address,
         endpoint: urb.endpoint,
-        frame: 0,
+        queue: qh::QH_BULK,
         first: 0,
         data_td: None,
         last: chunks - 1,
         data_len: len as u32,
         bulk: true,
-    })
-}
-
-/// Link a built chain into the frame list at `frame`: the entry points at the chain's first
-/// TD. The frame's previous entry is replaced (the skeleton's entries are all terminate
-/// markers, and a completed chain is unlinked again by [`unlink`]).
-pub fn link(frame_list: &mut [u32], tds_bus: u32, pending: &mut Pending) {
-    let frame = pending.frame % FRAME_LIST_ENTRIES;
-    frame_list[frame] = tds_bus + (pending.first as u32) * td::TD_BYTES as u32 | td::ENTRY_TD;
-}
-
-/// Unlink a completed chain from the frame list: the entry is a terminate marker again.
-pub fn unlink(frame_list: &mut [u32], pending: &Pending) {
-    frame_list[pending.frame % FRAME_LIST_ENTRIES] = ENTRY_TERMINATE;
-}
-
-/// The completion of the pending chain, if it is done: the chain's last TD retired, or any TD in
-/// the chain retired with an error bit (the controller stops the chain there). None while the
-/// chain is still active.
-pub fn completion(tds: &[td::Td], pending: &Pending) -> Option<Completion> {
-    let chain = &tds[pending.first..=pending.last];
-    let faulted = chain
-        .iter()
-        .find(|td| td::is_retired(td.control) && td.control & td::CTL_ERROR_MASK != 0);
-    let last = chain.last().expect("the chain is never empty");
-    if faulted.is_none() && !td::is_retired(last.control) {
-        return None;
-    }
-    let status = match faulted {
-        Some(td) => td::status_of(td.control),
-        None => CompletionStatus::Completed,
-    };
-    // How much data moved: the controller writes each retired TD's actual length into its
-    // control/status word (a TD still active never ran and counts as zero). A control
-    // transfer reads its DATA stage TD; a bulk transfer sums every TD in the chain.
-    let transferred = if pending.bulk {
-        chain
-            .iter()
-            .map(|td| td::actual_len(td.control))
-            .sum::<u32>()
-            .min(pending.data_len)
-    } else {
-        match pending.data_td {
-            Some(index) => td::actual_len(tds[index].control).min(pending.data_len),
-            None => 0,
-        }
-    };
-    Some(Completion {
-        address: pending.address,
-        endpoint: pending.endpoint,
-        status,
-        transferred,
     })
 }
 
@@ -340,16 +295,9 @@ mod tests {
         [td::Td::default(); CHAIN_TDS]
     }
 
-    /// Retire `td` the way the controller does: clear the active bit and write the bytes it
-    /// moved into the control/status word's actual length field; the token is left alone.
-    fn retire(td: &mut td::Td, bytes: u32) {
-        td.control =
-            (td.control & !(td::CTL_ACTIVE | td::CTL_ACTLEN_MASK)) | td::actlen_field(bytes);
-    }
-
     /// A control OUT transfer with a data stage builds SETUP (DATA0, 8 bytes) -> DATA OUT
-    /// (DATA1) -> STATUS IN (DATA1, zero length), linked in order, IOC on the STATUS TD only,
-    /// and the frame list entry pointing at the chain's head.
+    /// (DATA1) -> STATUS IN (DATA1, zero length), linked depth first in order, IOC on the STATUS
+    /// TD only, no SPD (no TD of it moves data in), for the control queue.
     #[test]
     fn a_control_out_transfer_builds_the_setup_data_status_chain() {
         let mut tds = fresh_tds();
@@ -364,8 +312,9 @@ mod tests {
             transfer: Transfer::Out(&buffer),
         };
 
-        let mut pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
+        let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
             .expect("the chain fits");
+        assert_eq!(pending.queue, qh::QH_CONTROL);
         assert_eq!(pending.data_td, Some(1));
         assert_eq!(pending.last, 2);
         assert_eq!(pending.data_len, 4);
@@ -373,7 +322,7 @@ mod tests {
         // The SETUP TD: DATA0, 8 bytes, the buffer's start.
         assert_eq!(tds[0].token, td::token(td::PID_SETUP, 3, 0, false, 7));
         assert_eq!(tds[0].buffer, DATA_BUS);
-        assert_eq!(tds[0].link, TDS_BUS + 16);
+        assert_eq!(tds[0].link, (TDS_BUS + 16) | td::LINK_DEPTH_FIRST);
         assert_eq!(
             tds[0].control,
             td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
@@ -381,7 +330,7 @@ mod tests {
         // The DATA TD: OUT, DATA1, 4 bytes, staged after the SETUP packet.
         assert_eq!(tds[1].token, td::token(td::PID_OUT, 3, 0, true, 3));
         assert_eq!(tds[1].buffer, DATA_BUS + 8);
-        assert_eq!(tds[1].link, TDS_BUS + 32);
+        assert_eq!(tds[1].link, (TDS_BUS + 32) | td::LINK_DEPTH_FIRST);
         assert_eq!(
             tds[1].control,
             td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
@@ -403,19 +352,11 @@ mod tests {
             &[0x00, 0x09, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]
         );
         assert_eq!(&data[8..12], &[0xDE, 0xAD, 0xBE, 0xEF]);
-
-        // Linking at frame 7 points the frame list entry at the chain's head TD.
-        let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
-        pending.frame = 7;
-        link(&mut frame_list, TDS_BUS, &mut pending);
-        assert_eq!(frame_list[7], TDS_BUS | td::ENTRY_TD);
-        assert_eq!(frame_list[6], ENTRY_TERMINATE);
-        unlink(&mut frame_list, &pending);
-        assert_eq!(frame_list[7], ENTRY_TERMINATE);
     }
 
-    /// A control IN transfer with a data stage runs the DATA stage as IN and the STATUS
-    /// handshake as OUT; a no-data transfer (buffer of exactly 8 bytes) is SETUP + STATUS IN.
+    /// A control IN transfer with a data stage runs the DATA stage as IN (with SPD, so a short
+    /// answer stops the queue there) and the STATUS handshake as OUT; a no-data transfer (buffer
+    /// of exactly 8 bytes) is SETUP + STATUS IN, the zero-length IN without SPD.
     #[test]
     fn a_control_in_transfer_flips_the_data_and_status_directions() {
         let mut tds = fresh_tds();
@@ -432,6 +373,13 @@ mod tests {
             .expect("the chain fits");
         assert_eq!(tds[1].token & 0xFF, td::PID_IN);
         assert_ne!(tds[1].token & td::TOKEN_TOGGLE, 0, "DATA stage is DATA1");
+        assert_ne!(
+            tds[1].control & td::CTL_SPD,
+            0,
+            "the IN data stage carries SPD"
+        );
+        assert_eq!(tds[0].control & td::CTL_SPD, 0, "SETUP does not");
+        assert_eq!(tds[2].control & td::CTL_SPD, 0, "the status OUT does not");
         assert_eq!(
             td::maxlen_field(tds[1].token),
             17,
@@ -468,12 +416,19 @@ mod tests {
             "a no-data status IN is DATA1 too"
         );
         assert_eq!(tds[1].control & td::CTL_IOC, td::CTL_IOC);
+        assert_eq!(
+            tds[1].control & td::CTL_SPD,
+            0,
+            "a zero-length status IN has no SPD"
+        );
+        assert_eq!(tds[1].link, td::LINK_TERMINATE);
     }
 
-    /// A bulk transfer builds one TD per [`BULK_TD_BYTES`] chunk, all linked, IOC on the last
-    /// only, the whole buffer staged at the buffer's start, and the data toggle alternating
-    /// per packet count across the chain (a full chunk is four 64-byte packets, so every full
-    /// TD starts at the same toggle and a short last chunk flips it).
+    /// A bulk transfer builds one TD per [`BULK_TD_BYTES`] chunk, all linked depth first, SPD on
+    /// every IN TD, IOC on the last only, for the bulk queue, the whole buffer staged at the
+    /// buffer's start, and the data toggle alternating per packet count across the chain (a full
+    /// chunk is four 64-byte packets, so every full TD starts at the same toggle and a short last
+    /// chunk flips it).
     #[test]
     fn a_bulk_chain_splits_the_data_and_alternates_the_toggle() {
         let mut tds = [td::Td::default(); TD_SLOTS];
@@ -491,6 +446,7 @@ mod tests {
         let pending = build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false)
             .expect("the chain fits");
         assert!(pending.bulk);
+        assert_eq!(pending.queue, qh::QH_BULK);
         assert_eq!(pending.data_td, None);
         assert_eq!(pending.last, 1, "512 bytes = two 256-byte TDs");
         assert_eq!(pending.data_len, 512);
@@ -498,10 +454,10 @@ mod tests {
         // TD 0: 256 bytes, DATA0 (the start toggle), buffer at the staging start.
         assert_eq!(tds[0].token, td::token(td::PID_IN, 9, 0x81, false, 255));
         assert_eq!(tds[0].buffer, DATA_BUS);
-        assert_eq!(tds[0].link, TDS_BUS + 16);
+        assert_eq!(tds[0].link, (TDS_BUS + 16) | td::LINK_DEPTH_FIRST);
         assert_eq!(
             tds[0].control,
-            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO | td::CTL_SPD
         );
         // TD 1: 256 bytes; four packets moved before it, an even count, so still DATA0; the
         // last TD carries IOC and terminates.
@@ -510,7 +466,7 @@ mod tests {
         assert_eq!(tds[1].link, td::LINK_TERMINATE);
         assert_eq!(
             tds[1].control,
-            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO | td::CTL_IOC
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO | td::CTL_IOC | td::CTL_SPD
         );
         // The whole buffer is staged at the start (no SETUP prefix on a bulk transfer).
         assert_eq!(&data[..512], &buffer[..]);
@@ -529,6 +485,7 @@ mod tests {
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
         assert_eq!(pending.last, 0);
         assert_eq!(tds[0].token, td::token(td::PID_OUT, 9, 0x01, false, 30));
+        assert_eq!(tds[0].control & td::CTL_SPD, 0, "no SPD on an OUT TD");
         assert_eq!(&data[..31], &[0x55u8; 31]);
 
         // A chain whose toggle starts at DATA1: every full 256-byte chunk is four packets (an
@@ -558,12 +515,10 @@ mod tests {
     }
 
     /// A bulk chain that does not fit the TD array or the staging buffer, or an empty buffer,
-    /// is refused; and a bulk completion sums the retired TDs' actual lengths, mapping a
-    /// mid-chain fault to its status.
+    /// is refused.
     #[test]
-    fn a_bulk_chain_and_completion() {
-        // Too many chunks for the TD array: 1024 bytes at 256 per TD is 4, fits; 8 TDs hold
-        // 2048, so ask for more than the buffer allows instead — the staging buffer caps it.
+    fn an_oversized_or_empty_bulk_chain_is_refused() {
+        // Two 256-byte TDs fit the TD array, but not the 64-byte staging buffer.
         let mut tds = [td::Td::default(); 2];
         let mut data = [0u8; 64];
         let mut buffer = [0u8; 512];
@@ -576,9 +531,15 @@ mod tests {
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false),
             Err(UrbError::Unsupported)
         );
+        // More TDs than the chain area holds.
+        let mut tds = [td::Td::default(); 1];
+        let mut data = [0u8; DATA_BYTES];
+        assert_eq!(
+            build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false),
+            Err(UrbError::Unsupported)
+        );
         // An empty bulk buffer is refused.
         let mut tds = [td::Td::default(); TD_SLOTS];
-        let mut data = [0u8; DATA_BYTES];
         let mut buffer = [0u8; 0];
         let urb = Urb {
             address: 1,
@@ -589,50 +550,13 @@ mod tests {
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false),
             Err(UrbError::Unsupported)
         );
-
-        // The completion: both TDs retired cleanly, one with a short actual length — the
-        // sum is the transferred count; a fault on the first TD maps to its status.
-        let mut tds = [td::Td::default(); TD_SLOTS];
-        let mut data = [0u8; DATA_BYTES];
-        let mut buffer = [0u8; 512];
-        let urb = Urb {
-            address: 4,
-            endpoint: 0x81,
-            transfer: Transfer::In(&mut buffer),
-        };
-        let pending =
-            build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
-        assert_eq!(completion(&tds, &pending), None, "still active");
-        // The first TD moved its full 256 bytes, the second only 100 (a short packet: the
-        // controller wrote 99 into its actual length field, its token's max length stays 255).
-        let tokens = [tds[0].token, tds[1].token];
-        retire(&mut tds[0], 256);
-        retire(&mut tds[1], 100);
-        let done = completion(&tds, &pending).expect("retired");
-        assert_eq!(done.status, CompletionStatus::Completed);
-        assert_eq!(done.transferred, 256 + 100);
-        assert_eq!(
-            [tds[0].token, tds[1].token],
-            tokens,
-            "the token is never rewritten"
-        );
-
-        // A stall on the first TD completes the transfer as stalled.
-        let mut tds = [td::Td::default(); TD_SLOTS];
-        let pending =
-            build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
-        retire(&mut tds[0], 0);
-        tds[0].control |= td::CTL_STALLED;
-        let done = completion(&tds, &pending).expect("the faulted chain is done");
-        assert_eq!(done.status, CompletionStatus::Stalled);
-        assert_eq!(done.transferred, 0, "the TD behind the stall never ran");
     }
 
-    /// A short bulk IN (a 13-byte CSW answering a 64-byte read) reports the bytes received,
-    /// not the TD's max length, and the copy-back hands over only those bytes: the caller's
-    /// buffer past them keeps what it held, the staging buffer's stale bytes do not leak.
+    /// The copy-back hands over only the bytes received: the caller's buffer past them keeps
+    /// what it held, the staging buffer's stale bytes do not leak; a failed transfer copies
+    /// nothing.
     #[test]
-    fn a_short_bulk_in_reports_and_copies_only_the_bytes_received() {
+    fn the_copy_back_hands_over_only_the_bytes_received() {
         let mut tds = [td::Td::default(); TD_SLOTS];
         let mut data = [0u8; DATA_BYTES];
         let mut buffer = [0u8; 64];
@@ -643,25 +567,23 @@ mod tests {
         };
         let pending =
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
-        assert_eq!(td::maxlen_field(tds[0].token), 63);
-        // The device sends 13 bytes; the staging area past them holds stale bytes.
         data[..64].fill(0xEE);
         data[..13].fill(0x55);
-        let token = tds[0].token;
-        retire(&mut tds[0], 13);
-        let done = completion(&tds, &pending).expect("retired");
-        assert_eq!(done.status, CompletionStatus::Completed);
-        assert_eq!(done.transferred, 13, "the actual length, not the max");
-        assert_eq!(tds[0].token, token);
-
+        let mut done = Completion {
+            address: 4,
+            endpoint: 0x81,
+            status: CompletionStatus::Completed,
+            transferred: 13,
+        };
         let mut dest = [0u8; 64];
         copy_back_in(&data, &pending, &done, &mut dest);
         assert_eq!(&dest[..13], &[0x55; 13]);
-        assert_eq!(
-            &dest[13..],
-            &[0u8; 51],
-            "no stale staging bytes past the short packet"
-        );
+        assert_eq!(&dest[13..], &[0u8; 51], "no stale staging bytes");
+
+        done.status = CompletionStatus::Stalled;
+        let mut dest = [0u8; 64];
+        copy_back_in(&data, &pending, &done, &mut dest);
+        assert_eq!(dest, [0u8; 64], "a stalled transfer copies nothing");
     }
 
     /// A chain that does not fit the TD array or the data buffer is refused.
@@ -685,83 +607,5 @@ mod tests {
             build_control_chain(&urb, &mut tds, TDS_BUS, &mut tiny_data, DATA_BUS),
             Err(UrbError::Unsupported)
         );
-    }
-
-    /// Completion detection: none while the STATUS TD is active; once retired, the transfer
-    /// completed with the data stage's actual length; an error bit on any retired TD maps to
-    /// its status even before the STATUS TD retires.
-    #[test]
-    fn the_completion_is_read_off_the_retired_chain() {
-        let mut tds = fresh_tds();
-        let mut data = [0u8; 64];
-        let mut buffer = [0u8; 8 + 4];
-        let urb = Urb {
-            address: 5,
-            endpoint: 0,
-            transfer: Transfer::In(&mut buffer),
-        };
-        let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
-            .expect("the chain fits");
-        assert_eq!(completion(&tds, &pending), None, "still active");
-
-        // The controller retires the whole chain, writing each TD's actual length into its
-        // control/status word.
-        retire(&mut tds[0], 8);
-        retire(&mut tds[1], 4);
-        retire(&mut tds[2], 0);
-        let done = completion(&tds, &pending).expect("the chain retired");
-        assert_eq!(
-            done,
-            Completion {
-                address: 5,
-                endpoint: 0,
-                status: CompletionStatus::Completed,
-                transferred: 4,
-            }
-        );
-
-        // A short packet: the DATA TD moved 2 of its 4 bytes. The controller wrote the length
-        // into the control/status word; the token (max length 4) is untouched.
-        let mut tds = fresh_tds();
-        let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
-            .expect("the chain fits");
-        let tokens = tds.map(|td| td.token);
-        data[SETUP_BYTES..SETUP_BYTES + 4].copy_from_slice(&[0xA1, 0xA2, 0xEE, 0xEE]);
-        retire(&mut tds[0], 8);
-        retire(&mut tds[1], 2);
-        retire(&mut tds[2], 0);
-        let done = completion(&tds, &pending).expect("the chain retired");
-        assert_eq!(done.transferred, 2, "the actual length, not the max");
-        assert_eq!(
-            tds.map(|td| td.token),
-            tokens,
-            "the token is never rewritten"
-        );
-        // The copy-back delivers the two bytes received and nothing of the stale staging bytes.
-        let mut dest = [0u8; 4];
-        copy_back_in(&data, &pending, &done, &mut dest);
-        assert_eq!(dest, [0xA1, 0xA2, 0, 0]);
-
-        // A DATA TD still active never ran and counts as zero bytes, whatever its actual
-        // length field holds.
-        let mut tds = fresh_tds();
-        let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
-            .expect("the chain fits");
-        tds[1].control = (tds[1].control & !td::CTL_ACTLEN_MASK) | td::actlen_field(4);
-        retire(&mut tds[0], 8);
-        retire(&mut tds[2], 0);
-        let done = completion(&tds, &pending).expect("the STATUS TD retired");
-        assert_eq!(done.transferred, 0);
-
-        // A stall on the SETUP TD completes the transfer as stalled even though the STATUS
-        // TD is still active.
-        let mut tds = fresh_tds();
-        let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
-            .expect("the chain fits");
-        retire(&mut tds[0], 0);
-        tds[0].control |= td::CTL_STALLED;
-        let done = completion(&tds, &pending).expect("the faulted chain is done");
-        assert_eq!(done.status, CompletionStatus::Stalled);
-        assert_eq!(done.transferred, 0);
     }
 }

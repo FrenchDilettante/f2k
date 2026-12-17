@@ -495,6 +495,8 @@ RAW_ACCESS_ALLOWED = {
     " uncached through the MMIO region: no program's memory",
     "kernel/src/hw/lapic/target.rs": "the local APIC's xAPIC register page, device memory mapped"
     " uncached through the MMIO region: no program's memory",
+    "kernel/src/hw/usb/uhci/qh.rs": "the UHCI schedule's frame list, queue heads and TDs, a common"
+    " buffer the controller reads and writes",
     "kernel/src/hw/vbe/screen.rs": "the framebuffer (VBE's or the GOP's), device memory mapped"
     " uncached into the framebuffer region: no program's memory",
     "kernel/src/hw/vbe/trampoline.rs": "the trampoline's run of conventional memory, taken out of"

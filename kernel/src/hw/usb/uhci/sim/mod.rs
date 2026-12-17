@@ -8,17 +8,20 @@
 //! - [`port`]: the root ports' PORTSC, modelled on the UHCI specification — the real bit layout, a
 //!   Port Reset that software holds and releases, and a device reachable only through a properly
 //!   reset, enabled, running port;
-//! - [`schedule`]: the schedule walker, which runs the frame list's TD chains as the controller
-//!   does and answers them as the simulated device;
+//! - [`schedule`]: the schedule walker, which runs the frame list's queue heads and TDs as the
+//!   controller does (UHCI 1.1 sections 3.2-3.4) and answers them as the simulated device;
 //! - [`hub`]: a simulated external hub answering the hub-class requests.
 //!
 //! The simulated controller keeps simulated time: the driver's waits ([`Delay`]) advance it, so
-//! the tests assert on how long a sequence held a bit and nothing sleeps.
+//! the tests assert on how long a sequence held a bit and nothing sleeps. While the controller
+//! runs (USBCMD Run/Stop set), every simulated millisecond of a wait also runs one frame, as the
+//! real controller's frame counter moves on in real time.
 
 use std::collections::VecDeque;
 use std::vec::Vec;
 
 use super::delay::Delay;
+use super::{CMD_RUN, USBCMD};
 
 mod hub;
 mod port;
@@ -65,7 +68,17 @@ pub struct Sim {
     control_toggle: [Option<bool>; 128],
     /// How many endpoint-0 TDs the simulated device refused for carrying the wrong toggle.
     pub toggle_mismatches: u32,
+    /// How many more packets (other than SETUP) the simulated device NAKs.
+    naks: u32,
+    /// The tokens of the TDs the simulated controller retired (cleanly, short or failed), in
+    /// order: the transactions the device saw complete.
+    pub retired: Vec<u32>,
+    /// Simulated time since the last frame a wait ran, in µs.
+    frame_us: u64,
 }
+
+/// A frame's length in µs: the frame counter moves on once a millisecond.
+const FRAME_US: u64 = 1_000;
 
 impl Sim {
     pub fn new(base: u16) -> Self {
@@ -86,6 +99,9 @@ impl Sim {
             hub: None,
             control_toggle: [None; 128],
             toggle_mismatches: 0,
+            naks: 0,
+            retired: Vec::new(),
+            frame_us: 0,
         }
     }
 
@@ -95,9 +111,18 @@ impl Sim {
     }
 }
 
-/// The driver's waits advance simulated time.
+/// The driver's waits advance simulated time, running a frame per millisecond while the
+/// controller runs.
 impl Delay for Sim {
     fn delay_us(&mut self, microseconds: u32) {
         self.now_us += u64::from(microseconds);
+        if self.regs[USBCMD as usize / 2] & CMD_RUN == 0 {
+            return;
+        }
+        self.frame_us += u64::from(microseconds);
+        while self.frame_us >= FRAME_US {
+            self.frame_us -= FRAME_US;
+            self.run_frame();
+        }
     }
 }

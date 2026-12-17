@@ -1,20 +1,34 @@
-//! The simulated controller's schedule walker: [`Sim::run_frame`] walks the current frame's
-//! frame-list entry, follows the TD chain in the attached TD array, retires each active TD
-//! (clearing its active bit, writing the actual length into its control/status word's bits 10:0
-//! as UHCI 1.1 section 3.2.2 specifies, leaving the token untouched, latching USBSTS when the TD
-//! carries IOC or faulted), and advances FRNUM. A scripted [`Fault`] makes the next retired TD
-//! fail, so the tests can pin the error mapping. A TD whose packet cannot reach the device —
-//! the simulated device sits behind a root port that is not reset, enabled and running (see
-//! [`super::port`]) — times out instead.
+//! The simulated controller's schedule walker, modelled on UHCI 1.1 sections 3.2-3.4:
+//! [`Sim::run_frame`] visits the current frame's frame-list entry (one entry per frame, in
+//! order) and walks it as the controller does, then advances FRNUM.
+//!
+//! - A queue head (Q set) runs its queue: the TD at its element pointer is executed; when it
+//!   completes successfully the element pointer advances to the TD's link and, if that link carries
+//!   Vf (depth first), the next TD runs in the same frame, else the walk moves on to the queue
+//!   head's horizontal link. A NAK leaves the TD active and the element pointer on it (the queue is
+//!   retried next frame); an error or stall retires the TD with its error bits and the element
+//!   pointer stays (the queue stops); a short packet on a TD carrying SPD retires it and stops the
+//!   queue the same way. An element pointer on a retired TD runs nothing.
+//! - A bare TD (Q clear) is executed horizontally: whatever its result, the walk follows its link
+//!   pointer — so a chain hung straight off a frame entry runs its STATUS after a NAKed DATA, runs
+//!   on past a stall, and reads the next transaction's data into the TDs after a short one.
+//!
+//! Executing an active TD retires it (clearing its active bit, writing the actual length into
+//! its control/status word's bits 10:0 as section 3.2.2 specifies, leaving the token untouched,
+//! latching USBSTS when the TD carries IOC or faulted). A scripted [`Fault`] makes the next
+//! retired TD fail and [`Sim::set_naks`] makes the device NAK a number of packets first, so the
+//! tests can pin the error mapping and the retry. A TD whose packet cannot reach the device — the
+//! simulated device sits behind a root port that is not reset, enabled and running (see
+//! [`super::port`]) — times out instead. The simulated device answers one IN TD with one queued
+//! response, whatever the TD's max length: it tolerates the driver's multi-packet TDs.
 //!
 //! The simulated device checks the data toggle of control transfers on endpoint 0 the way USB
 //! 2.0 section 8.5.3 sets it: SETUP is DATA0, the data stage alternates from DATA1 (one packet
 //! per TD), and the zero-length status stage is DATA1. A TD carrying the wrong toggle does not
-//! retire: it stays active and the frame's walk stops there, as a real controller retries a
-//! packet the device keeps answering out of sequence, so the transfer never completes and
-//! [`Sim::toggle_mismatches`] counts the refusals. The stages are tracked per device address
-//! from the SETUP the simulated device saw; a lone endpoint-0 TD with no SETUP before it is not
-//! checked. Bulk toggles are not checked here.
+//! retire: it stays active as a real controller retries a packet the device keeps answering out
+//! of sequence, so the transfer never completes and [`Sim::toggle_mismatches`] counts the
+//! refusals. The stages are tracked per device address from the SETUP the simulated device saw; a
+//! lone endpoint-0 TD with no SETUP before it is not checked. Bulk toggles are not checked here.
 
 use std::vec::Vec;
 
@@ -31,6 +45,23 @@ pub enum Fault {
     Babble,
     /// CRC/timeout after the retries (bit 18).
     CrcTimeout,
+}
+
+/// The most schedule elements one frame's walk visits, and one queue runs: a malformed schedule
+/// that loops ends the frame there.
+const MAX_ELEMENTS: usize = 256;
+
+/// What executing one active TD came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    /// Retired: the full max length moved (or any OUT/SETUP/zero-length handshake).
+    Done,
+    /// Retired: an IN TD that moved less than its max length.
+    Short,
+    /// Not answered this time (a NAK, or refused for its toggle): the TD stays active.
+    Nak,
+    /// Retired with an error bit (stall, babble, CRC/timeout).
+    Failed,
 }
 
 /// The stage of a control transfer an endpoint-0 TD runs, for the toggle check.
@@ -128,69 +159,115 @@ impl Sim {
         unsafe { *sched.frame_list.add(frame % sched.frame_list_entries) }
     }
 
-    /// Run one frame: walk the current frame's entry, retire the active TD chain hanging off
-    /// it, latch USBSTS, and advance FRNUM. A faulted TD retires with its error bit and stops
-    /// the chain, as the real controller does.
+    /// Script the device to NAK its next `count` packets (any but a SETUP, which a device must
+    /// accept): each NAKed TD stays active, its NAK bit set, and is retried on a later frame.
+    pub fn set_naks(&mut self, count: u32) {
+        self.naks = count;
+    }
+
+    /// Resolve a link pointer's address to its 16-byte slot in the attached TD array (queue heads
+    /// and TDs alike), if it falls inside it.
+    fn slot(&self, link: u32) -> Option<*mut Td> {
+        let sched = self.sched.as_ref()?;
+        let offset = (link & !0xF).checked_sub(sched.tds_bus)? as usize;
+        let index = offset / td::TD_BYTES;
+        // SAFETY: the index is in range and the test owns the array (see above).
+        (index < sched.td_count).then(|| unsafe { sched.tds.add(index) })
+    }
+
+    /// Run one frame: walk the current frame's entry — queue heads run their queues, bare TDs
+    /// run horizontally — and advance FRNUM. A malformed schedule that loops ends the frame after
+    /// [`MAX_ELEMENTS`] elements.
     pub fn run_frame(&mut self) {
         if !self.schedule_runs() {
             return;
         }
         let frame = usize::from(self.regs[FRNUM as usize / 2] & FRAME_NUMBER_MASK);
         self.regs[FRNUM as usize / 2] = (frame as u16 + 1) & FRAME_NUMBER_MASK;
-        // Copy the schedule's views out (raw pointers are Copy), so `retire` can borrow self.
-        let Some((frame_list, entries, tds, tds_bus, td_count)) =
-            self.sched.as_ref().map(|sched| {
-                (
-                    sched.frame_list,
-                    sched.frame_list_entries,
-                    sched.tds,
-                    sched.tds_bus,
-                    sched.td_count,
-                )
-            })
+        let Some((frame_list, entries)) = self
+            .sched
+            .as_ref()
+            .map(|sched| (sched.frame_list, sched.frame_list_entries))
         else {
             return;
         };
         // SAFETY: the test owns the arrays for the Sim's lifetime (see above).
-        let entry = unsafe { *frame_list.add(frame % entries) };
-        if entry & td::LINK_TERMINATE != 0 {
-            // The frame's entry points at nothing (terminate).
-            return;
-        }
-        let mut link = entry & !0xF;
-        loop {
+        let mut link = unsafe { *frame_list.add(frame % entries) };
+        for _ in 0..MAX_ELEMENTS {
             if link & td::LINK_TERMINATE != 0 {
                 break;
             }
-            let Ok(index) = usize::try_from((link - tds_bus) / td::TD_BYTES as u32) else {
+            let Some(slot) = self.slot(link) else {
                 break;
             };
-            if index >= td_count {
-                break;
+            // SAFETY: the slot is in the test's array (see above).
+            let element = unsafe { &mut *slot };
+            if link & td::LINK_QUEUE_HEAD != 0 {
+                self.run_queue(element);
+            } else if !td::is_retired(element.control) {
+                // A bare TD: executed, and its link followed whatever the result.
+                self.execute(element);
             }
-            // SAFETY: the index is in range (checked above) and the test owns the array.
-            let td = unsafe { &mut *tds.add(index) };
-            if !td::is_retired(td.control) {
-                if !self.control_toggle_matches(td.token) {
-                    // The device answers out of sequence: the TD stays active and the
-                    // controller retries it on a later frame, never retiring it as a success.
-                    self.toggle_mismatches += 1;
-                    break;
-                }
-                // Nothing answers a packet the device's root port does not pass: it times out.
-                let retired = if self.ports.device_reachable() {
-                    self.retire(td)
-                } else {
-                    self.time_out(td)
-                };
-                self.advance_control_toggle(td.token, retired);
-                if !retired {
-                    // A faulted TD retires with its error bit and stops the chain.
-                    break;
-                }
-            }
-            link = td.link;
+            link = element.link;
         }
+    }
+
+    /// Run the queue under queue head `qh` (its dword 1 the element pointer): execute the
+    /// element TD, advancing the element pointer only past a TD that completed (a short packet
+    /// with SPD does not), and go on down the queue while the TD's link carries Vf.
+    fn run_queue(&mut self, qh: &mut Td) {
+        for _ in 0..MAX_ELEMENTS {
+            let element = qh.control;
+            if element & (td::LINK_TERMINATE | td::LINK_QUEUE_HEAD) != 0 {
+                return;
+            }
+            let Some(slot) = self.slot(element) else {
+                return;
+            };
+            // SAFETY: the slot is in the test's array (see above).
+            let td = unsafe { &mut *slot };
+            if td::is_retired(td.control) {
+                // The queue stopped on this TD (an error, or a short packet with SPD).
+                return;
+            }
+            match self.execute(td) {
+                Outcome::Nak | Outcome::Failed => return,
+                Outcome::Short if td.control & td::CTL_SPD != 0 => return,
+                Outcome::Done | Outcome::Short => {
+                    qh.control = td.link;
+                    if td.link & td::LINK_DEPTH_FIRST == 0 {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Execute one active TD as the simulated device answers it: refused for a wrong control
+    /// toggle (it stays active), timed out behind a port that does not pass it, NAKed while the
+    /// script says so, else retired.
+    fn execute(&mut self, td: &mut Td) -> Outcome {
+        if !self.control_toggle_matches(td.token) {
+            // The device answers out of sequence: the TD stays active and the controller
+            // retries it on a later frame, never retiring it as a success.
+            self.toggle_mismatches += 1;
+            return Outcome::Nak;
+        }
+        // Nothing answers a packet the device's root port does not pass: it times out.
+        if !self.ports.device_reachable() {
+            self.time_out(td);
+            self.advance_control_toggle(td.token, false);
+            return Outcome::Failed;
+        }
+        if self.naks > 0 && td.token & 0xFF != td::PID_SETUP {
+            self.naks -= 1;
+            td.control |= td::CTL_NAKED;
+            return Outcome::Nak;
+        }
+        let outcome = self.retire(td);
+        self.advance_control_toggle(td.token, outcome != Outcome::Failed);
+        self.retired.push(td.token);
+        outcome
     }
 
     /// The control stage a TD's token belongs to and the toggle the stage requires, for an
@@ -238,9 +315,9 @@ impl Sim {
     /// (the error interrupt on a fault, the IOC interrupt on a clean retire of an IOC TD). A SETUP
     /// TD's staged packet decides whether the simulated hub answers the request (hub-class
     /// recipient) or the queued device responses do. An IN data-stage TD also gets the response
-    /// written into its buffer, as the real device's data lands in the TD's buffer pointer. False
-    /// when the TD faulted and the chain stops there.
-    fn retire(&mut self, td: &mut Td) -> bool {
+    /// written into its buffer, as the real device's data lands in the TD's buffer pointer. The
+    /// outcome: failed, short (an IN TD that moved less than its max length), or done.
+    fn retire(&mut self, td: &mut Td) -> Outcome {
         if td.token & 0xFF == td::PID_SETUP {
             // Read the staged SETUP packet (the buffer's start) and let the simulated hub
             // answer it when it is a hub-class request.
@@ -310,24 +387,33 @@ impl Sim {
             self.regs[USBSTS as usize / 2] |= STS_USBINT;
         }
         td.control = control;
-        !faulted
+        if faulted {
+            Outcome::Failed
+        } else if td::is_short(control, td.token) {
+            Outcome::Short
+        } else {
+            Outcome::Done
+        }
     }
 
     /// Retire one TD no device answered (its port does not pass the packet): the controller's
     /// retries time out, so the TD retires with CRC/timeout, nothing moved, and the error
-    /// interrupt latched. False: the chain stops here.
-    fn time_out(&mut self, td: &mut Td) -> bool {
+    /// interrupt latched.
+    fn time_out(&mut self, td: &mut Td) {
         td.control = (td.control & !(td::CTL_ACTIVE | td::CTL_ACTLEN_MASK))
             | td::actlen_field(0)
             | td::CTL_CRC_TIMEOUT;
         self.regs[USBSTS as usize / 2] |= STS_USBERR;
-        false
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::boxed::Box;
+
     use super::*;
+    use crate::hw::usb::uhci::{qh, transfer};
+    use crate::hw::usb::{CompletionStatus, Transfer, Urb};
 
     /// run_frame walks the current frame's entry, retires the chain's active TDs, latches
     /// USBSTS.USBINT for the IOC TD, and advances FRNUM; a terminate entry runs nothing.
@@ -465,41 +551,87 @@ mod tests {
         );
     }
 
+    const TDS_BUS: u32 = 0x0050_1000;
+    const DATA_BUS: u32 = 0x0050_2000;
+
+    /// The schedule's arrays for one walker test: the frame list, the TD array (queue heads
+    /// first) and the staging buffer.
+    struct Rig {
+        frame_list: [u32; FRAME_LIST_ENTRIES],
+        tds: [Td; TD_SLOTS],
+        data: [u8; DATA_BYTES],
+    }
+
+    impl Rig {
+        /// The skeleton laid (every entry on the control queue head, then the bulk one).
+        fn new() -> Box<Self> {
+            let mut rig = Box::new(Rig {
+                frame_list: [ENTRY_TERMINATE; FRAME_LIST_ENTRIES],
+                tds: [Td::default(); TD_SLOTS],
+                data: [0u8; DATA_BYTES],
+            });
+            qh::build_skeleton(&mut rig.frame_list, Some(&mut rig.tds), TDS_BUS);
+            rig
+        }
+
+        /// A Sim walking this rig's arrays.
+        fn sim(&mut self) -> Sim {
+            let mut sim = Sim::new(0xC000);
+            sim.attach_schedule(&mut self.frame_list, &mut self.tds, TDS_BUS);
+            sim.attach_data(&mut self.data, DATA_BUS);
+            sim
+        }
+
+        /// Build `urb`'s chain the driver's way in the chain area: the pending transfer.
+        fn build(&mut self, urb: &Urb<'_>) -> transfer::Pending {
+            let chain = &mut self.tds[qh::QH_SLOTS..];
+            let bus = qh::chain_bus(TDS_BUS);
+            if transfer::is_control(urb) {
+                transfer::build_control_chain(urb, chain, bus, &mut self.data, DATA_BUS)
+            } else {
+                transfer::build_bulk_chain(urb, chain, bus, &mut self.data, DATA_BUS, false)
+            }
+            .expect("the chain fits")
+        }
+
+        /// Chain TD `index`, as the walker left it.
+        fn td(&self, index: usize) -> Td {
+            self.tds[qh::QH_SLOTS + index]
+        }
+    }
+
+    /// A GET_DESCRIPTOR(device, `len`) control IN to address 1.
+    fn get_descriptor(buffer: &mut [u8]) -> Urb<'_> {
+        let len = (buffer.len() - 8) as u8;
+        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, len, 0x00]);
+        Urb {
+            address: 1,
+            endpoint: 0,
+            transfer: Transfer::In(buffer),
+        }
+    }
+
     /// The simulated device checks control-transfer toggles (USB 2.0 section 8.5.3): the
     /// driver's chains (SETUP DATA0, data DATA1, status DATA1) retire, while a chain whose
     /// status stage carries DATA0 — the bug the status stage once had — leaves the status TD
     /// active frame after frame, so the transfer never completes; a DATA0 data stage likewise.
     #[test]
     fn control_transfers_with_the_wrong_toggle_never_complete() {
-        use crate::hw::usb::uhci::transfer;
-        use crate::hw::usb::{CompletionStatus, Transfer, Urb};
-        const TDS_BUS: u32 = 0x0050_1000;
-        const DATA_BUS: u32 = 0x0050_2000;
-
-        // Run `urb`'s chain, with `patch` applied to the built TDs, over three frames; the
-        // completion (if any) and the refusals counted.
+        // Run `urb`'s chain off the control queue, with `patch` applied to the built TDs, over
+        // three frames; the completion (if any) and the refusals counted.
         let run = |urb: &Urb<'_>, patch: &dyn Fn(&mut [Td])| {
-            let mut sim = Sim::new(0xC000);
-            let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
-            let mut tds = [Td::default(); TD_SLOTS];
-            let mut data = [0u8; DATA_BYTES];
-            let mut pending =
-                transfer::build_control_chain(urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
-                    .expect("the chain fits");
-            patch(&mut tds);
-            // The chain hangs off frames 0, 1 and 2, so the controller retries it each frame.
-            for frame in 0..3 {
-                pending.frame = frame;
-                transfer::link(&mut frame_list, TDS_BUS, &mut pending);
-            }
-            sim.attach_schedule(&mut frame_list, &mut tds, TDS_BUS);
-            sim.attach_data(&mut data, DATA_BUS);
+            let mut rig = Rig::new();
+            let pending = rig.build(urb);
+            patch(&mut rig.tds[qh::QH_SLOTS..]);
+            qh::link(&mut rig.tds, TDS_BUS, &pending);
+            let mut sim = rig.sim();
             for _ in 0..3 {
                 sim.run_frame();
             }
             let mismatches = sim.toggle_mismatches;
             drop(sim);
-            (transfer::completion(&tds, &pending), mismatches)
+            let done = qh::poll(&mut rig.tds, TDS_BUS, &pending);
+            (done.map(|done| done.completion.status), mismatches)
         };
 
         // A no-data SET_ADDRESS: SETUP + status IN. As built, it completes.
@@ -509,9 +641,7 @@ mod tests {
             endpoint: 0,
             transfer: Transfer::Out(&set_address),
         };
-        let (done, mismatches) = run(&urb, &|_| {});
-        assert_eq!(done.map(|d| d.status), Some(CompletionStatus::Completed));
-        assert_eq!(mismatches, 0);
+        assert_eq!(run(&urb, &|_| {}), (Some(CompletionStatus::Completed), 0));
         // The status stage forced back to DATA0: the status TD never retires.
         let (done, mismatches) = run(&urb, &|tds| tds[1].token &= !td::TOKEN_TOGGLE);
         assert_eq!(done, None, "a DATA0 status IN never completes");
@@ -519,15 +649,8 @@ mod tests {
 
         // A GET_DESCRIPTOR with an IN data stage and a status OUT: as built, it completes.
         let mut buffer = [0u8; 8 + 18];
-        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
-        let urb = Urb {
-            address: 1,
-            endpoint: 0,
-            transfer: Transfer::In(&mut buffer),
-        };
-        let (done, mismatches) = run(&urb, &|_| {});
-        assert_eq!(done.map(|d| d.status), Some(CompletionStatus::Completed));
-        assert_eq!(mismatches, 0);
+        let urb = get_descriptor(&mut buffer);
+        assert_eq!(run(&urb, &|_| {}), (Some(CompletionStatus::Completed), 0));
         // A DATA0 status OUT, or a DATA0 data stage, never completes either.
         let (done, _) = run(&urb, &|tds| tds[2].token &= !td::TOKEN_TOGGLE);
         assert_eq!(done, None, "a DATA0 status OUT never completes");
@@ -538,84 +661,160 @@ mod tests {
         assert_eq!(done, None, "a DATA1 SETUP never completes");
     }
 
-    /// End to end over the simulated controller: a device answering a control IN or a bulk
-    /// IN with fewer bytes than asked reports the shorter length through the completion, and
-    /// the copy-back hands the caller only the bytes received.
+    /// Under a queue head the walker runs a depth-first chain within one frame, from whichever
+    /// frame entry it is in; a NAK leaves the TD active and the element pointer on it, and the
+    /// queue resumes on the next frame in order (SETUP, then DATA, then STATUS).
     #[test]
-    fn short_in_transfers_report_the_bytes_received() {
-        use crate::hw::usb::uhci::transfer;
-        use crate::hw::usb::{CompletionStatus, Transfer, Urb};
-        const TDS_BUS: u32 = 0x0050_1000;
-        const DATA_BUS: u32 = 0x0050_2000;
-
-        // A GET_DESCRIPTOR asking for 18 bytes that the device answers with 10.
-        let mut sim = Sim::new(0xC000);
-        let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
-        let mut tds = [Td::default(); TD_SLOTS];
-        let mut data = [0xEEu8; DATA_BYTES];
+    fn a_queue_runs_depth_first_and_retries_a_naked_td_next_frame() {
+        let mut rig = Rig::new();
         let mut buffer = [0u8; 8 + 18];
-        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
-        let urb = Urb {
-            address: 1,
-            endpoint: 0,
-            transfer: Transfer::In(&mut buffer),
-        };
-        let mut pending =
-            transfer::build_control_chain(&urb, &mut tds, TDS_BUS, &mut data[..64], DATA_BUS)
-                .expect("the chain fits");
-        // The staging area past the SETUP packet holds stale bytes.
-        data[8..64].fill(0xEE);
-        transfer::link(&mut frame_list, TDS_BUS, &mut pending);
-        sim.attach_schedule(&mut frame_list, &mut tds, TDS_BUS);
-        sim.attach_data(&mut data, DATA_BUS);
-        sim.queue_response(&[0x12; 10]);
+        let pending = rig.build(&get_descriptor(&mut buffer));
+        qh::link(&mut rig.tds, TDS_BUS, &pending);
+        let mut sim = rig.sim();
+        sim.regs[FRNUM as usize / 2] = 777;
+        sim.queue_response(&[0x12; 18]);
+        sim.set_naks(2);
         sim.run_frame();
-        let data_td = sim.td(1);
-        assert_eq!(
-            td::maxlen_field(data_td.token),
-            17,
-            "the token keeps the max length"
-        );
-        drop(sim);
-        let done = transfer::completion(&tds, &pending).expect("the chain retired");
-        assert_eq!(done.status, CompletionStatus::Completed);
-        assert_eq!(done.transferred, 10);
-        let mut dest = [0u8; 18];
-        transfer::copy_back_in(&data, &pending, &done, &mut dest);
-        assert_eq!(&dest[..10], &[0x12; 10]);
-        assert_eq!(&dest[10..], &[0u8; 8], "no stale staging bytes");
-
-        // A bulk IN asking for 64 bytes that the device answers with a 13-byte CSW.
-        let mut sim = Sim::new(0xC000);
-        let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
-        let mut tds = [Td::default(); TD_SLOTS];
-        let mut data = [0u8; DATA_BYTES];
-        let mut buffer = [0u8; 64];
-        let urb = Urb {
-            address: 1,
-            endpoint: 0x82,
-            transfer: Transfer::In(&mut buffer),
-        };
-        let mut pending =
-            transfer::build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false)
-                .expect("the chain fits");
-        data[..64].fill(0xEE);
-        transfer::link(&mut frame_list, TDS_BUS, &mut pending);
-        sim.attach_schedule(&mut frame_list, &mut tds, TDS_BUS);
-        sim.attach_data(&mut data, DATA_BUS);
-        sim.queue_response(&[0x53; 13]);
+        let setup_only = sim.retired.clone();
         sim.run_frame();
+        sim.run_frame();
+        let retired = sim.retired.clone();
         drop(sim);
-        let done = transfer::completion(&tds, &pending).expect("the chain retired");
-        assert_eq!(done.transferred, 13);
         assert_eq!(
-            transfer::bulk_packets(done.transferred),
+            setup_only.len(),
             1,
-            "one packet moved"
+            "SETUP ran, the NAKed DATA stopped the queue"
         );
-        let mut dest = [0u8; 64];
-        transfer::copy_back_in(&data, &pending, &done, &mut dest);
-        assert_eq!(&dest[..13], &[0x53; 13]);
-        assert_eq!(&dest[13..], &[0u8; 51], "no stale staging bytes");
+        let pids: Vec<u32> = retired.iter().map(|token| token & 0xFF).collect();
+        assert_eq!(pids, [td::PID_SETUP, td::PID_IN, td::PID_OUT], "in order");
+        assert_ne!(rig.td(1).control & td::CTL_NAKED, 0, "the NAK bit stays");
+        assert_eq!(qh::element(&rig.tds[qh::QH_CONTROL]), td::LINK_TERMINATE);
+        let done = qh::poll(&mut rig.tds, TDS_BUS, &pending).expect("done");
+        assert_eq!(done.completion.status, CompletionStatus::Completed);
+        assert_eq!(done.completion.transferred, 18);
+    }
+
+    /// Without Vf the walker runs one TD of the queue per frame (breadth first) and moves on to
+    /// the next queue head; with no queue head the chain hung straight off a frame entry runs
+    /// horizontally: a NAKed DATA stage is followed by the STATUS stage in the same frame.
+    #[test]
+    fn breadth_first_queues_and_bare_tds_run_as_the_controller_runs_them() {
+        let mut rig = Rig::new();
+        let mut buffer = [0u8; 8 + 18];
+        let pending = rig.build(&get_descriptor(&mut buffer));
+        for td in &mut rig.tds[qh::QH_SLOTS..] {
+            td.link &= !td::LINK_DEPTH_FIRST;
+        }
+        qh::link(&mut rig.tds, TDS_BUS, &pending);
+        let mut sim = rig.sim();
+        sim.queue_response(&[0x12; 18]);
+        let mut per_frame = Vec::new();
+        for _ in 0..3 {
+            sim.run_frame();
+            per_frame.push(sim.retired.len());
+        }
+        assert_eq!(per_frame, [1, 2, 3], "one TD a frame");
+        drop(sim);
+
+        // The old shape: the bare chain hung off frame 0's entry.
+        let mut rig = Rig::new();
+        let mut buffer = [0u8; 8 + 18];
+        rig.build(&get_descriptor(&mut buffer));
+        rig.frame_list[0] = qh::chain_bus(TDS_BUS) | td::ENTRY_TD;
+        let mut sim = rig.sim();
+        sim.set_naks(1);
+        sim.run_frame();
+        let pids: Vec<u32> = sim.retired.iter().map(|token| token & 0xFF).collect();
+        drop(sim);
+        assert_eq!(
+            pids,
+            [td::PID_SETUP, td::PID_OUT],
+            "STATUS ran before the DATA stage"
+        );
+        assert!(!td::is_retired(rig.td(1).control));
+    }
+
+    /// A stall stops a queue (the element pointer stays on the stalled TD, the TDs after it
+    /// never run, frame after frame), where a bare chain runs on past it.
+    #[test]
+    fn a_stall_stops_a_queue_but_not_a_bare_chain() {
+        let urb = Urb {
+            address: 1,
+            endpoint: 0x02,
+            transfer: Transfer::Out(&[0x5A; 768]),
+        };
+        let mut rig = Rig::new();
+        let pending = rig.build(&urb);
+        qh::link(&mut rig.tds, TDS_BUS, &pending);
+        let mut sim = rig.sim();
+        sim.set_fault(Some(Fault::Stall));
+        for _ in 0..5 {
+            sim.run_frame();
+        }
+        assert_eq!(sim.retired.len(), 1, "only the stalled TD ran");
+        drop(sim);
+        assert_ne!(rig.td(0).control & td::CTL_STALLED, 0);
+        assert!(!td::is_retired(rig.td(1).control) && !td::is_retired(rig.td(2).control));
+        assert_eq!(
+            qh::element(&rig.tds[qh::QH_BULK]),
+            qh::chain_bus(TDS_BUS),
+            "the element pointer stays on the stalled TD"
+        );
+
+        let mut rig = Rig::new();
+        rig.build(&urb);
+        rig.frame_list[0] = qh::chain_bus(TDS_BUS) | td::ENTRY_TD;
+        let mut sim = rig.sim();
+        sim.set_fault(Some(Fault::Stall));
+        sim.run_frame();
+        assert_eq!(sim.retired.len(), 3, "the bare chain ran on past the stall");
+    }
+
+    /// A short packet on an IN TD with SPD stops the queue, so the next response (a mass-storage
+    /// CSW) is left for the next transfer; without SPD the queue goes on; a bare chain reads
+    /// the CSW into the TD after the short one.
+    #[test]
+    fn a_short_packet_stops_a_queue_with_spd_and_leaves_the_next_response() {
+        let mut buffer = [0u8; 512];
+        let urb = Urb {
+            address: 1,
+            endpoint: 0x81,
+            transfer: Transfer::In(&mut buffer),
+        };
+        let csw = [0x55, 0x53, 0x42, 0x53, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+        let run = |rig: &mut Rig, pending: Option<&transfer::Pending>| {
+            if let Some(pending) = pending {
+                qh::link(&mut rig.tds, TDS_BUS, pending);
+            }
+            let mut sim = rig.sim();
+            sim.queue_response(&[0xDA; 100]);
+            sim.queue_response(&csw);
+            sim.run_frame();
+            sim.run_frame();
+            sim.responses.len()
+        };
+
+        let mut rig = Rig::new();
+        let pending = rig.build(&urb);
+        assert_eq!(run(&mut rig, Some(&pending)), 1, "the CSW is still queued");
+        assert!(
+            !td::is_retired(rig.td(1).control),
+            "the TD after the short one never ran"
+        );
+        let done = qh::poll(&mut rig.tds, TDS_BUS, &pending).expect("stopped short");
+        assert_eq!(done.completion.transferred, 100);
+
+        // Without SPD the short TD completes the queue's step and the next TD runs on.
+        let mut rig = Rig::new();
+        let pending = rig.build(&urb);
+        rig.tds[qh::QH_SLOTS].control &= !td::CTL_SPD;
+        assert_eq!(run(&mut rig, Some(&pending)), 0, "the CSW was swallowed");
+
+        // The bare chain swallows it the same way.
+        let mut rig = Rig::new();
+        rig.build(&urb);
+        rig.frame_list[0] = qh::chain_bus(TDS_BUS) | td::ENTRY_TD;
+        assert_eq!(run(&mut rig, None), 0, "the CSW was swallowed");
+        assert_eq!(&rig.data[256..269], &csw, "into the second TD's buffer");
     }
 }
