@@ -132,6 +132,9 @@ impl Sim {
     /// it, latch USBSTS, and advance FRNUM. A faulted TD retires with its error bit and stops
     /// the chain, as the real controller does.
     pub fn run_frame(&mut self) {
+        if !self.schedule_runs() {
+            return;
+        }
         let frame = usize::from(self.regs[FRNUM as usize / 2] & FRAME_NUMBER_MASK);
         self.regs[FRNUM as usize / 2] = (frame as u16 + 1) & FRAME_NUMBER_MASK;
         // Copy the schedule's views out (raw pointers are Copy), so `retire` can borrow self.

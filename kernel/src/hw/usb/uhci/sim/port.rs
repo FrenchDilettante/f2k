@@ -123,6 +123,31 @@ impl RootPorts {
         self.device_port
             .is_none_or(|port| self.ports[port as usize - 1].reachable())
     }
+
+    /// The controller's reset (UHCI 1.1 section 2.1.1): HCRESET returns PORTSC bits 8 and 3:0
+    /// to their reset values — the port disabled, its enable change clear, a connected device's
+    /// connect change latched again — and keeps Port Reset, Resume Detect and Suspend; a global
+    /// reset returns the whole register to its power-on state. Either way the device needs a new
+    /// port reset before it is reachable.
+    pub(super) fn controller_reset(&mut self, global: bool) {
+        for port in &mut self.ports {
+            let hardware =
+                port.value & (PORTSC_CCS | PORTSC_LINE_DPLUS | PORTSC_LINE_DMINUS | PORTSC_LS);
+            let kept = if global {
+                port.reset_since = None;
+                0
+            } else {
+                port.value & PORTSC_RW & !PORTSC_PE
+            };
+            let change = if hardware & PORTSC_CCS != 0 {
+                PORTSC_CSC
+            } else {
+                0
+            };
+            port.value = hardware | kept | change;
+            port.reset_done = false;
+        }
+    }
 }
 
 impl Sim {

@@ -8,7 +8,7 @@ use super::slots::{Claim, SlotTable};
 use super::*;
 use crate::dev::{routing, DeviceNode};
 use crate::hal::Ports;
-use crate::hw::pci::Bar;
+use crate::hw::pci::{Bar, Function, PortsConfig};
 use crate::hw::usb::{hub, r#enum as usb_enum, HostController, Registry, Step};
 use crate::interrupt::InterruptObject;
 use crate::mem::dma::{self, CommonBuffer};
@@ -110,6 +110,23 @@ fn probe_node(
         at("BAR4 does not fit the port space, not claimed");
         return false;
     };
+    // Take the controller over from the firmware before its reset: LEGSUP's SMIs and port
+    // 60h/64h traps off, I/O decoding and bus mastering on (the frame list and TDs are DMA).
+    let function = Function::new(node.address.bus, node.address.dev, node.address.func);
+    let handoff = handoff::take_over(&mut PortsConfig::new(Ports), function);
+    crate::klog!(
+        Debug,
+        "usb",
+        sos,
+        "usb: {:02x}:{:02x}.{} legsup {:#06x} -> {:#06x}, command {:#06x} -> {:#06x}",
+        node.address.bus,
+        node.address.dev,
+        node.address.func,
+        handoff.legsup,
+        handoff::LEGSUP_RWC,
+        handoff.command,
+        handoff.enabled
+    );
     let Some(frame_list) = dma::allocate((FRAME_LIST_BYTES + TD_AREA_BYTES + DATA_BYTES) as u32)
     else {
         at("no common buffer for the frame list, not claimed");
@@ -237,11 +254,13 @@ fn probe_node(
         ));
         let object: &'static InterruptObject = slot.object.as_ref().unwrap();
         if crate::interrupt::connect(object) {
+            // A handler is there: route the controller's interrupt to its PCI pin (PIRQDEN).
+            handoff::route_interrupt(&mut PortsConfig::new(Ports), function);
             crate::klog!(
                 Debug,
                 "usb",
                 sos,
-                "usb: {:02x}:{:02x}.{} pin {} irq {} vector {:#04x} connected",
+                "usb: {:02x}:{:02x}.{} pin {} irq {} vector {:#04x} connected, pirqden set",
                 node.address.bus,
                 node.address.dev,
                 node.address.func,

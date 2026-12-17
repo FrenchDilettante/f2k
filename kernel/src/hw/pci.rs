@@ -31,13 +31,13 @@
 mod bar;
 mod bus_data;
 mod caps;
-mod config;
+pub(crate) mod config;
 mod msi;
 mod msix;
 mod routing;
 mod scan;
 #[cfg(test)]
-mod testkit;
+pub(crate) mod testkit;
 
 pub use bar::Bar;
 #[allow(unused_imports)] // the PnP slices read memory BARs; tests only so far

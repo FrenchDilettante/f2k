@@ -2,7 +2,9 @@
 //! enumeration and mass-storage slices' tests), in four parts:
 //!
 //! - [`regs`]: the register file reached through [`Io`](super::Io), every write logged, and the
-//!   controller's own reset model (HCRESET, USBSTS write-1-to-clear);
+//!   controller's own reset and run model (UHCI 1.1 section 2.1: GRESET held by software, HCRESET
+//!   self-clearing back to the defaults, HCHalted following Run/Stop, USBSTS write-1-to-clear, a
+//!   schedule run only by a reset, configured, running controller);
 //! - [`port`]: the root ports' PORTSC, modelled on the UHCI specification — the real bit layout, a
 //!   Port Reset that software holds and releases, and a device reachable only through a properly
 //!   reset, enabled, running port;
@@ -36,6 +38,12 @@ pub struct Sim {
     pub regs: [u16; 16],
     pub writes: Vec<(u16, u16)>,
     pub stuck_reset: bool,
+    /// How long the controller takes to halt once Run/Stop is cleared, in simulated µs.
+    pub halt_delay_us: u64,
+    /// Each GRESET the driver cleared: when it was set and how long it was held (simulated µs).
+    pub greset_holds: Vec<(u64, u64)>,
+    /// The register and reset model's own state ([`regs`]).
+    state: regs::State,
     /// Simulated time, in µs: advanced by the driver's waits only.
     now_us: u64,
     /// The root ports' model.
@@ -66,6 +74,9 @@ impl Sim {
             regs: [0; 16],
             writes: Vec::new(),
             stuck_reset: false,
+            halt_delay_us: 0,
+            greset_holds: Vec::new(),
+            state: regs::State::default(),
             now_us: 0,
             ports: port::RootPorts::default(),
             sched: None,

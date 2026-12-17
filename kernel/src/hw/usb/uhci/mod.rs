@@ -7,15 +7,16 @@
 //! 0x00); the probe also claims 0x0C0310. Its register block is the I/O BAR (BAR4, base = BAR &
 //! 0xFFFC), 32 bytes of 16-bit registers:
 //!
-//! - `0x00` USBCMD — bit 0 Run/Stop, bit 1 HostControllerReset, bit 2 GlobalReset, bit 3 MaxPacket
-//!   (0 = 32-byte, 1 = 64-byte max packet), bit 5 ConfigureFlag;
-//! - `0x02` USBSTS — bit 0 USBINT, bit 1 USBErrorInterrupt, bit 2 ResumeDetect, bit 3
-//!   HostControllerHalted, bit 4 HostSystemError, bit 5 HCHalted; all write-1-to-clear;
-//! - `0x04` USBINTR — the interrupt enables: bit 0 ShortPacket, bit 1 InterruptOnComplete, bit 2
-//!   Resume, bit 3 Timeout/CRC;
+//! - `0x00` USBCMD — bit 0 Run/Stop, bit 1 HCRESET, bit 2 GRESET, bit 3 EGSM, bit 4 FGR, bit 5
+//!   SWDBG, bit 6 Configure Flag, bit 7 MAXP (1 = 64-byte, 0 = 32-byte reclamation packets);
+//! - `0x02` USBSTS — bit 0 USBINT, bit 1 USB error interrupt, bit 2 Resume Detect, bit 3 Host
+//!   System Error, bit 4 Host Controller Process Error, bit 5 HCHalted (read-only); the others
+//!   write-1-to-clear;
+//! - `0x04` USBINTR — the interrupt enables: bit 0 Timeout/CRC, bit 1 Resume, bit 2 Interrupt On
+//!   Complete, bit 3 Short Packet;
 //! - `0x06` FRNUM — the 11-bit frame number (bits 0-10), advancing about once per millisecond;
-//! - `0x08` FRLISTBASE — the 32-bit physical base of the frame list: 1024 32-bit entries (4 KiB,
-//!   16-byte aligned);
+//! - `0x08` FRBASEADD (here [`FRLISTBASE`]) — the 32-bit physical base of the frame list: 1024
+//!   32-bit entries (4 KiB, 4 KiB aligned: bits 11:0 are not writable);
 //! - `0x0C` SOFMOD, `0x10..` PORTSC1..N — one 16-bit port status/control per root-hub port, in
 //!   UHCI's own bit layout ([`port`]), translated into the seam's neutral port status.
 //!
@@ -45,7 +46,9 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub mod delay;
+pub mod handoff;
 pub mod port;
+pub mod reset;
 pub mod slots;
 pub mod td;
 pub mod toggle;
@@ -77,7 +80,7 @@ pub const USBSTS: u16 = 0x02;
 pub const USBINTR: u16 = 0x04;
 /// FRNUM, the frame number register.
 pub const FRNUM: u16 = 0x06;
-/// FRLISTBASE, the frame list's 32-bit physical base.
+/// FRBASEADD, the frame list's 32-bit physical base (4 KiB aligned).
 pub const FRLISTBASE: u16 = 0x08;
 /// SOFMOD, the SOF timing adjust register.
 pub const SOFMOD: u16 = 0x0C;
@@ -96,14 +99,22 @@ pub const fn portsc(port: u8) -> u16 {
 
 /// USBCMD bit 0: Run/Stop (0 = halted).
 pub const CMD_RUN: u16 = 1 << 0;
-/// USBCMD bit 1: HostControllerReset (write 1; the controller clears it when done).
+/// USBCMD bit 1: HCRESET, the host controller reset (write 1; the controller clears it when
+/// done).
 pub const CMD_HCRESET: u16 = 1 << 1;
-/// USBCMD bit 2: GlobalReset (write 1 to reset the whole controller).
+/// USBCMD bit 2: GRESET, the global reset (software holds it at least 10 ms and clears it; not
+/// self-clearing).
 pub const CMD_GRESET: u16 = 1 << 2;
-/// USBCMD bit 3: MaxPacket (1 = 64-byte max packet, 0 = 32).
-pub const CMD_MAXPACKET64: u16 = 1 << 3;
-/// USBCMD bit 5: ConfigureFlag.
-pub const CMD_CONFIGURE: u16 = 1 << 5;
+/// USBCMD bit 3: EGSM, enter global suspend mode.
+pub const CMD_EGSM: u16 = 1 << 3;
+/// USBCMD bit 4: FGR, force global resume.
+pub const CMD_FGR: u16 = 1 << 4;
+/// USBCMD bit 5: SWDBG, software debug (single-step) mode.
+pub const CMD_SWDBG: u16 = 1 << 5;
+/// USBCMD bit 6: Configure Flag (software's own: set once configuration is done).
+pub const CMD_CONFIGURE: u16 = 1 << 6;
+/// USBCMD bit 7: MAXP, the full-speed bandwidth reclamation packet size (1 = 64 bytes, 0 = 32).
+pub const CMD_MAXP: u16 = 1 << 7;
 
 /// USBSTS bit 0: an interrupt occurred.
 pub const STS_USBINT: u16 = 1 << 0;
@@ -111,23 +122,24 @@ pub const STS_USBINT: u16 = 1 << 0;
 pub const STS_USBERR: u16 = 1 << 1;
 /// USBSTS bit 2: resume detect.
 pub const STS_RESUME: u16 = 1 << 2;
-/// USBSTS bit 3: host controller halted.
-pub const STS_HC_HALTED: u16 = 1 << 3;
-/// USBSTS bit 4: host system error.
-pub const STS_HS_ERROR: u16 = 1 << 4;
-/// USBSTS bit 5: HC halted.
+/// USBSTS bit 3: Host System Error (a PCI error on the controller's own access; it halts).
+pub const STS_HOST_SYSTEM_ERROR: u16 = 1 << 3;
+/// USBSTS bit 4: Host Controller Process Error (the schedule failed a consistency check; it
+/// halts).
+pub const STS_PROCESS_ERROR: u16 = 1 << 4;
+/// USBSTS bit 5: HCHalted (read-only: set while the controller is stopped).
 pub const STS_HCHALTED: u16 = 1 << 5;
-/// Every USBSTS bit (write-1-to-clear, so writing all ones clears the register).
+/// Every USBSTS bit: writing them all clears every latched bit (HCHalted, read-only, stays).
 pub const STS_ALL: u16 = 0x003F;
 
-/// USBINTR bit 0: short packet interrupt.
-pub const INTR_SHORT_PACKET: u16 = 1 << 0;
-/// USBINTR bit 1: interrupt on complete.
-pub const INTR_IOC: u16 = 1 << 1;
-/// USBINTR bit 2: resume interrupt.
-pub const INTR_RESUME: u16 = 1 << 2;
-/// USBINTR bit 3: timeout/CRC interrupt.
-pub const INTR_TIMEOUT_CRC: u16 = 1 << 3;
+/// USBINTR bit 0: timeout/CRC interrupt.
+pub const INTR_TIMEOUT_CRC: u16 = 1 << 0;
+/// USBINTR bit 1: resume interrupt.
+pub const INTR_RESUME: u16 = 1 << 1;
+/// USBINTR bit 2: interrupt on complete.
+pub const INTR_IOC: u16 = 1 << 2;
+/// USBINTR bit 3: short packet interrupt.
+pub const INTR_SHORT_PACKET: u16 = 1 << 3;
 /// Every USBINTR enable: the skeleton enables all four sources.
 pub const INTR_ALL: u16 = 0x000F;
 
@@ -174,9 +186,6 @@ pub fn is_host_controller(class_code: u32) -> bool {
 
 // --- The register machine ----------------------------------------------------------------------
 
-/// How many times [`Uhci::host_reset`] polls USBCMD for the reset bit to clear before giving up.
-const RESET_POLLS: u32 = 1000;
-
 /// One UHCI function's register block, at the I/O base its BAR4 decodes to, with the schedule
 /// it runs: the frame list (the common buffer at bus address `frame_list_bus`, its memory
 /// `frame_list`), the TD array (at `tds_bus`, memory `tds`) and the packet staging buffer (at
@@ -194,6 +203,8 @@ pub struct Uhci<'a, IO> {
     /// Each device's bulk endpoints' data toggles, per (address, endpoint, direction).
     /// Control transfers manage their own stage toggles; bulk ones advance here per packet.
     toggles: toggle::Toggles,
+    /// The health check logged a fault already ([`Uhci::check_health`]).
+    fault_logged: bool,
 }
 
 impl<'a, IO: Io> Uhci<'a, IO> {
@@ -211,6 +222,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data: None,
             pending: None,
             toggles: toggle::Toggles::new(),
+            fault_logged: false,
         }
     }
 
@@ -228,6 +240,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data: None,
             pending: None,
             toggles: toggle::Toggles::new(),
+            fault_logged: false,
         }
     }
 
@@ -255,6 +268,7 @@ impl<'a, IO: Io> Uhci<'a, IO> {
             data: Some(data),
             pending: None,
             toggles: toggle::Toggles::new(),
+            fault_logged: false,
         }
     }
 
@@ -309,30 +323,6 @@ impl<'a, IO: Io> Uhci<'a, IO> {
         self.read(FRNUM) & FRAME_NUMBER_MASK
     }
 
-    /// Halt the controller: the run bit cleared.
-    pub fn halt(&mut self) {
-        let command = self.command() & !CMD_RUN;
-        self.write(USBCMD, command);
-    }
-
-    /// The global reset: USBCMD's GRESET bit set.
-    pub fn global_reset(&mut self) {
-        let command = self.command() | CMD_GRESET;
-        self.write(USBCMD, command);
-    }
-
-    /// The host controller reset: USBCMD's HCRESET bit written, then polled until the
-    /// controller clears it. False when it never clears (a dead controller).
-    pub fn host_reset(&mut self) -> bool {
-        self.write(USBCMD, CMD_HCRESET);
-        for _ in 0..RESET_POLLS {
-            if self.command() & CMD_HCRESET == 0 {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Clear every latched status bit (USBSTS is write-1-to-clear).
     pub fn clear_status(&mut self) {
         self.write(USBSTS, STS_ALL);
@@ -352,12 +342,6 @@ impl<'a, IO: Io> Uhci<'a, IO> {
     pub fn enable_interrupts(&mut self, mask: u16) {
         self.write(USBINTR, mask);
     }
-
-    /// Start the controller: the run bit set.
-    pub fn run(&mut self) {
-        let command = self.command() | CMD_RUN;
-        self.write(USBCMD, command);
-    }
 }
 
 // --- The bring-up ------------------------------------------------------------------------------
@@ -376,11 +360,12 @@ pub struct BringUp {
 }
 
 /// Probe one UHCI function and bring it up to an empty schedule running: read the capability
-/// registers, halt, issue the global reset then the host controller reset, build the frame list
+/// registers, reset the controller ([`Uhci::reset_controller`]: halt, the global reset held 10 ms,
+/// then the host controller reset), build the frame list
 /// in `entries` (the common buffer at bus address `frame_list_bus`), point FRLISTBASE at it,
 /// enable the frame-list interrupt sources, and start the controller. Each step is reported
 /// through `report`. None when the host controller reset never completes.
-pub fn bring_up<IO: Io>(
+pub fn bring_up<IO: Io + delay::Delay>(
     uhci: &mut Uhci<IO>,
     frame_list_bus: u32,
     entries: &mut [u32],
@@ -390,15 +375,7 @@ pub fn bring_up<IO: Io>(
     let status = uhci.status();
     report(Step::Capabilities { command, status });
 
-    uhci.halt();
-    report(Step::Halted);
-
-    uhci.global_reset();
-    report(Step::GlobalReset);
-
-    let completed = uhci.host_reset();
-    report(Step::HostReset { completed });
-    if !completed {
+    if !uhci.reset_controller(report) {
         return None;
     }
     uhci.clear_status();
@@ -471,16 +448,20 @@ mod tests {
         assert!(entries.iter().all(|&entry| entry == ENTRY_TERMINATE));
     }
 
-    /// Bring-up reads the capability registers, halts, issues the global reset then the host
-    /// controller reset, builds the frame list, enables the interrupts, and starts the
-    /// controller — each step reported in order, and the registers left as the steps say.
+    /// Bring-up reads the capability registers, halts (waiting for HCHalted), holds the global
+    /// reset 10 ms and clears it, then the host controller reset, builds the frame list, enables
+    /// the interrupts, and starts the controller — each step reported in order, and the
+    /// registers left configured.
     #[test]
     fn bring_up_resets_builds_the_frame_list_and_runs() {
         let mut sim = Sim::new(0xC000);
-        // The firmware left the controller running with a latched interrupt.
+        // The firmware left the controller running with a latched interrupt and its own SOF
+        // timing; it takes 700 µs to halt.
         sim.regs[USBCMD as usize / 2] = CMD_RUN | CMD_CONFIGURE;
-        sim.regs[USBSTS as usize / 2] = STS_USBINT | STS_HCHALTED;
+        sim.regs[USBSTS as usize / 2] = STS_USBINT;
         sim.regs[FRNUM as usize / 2] = 0x0123;
+        sim.regs[SOFMOD as usize / 2] = 0x22;
+        sim.halt_delay_us = 700;
 
         let mut uhci = Uhci::new(&mut sim, 0xC000);
         let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
@@ -495,7 +476,7 @@ mod tests {
             [
                 Step::Capabilities {
                     command: CMD_RUN | CMD_CONFIGURE,
-                    status: STS_USBINT | STS_HCHALTED
+                    status: STS_USBINT
                 },
                 Step::Halted,
                 Step::GlobalReset,
@@ -512,7 +493,7 @@ mod tests {
             up,
             BringUp {
                 command: CMD_RUN | CMD_CONFIGURE,
-                status: STS_USBINT | STS_HCHALTED,
+                status: STS_USBINT,
                 frame_number: 0,
                 frame_list_bus: 0x0050_0000,
             }
@@ -521,15 +502,24 @@ mod tests {
         // The frame list was filled and FRLISTBASE pointed at its bus address (a dword write).
         assert!(entries.iter().all(|&entry| entry == ENTRY_TERMINATE));
         assert_eq!(sim.read_dword(0xC000 + FRLISTBASE), 0x0050_0000);
-        // The frame counter was zeroed, the interrupts enabled, the run bit set last.
+        // The frame counter was zeroed, the interrupts enabled, SOFMOD left at its default, and
+        // the controller started configured with 64-byte reclamation packets.
         assert_eq!(sim.regs[FRNUM as usize / 2], 0);
         assert_eq!(sim.regs[USBINTR as usize / 2], INTR_ALL);
-        assert_ne!(sim.regs[USBCMD as usize / 2] & CMD_RUN, 0);
+        assert_eq!(sim.regs[SOFMOD as usize / 2], 0x40);
+        assert_eq!(
+            sim.regs[USBCMD as usize / 2],
+            CMD_RUN | CMD_CONFIGURE | CMD_MAXP
+        );
         assert_eq!(
             sim.regs[USBSTS as usize / 2],
             0,
-            "status cleared (the W1C write of every bit went out)"
+            "status cleared (the W1C write of every bit went out), running"
         );
+        // The global reset waited for the halt and was held its 10 ms.
+        let (start, hold) = sim.greset_holds[0];
+        assert!(start >= 700, "GRESET before the controller halted");
+        assert!(hold >= u64::from(reset::GRESET_HOLD_US));
 
         // The global reset went out before the host controller reset, and the run bit only
         // after both.
@@ -547,6 +537,11 @@ mod tests {
             .iter()
             .position(|&(offset, value)| offset == USBCMD && value & CMD_RUN != 0)
             .unwrap();
+        assert_eq!(
+            writes[global + 1],
+            (USBCMD, 0),
+            "GRESET cleared by software"
+        );
         assert!(
             global < host && host < run,
             "greset, then hcreset, then run"
@@ -601,12 +596,12 @@ mod tests {
             uhci.write(SOFMOD, 0xAAAA);
             assert_eq!(uhci.read(SOFMOD), 0xAAAA);
             uhci.write32(FRLISTBASE, 0xDEAD_BEEF);
-            assert_eq!(uhci.read32(FRLISTBASE), 0xDEAD_BEEF);
+            assert_eq!(uhci.read32(FRLISTBASE), 0xDEAD_B000, "4 KiB aligned");
             uhci.write(FRNUM, 0xFFFF);
             uhci.frame_number()
         };
         assert_eq!(sim.regs[SOFMOD as usize / 2], 0xAAAA);
-        assert_eq!(sim.regs[FRLISTBASE as usize / 2], 0xBEEF);
+        assert_eq!(sim.regs[FRLISTBASE as usize / 2], 0xB000);
         assert_eq!(sim.regs[FRLISTBASE as usize / 2 + 1], 0xDEAD);
         assert_eq!(frame_number, 0x07FF, "only FRNUM bits 0-10 count");
     }
@@ -698,8 +693,10 @@ mod tests {
         assert_eq!(HostController::poll_completion(&mut uhci, &mut []), None);
         assert!(HostController::reset(&mut uhci));
 
-        // With a schedule, a second submit while one transfer is outstanding is refused (for a
-        // bulk endpoint too — the bulk round trip below submits one at a time).
+        // With a schedule (on a controller left running: the reset above halted this one), a second
+        // submit while one transfer is outstanding is refused (for a bulk endpoint too — the bulk
+        // round trip below submits one at a time).
+        let mut sim = Sim::new(0xC000);
         let mut entries = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut tds = [Td::default(); TD_SLOTS];
         let mut data = [0u8; DATA_BYTES];
