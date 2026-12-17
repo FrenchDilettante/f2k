@@ -1,9 +1,26 @@
 # WINMM.dll's exports: the one source every list of them derives from (the format is
 # kernel32's, documented in userland/kernel32/exports.toml).
 #
-# None is implemented yet: each record is catalogued from WINMM.dll 5.0.2161.1's export table
-# (scripts/catalogue_exports.py): its name and ordinal. Implementing one gives it its group,
-# prototype and implementation.
+# F2K's winmm exports what winmine.exe imports: PlaySoundW, a stub (F2K has no audio device, so
+# the call fails gracefully: FALSE, the last error set), its stub routine over kernel32 and
+# ntdll as Windows 2000's winmm imports them. The rest of the records are catalogued from
+# WINMM.dll 5.0.2161.1's export table (scripts/catalogue_exports.py): their name and ordinal.
+# Implementing one gives it its group, prototype and implementation.
+
+[[group]]
+key = "sound"
+title = "sound"
+
+# --- sound --------------------------------------------------------------------------------------
+
+[[export]]
+name = "PlaySoundW"
+group = "sound"
+args = ["strW? pszSound", "handle hmod", "u32 fdwSound"]
+impl = { stub = "F2K has no audio device" }
+ordinal = 15
+fails = "FALSE"
+note = "Stub: with no audio device the call fails gracefully instead of playing — it returns FALSE and sets the last error, so a program that plays a sound on an event carries on."
 
 # --- not implemented yet: the rest of WINMM.dll 5.0.2161.1's export table, by ordinal ------------
 
@@ -54,10 +71,6 @@ ordinal = 13
 [[export]]
 name = "PlaySoundA"
 ordinal = 14
-
-[[export]]
-name = "PlaySoundW"
-ordinal = 15
 
 [[export]]
 name = "SendDriverMessage"

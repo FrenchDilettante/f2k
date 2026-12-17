@@ -17,8 +17,8 @@
 use std::path::{Path, PathBuf};
 
 /// The system DLLs whose specs are read and checked together (a forward names another's export).
-const DLLS: [&str; 7] = [
-    "kernel32", "ntdll", "msvcrt", "advapi32", "user32", "gdi32", "shell32",
+const DLLS: [&str; 8] = [
+    "kernel32", "ntdll", "msvcrt", "advapi32", "user32", "gdi32", "shell32", "winmm",
 ];
 
 /// The hand-written exports a source declares: an assembly source's `.globl _f2k_export_<Name>`
