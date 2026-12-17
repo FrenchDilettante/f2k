@@ -8,7 +8,6 @@ kind = "sectioned"
 gate = true
 
 [pending]
-create = "CreateAcceleratorTableW/A of count 0 or -1 set ERROR_INVALID_PARAMETER where Windows 2000 leaves the last error, and of a NULL table fault; the entries lose fVirt's bits above FVIRTKEY|FNOINVERT|FSHIFT|FCONTROL|FALT (0x41 and 0x7F read back as 0x01 and 0x1F); and CreateAcceleratorTableA leaves the caller's entries as they were, where Windows 2000 rewrites their keys converted (0x80 to 8364, 0x1241 to 65)"
 alias = "F2K's user32 lacks TranslateAccelerator, the unsuffixed alias (catalogued only)"
 
 [pins]

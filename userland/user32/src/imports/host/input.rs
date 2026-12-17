@@ -174,8 +174,14 @@ pub unsafe extern "system" fn NtUserTranslateAccelerator(
     let found = window != 0
         && TABLES.with(|tables| {
             let tables = tables.borrow();
+            let entries = &tables[index].as_ref().unwrap().entries;
+            // The translation walks the entries up to the first carrying the last-entry flag.
+            let end = entries
+                .iter()
+                .position(|entry| entry.virt & 0x80 != 0)
+                .map_or(entries.len(), |at| at + 1);
             rtl::accel::find(
-                &tables[index].as_ref().unwrap().entries,
+                &entries[..end],
                 msg.message,
                 msg.wparam,
                 rtl::accel::Modifiers::default(),
