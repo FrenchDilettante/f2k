@@ -1,0 +1,20 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+notify F2KT-SOURCE-CRC=0x978EF5D0
+>>> notify.exe add-mod-del
+== add-mod-del
+window: yes
+Shell_NotifyIconA NIM_ADD: ret=yes err=-
+Shell_NotifyIconA NIM_MODIFY: ret=yes err=-
+Shell_NotifyIconA NIM_DELETE: ret=yes err=-
+Shell_NotifyIconA NIM_DELETE again: ret=no err=0
+Shell_NotifyIconA cbSize=0 NIM_ADD: ret=yes err=-
+Shell_NotifyIconW NIM_ADD: ret=yes err=-
+Shell_NotifyIconW NIM_DELETE: ret=yes err=-
+notify: done
+<<< exit code=0
+>>> notify.exe recent
+== recent
+SHAddToRecentDocs KID.EXE: recent count 4 -> 4
+SHAddToRecentDocs nonexistent: recent count 4 -> 4
+notify: done
+<<< exit code=0

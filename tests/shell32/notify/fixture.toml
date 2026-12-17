@@ -1,0 +1,32 @@
+# notify: one test per block of the real-machine capture (output.txt); see tests/README.md. Awaited:
+# built and captured on the owner's VM trip (tests\build.bat notify, tests\capture.bat notify). The
+# `about` section is interactive (ShellAbout shows a modal box), so capture.bat skips it and its block
+# goes in overrides.txt, taken by hand. The capture machine runs explorer, whose tray answers
+# Shell_NotifyIcon; F2K has no shell32 implementation yet, so every block is pending.
+description = "notify - shell32's tray notification and small shell extras: Shell_NotifyIconA/W NIM_ADD/MODIFY/DELETE (and a refused zero cbSize) against whatever tray exists, SHAddToRecentDocs of a real and a nonexistent path (observed as the Recent folder's .lnk count), and ShellAboutA/W (F2K's one stubbed shell32 export; interactive)."
+kind = "sectioned"
+gate = true
+
+[pending]
+# Every export observed here is catalogued only in F2K's shell32 (userland/shell32/exports.toml),
+# except ShellAboutW, whose stub returns FALSE: the program resolves each through GetProcAddress
+# and prints it absent.
+add-mod-del = "F2K's shell32 lacks Shell_NotifyIconA and Shell_NotifyIconW; with no shell the NIM_* calls' ruled failure is the capture's to pin"
+recent = "F2K's shell32 lacks SHAddToRecentDocs (and SHGetSpecialFolderPathA, used to find the Recent folder)"
+about = "interactive (modal About box; the block goes in overrides.txt by hand): F2K's shell32 lacks ShellAboutA, and its ShellAboutW stub returns FALSE"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the shell32 exports a section calls, never the loader bootstrap or user32 around them.
+add-mod-del = [
+    "shell32.Shell_NotifyIconA",
+    "shell32.Shell_NotifyIconW",
+]
+recent = [
+    "shell32.SHAddToRecentDocs",
+    "shell32.SHGetSpecialFolderPathA",
+]
+about = [
+    "shell32.ShellAboutA",
+    "shell32.ShellAboutW",
+]

@@ -1,0 +1,71 @@
+# pidl: one test per block of the real-machine capture (output.txt); see tests/README.md. Awaited:
+# built and captured on the owner's VM trip (tests\build.bat pidl, tests\capture.bat pidl).
+# The capture machine runs explorer, so the resolved CSIDL paths, type names and icon indices are
+# the real shell's; they print as shapes (leaf names, verdicts), never as machine values. F2K has no
+# shell32 implementation yet, so every block is pending.
+description = "pidl - shell32's item-id-list path: SHGetFileInfoA/W (display/type name, icon handle, SHGFI_EXETYPE low/high words, SHGFI_PIDL, bogus path's 0, the A-thunk iIcon/dwAttributes pre-seed quirk), SHGetPathFromIDListA/W round-trips and refusals, SHGetSpecialFolderPathA/W and SHGetSpecialFolderLocation/SHGetFolderLocation/SHGetDesktopFolder, the IL* walkers over a fabricated PIDL (#16/#17/#18/#19/#21/#24/#25/#152/#153/#155), SHILCreateFromPath/ILCreateFromPathW (#28/#190) and SHFree (#195), SHMapPIDLToSystemImageListIndex (#77) and SHCloneSpecialIDList (#89) as shapes, and the small ordinal utilities IsLFNDriveW (#42), StrRetToStrN (#96), PathGetExtension (#158), SHValidateUNC (#173), PathIsTemporaryW (#714)."
+kind = "sectioned"
+gate = true
+
+[pending]
+# Every export observed here is catalogued only in F2K's shell32 (userland/shell32/exports.toml): the
+# program resolves each through GetProcAddress (by name, or by ordinal for the #N records) and prints
+# it absent.
+fileinfo = "F2K's shell32 lacks SHGetFileInfoA and SHGetFileInfoW"
+path = "F2K's shell32 lacks SHGetPathFromIDListA/W, SHILCreateFromPath (#28) and ILCreateFromPathW (#190)"
+special = "F2K's shell32 lacks SHGetSpecialFolderPathA/W, SHGetSpecialFolderLocation, SHGetFolderLocation and SHGetDesktopFolder"
+idlist = "F2K's shell32 lacks the IL* ordinal exports (#16/#17/#18/#19/#21/#24/#25/#152/#153/#155) and SHFree (#195)"
+imageindex = "F2K's shell32 lacks SHMapPIDLToSystemImageListIndex (#77), SHCloneSpecialIDList (#89), SHGetDesktopFolder and ILCreateFromPathW (#190)"
+util = "F2K's shell32 lacks IsLFNDriveW (#42), StrRetToStrN (#96), PathGetExtension (#158), SHValidateUNC (#173) and PathIsTemporaryW (#714)"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the shell32 exports a section calls, never the loader bootstrap around them.
+fileinfo = [
+    "shell32.SHGetFileInfoA",
+    "shell32.SHGetFileInfoW",
+]
+path = [
+    "shell32.SHGetPathFromIDListA",
+    "shell32.SHGetPathFromIDListW",
+    "shell32.SHILCreateFromPath",
+    "shell32.ILCreateFromPathW",
+    "shell32.ILFree",
+]
+special = [
+    "shell32.SHGetSpecialFolderPathA",
+    "shell32.SHGetSpecialFolderPathW",
+    "shell32.SHGetSpecialFolderLocation",
+    "shell32.SHGetFolderLocation",
+    "shell32.SHGetDesktopFolder",
+    "shell32.SHGetPathFromIDListW",
+    "shell32.ILFree",
+]
+idlist = [
+    "shell32.ILGetSize",
+    "shell32.ILGetNext",
+    "shell32.ILClone",
+    "shell32.ILCloneFirst",
+    "shell32.ILIsEqual",
+    "shell32.ILFindChild",
+    "shell32.ILCombine",
+    "shell32.ILFindLastID",
+    "shell32.ILRemoveLastID",
+    "shell32.ILFree",
+    "shell32.SHFree",
+]
+imageindex = [
+    "shell32.SHMapPIDLToSystemImageListIndex",
+    "shell32.SHCloneSpecialIDList",
+    "shell32.SHGetDesktopFolder",
+    "shell32.ILCreateFromPathW",
+    "shell32.ILGetSize",
+    "shell32.ILFree",
+]
+util = [
+    "shell32.IsLFNDriveW",
+    "shell32.StrRetToStrN",
+    "shell32.PathGetExtension",
+    "shell32.SHValidateUNC",
+    "shell32.PathIsTemporaryW",
+]

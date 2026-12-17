@@ -1,0 +1,62 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+shexec F2KT-SOURCE-CRC=0xEB455DE8
+>>> shexec.exe open
+== open
+ShellExecuteA default verb KID.EXE: class=ok err=-
+ShellExecuteW default verb KID.EXE: class=ok err=-
+ShellExecuteA open verb KID.EXE: class=ok err=-
+shexec: done
+<<< exit code=0
+>>> shexec.exe missing
+== missing
+ShellExecuteA nonexistent: class=2 err=2
+ShellExecuteW nonexistent: class=2 err=2
+shexec: done
+<<< exit code=0
+>>> shexec.exe noassoc
+== noassoc
+ShellExecuteA unassociated extension: class=31 err=1155
+ShellExecuteW unassociated extension: class=31 err=1155
+shexec: done
+<<< exit code=0
+>>> shexec.exe verb
+== verb
+ShellExecuteA verb=open: class=ok err=-
+ShellExecuteA verb=print: class=31 err=1155
+ShellExecuteA verb=bogusverb: class=31 err=1155
+shexec: done
+<<< exit code=0
+>>> shexec.exe seemask
+== seemask
+ShellExecuteExA missing NO_UI: ret=no hInstApp=2 err=2
+ShellExecuteExA KID.EXE NOCLOSEPROCESS: ret=yes hInstApp=ok hProcess=yes err=-
+ShellExecuteExA cbSize=0: ret=no hInstApp=5 err=5
+ShellExecuteExW missing NO_UI: ret=no hInstApp=2 err=2
+shexec: done
+<<< exit code=0
+>>> shexec.exe dir
+== dir
+ShellExecuteA relative file, lpDirectory=SCRATCH: class=ok err=-
+ShellExecuteExA lpDirectory=SCRATCH: ret=yes hInstApp=ok err=-
+shexec: done
+<<< exit code=0
+>>> shexec.exe find
+== find
+FindExecutableA KID.EXE: class=ok leaf=KID.EXE err=-
+FindExecutableA nonexistent: class=2 err=2
+FindExecutableA unassociated extension: class=31 err=2
+FindExecutableW KID.EXE: class=ok leaf=KID.EXE err=-
+shexec: done
+<<< exit code=0
+>>> shexec.exe envsubst
+== envsubst
+DoEnvironmentSubstA defined+undefined: ret=65557 out=a=xyz;b=%F2KT_NOPE%; err=-
+DoEnvironmentSubstA small buffer: ret=4 err=-
+DoEnvironmentSubstW defined+undefined: ret=65557 out=a=xyz;b=%F2KT_NOPE%; err=-
+shexec: done
+<<< exit code=0
+>>> shexec.exe kid
+== kid
+kid: launched
+shexec: done
+<<< exit code=0

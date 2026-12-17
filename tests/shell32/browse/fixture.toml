@@ -1,0 +1,29 @@
+# browse: one test per block of the real-machine capture (output.txt); see tests/README.md. Awaited:
+# built and captured on the owner's VM trip (tests\build.bat browse, tests\capture.bat browse). Only
+# the non-UI contract is pinned (SHBrowseForFolder with a NULL BROWSEINFO); icon contents are
+# machine-dependent, so extraction prints shapes (icon back, count). F2K has no shell32
+# implementation yet, so every block is pending.
+description = "browse - shell32's folder-browse and icon-extraction entry points (plan S5): SHBrowseForFolderA/W with a NULL BROWSEINFO (Windows 2000 faults on it; the fault code is pinned via SEH; a real BROWSEINFO is milestone 12's folder view), and ExtractIconA/W, ExtractIconExA/W (icon back, count) and ExtractAssociatedIconW on the fixture's own SCRATCH\\KID.EXE, plus ExtractIconExW on a nonexistent file."
+kind = "sectioned"
+gate = true
+
+[pending]
+# Every export observed here is catalogued only in F2K's shell32 (userland/shell32/exports.toml): the
+# program resolves each through GetProcAddress and prints it absent.
+browse = "F2K's shell32 lacks SHBrowseForFolderA and SHBrowseForFolderW"
+extract = "F2K's shell32 lacks ExtractIconA, ExtractIconW, ExtractIconExA, ExtractIconExW and ExtractAssociatedIconW"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the shell32 exports a section calls, never the loader bootstrap around them.
+browse = [
+    "shell32.SHBrowseForFolderA",
+    "shell32.SHBrowseForFolderW",
+]
+extract = [
+    "shell32.ExtractIconA",
+    "shell32.ExtractIconW",
+    "shell32.ExtractIconExA",
+    "shell32.ExtractIconExW",
+    "shell32.ExtractAssociatedIconW",
+]

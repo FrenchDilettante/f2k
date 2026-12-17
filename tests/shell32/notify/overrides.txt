@@ -1,0 +1,15 @@
+# notify: blocks the capture script cannot take, merged over output.txt by tests/f2kboot.py
+# (a block here replaces the captured block with the same command line, or adds one).
+#
+# notify.exe about: ShellAboutA/W show a modal About box, which tests/capture.bat (redirecting
+# to output.txt) cannot dismiss, so the section is interactive (F2KT_INTERACTIVE) and this
+# block is captured by hand in an interactive console on the real machine, the box dismissed
+# with OK (ShellAbout returns the dialog's result, 1). The values below are that hand capture;
+# confirm them on the VM trip.
+>>> notify.exe about
+== about
+window: yes
+ShellAboutA: ret=1
+ShellAboutW: ret=1
+notify: done
+<<< exit code=0

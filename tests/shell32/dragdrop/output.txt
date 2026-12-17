@@ -1,0 +1,60 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+dragdrop F2KT-SOURCE-CRC=0x2432E73D
+>>> dragdrop.exe query
+== query
+DragQueryFileA count: 2 err=-
+DragQueryFileA index 0: ret=35 leaf=KID.EXE err=-
+DragQueryFileA index 1: ret=36 leaf=NOTE.TXT err=-
+DragQueryFileA index 2 (out of range): ret=0 err=-
+DragQueryFileA NULL buffer: ret=35 err=-
+DragQueryFileA 3-byte buffer: ret=35 err=-
+DragQueryFileA NULL hdrop count: ret=4294967295 err=-
+DragQueryPoint: hwnd=yes err=-
+DragQueryFileW count: 2 err=-
+DragQueryFileW index 0: ret=35 leaf=KID.EXE err=-
+DragFinish on both fabricated HDROPs: called
+dragdrop: done
+<<< exit code=0
+>>> dragdrop.exe accept-finish
+== accept-finish
+window: yes
+DragAcceptFiles(hwnd, TRUE): called
+DragAcceptFiles(hwnd, FALSE): called
+DragFinish(fabricated): freed=no
+DragFinish(NULL): called
+dragdrop: done
+<<< exit code=0
+>>> dragdrop.exe argv
+== argv
+CommandLineToArgvW case 0: argc=4 argv=yes err=-
+  arg[0]=prog.exe
+  arg[1]=a
+  arg[2]=b
+  arg[3]=c
+CommandLineToArgvW case 1: argc=3 argv=yes err=-
+  arg[0]=prog.exe
+  arg[1]=a b
+  arg[2]=c
+CommandLineToArgvW case 2: argc=3 argv=yes err=-
+  arg[0]=prog.exe
+  arg[1]=a"b
+  arg[2]=c
+CommandLineToArgvW case 3: argc=3 argv=yes err=-
+  arg[0]=prog.exe
+  arg[1]=spaced
+  arg[2]=args
+CommandLineToArgvW case 4: argc=1 argv=yes err=-
+  arg[0]=Z:\shell32\dragdrop\dragdrop.exe
+CommandLineToArgvW case 5: argc=1 argv=yes err=-
+  arg[0]=only
+dragdrop: done
+<<< exit code=0
+>>> dragdrop.exe shellextra
+== shellextra
+SheChangeDirExW SCRATCH: ret=0 err=-
+SheGetCurDrive after: in 0..25=yes err=-
+SheFullPathW KID.EXE: ret=0 rooted=yes leaf=KID.EXE err=-
+SheFullPathW 4-unit buffer: ret=0 err=-
+SheChangeDirExW back: ret=0 err=-
+dragdrop: done
+<<< exit code=0

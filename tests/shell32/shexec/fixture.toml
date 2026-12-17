@@ -1,0 +1,60 @@
+# shexec: one test per block of the real-machine capture (output.txt); see tests/README.md. Awaited:
+# built and captured on the owner's VM trip (tests\build.bat shexec, tests\capture.bat shexec).
+# The capture machine runs explorer, so ShellExecute's association and DDE behavior is the real
+# shell's; F2K has no shell32 implementation yet, so every block is pending.
+description = "shexec - shell32's launch path: ShellExecuteA/W and ShellExecuteExA/W on the fixture's own SCRATCH files (default/open verbs, nonexistent file, unassociated extension, bogus verbs, lpDirectory), the hInstApp contract (above 32 on success, the SE_ERR_* value at 32 or below on failure, SEE_MASK_NOCLOSEPROCESS's hProcess, a refused zero cbSize), FindExecutableA/W's result and error classes, and DoEnvironmentSubstA/W on defined and undefined variables."
+kind = "sectioned"
+gate = true
+# open/verb/seemask/dir launch a KID.EXE copy of this program (the named-only kid section).
+timeout = 60
+
+[pending]
+# Every export observed here is catalogued only in F2K's shell32 (userland/shell32/exports.toml):
+# the program resolves each through GetProcAddress and prints it absent.
+open = "F2K's shell32 lacks ShellExecuteA and ShellExecuteW"
+missing = "F2K's shell32 lacks ShellExecuteA and ShellExecuteW"
+noassoc = "F2K's shell32 lacks ShellExecuteA and ShellExecuteW"
+verb = "F2K's shell32 lacks ShellExecuteA"
+seemask = "F2K's shell32 lacks ShellExecuteExA and ShellExecuteExW"
+dir = "F2K's shell32 lacks ShellExecuteA and ShellExecuteExA"
+find = "F2K's shell32 lacks FindExecutableA and FindExecutableW"
+envsubst = "F2K's shell32 lacks DoEnvironmentSubstA and DoEnvironmentSubstW"
+kid = "named-only section: launched by the open/verb/seemask/dir blocks' KID.EXE; F2K's shell32 lacks ShellExecuteA"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the shell32 exports a section calls, never the loader bootstrap around them.
+open = [
+    "shell32.ShellExecuteA",
+    "shell32.ShellExecuteW",
+]
+missing = [
+    "shell32.ShellExecuteA",
+    "shell32.ShellExecuteW",
+]
+noassoc = [
+    "shell32.ShellExecuteA",
+    "shell32.ShellExecuteW",
+]
+verb = [
+    "shell32.ShellExecuteA",
+]
+seemask = [
+    "shell32.ShellExecuteExA",
+    "shell32.ShellExecuteExW",
+]
+dir = [
+    "shell32.ShellExecuteA",
+    "shell32.ShellExecuteExA",
+]
+find = [
+    "shell32.FindExecutableA",
+    "shell32.FindExecutableW",
+]
+envsubst = [
+    "shell32.DoEnvironmentSubstA",
+    "shell32.DoEnvironmentSubstW",
+]
+kid = [
+    "shell32.ShellExecuteA",
+]

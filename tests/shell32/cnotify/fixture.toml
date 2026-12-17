@@ -1,0 +1,36 @@
+# cnotify: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# Awaited: built and captured on the owner's VM trip (tests\build.bat cnotify, tests\capture.bat
+# cnotify). The capture machine runs explorer, whose change-notification server answers the
+# registration; F2K has no shell32 implementation yet, so every block is pending.
+description = "cnotify - shell32's change-notification and settings ordinal support (plan S4): SHChangeNotifyRegister (#2) of one desktop-PIDL entry against the fixture's own window, SHChangeNotification_Lock/Unlock (#644/#645) and SHChangeNotifyDeregister (#4), SHGetSetSettings (#68), Shell_GetImageLists (#71), SHRestricted (#100), ReadCabinetState (#654), and LinkWindow_RegisterClass (#258, msgina)."
+kind = "sectioned"
+gate = true
+
+[pending]
+# Every export observed here is catalogued only in F2K's shell32 (userland/shell32/exports.toml) as
+# a #N record (or, for the two helpers, by name): the program resolves each through GetProcAddress
+# and prints it absent.
+register = "F2K's shell32 lacks SHChangeNotifyRegister (#2), SHChangeNotifyDeregister (#4), SHChangeNotification_Lock/Unlock (#644/#645), SHGetSpecialFolderLocation and ILFree (#155)"
+settings = "F2K's shell32 lacks SHGetSetSettings (#68), Shell_GetImageLists (#71), SHRestricted (#100) and ReadCabinetState (#654)"
+linkwindow = "F2K's shell32 lacks LinkWindow_RegisterClass (#258)"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the shell32 exports a section calls, never the loader bootstrap or user32 around them.
+register = [
+    "shell32.SHChangeNotifyRegister",
+    "shell32.SHChangeNotifyDeregister",
+    "shell32.SHChangeNotification_Lock",
+    "shell32.SHChangeNotification_Unlock",
+    "shell32.SHGetSpecialFolderLocation",
+    "shell32.ILFree",
+]
+settings = [
+    "shell32.SHGetSetSettings",
+    "shell32.Shell_GetImageLists",
+    "shell32.SHRestricted",
+    "shell32.ReadCabinetState",
+]
+linkwindow = [
+    "shell32.LinkWindow_RegisterClass",
+]

@@ -1,0 +1,26 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+cnotify F2KT-SOURCE-CRC=0x05B5641D
+>>> cnotify.exe register
+== register
+window: yes
+SHGetSpecialFolderLocation DESKTOP: hr=0x00000000 pidl=yes err=-
+SHChangeNotifyRegister one entry: id nonzero=yes err=-
+SHChangeNotification_Lock: lock=no err=6
+SHChangeNotifyDeregister: ret=yes err=-
+cnotify: done
+<<< exit code=0
+>>> cnotify.exe settings
+== settings
+SHGetSetSettings SSF_SHOWALLOBJECTS: showAll bit=0 err=-
+Shell_GetImageLists: ret=yes large=yes small=yes err=-
+SHRestricted REST_NONE: 4223380 err=-
+SHRestricted REST_NORUN: 0 err=-
+ReadCabinetState 512: ret=yes err=-
+cnotify: done
+<<< exit code=0
+>>> cnotify.exe linkwindow
+== linkwindow
+LinkWindow_RegisterClass: ret=yes err=-
+LinkWindow_RegisterClass again: ret=yes err=-
+cnotify: done
+<<< exit code=0

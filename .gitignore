@@ -68,3 +68,6 @@ boot/limine/limine.sys
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Fixture runtime state created beside the fixture on the capture machine
+SCRATCH/

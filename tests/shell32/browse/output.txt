@@ -1,0 +1,18 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+browse F2KT-SOURCE-CRC=0xC42F40FB
+>>> browse.exe browse
+== browse
+SHBrowseForFolderA NULL: fault=0xC0000005 ret null=yes
+SHBrowseForFolderW NULL: fault=0xC0000005 ret null=yes
+browse: done
+<<< exit code=0
+>>> browse.exe extract
+== extract
+ExtractIconA KID.EXE 0: icon=no err=0
+ExtractIconW KID.EXE 0: icon=no err=0
+ExtractIconExA KID.EXE 0: count=0 large=no small=no err=0
+ExtractIconExW KID.EXE 0: count=0 large=no small=no err=0
+ExtractIconExW nonexistent: count=4294967295 err=-
+ExtractAssociatedIconW KID.EXE: icon=yes idx set=no err=-
+browse: done
+<<< exit code=0

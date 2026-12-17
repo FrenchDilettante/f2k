@@ -720,7 +720,7 @@ name = "WOWShellExecute"
 ordinal = 406
 
 [[export]]
-name = "#2"
+name = "SHChangeNotifyRegister"
 ordinal = 2
 
 [[export]]
@@ -728,7 +728,7 @@ name = "#3"
 ordinal = 3
 
 [[export]]
-name = "#4"
+name = "SHChangeNotifyDeregister"
 ordinal = 4
 
 [[export]]
@@ -776,19 +776,19 @@ name = "#15"
 ordinal = 15
 
 [[export]]
-name = "#16"
+name = "ILFindLastID"
 ordinal = 16
 
 [[export]]
-name = "#17"
+name = "ILRemoveLastID"
 ordinal = 17
 
 [[export]]
-name = "#18"
+name = "ILClone"
 ordinal = 18
 
 [[export]]
-name = "#19"
+name = "ILCloneFirst"
 ordinal = 19
 
 [[export]]
@@ -796,7 +796,7 @@ name = "#20"
 ordinal = 20
 
 [[export]]
-name = "#21"
+name = "ILIsEqual"
 ordinal = 21
 
 [[export]]
@@ -808,11 +808,11 @@ name = "#23"
 ordinal = 23
 
 [[export]]
-name = "#24"
+name = "ILFindChild"
 ordinal = 24
 
 [[export]]
-name = "#25"
+name = "ILCombine"
 ordinal = 25
 
 [[export]]
@@ -824,7 +824,7 @@ name = "#27"
 ordinal = 27
 
 [[export]]
-name = "#28"
+name = "SHILCreateFromPath"
 ordinal = 28
 
 [[export]]
@@ -884,7 +884,7 @@ name = "#41"
 ordinal = 41
 
 [[export]]
-name = "#42"
+name = "IsLFNDriveW"
 ordinal = 42
 
 [[export]]
@@ -985,7 +985,7 @@ name = "#67"
 ordinal = 67
 
 [[export]]
-name = "#68"
+name = "SHGetSetSettings"
 ordinal = 68
 
 [[export]]
@@ -997,7 +997,7 @@ name = "#70"
 ordinal = 70
 
 [[export]]
-name = "#71"
+name = "Shell_GetImageLists"
 ordinal = 71
 
 [[export]]
@@ -1021,7 +1021,7 @@ name = "#76"
 ordinal = 76
 
 [[export]]
-name = "#77"
+name = "SHMapPIDLToSystemImageListIndex"
 ordinal = 77
 
 [[export]]
@@ -1065,7 +1065,7 @@ name = "#88"
 ordinal = 88
 
 [[export]]
-name = "#89"
+name = "SHCloneSpecialIDList"
 ordinal = 89
 
 [[export]]
@@ -1093,7 +1093,7 @@ name = "#95"
 ordinal = 95
 
 [[export]]
-name = "#96"
+name = "StrRetToStrN"
 ordinal = 96
 
 [[export]]
@@ -1109,7 +1109,7 @@ name = "#99"
 ordinal = 99
 
 [[export]]
-name = "#100"
+name = "SHRestricted"
 ordinal = 100
 
 [[export]]
@@ -1293,11 +1293,11 @@ name = "#151"
 ordinal = 151
 
 [[export]]
-name = "#152"
+name = "ILGetSize"
 ordinal = 152
 
 [[export]]
-name = "#153"
+name = "ILGetNext"
 ordinal = 153
 
 [[export]]
@@ -1305,7 +1305,7 @@ name = "#154"
 ordinal = 154
 
 [[export]]
-name = "#155"
+name = "ILFree"
 ordinal = 155
 
 [[export]]
@@ -1317,7 +1317,7 @@ name = "#157"
 ordinal = 157
 
 [[export]]
-name = "#158"
+name = "PathGetExtension"
 ordinal = 158
 
 [[export]]
@@ -1377,7 +1377,7 @@ name = "#172"
 ordinal = 172
 
 [[export]]
-name = "#173"
+name = "SHValidateUNC"
 ordinal = 173
 
 [[export]]
@@ -1437,7 +1437,7 @@ name = "#189"
 ordinal = 189
 
 [[export]]
-name = "#190"
+name = "ILCreateFromPathW"
 ordinal = 190
 
 [[export]]
@@ -1457,7 +1457,7 @@ name = "#194"
 ordinal = 194
 
 [[export]]
-name = "#195"
+name = "SHFree"
 ordinal = 195
 
 [[export]]
@@ -1637,7 +1637,7 @@ name = "#257"
 ordinal = 257
 
 [[export]]
-name = "#258"
+name = "LinkWindow_RegisterClass"
 ordinal = 258
 
 [[export]]
@@ -1685,11 +1685,11 @@ name = "#643"
 ordinal = 643
 
 [[export]]
-name = "#644"
+name = "SHChangeNotification_Lock"
 ordinal = 644
 
 [[export]]
-name = "#645"
+name = "SHChangeNotification_Unlock"
 ordinal = 645
 
 [[export]]
@@ -1721,7 +1721,7 @@ name = "#653"
 ordinal = 653
 
 [[export]]
-name = "#654"
+name = "ReadCabinetState"
 ordinal = 654
 
 [[export]]
@@ -1805,7 +1805,7 @@ name = "#713"
 ordinal = 713
 
 [[export]]
-name = "#714"
+name = "PathIsTemporaryW"
 ordinal = 714
 
 [[export]]

@@ -1,0 +1,83 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+pidl F2KT-SOURCE-CRC=0xE08B6712
+>>> pidl.exe fileinfo
+== fileinfo
+SHGetFileInfoA KID.EXE DISPLAYNAME: nonzero=yes leaf=KID.EXE err=-
+SHGetFileInfoA KID.EXE TYPENAME: nonzero=yes typename nonempty=yes err=-
+SHGetFileInfoA KID.EXE ICON|SMALLICON: nonzero=yes hIcon=yes iIcon>=0=yes err=-
+SHGetFileInfoA KID.EXE EXETYPE: lo=0x0001 hi=0x0000
+SHGetFileInfoA NOTE.TXT EXETYPE: ret=0x00000001
+SHGetFileInfoA pre-seeded, DISPLAYNAME only: nonzero=yes iIcon kept=yes dwAttributes kept=yes err=-
+SHGetFileInfoA pre-seeded, SYSICONINDEX: nonzero=yes iIcon changed=yes dwAttributes changed=no err=-
+SHGetFileInfoW fabricated PIDL DISPLAYNAME: nonzero=no namelen=0 err=-
+SHGetFileInfoA bogus path: ret=0x0 err=126
+SHGetFileInfoW KID.EXE DISPLAYNAME: nonzero=yes leaf=KID.EXE err=-
+pidl: done
+<<< exit code=0
+>>> pidl.exe path
+== path
+SHILCreateFromPath KID.EXE: hr=0x80070002 pidl=no err=2
+ILCreateFromPathW KID.EXE: pidl=yes err=-
+SHGetPathFromIDListW round-trip: ret=yes rooted=yes leaf=KID.EXE err=-
+SHGetPathFromIDListA NULL pidl: ret=no err=-
+SHGetPathFromIDListA fabricated pidl: ret=yes err=-
+pidl: done
+<<< exit code=0
+>>> pidl.exe special
+== special
+SHGetSpecialFolderPathA DESKTOP: ret=yes rooted=yes leaf=Desktop err=-
+SHGetSpecialFolderPathW DESKTOP DONT_VERIFY: ret=yes leaf=Desktop err=-
+SHGetSpecialFolderPathA PERSONAL: ret=yes rooted=yes leaf=My Documents err=-
+SHGetSpecialFolderPathW PERSONAL DONT_VERIFY: ret=yes leaf=My Documents err=-
+SHGetSpecialFolderPathA RECENT: ret=yes rooted=yes leaf=Recent err=-
+SHGetSpecialFolderPathW RECENT DONT_VERIFY: ret=yes leaf=Recent err=-
+SHGetSpecialFolderPathA DESKTOPDIRECTORY: ret=yes rooted=yes leaf=Desktop err=-
+SHGetSpecialFolderPathW DESKTOPDIRECTORY DONT_VERIFY: ret=yes leaf=Desktop err=-
+SHGetSpecialFolderPathA APPDATA: ret=yes rooted=yes leaf=Application Data err=-
+SHGetSpecialFolderPathW APPDATA DONT_VERIFY: ret=yes leaf=Application Data err=-
+SHGetSpecialFolderPathA WINDOWS: ret=yes rooted=yes leaf=WINNT err=-
+SHGetSpecialFolderPathW WINDOWS DONT_VERIFY: ret=yes leaf=WINNT err=-
+SHGetSpecialFolderPathA SYSTEM: ret=yes rooted=yes leaf=system32 err=-
+SHGetSpecialFolderPathW SYSTEM DONT_VERIFY: ret=yes leaf=system32 err=-
+SHGetSpecialFolderPathA bogus csidl: ret=no err=-
+SHGetSpecialFolderLocation DESKTOP: hr=0x00000000 pidl=yes err=-
+  desktop pidl path: ret=yes leaf=Desktop err=-
+SHGetFolderLocation PERSONAL: hr=0x00000000 pidl=yes err=-
+SHGetSpecialFolderLocation bogus csidl: hr=0x80070057 pidl=no err=-
+SHGetDesktopFolder: hr=0x00000000 folder=yes err=-
+  Release called (returned 2)
+pidl: done
+<<< exit code=0
+>>> pidl.exe idlist
+== idlist
+ILGetSize fabricated: 12
+ILGetNext once: nonnull=yes size=6
+ILGetNext twice: nonnull=yes size=2
+ILGetNext thrice: null=yes
+ILClone: nonnull=yes size=12 equal=yes
+ILCloneFirst: nonnull=yes size=8
+ILIsEqual item1 vs item1: yes
+ILFindChild item2: nonnull=no
+ILCombine item1+item2: nonnull=yes size=16 equal to original=no
+ILFindLastID: nonnull=yes cb=4
+ILRemoveLastID clone: ret=yes size after=8 err=-
+SHFree(ILClone): called
+pidl: done
+<<< exit code=0
+>>> pidl.exe imageindex
+== imageindex
+ILCreateFromPathW KID.EXE: pidl=yes
+SHMapPIDLToSystemImageListIndex KID.EXE: idx>=0=yes err=-
+SHCloneSpecialIDList DESKTOP: pidl=yes size>0=yes err=-
+pidl: done
+<<< exit code=0
+>>> pidl.exe util
+== util
+IsLFNDriveW <own drive>: yes err=-
+PathGetExtension KID.EXE: ext= err=-
+SHValidateUNC local file: no err=3
+PathIsTemporaryW temp: yes err=-
+PathIsTemporaryW own file: no err=183
+StrRetToStrN fabricated CSTR: ret=yes out=h err=-
+pidl: done
+<<< exit code=0
