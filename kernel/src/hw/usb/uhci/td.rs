@@ -1,6 +1,6 @@
 //! The UHCI transfer descriptor (TD): the 16-byte schedule element, its link/control/token
-//! bit layout, and the helpers that read a retired TD back (the actual length the controller
-//! writes into the token, the error bits it sets in the control word).
+//! bit layout, and the helpers that read a retired TD back (the actual length and the error
+//! bits the controller writes into the control/status word; it never modifies the token).
 //!
 //! A control transfer is a chain of TDs linked through their link pointers and hung off one
 //! frame list entry: SETUP (DATA0, 8 bytes), the optional DATA stage (DATA1), and the STATUS
@@ -16,11 +16,11 @@ pub struct Td {
     /// Dword 0: the next schedule element's bus address in bits 31:4, the flag bits in 3:0.
     pub link: u32,
     /// Dword 1: the control bits the driver sets (active, IOC, retry count) and the status
-    /// bits the controller sets when it retires the TD (the error bits, active cleared).
+    /// the controller writes back when it retires the TD (the error bits, active cleared, and
+    /// the actual length in bits 10:0).
     pub control: u32,
     /// Dword 2: the packet identification — PID, device address, endpoint, data toggle, and
-    /// the maximum length (field = bytes - 1; the controller writes the actual length - 1
-    /// back into the field when it retires the TD).
+    /// the maximum length (field = bytes - 1). The controller only reads the token.
     pub token: u32,
     /// Dword 3: the data buffer's bus address.
     pub buffer: u32,
@@ -64,8 +64,7 @@ pub const TOKEN_TOGGLE: u32 = 1 << 19;
 pub const TOKEN_MAXLEN_SHIFT: u32 = 21;
 /// The max-length field's mask once shifted.
 pub const TOKEN_MAXLEN_MASK: u32 = 0x7FF;
-/// The max-length field value for a zero-length packet (the controller writes the same value
-/// back for a zero-length transfer).
+/// The max-length field value for a zero-length packet.
 pub const MAXLEN_ZERO: u32 = 0x7FF;
 
 /// The token for one packet: `maxlen` is the field value (bytes - 1, or [`MAXLEN_ZERO`]).
@@ -79,17 +78,6 @@ pub const fn token(pid: u32, address: u8, endpoint: u8, data1: bool, maxlen: u32
 /// The max-length field of a token.
 pub const fn maxlen_field(token: u32) -> u32 {
     (token >> TOKEN_MAXLEN_SHIFT) & TOKEN_MAXLEN_MASK
-}
-
-/// The actual length a retired TD reports in its token: the field holds bytes - 1, except the
-/// zero-length encoding, which stands for 0 bytes.
-pub const fn actual_len(token: u32) -> u32 {
-    let field = maxlen_field(token);
-    if field == MAXLEN_ZERO {
-        0
-    } else {
-        field + 1
-    }
 }
 
 // --- The control/status word (dword 1)
@@ -120,6 +108,27 @@ pub const CTL_ERROR_MASK: u32 =
     CTL_STALLED | CTL_DBE | CTL_BABBLE | CTL_NAKED | CTL_CRC_TIMEOUT | CTL_BITSTUFF;
 /// The retry counter field (bits 28:27): 3 attempts.
 pub const CTL_RETRIES: u32 = 3 << 27;
+/// The actual length field (bits 10:0): the controller writes the bytes it moved, encoded
+/// bytes - 1 (UHCI 1.1, section 3.2.2, TD control and status).
+pub const CTL_ACTLEN_MASK: u32 = 0x7FF;
+/// The actual length field value for zero bytes. The driver builds every TD with it, so a TD
+/// the controller never ran reads back as zero bytes.
+pub const ACTLEN_ZERO: u32 = 0x7FF;
+
+/// The actual length field value for `bytes` moved (bytes - 1, or [`ACTLEN_ZERO`] for none).
+pub const fn actlen_field(bytes: u32) -> u32 {
+    bytes.wrapping_sub(1) & CTL_ACTLEN_MASK
+}
+
+/// The bytes a TD moved, read off its control/status word: 0 while it is still active (it
+/// never ran, or the controller stopped the chain before it), else the actual length field
+/// decoded (bytes - 1, the zero encoding standing for 0 bytes).
+pub const fn actual_len(control: u32) -> u32 {
+    if !is_retired(control) {
+        return 0;
+    }
+    control.wrapping_add(1) & CTL_ACTLEN_MASK
+}
 
 /// Whether a TD is retired (the controller cleared the active bit).
 pub const fn is_retired(control: u32) -> bool {
@@ -154,16 +163,13 @@ mod tests {
         assert_eq!((tok >> TOKEN_EP_SHIFT) & 0xF, 0x1, "endpoint number only");
         assert_ne!(tok & TOKEN_TOGGLE, 0, "DATA1");
         assert_eq!(maxlen_field(tok), 63);
-        assert_eq!(actual_len(tok), 64);
 
         let setup = token(PID_SETUP, 0, 0, false, 7);
         assert_eq!(setup & TOKEN_TOGGLE, 0, "the SETUP stage is DATA0");
-        assert_eq!(actual_len(setup), 8, "the SETUP packet is 8 bytes");
+        assert_eq!(maxlen_field(setup), 7, "the SETUP packet is 8 bytes");
 
-        // The zero-length encoding reads back as zero bytes.
         let zero = token(PID_OUT, 1, 0, false, MAXLEN_ZERO);
         assert_eq!(maxlen_field(zero), MAXLEN_ZERO);
-        assert_eq!(actual_len(zero), 0);
 
         assert_eq!(link(0x0050_0010, false), 0x0050_0010);
         assert_eq!(link(0, true), LINK_TERMINATE);
@@ -195,5 +201,32 @@ mod tests {
             "a stall wins over the other error bits"
         );
         assert_eq!(CTL_RETRIES, 3 << 27, "three attempts");
+    }
+
+    /// The actual length sits in the control/status word's bits 10:0, encoded bytes - 1 with
+    /// 0x7FF for zero bytes; the token's max-length field plays no part, and a TD still active
+    /// counts as zero bytes whatever its field holds.
+    #[test]
+    fn the_actual_length_is_read_off_the_control_word() {
+        assert_eq!(actlen_field(0), ACTLEN_ZERO);
+        assert_eq!(actlen_field(1), 0);
+        assert_eq!(actlen_field(64), 63);
+        assert_eq!(actlen_field(1023), 0x3FE);
+
+        let retired = CTL_RETRIES | CTL_IOC;
+        assert_eq!(actual_len(retired | actlen_field(18)), 18);
+        assert_eq!(actual_len(retired | actlen_field(1)), 1);
+        assert_eq!(actual_len(retired | ACTLEN_ZERO), 0, "the zero encoding");
+        assert_eq!(
+            actual_len(retired | CTL_STALLED | actlen_field(8)),
+            8,
+            "the length is independent of the status bits"
+        );
+        assert_eq!(
+            actual_len(CTL_ACTIVE | actlen_field(64)),
+            0,
+            "an active TD never ran"
+        );
+        assert_eq!(actual_len(CTL_ACTIVE | CTL_RETRIES | ACTLEN_ZERO), 0);
     }
 }

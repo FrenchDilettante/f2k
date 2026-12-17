@@ -7,8 +7,9 @@
 //!
 //! On top of the register file, the simulated controller runs the schedule: [`Sim::run_frame`]
 //! walks the current frame's frame-list entry, follows the TD chain in the attached TD array,
-//! retires each active TD (clearing its active bit, writing the actual length back into its
-//! token, latching USBSTS when the TD carries IOC or faulted), and advances FRNUM. A scripted
+//! retires each active TD (clearing its active bit, writing the actual length into its
+//! control/status word's bits 10:0 as UHCI 1.1 section 3.2.2 specifies, leaving the token
+//! untouched, latching USBSTS when the TD carries IOC or faulted), and advances FRNUM. A scripted
 //! [`Fault`] makes the next retired TD fail, so the tests can pin the error mapping.
 //!
 //! A simulated external hub ([`SimHub`], attached with [`Sim::attach_hub`]) answers the
@@ -448,13 +449,13 @@ impl Sim {
         }
     }
 
-    /// Retire one active TD: clear the active bit, write the actual length back into the
-    /// token, and latch USBSTS (the error interrupt on a fault, the IOC interrupt on a clean
-    /// retire of an IOC TD). A SETUP TD's staged packet decides whether the simulated hub
-    /// answers the request (hub-class recipient) or the queued device responses do. An IN
-    /// data-stage TD also gets the response written into its buffer, as the real device's
-    /// data lands in the TD's buffer pointer. False when the TD faulted and the chain stops
-    /// there.
+    /// Retire one active TD: clear the active bit, write the actual length into the
+    /// control/status word (bytes - 1, 0x7FF for none; the token is only read), and latch USBSTS
+    /// (the error interrupt on a fault, the IOC interrupt on a clean retire of an IOC TD). A SETUP
+    /// TD's staged packet decides whether the simulated hub answers the request (hub-class
+    /// recipient) or the queued device responses do. An IN data-stage TD also gets the response
+    /// written into its buffer, as the real device's data lands in the TD's buffer pointer. False
+    /// when the TD faulted and the chain stops there.
     fn retire(&mut self, td: &mut Td) -> bool {
         if td.token & 0xFF == td::PID_SETUP {
             // Read the staged SETUP packet (the buffer's start) and let the simulated hub
@@ -478,13 +479,13 @@ impl Sim {
                 self.hub_class_request(&packet);
             }
         }
-        let mut control = td.control & !td::CTL_ACTIVE;
         let maxlen = td::maxlen_field(td.token);
+        let mut actual = 0;
         if maxlen != td::MAXLEN_ZERO {
             // The actual length: the response the request drew (the simulated hub's, else the
             // queued device response), else the scripted short packet, else the full max
             // length.
-            let mut actual = self.short_packet.take().unwrap_or(maxlen + 1);
+            actual = self.short_packet.take().unwrap_or(maxlen + 1);
             if td.token & 0xFF == td::PID_IN {
                 let response = self
                     .hub
@@ -509,14 +510,9 @@ impl Sim {
                     actual = len as u32;
                 }
             }
-            let field = if actual == 0 {
-                td::MAXLEN_ZERO
-            } else {
-                actual - 1
-            };
-            td.token = (td.token & !(td::TOKEN_MAXLEN_MASK << td::TOKEN_MAXLEN_SHIFT))
-                | (field << td::TOKEN_MAXLEN_SHIFT);
         }
+        let mut control =
+            (td.control & !(td::CTL_ACTIVE | td::CTL_ACTLEN_MASK)) | td::actlen_field(actual);
         match self.fault.take() {
             Some(Fault::Stall) => control |= td::CTL_STALLED,
             Some(Fault::Babble) => control |= td::CTL_BABBLE,
@@ -607,10 +603,11 @@ mod tests {
     fn run_frame_retires_the_frame_s_td_chain_and_advances_the_frame_number() {
         let mut sim = Sim::new(0xC000);
         let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
+        let tds_token = td::token(td::PID_IN, 1, 0, false, td::MAXLEN_ZERO);
         let mut tds = [
             Td {
                 link: td::link(0x1010, true),
-                token: td::token(td::PID_IN, 1, 0, false, td::MAXLEN_ZERO),
+                token: tds_token,
                 control: td::CTL_ACTIVE | td::CTL_RETRIES | td::CTL_IOC,
                 buffer: 0x2000,
             },
@@ -634,6 +631,12 @@ mod tests {
         assert_eq!(retired.control & td::CTL_ACTIVE, 0, "retired");
         assert_eq!(retired.control & td::CTL_IOC, td::CTL_IOC, "IOC stays set");
         assert_eq!(
+            retired.control & td::CTL_ACTLEN_MASK,
+            td::ACTLEN_ZERO,
+            "a zero-length packet"
+        );
+        assert_eq!(retired.token, tds_token);
+        assert_eq!(
             sim.regs[USBSTS as usize / 2],
             STS_USBINT,
             "IOC latched USBINT"
@@ -647,7 +650,8 @@ mod tests {
     }
 
     /// A scripted fault retires the TD with its error bit, latches the error interrupt, and
-    /// a short packet writes the actual length back into the token.
+    /// a short packet writes the actual length into the control/status word, the token
+    /// untouched.
     #[test]
     fn run_frame_maps_the_scripted_faults_and_short_packets() {
         let mut sim = Sim::new(0xC000);
@@ -697,7 +701,8 @@ mod tests {
             assert_eq!(sim.regs[USBSTS as usize / 2], STS_USBERR);
         }
 
-        // A short packet: the token's max-length field reads back actual - 1.
+        // A short packet: the control/status word's actual length field reads back actual - 1;
+        // the token still carries the max length the driver asked for.
         let mut sim = Sim::new(0xC000);
         let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
         let mut tds = [
@@ -714,6 +719,98 @@ mod tests {
         frame_list[0] = 0x1000 | td::ENTRY_TD;
         sim.set_short_packet(Some(5));
         sim.run_frame();
-        assert_eq!(td::actual_len(sim.td(0).token), 5);
+        let retired = sim.td(0);
+        assert_eq!(
+            retired.control & td::CTL_ACTLEN_MASK,
+            4,
+            "bits 10:0 hold bytes - 1"
+        );
+        assert_eq!(td::actual_len(retired.control), 5);
+        assert_eq!(
+            retired.token,
+            td::token(td::PID_IN, 1, 0, true, 63),
+            "the controller never modifies the token"
+        );
+    }
+
+    /// End to end over the simulated controller: a device answering a control IN or a bulk
+    /// IN with fewer bytes than asked reports the shorter length through the completion, and
+    /// the copy-back hands the caller only the bytes received.
+    #[test]
+    fn short_in_transfers_report_the_bytes_received() {
+        use super::super::transfer;
+        use crate::hw::usb::{CompletionStatus, Transfer, Urb};
+        const TDS_BUS: u32 = 0x0050_1000;
+        const DATA_BUS: u32 = 0x0050_2000;
+
+        // A GET_DESCRIPTOR asking for 18 bytes that the device answers with 10.
+        let mut sim = Sim::new(0xC000);
+        let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
+        let mut tds = [Td::default(); TD_SLOTS];
+        let mut data = [0xEEu8; DATA_BYTES];
+        let mut buffer = [0u8; 8 + 18];
+        buffer[..8].copy_from_slice(&[0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]);
+        let urb = Urb {
+            address: 1,
+            endpoint: 0,
+            transfer: Transfer::In(&mut buffer),
+        };
+        let mut pending =
+            transfer::build_control_chain(&urb, &mut tds, TDS_BUS, &mut data[..64], DATA_BUS)
+                .expect("the chain fits");
+        // The staging area past the SETUP packet holds stale bytes.
+        data[8..64].fill(0xEE);
+        transfer::link(&mut frame_list, TDS_BUS, &mut pending);
+        sim.attach_schedule(&mut frame_list, &mut tds, TDS_BUS);
+        sim.attach_data(&mut data, DATA_BUS);
+        sim.queue_response(&[0x12; 10]);
+        sim.run_frame();
+        let data_td = sim.td(1);
+        assert_eq!(
+            td::maxlen_field(data_td.token),
+            17,
+            "the token keeps the max length"
+        );
+        drop(sim);
+        let done = transfer::completion(&tds, &pending).expect("the chain retired");
+        assert_eq!(done.status, CompletionStatus::Completed);
+        assert_eq!(done.transferred, 10);
+        let mut dest = [0u8; 18];
+        transfer::copy_back_in(&data, &pending, &done, &mut dest);
+        assert_eq!(&dest[..10], &[0x12; 10]);
+        assert_eq!(&dest[10..], &[0u8; 8], "no stale staging bytes");
+
+        // A bulk IN asking for 64 bytes that the device answers with a 13-byte CSW.
+        let mut sim = Sim::new(0xC000);
+        let mut frame_list = [ENTRY_TERMINATE; FRAME_LIST_ENTRIES];
+        let mut tds = [Td::default(); TD_SLOTS];
+        let mut data = [0u8; DATA_BYTES];
+        let mut buffer = [0u8; 64];
+        let urb = Urb {
+            address: 1,
+            endpoint: 0x82,
+            transfer: Transfer::In(&mut buffer),
+        };
+        let mut pending =
+            transfer::build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false)
+                .expect("the chain fits");
+        data[..64].fill(0xEE);
+        transfer::link(&mut frame_list, TDS_BUS, &mut pending);
+        sim.attach_schedule(&mut frame_list, &mut tds, TDS_BUS);
+        sim.attach_data(&mut data, DATA_BUS);
+        sim.queue_response(&[0x53; 13]);
+        sim.run_frame();
+        drop(sim);
+        let done = transfer::completion(&tds, &pending).expect("the chain retired");
+        assert_eq!(done.transferred, 13);
+        assert_eq!(
+            transfer::bulk_packets(done.transferred),
+            1,
+            "one packet moved"
+        );
+        let mut dest = [0u8; 64];
+        transfer::copy_back_in(&data, &pending, &done, &mut dest);
+        assert_eq!(&dest[..13], &[0x53; 13]);
+        assert_eq!(&dest[13..], &[0u8; 51], "no stale staging bytes");
     }
 }

@@ -140,7 +140,12 @@ pub fn build_control_chain(
         } else {
             (status_pid, false, td::MAXLEN_ZERO, data_bus)
         };
-        let control = td::CTL_ACTIVE | td::CTL_RETRIES | if i == last { td::CTL_IOC } else { 0 };
+        // The actual length field starts at the zero encoding: the controller overwrites it
+        // when it retires the TD, so a TD that never ran reads back as zero bytes.
+        let control = td::CTL_ACTIVE
+            | td::CTL_RETRIES
+            | td::ACTLEN_ZERO
+            | if i == last { td::CTL_IOC } else { 0 };
         tds[i] = td::Td {
             link: if i == last {
                 td::LINK_TERMINATE
@@ -218,7 +223,10 @@ pub fn build_bulk_chain(
                 td::link(tds_bus + (i as u32 + 1) * td::TD_BYTES as u32, false)
             },
             token: td::token(pid, urb.address, urb.endpoint, data1, (chunk - 1) as u32),
-            control: td::CTL_ACTIVE | td::CTL_RETRIES | if last { td::CTL_IOC } else { 0 },
+            control: td::CTL_ACTIVE
+                | td::CTL_RETRIES
+                | td::ACTLEN_ZERO
+                | if last { td::CTL_IOC } else { 0 },
             buffer: data_bus + offset as u32,
         };
         offset += chunk;
@@ -266,21 +274,19 @@ pub fn completion(tds: &[td::Td], pending: &Pending) -> Option<Completion> {
         Some(td) => td::status_of(td.control),
         None => CompletionStatus::Completed,
     };
-    // How much data moved: the control transfer's DATA stage TD wrote its actual length back
-    // into its token; a bulk transfer sums every retired TD's actual length.
+    // How much data moved: the controller writes each retired TD's actual length into its
+    // control/status word (a TD still active never ran and counts as zero). A control
+    // transfer reads its DATA stage TD; a bulk transfer sums every TD in the chain.
     let transferred = if pending.bulk {
         chain
             .iter()
-            .filter(|td| td::is_retired(td.control))
-            .map(|td| td::actual_len(td.token))
+            .map(|td| td::actual_len(td.control))
             .sum::<u32>()
             .min(pending.data_len)
     } else {
         match pending.data_td {
-            Some(index) if td::is_retired(tds[index].control) => {
-                td::actual_len(tds[index].token).min(pending.data_len)
-            }
-            _ => 0,
+            Some(index) => td::actual_len(tds[index].control).min(pending.data_len),
+            None => 0,
         }
     };
     Some(Completion {
@@ -333,6 +339,13 @@ mod tests {
         [td::Td::default(); CHAIN_TDS]
     }
 
+    /// Retire `td` the way the controller does: clear the active bit and write the bytes it
+    /// moved into the control/status word's actual length field; the token is left alone.
+    fn retire(td: &mut td::Td, bytes: u32) {
+        td.control =
+            (td.control & !(td::CTL_ACTIVE | td::CTL_ACTLEN_MASK)) | td::actlen_field(bytes);
+    }
+
     /// A control OUT transfer with a data stage builds SETUP (DATA0, 8 bytes) -> DATA OUT
     /// (DATA1) -> STATUS IN (DATA0, zero length), linked in order, IOC on the STATUS TD only,
     /// and the frame list entry pointing at the chain's head.
@@ -360,12 +373,18 @@ mod tests {
         assert_eq!(tds[0].token, td::token(td::PID_SETUP, 3, 0, false, 7));
         assert_eq!(tds[0].buffer, DATA_BUS);
         assert_eq!(tds[0].link, TDS_BUS + 16);
-        assert_eq!(tds[0].control, td::CTL_ACTIVE | td::CTL_RETRIES);
+        assert_eq!(
+            tds[0].control,
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
+        );
         // The DATA TD: OUT, DATA1, 4 bytes, staged after the SETUP packet.
         assert_eq!(tds[1].token, td::token(td::PID_OUT, 3, 0, true, 3));
         assert_eq!(tds[1].buffer, DATA_BUS + 8);
         assert_eq!(tds[1].link, TDS_BUS + 32);
-        assert_eq!(tds[1].control, td::CTL_ACTIVE | td::CTL_RETRIES);
+        assert_eq!(
+            tds[1].control,
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
+        );
         // The STATUS TD: IN, DATA0, zero length, terminated, IOC set.
         assert_eq!(
             tds[2].token,
@@ -374,7 +393,7 @@ mod tests {
         assert_eq!(tds[2].link, td::LINK_TERMINATE);
         assert_eq!(
             tds[2].control,
-            td::CTL_ACTIVE | td::CTL_RETRIES | td::CTL_IOC
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO | td::CTL_IOC
         );
 
         // The packets are staged: SETUP at the buffer's start, the data after it.
@@ -478,7 +497,10 @@ mod tests {
         assert_eq!(tds[0].token, td::token(td::PID_IN, 9, 0x81, false, 255));
         assert_eq!(tds[0].buffer, DATA_BUS);
         assert_eq!(tds[0].link, TDS_BUS + 16);
-        assert_eq!(tds[0].control, td::CTL_ACTIVE | td::CTL_RETRIES);
+        assert_eq!(
+            tds[0].control,
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO
+        );
         // TD 1: 256 bytes; four packets moved before it, an even count, so still DATA0; the
         // last TD carries IOC and terminates.
         assert_eq!(tds[1].token, td::token(td::PID_IN, 9, 0x81, false, 255));
@@ -486,7 +508,7 @@ mod tests {
         assert_eq!(tds[1].link, td::LINK_TERMINATE);
         assert_eq!(
             tds[1].control,
-            td::CTL_ACTIVE | td::CTL_RETRIES | td::CTL_IOC
+            td::CTL_ACTIVE | td::CTL_RETRIES | td::ACTLEN_ZERO | td::CTL_IOC
         );
         // The whole buffer is staged at the start (no SETUP prefix on a bulk transfer).
         assert_eq!(&data[..512], &buffer[..]);
@@ -579,24 +601,65 @@ mod tests {
         let pending =
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
         assert_eq!(completion(&tds, &pending), None, "still active");
-        for td in tds.iter_mut().take(2) {
-            td.control &= !td::CTL_ACTIVE;
-        }
-        // The second TD moved only 100 bytes (a short packet wrote 99 into its token).
-        tds[1].token = (tds[1].token & !(td::TOKEN_MAXLEN_MASK << td::TOKEN_MAXLEN_SHIFT))
-            | (99 << td::TOKEN_MAXLEN_SHIFT);
+        // The first TD moved its full 256 bytes, the second only 100 (a short packet: the
+        // controller wrote 99 into its actual length field, its token's max length stays 255).
+        let tokens = [tds[0].token, tds[1].token];
+        retire(&mut tds[0], 256);
+        retire(&mut tds[1], 100);
         let done = completion(&tds, &pending).expect("retired");
         assert_eq!(done.status, CompletionStatus::Completed);
         assert_eq!(done.transferred, 256 + 100);
+        assert_eq!(
+            [tds[0].token, tds[1].token],
+            tokens,
+            "the token is never rewritten"
+        );
 
         // A stall on the first TD completes the transfer as stalled.
         let mut tds = [td::Td::default(); TD_SLOTS];
         let pending =
             build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
-        tds[0].control = (tds[0].control & !td::CTL_ACTIVE) | td::CTL_STALLED;
-        tds[1].control &= !td::CTL_ACTIVE;
+        retire(&mut tds[0], 0);
+        tds[0].control |= td::CTL_STALLED;
         let done = completion(&tds, &pending).expect("the faulted chain is done");
         assert_eq!(done.status, CompletionStatus::Stalled);
+        assert_eq!(done.transferred, 0, "the TD behind the stall never ran");
+    }
+
+    /// A short bulk IN (a 13-byte CSW answering a 64-byte read) reports the bytes received,
+    /// not the TD's max length, and the copy-back hands over only those bytes: the caller's
+    /// buffer past them keeps what it held, the staging buffer's stale bytes do not leak.
+    #[test]
+    fn a_short_bulk_in_reports_and_copies_only_the_bytes_received() {
+        let mut tds = [td::Td::default(); TD_SLOTS];
+        let mut data = [0u8; DATA_BYTES];
+        let mut buffer = [0u8; 64];
+        let urb = Urb {
+            address: 4,
+            endpoint: 0x81,
+            transfer: Transfer::In(&mut buffer),
+        };
+        let pending =
+            build_bulk_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS, false).expect("fits");
+        assert_eq!(td::maxlen_field(tds[0].token), 63);
+        // The device sends 13 bytes; the staging area past them holds stale bytes.
+        data[..64].fill(0xEE);
+        data[..13].fill(0x55);
+        let token = tds[0].token;
+        retire(&mut tds[0], 13);
+        let done = completion(&tds, &pending).expect("retired");
+        assert_eq!(done.status, CompletionStatus::Completed);
+        assert_eq!(done.transferred, 13, "the actual length, not the max");
+        assert_eq!(tds[0].token, token);
+
+        let mut dest = [0u8; 64];
+        copy_back_in(&data, &pending, &done, &mut dest);
+        assert_eq!(&dest[..13], &[0x55; 13]);
+        assert_eq!(
+            &dest[13..],
+            &[0u8; 51],
+            "no stale staging bytes past the short packet"
+        );
     }
 
     /// A chain that does not fit the TD array or the data buffer is refused.
@@ -639,10 +702,11 @@ mod tests {
             .expect("the chain fits");
         assert_eq!(completion(&tds, &pending), None, "still active");
 
-        // The controller retires the whole chain, writing the actual length into the DATA TD.
-        for td in tds.iter_mut() {
-            td.control &= !td::CTL_ACTIVE;
-        }
+        // The controller retires the whole chain, writing each TD's actual length into its
+        // control/status word.
+        retire(&mut tds[0], 8);
+        retire(&mut tds[1], 4);
+        retire(&mut tds[2], 0);
         let done = completion(&tds, &pending).expect("the chain retired");
         assert_eq!(
             done,
@@ -654,24 +718,46 @@ mod tests {
             }
         );
 
-        // A short packet: the controller wrote 2 bytes back into the DATA TD's token.
+        // A short packet: the DATA TD moved 2 of its 4 bytes. The controller wrote the length
+        // into the control/status word; the token (max length 4) is untouched.
         let mut tds = fresh_tds();
         let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
             .expect("the chain fits");
-        for td in tds.iter_mut() {
-            td.control &= !td::CTL_ACTIVE;
-        }
-        let short = td::token(td::PID_IN, 5, 0, true, 1);
-        tds[1].token = (tds[1].token & !(td::TOKEN_MAXLEN_MASK << td::TOKEN_MAXLEN_SHIFT)) | short;
+        let tokens = tds.map(|td| td.token);
+        data[SETUP_BYTES..SETUP_BYTES + 4].copy_from_slice(&[0xA1, 0xA2, 0xEE, 0xEE]);
+        retire(&mut tds[0], 8);
+        retire(&mut tds[1], 2);
+        retire(&mut tds[2], 0);
         let done = completion(&tds, &pending).expect("the chain retired");
         assert_eq!(done.transferred, 2, "the actual length, not the max");
+        assert_eq!(
+            tds.map(|td| td.token),
+            tokens,
+            "the token is never rewritten"
+        );
+        // The copy-back delivers the two bytes received and nothing of the stale staging bytes.
+        let mut dest = [0u8; 4];
+        copy_back_in(&data, &pending, &done, &mut dest);
+        assert_eq!(dest, [0xA1, 0xA2, 0, 0]);
+
+        // A DATA TD still active never ran and counts as zero bytes, whatever its actual
+        // length field holds.
+        let mut tds = fresh_tds();
+        let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
+            .expect("the chain fits");
+        tds[1].control = (tds[1].control & !td::CTL_ACTLEN_MASK) | td::actlen_field(4);
+        retire(&mut tds[0], 8);
+        retire(&mut tds[2], 0);
+        let done = completion(&tds, &pending).expect("the STATUS TD retired");
+        assert_eq!(done.transferred, 0);
 
         // A stall on the SETUP TD completes the transfer as stalled even though the STATUS
         // TD is still active.
         let mut tds = fresh_tds();
         let pending = build_control_chain(&urb, &mut tds, TDS_BUS, &mut data, DATA_BUS)
             .expect("the chain fits");
-        tds[0].control = (tds[0].control & !td::CTL_ACTIVE) | td::CTL_STALLED;
+        retire(&mut tds[0], 0);
+        tds[0].control |= td::CTL_STALLED;
         let done = completion(&tds, &pending).expect("the faulted chain is done");
         assert_eq!(done.status, CompletionStatus::Stalled);
         assert_eq!(done.transferred, 0);
