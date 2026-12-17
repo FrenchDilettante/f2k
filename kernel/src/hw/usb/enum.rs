@@ -266,19 +266,33 @@ pub(crate) fn control_transfer<HC: HostController + ?Sized>(
     None
 }
 
+/// Why an enumeration stopped short of a configured device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnumFailed {
+    /// The SET_ADDRESS went out: the device may have taken the address, whatever the rest of
+    /// the sequence did, so the address must not be handed to another device on the bus.
+    pub address_sent: bool,
+}
+
 /// Enumerate the device on root-hub `port`: GET_DESCRIPTOR device (8 bytes, then the full 18)
 /// at address 0, SET_ADDRESS to `address`, GET_DESCRIPTOR device and configuration at the new
 /// address, then SET_CONFIGURATION with the configuration descriptor's value. Each step is
 /// reported through `report` as it completes; `pump` runs between completion polls (the host
-/// tests run the simulated controller's frames through it). The enumerated device, or None
-/// when a step failed (reported as [`EnumStep::Failed`]).
+/// tests run the simulated controller's frames through it). The enumerated device, or why a
+/// step failed (reported as [`EnumStep::Failed`]): once the SET_ADDRESS was submitted the
+/// address counts as taken ([`EnumFailed::address_sent`]), a stall or a lost status stage
+/// included, since the device may have accepted it.
 pub fn enumerate_device<HC: HostController + ?Sized>(
     controller: &mut HC,
     port: u8,
     address: u8,
     report: &mut dyn FnMut(EnumStep),
     pump: &mut dyn FnMut(&mut HC),
-) -> Option<DeviceInfo> {
+) -> Result<DeviceInfo, EnumFailed> {
+    let before = EnumFailed {
+        address_sent: false,
+    };
+    let after = EnumFailed { address_sent: true };
     // GET_DESCRIPTOR device, 8 bytes, at the default address 0.
     let mut buffer = [0u8; SETUP_BYTES + 8];
     buffer[..SETUP_BYTES].copy_from_slice(&setup_packet(
@@ -296,12 +310,13 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         "get device descriptor (8)",
         report,
         pump,
-    )?;
+    )
+    .ok_or(before)?;
     if completion.status != CompletionStatus::Completed || completion.transferred < 8 {
         report(EnumStep::Failed {
             at: "get device descriptor (8)",
         });
-        return None;
+        return Err(before);
     }
     report(EnumStep::GetDescriptor {
         address: 0,
@@ -327,10 +342,11 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         "set address",
         report,
         pump,
-    )?;
+    )
+    .ok_or(after)?;
     if completion.status != CompletionStatus::Completed {
         report(EnumStep::Failed { at: "set address" });
-        return None;
+        return Err(after);
     }
     report(EnumStep::SetAddress {
         from: 0,
@@ -354,12 +370,13 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         "get device descriptor (18)",
         report,
         pump,
-    )?;
+    )
+    .ok_or(after)?;
     if completion.status != CompletionStatus::Completed || completion.transferred < 18 {
         report(EnumStep::Failed {
             at: "get device descriptor (18)",
         });
-        return None;
+        return Err(after);
     }
     report(EnumStep::GetDescriptor {
         address,
@@ -396,12 +413,13 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         "get config descriptor",
         report,
         pump,
-    )?;
+    )
+    .ok_or(after)?;
     if completion.status != CompletionStatus::Completed || completion.transferred < 9 {
         report(EnumStep::Failed {
             at: "get config descriptor",
         });
-        return None;
+        return Err(after);
     }
     report(EnumStep::GetDescriptor {
         address,
@@ -435,12 +453,13 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         "set configuration",
         report,
         pump,
-    )?;
+    )
+    .ok_or(after)?;
     if completion.status != CompletionStatus::Completed {
         report(EnumStep::Failed {
             at: "set configuration",
         });
-        return None;
+        return Err(after);
     }
     // The device's endpoints are back at DATA0 (USB 2.0 §9.4.5): so are the host's.
     controller.reset_device_toggles(address);
@@ -449,7 +468,7 @@ pub fn enumerate_device<HC: HostController + ?Sized>(
         value: u16::from(value),
     });
 
-    Some(DeviceInfo {
+    Ok(DeviceInfo {
         port,
         address,
         class,
@@ -651,7 +670,11 @@ mod tests {
         };
         let info = enumerate_device(&mut uhci, 2, 3, &mut |step| steps.push(step), &mut pump);
 
-        assert_eq!(info, None, "the stalled SET_ADDRESS aborts the enumeration");
+        assert_eq!(
+            info,
+            Err(EnumFailed { address_sent: true }),
+            "the stalled SET_ADDRESS aborts the enumeration, its address counted as taken"
+        );
         assert_eq!(
             setups,
             [

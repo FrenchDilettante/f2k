@@ -1,8 +1,11 @@
-//! The external hub's downstream port bring-up ([`bring_up_hub`]) and the recursive discovery
-//! below a root-hub port ([`discover`]): a hub's ports are powered, their status read and their
-//! change bits acknowledged (the status-change path, polled through GET_PORT_STATUS — the
-//! hub's interrupt-IN endpoint is a later slice, the seam runs control transfers only), a
-//! connected port is reset and enabled, and each port left with a device is recursed into.
+//! The external hub's downstream port bring-up and the recursive discovery below a root-hub
+//! port ([`discover`]): a hub's ports are powered all at once ([`power_hub_ports`]), then one
+//! port at a time ([`bring_up_hub_port`]) its status is read and its change bits acknowledged
+//! (the status-change path, polled through GET_PORT_STATUS — the hub's interrupt-IN endpoint is
+//! a later slice, the seam runs control transfers only), a connected port is reset and enabled,
+//! and the device on it is enumerated (and, when it is a hub, the tree below it) before the
+//! next port is reset: only one device on the bus is ever at the default address 0 (USB 2.0
+//! §9.1.2, §9.2.6.3).
 
 use super::super::r#enum::{self, DeviceInfo, EnumStep};
 use super::super::HostController;
@@ -11,6 +14,7 @@ use super::class::{
     HubIo,
     HubStep,
     PortPath,
+    FEAT_PORT_ENABLE,
     FEAT_PORT_POWER,
     FEAT_PORT_RESET,
     HUB_C_PORT_ENABLE,
@@ -23,22 +27,19 @@ use super::class::{
 /// transfer) before giving up: a real hub's reset takes about 10 ms, a few polls' worth.
 const HUB_RESET_POLLS: u32 = 100;
 
-/// Bring up an external hub's downstream ports: power them all on (setting each port covers
-/// ganged and per-port power alike), then per port read its status, report and clear its
-/// change bits, reset a connected port (SET_FEATURE PORT_RESET, polled until the hub reports
-/// the reset done, then C_PORT_RESET cleared), and report the enabled result. Over-current
-/// ports are reported and left alone. Returns the bitmask (bit `port - 1` set) of the ports
-/// left with a connected, enabled device.
-pub fn bring_up_hub<HC: HostController + ?Sized>(io: &mut HubIo<'_, HC>, hub: &HubInfo) -> u32 {
+/// Power an external hub's downstream ports on (setting each port covers ganged and per-port
+/// power alike). Powering resets nothing: the devices stay in the Powered state, off the bus's
+/// address 0, until their port is reset. False when the hub sits too deep for its ports to get
+/// a path (reported), so none of them is brought up.
+pub fn power_hub_ports<HC: HostController + ?Sized>(io: &mut HubIo<'_, HC>, hub: &HubInfo) -> bool {
     let path = io.path;
     if path.len() as usize >= MAX_HUB_DEPTH {
         (io.report)(HubStep::Failed {
             path,
             at: "hub too deep",
         });
-        return 0;
+        return false;
     }
-    // Power every downstream port on.
     for port in 1..=hub.ports {
         let port_path = path.child(port).expect("the depth cap was checked above");
         if io.set_port_feature(port, FEAT_PORT_POWER, "set port power") {
@@ -48,88 +49,130 @@ pub fn bring_up_hub<HC: HostController + ?Sized>(io: &mut HubIo<'_, HC>, hub: &H
             });
         }
     }
-    // Then bring each port up: status, changes, reset, enable.
-    let mut ready = 0u32;
-    for port in 1..=hub.ports {
-        let port_path = path.child(port).expect("the depth cap was checked above");
-        let Some(status) = io.port_status(port) else {
-            continue;
-        };
-        (io.report)(HubStep::PortStatus {
+    true
+}
+
+/// What one downstream port's bring-up left behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HubPortUp {
+    /// No reset went out (nothing connected, over-current, the status read or the reset
+    /// request failed): the port has no device at address 0.
+    Untouched,
+    /// The port was reset; `enabled` says whether it came up enabled. A reset port that is not
+    /// enabled may still finish its reset later, so the caller disables it.
+    Reset { enabled: bool },
+}
+
+/// Bring up one external-hub downstream port (powered by [`power_hub_ports`]): read its status,
+/// report and clear its change bits, reset a connected port (SET_FEATURE PORT_RESET, polled
+/// until the hub reports the reset done, then C_PORT_RESET cleared), and report the enabled
+/// result. An over-current port is reported and left alone. The caller enumerates the device
+/// on an enabled port before bringing up the next one.
+pub fn bring_up_hub_port<HC: HostController + ?Sized>(
+    io: &mut HubIo<'_, HC>,
+    port: u8,
+) -> HubPortUp {
+    let Some(port_path) = io.path.child(port) else {
+        return HubPortUp::Untouched;
+    };
+    let Some(status) = io.port_status(port) else {
+        return HubPortUp::Untouched;
+    };
+    (io.report)(HubStep::PortStatus {
+        path: port_path,
+        port,
+        status: status.status(),
+        change: status.change(),
+    });
+    if status.change() != 0 {
+        (io.report)(HubStep::PortChange {
             path: port_path,
             port,
-            status: status.status(),
             change: status.change(),
         });
-        if status.change() != 0 {
-            (io.report)(HubStep::PortChange {
-                path: port_path,
-                port,
-                change: status.change(),
-            });
-            io.clear_port_changes(port, status.change());
-        }
-        if !status.connected() {
-            continue;
-        }
-        (io.report)(HubStep::PortConnected {
+        io.clear_port_changes(port, status.change());
+    }
+    if !status.connected() {
+        return HubPortUp::Untouched;
+    }
+    (io.report)(HubStep::PortConnected {
+        path: port_path,
+        port,
+    });
+    if status.over_current() {
+        (io.report)(HubStep::PortOverCurrent {
             path: port_path,
             port,
         });
-        if status.over_current() {
-            (io.report)(HubStep::PortOverCurrent {
-                path: port_path,
-                port,
-            });
-            continue;
-        }
-        // Reset the port, then poll until the hub reports the reset done (PORT_RESET clear,
-        // C_PORT_RESET latched). A SET_FEATURE the hub did not acknowledge is reported as
-        // failed by the request itself; the poll loop is skipped then.
-        let reset_set = io.set_port_feature(port, FEAT_PORT_RESET, "set port reset");
-        let mut completed = false;
-        if reset_set {
-            for _ in 0..HUB_RESET_POLLS {
-                let Some(poll) = io.port_status(port) else {
-                    break;
-                };
-                if !poll.resetting() && poll.reset_change() {
-                    completed = true;
-                    break;
-                }
-            }
-        }
+        return HubPortUp::Untouched;
+    }
+    // Reset the port, then poll until the hub reports the reset done (PORT_RESET clear,
+    // C_PORT_RESET latched). A SET_FEATURE the hub did not acknowledge is reported as failed by
+    // the request itself; no reset went out then, and the poll loop is skipped.
+    if !io.set_port_feature(port, FEAT_PORT_RESET, "set port reset") {
         (io.report)(HubStep::PortReset {
             path: port_path,
             port,
-            completed,
+            completed: false,
         });
-        if !completed {
-            continue;
-        }
-        // Acknowledge the reset (and enable) change, then read the port back.
-        io.clear_port_changes(port, HUB_C_PORT_RESET | HUB_C_PORT_ENABLE);
-        let enabled = io.port_status(port).is_some_and(|status| status.enabled());
-        (io.report)(HubStep::PortEnabled {
-            path: port_path,
-            port,
-            enabled,
-        });
-        if enabled {
-            ready |= 1 << (port - 1);
+        return HubPortUp::Untouched;
+    }
+    let mut completed = false;
+    for _ in 0..HUB_RESET_POLLS {
+        let Some(poll) = io.port_status(port) else {
+            break;
+        };
+        if !poll.resetting() && poll.reset_change() {
+            completed = true;
+            break;
         }
     }
-    ready
+    (io.report)(HubStep::PortReset {
+        path: port_path,
+        port,
+        completed,
+    });
+    if !completed {
+        return HubPortUp::Reset { enabled: false };
+    }
+    // Acknowledge the reset (and enable) change, then read the port back.
+    io.clear_port_changes(port, HUB_C_PORT_RESET | HUB_C_PORT_ENABLE);
+    let enabled = io.port_status(port).is_some_and(|status| status.enabled());
+    (io.report)(HubStep::PortEnabled {
+        path: port_path,
+        port,
+        enabled,
+    });
+    HubPortUp::Reset { enabled }
+}
+
+/// Disable one downstream port (CLEAR_FEATURE PORT_ENABLE), so the device on it stops
+/// answering — at address 0 or at a half-assigned address — before the next port is reset.
+fn disable_hub_port<HC: HostController + ?Sized>(io: &mut HubIo<'_, HC>, port: u8) {
+    if io.clear_port_feature(port, FEAT_PORT_ENABLE) {
+        if let Some(path) = io.path.child(port) {
+            (io.report)(HubStep::PortDisabled { path, port });
+        }
+    } else {
+        let path = io.path;
+        (io.report)(HubStep::Failed {
+            path,
+            at: "clear port enable",
+        });
+    }
 }
 
 /// Discover the device tree below one root-hub port: enumerate the device on `path`
 /// (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION through [`r#enum::enumerate_device`], each
 /// step reported through `enum_report` with its path); every enumerated device is reported to
 /// `on_device` (the mass-storage slice claims the MSC ones there); when it is a hub
-/// ([`HUB_DEVICE_CLASS`]), read its hub class descriptor, bring its downstream ports up
-/// ([`bring_up_hub`]), and recurse into each port left with a connected, enabled device.
-/// Device addresses come from `next_address` (1..=127, advanced once per enumerated device).
-/// The device on `path`, or None when its enumeration failed.
+/// ([`HUB_DEVICE_CLASS`]), read its hub class descriptor, power its downstream ports
+/// ([`power_hub_ports`]), then one port at a time bring the port up ([`bring_up_hub_port`]) and
+/// recurse into it before the next port is reset; a port whose device did not enumerate (or
+/// whose reset never completed) is disabled. Device addresses come from `next_address`
+/// (1..=127): an address is used up once a SET_ADDRESS carrying it went out, whether or not the
+/// rest of that device's enumeration succeeded. The device on `path`, or None when its
+/// enumeration failed — the caller then disables the port `path` ends at.
 pub fn discover<HC: HostController + ?Sized>(
     controller: &mut HC,
     path: PortPath,
@@ -150,14 +193,25 @@ pub fn discover<HC: HostController + ?Sized>(
     }
     let address = *next_address;
     let mut enum_map = |step: EnumStep| enum_report(path, step);
-    let info = r#enum::enumerate_device(controller, path.port(), address, &mut enum_map, pump)?;
+    let info = match r#enum::enumerate_device(controller, path.port(), address, &mut enum_map, pump)
+    {
+        Ok(info) => info,
+        Err(failed) => {
+            // The device may hold the address: never hand it to another one.
+            if failed.address_sent {
+                *next_address += 1;
+            }
+            return None;
+        }
+    };
     *next_address += 1;
     on_device(controller, &info, path);
     if info.class != HUB_DEVICE_CLASS {
         return Some(info);
     }
-    // A hub: its hub class descriptor, then its downstream ports, then each device found on
-    // them (recursively — a hub behind a hub works the same way).
+    // A hub: its hub class descriptor, then its downstream ports, one at a time, each device
+    // found enumerated (recursively — a hub behind a hub works the same way) before the next
+    // port is reset.
     let mut io = HubIo {
         controller,
         path,
@@ -168,29 +222,36 @@ pub fn discover<HC: HostController + ?Sized>(
     let Some(hub) = io.descriptor() else {
         return Some(info);
     };
-    let ready = bring_up_hub(&mut io, &hub);
+    if !power_hub_ports(&mut io, &hub) {
+        return Some(info);
+    }
     for port in 1..=hub.ports {
-        if ready & (1 << (port - 1)) == 0 {
-            continue;
-        }
-        let Some(port_path) = path.child(port) else {
-            continue;
+        let enabled = match bring_up_hub_port(&mut io, port) {
+            HubPortUp::Untouched => continue,
+            HubPortUp::Reset { enabled } => enabled,
         };
-        (io.report)(HubStep::DownstreamDevice {
-            path: port_path,
-            port,
-        });
-        // The downstream device's own result is reported through the same callbacks; the
-        // return of this level is the hub itself.
-        let _ = discover(
-            io.controller,
-            port_path,
-            next_address,
-            &mut *enum_report,
-            &mut *io.report,
-            &mut *on_device,
-            &mut *io.pump,
-        );
+        let port_path = path.child(port).expect("power_hub_ports checked the depth");
+        let found = enabled && {
+            (io.report)(HubStep::DownstreamDevice {
+                path: port_path,
+                port,
+            });
+            // The downstream device's own result is reported through the same callbacks; the
+            // return of this level is the hub itself.
+            discover(
+                &mut *io.controller,
+                port_path,
+                next_address,
+                &mut *enum_report,
+                &mut *io.report,
+                &mut *on_device,
+                &mut *io.pump,
+            )
+            .is_some()
+        };
+        if !found {
+            disable_hub_port(&mut io, port);
+        }
     }
     Some(info)
 }
@@ -212,11 +273,11 @@ mod tests {
     // --- The external hub over the simulated controller
     // -------------------------------------------
     use crate::hw::usb::r#enum::{Descriptor, DeviceInfo, EnumStep};
+    use crate::hw::usb::uhci::port::{PORTSC_CCS, PORTSC_CSC};
     use crate::hw::usb::uhci::sim::Sim;
     use crate::hw::usb::uhci::td::Td;
     use crate::hw::usb::uhci::Uhci;
     use crate::hw::usb::uhci::{DATA_BYTES, ENTRY_TERMINATE, FRAME_LIST_ENTRIES, TD_SLOTS};
-    use crate::hw::usb::{PORT_CONNECT_CHANGE, PORT_CURRENT_CONNECT};
 
     const TDS_BUS: u32 = 0x0050_1000;
     const DATA_BUS: u32 = 0x0050_2000;
@@ -250,7 +311,7 @@ mod tests {
         &'static mut [u8; DATA_BYTES],
     ) {
         let mut sim = Sim::new(0xC000);
-        sim.set_portsc(1, PORT_CURRENT_CONNECT | PORT_CONNECT_CHANGE);
+        sim.set_portsc(1, PORTSC_CCS | PORTSC_CSC);
         sim.set_portsc(2, 0);
         sim.attach_hub(4);
         sim.hub_set_connected(1, true);
@@ -301,7 +362,7 @@ mod tests {
             DATA_BUS,
             data,
         );
-        bring_up_ports(&mut uhci, &mut |_| {});
+        bring_up_ports(&mut uhci, &mut |_| {}, &mut |_, _| true);
 
         let mut hub_steps: Vec<HubStep> = Vec::new();
         let mut setups: Vec<[u8; 8]> = Vec::new();
@@ -337,7 +398,7 @@ mod tests {
             DATA_BUS,
             data,
         );
-        let up = bring_up_ports(&mut uhci, &mut |_| {});
+        let up = bring_up_ports(&mut uhci, &mut |_| {}, &mut |_, _| true);
         assert_eq!(up.connected, 1);
 
         let mut hub_steps: Vec<HubStep> = Vec::new();
@@ -373,8 +434,9 @@ mod tests {
         assert_eq!(next_address, 3, "the hub took 1, the keyboard 2");
 
         // The hub steps, in order: descriptor, power on all four ports, then port 1's status
-        // (connect change latched), change, connect, reset done, enabled, the empty ports 2-4
-        // read back, and the downstream device found on port 1.
+        // (connect change latched), change, connect, reset done, enabled, the downstream device
+        // found on port 1 (enumerated before any other port is looked at), then the empty ports
+        // 2-4 read back.
         let root = PortPath::root(1);
         assert_eq!(
             hub_steps,
@@ -426,6 +488,10 @@ mod tests {
                     port: 1,
                     enabled: true
                 },
+                HubStep::DownstreamDevice {
+                    path: root.child(1).unwrap(),
+                    port: 1
+                },
                 HubStep::PortStatus {
                     path: root.child(2).unwrap(),
                     port: 2,
@@ -443,10 +509,6 @@ mod tests {
                     port: 4,
                     status: HUB_PORT_POWER,
                     change: 0
-                },
-                HubStep::DownstreamDevice {
-                    path: root.child(1).unwrap(),
-                    port: 1
                 },
             ]
         );
@@ -699,12 +761,11 @@ mod tests {
             .any(|setup| setup[0] == 0x23 && setup[1] == 0x03 && setup[2] == 0x04));
     }
 
-    /// A hub class descriptor reporting 255 ports is clamped to the ready bitmask's width
-    /// ([`MAX_TRACKED_PORTS`], 32) at the source: no shift overflow, the power and status
-    /// requests go out for ports 1..=32 only, and port 1's device is still found and
-    /// enumerated.
+    /// A hub class descriptor reporting 255 ports is clamped to [`MAX_TRACKED_PORTS`] (32) at
+    /// the source: the power and status requests go out for ports 1..=32 only, and port 1's
+    /// device is still found and enumerated.
     #[test]
-    fn a_hub_descriptor_reporting_255_ports_is_clamped_to_the_bitmask_width() {
+    fn a_hub_descriptor_reporting_255_ports_is_clamped_to_the_tracked_ports() {
         let (info, hub_steps, setups, next_address) =
             run_discover(|sim| sim.hub_set_descriptor_ports(255));
         let info = info.expect("the hub itself enumerates");

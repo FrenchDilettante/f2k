@@ -12,10 +12,11 @@ use super::super::{Completion, CompletionStatus, HostController};
 
 // --- The hub class (USB 2.0 §11): requests, feature selectors, descriptor, port status --------
 //
-// The bits below are the hub class's port status layout as GET_PORT_STATUS returns it, which is
-// not the root hub's PORTSC layout (the [`crate::hw::usb::PORT_CURRENT_CONNECT` and friends]
-// constants): there PORT_RESET is bit 8 and PORT_POWER bit 12, with the change bits beside the
-// status bits; here the change word is separate, PORT_RESET is bit 4 and PORT_POWER bit 8.
+// The bits below are the hub class's port status layout as GET_PORT_STATUS returns it
+// (wPortStatus, with the change bits in a separate wPortChange word: PORT_RESET is bit 4 and
+// PORT_POWER bit 8). They are neither the seam's controller-neutral root-port flags
+// ([`crate::hw::usb::PORT_CURRENT_CONNECT` and friends]) nor any controller's own root-port
+// register (UHCI's PORTSC lives in [`crate::hw::usb::uhci::port`]).
 
 /// bDeviceClass of a hub.
 pub const HUB_DEVICE_CLASS: u8 = 0x09;
@@ -127,9 +128,9 @@ impl HubPortStatus {
     }
 }
 
-/// The most downstream ports one hub level tracks: the per-port ready bitmask is a u32, so
-/// bNbrPorts is clamped to this when the hub class descriptor is read — the port loops and
-/// shifts then never overflow, whatever the descriptor says.
+/// The most downstream ports one hub level brings up: bNbrPorts is clamped to this when the hub
+/// class descriptor is read, so the per-port loops (and the requests they send) stay bounded
+/// whatever the descriptor says.
 pub const MAX_TRACKED_PORTS: u8 = 32;
 
 /// An external hub that enumerated: the address it was assigned and its hub class descriptor's
@@ -285,6 +286,14 @@ pub enum HubStep {
         /// Whether the port is enabled.
         enabled: bool,
     },
+    /// The downstream port was disabled (CLEAR_FEATURE PORT_ENABLE): its device did not
+    /// finish enumerating, or its reset never completed.
+    PortDisabled {
+        /// The port's path.
+        path: PortPath,
+        /// The downstream port (1-based).
+        port: u8,
+    },
     /// A device found on a downstream port, about to be enumerated.
     DownstreamDevice {
         /// The port's path.
@@ -313,6 +322,7 @@ impl HubStep {
             | HubStep::PortOverCurrent { path, .. }
             | HubStep::PortReset { path, .. }
             | HubStep::PortEnabled { path, .. }
+            | HubStep::PortDisabled { path, .. }
             | HubStep::DownstreamDevice { path, .. }
             | HubStep::Failed { path, .. } => *path,
         }
@@ -343,6 +353,7 @@ impl fmt::Display for HubStep {
             HubStep::PortEnabled { enabled, .. } => {
                 write!(f, "{}", if *enabled { "enabled" } else { "not enabled" })
             }
+            HubStep::PortDisabled { .. } => f.write_str("disabled"),
             HubStep::DownstreamDevice { .. } => f.write_str("device found"),
             HubStep::Failed { at, .. } => write!(f, "failed at {at}"),
         }
@@ -521,8 +532,8 @@ impl<HC: HostController + ?Sized> HubIo<'_, HC> {
         }
     }
 
-    /// CLEAR_FEATURE on a downstream port (one of the C_PORT_* change selectors). True when the
-    /// hub acknowledged it.
+    /// CLEAR_FEATURE on a downstream port (PORT_ENABLE, or one of the C_PORT_* change
+    /// selectors). True when the hub acknowledged it.
     pub(crate) fn clear_port_feature(&mut self, port: u8, feature: u16) -> bool {
         let mut buffer = [0u8; SETUP_BYTES];
         self.request(
@@ -693,6 +704,11 @@ mod tests {
             format!("{}", HubStep::DownstreamDevice { path, port: 2 }),
             "device found"
         );
+        assert_eq!(
+            format!("{}", HubStep::PortDisabled { path, port: 2 }),
+            "disabled"
+        );
+        assert_eq!(HubStep::PortDisabled { path, port: 2 }.path(), path);
         assert_eq!(
             format!(
                 "{}",

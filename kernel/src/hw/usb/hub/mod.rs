@@ -1,15 +1,17 @@
 //! The hub driver, in three files:
 //!
-//! - this one: the root hub's port bring-up ([`bring_up_ports`]) — power on each root-hub port,
-//!   read its status/control, report connect and status-change, then reset and enable the port.
+//! - this one: the root hub's port bring-up ([`bring_up_ports`]) — one port at a time: power it on,
+//!   read its status/control, report connect and status-change, reset and enable it, and enumerate
+//!   its device before the next port is touched (one device at address 0 per bus).
 //! - [`class`]: the hub class (USB 2.0 §11) over the landed control-transfer seam — the request
 //!   framing and feature selectors, the hub class descriptor and the per-port status reads, the
 //!   port paths and the steps the sequences report ([`HubStep`]).
 //! - [`discover`]: the external hubs — a device that enumerates as a hub (bDeviceClass 0x09) gets
-//!   its downstream ports powered, reset and enabled ([`bring_up_hub`], per-port status polled
-//!   through GET_PORT_STATUS, the status-change path), and each downstream port with a connected
-//!   device is recursed into ([`discover`]), so a device behind any number of hubs is enumerated
-//!   (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION through [`super::r#enum::enumerate_device`]).
+//!   its downstream ports powered ([`power_hub_ports`]), then one port at a time reset and enabled
+//!   ([`bring_up_hub_port`], status polled through GET_PORT_STATUS, the status-change path) and
+//!   recursed into ([`discover`]) before the next port is reset, so a device behind any number of
+//!   hubs is enumerated (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION through
+//!   [`super::r#enum::enumerate_device`]) while it is the only one on the bus at address 0.
 //!
 //! The sequences run over any [`HostController`] ([`crate::hw::usb::HostController`]), so the
 //! host tests drive them through a UHCI register machine over a simulated register file with a
@@ -22,6 +24,8 @@
 
 pub mod class;
 pub mod discover;
+#[cfg(test)]
+mod one_at_a_time;
 
 use core::fmt;
 
@@ -45,6 +49,8 @@ pub enum PortStep {
     Reset { port: u8, completed: bool },
     /// The port is enabled after the reset, or not.
     Enabled { port: u8, enabled: bool },
+    /// The port was disabled: its device did not finish enumerating.
+    Disabled { port: u8 },
 }
 
 impl PortStep {
@@ -56,7 +62,8 @@ impl PortStep {
             | PortStep::Connected { port, .. }
             | PortStep::StatusChange { port }
             | PortStep::Reset { port, .. }
-            | PortStep::Enabled { port, .. } => *port,
+            | PortStep::Enabled { port, .. }
+            | PortStep::Disabled { port } => *port,
         }
     }
 }
@@ -80,6 +87,7 @@ impl fmt::Display for PortStep {
             PortStep::Enabled { enabled, .. } => {
                 write!(f, "{}", if *enabled { "enabled" } else { "not enabled" })
             }
+            PortStep::Disabled { .. } => f.write_str("disabled after a failed enumeration"),
         }
     }
 }
@@ -94,13 +102,23 @@ pub struct PortsUp {
     pub connected: u8,
 }
 
-/// Bring up the root hub's ports, one by one: power the port on, read its status/control and
-/// report it (connect and status-change included), reset the port, then enable it and report
-/// the result. Each step goes through `report` as it happens. The ports are 1-based, from 1 to
-/// the controller's port count.
+/// Bring up the root hub's ports and enumerate their devices, one port at a time: power the
+/// port on, read its status/control and report it (connect and status-change included), reset
+/// the port, enable it and report the result, then — when a device is connected and the port
+/// came up enabled — hand the port to `enumerate`, and only after it returns move on to the next
+/// port. Each step goes through `report` as it happens. The ports are 1-based, from 1 to the
+/// controller's port count.
+///
+/// USB 2.0 §9.1.2/§9.2.6.3: only one device on a bus may sit at the default address 0, so the
+/// next port is not reset until the previous device has been moved off address 0 (`enumerate`
+/// runs its whole SET_ADDRESS sequence, and every hub below it, first) or its port disabled.
+/// `enumerate` returns true when the device on the port was enumerated; when it returns false,
+/// or a connected port's reset never completed, the port is disabled ([`PortStep::Disabled`]) so
+/// the device cannot answer at address 0 or at a half-assigned address afterwards.
 pub fn bring_up_ports<HC: HostController + ?Sized>(
     controller: &mut HC,
     report: &mut dyn FnMut(PortStep),
+    enumerate: &mut dyn FnMut(&mut HC, u8) -> bool,
 ) -> PortsUp {
     let ports = controller.port_count();
     let mut connected = 0;
@@ -134,6 +152,14 @@ pub fn bring_up_ports<HC: HostController + ?Sized>(
             false
         };
         report(PortStep::Enabled { port, enabled });
+
+        if !status.connected() {
+            continue;
+        }
+        if !(enabled && enumerate(controller, port)) {
+            controller.port_enable(port, false);
+            report(PortStep::Disabled { port });
+        }
     }
     PortsUp { ports, connected }
 }
@@ -167,7 +193,7 @@ mod tests {
         let mut uhci = Uhci::new(&mut sim, 0xC000);
 
         let mut steps = Vec::new();
-        let up = bring_up_ports(&mut uhci, &mut |step| steps.push(step));
+        let up = bring_up_ports(&mut uhci, &mut |step| steps.push(step), &mut |_, _| true);
 
         assert_eq!(
             up,
@@ -246,7 +272,7 @@ mod tests {
         let mut uhci = Uhci::new(&mut sim, 0xC000);
 
         let mut steps = Vec::new();
-        let up = bring_up_ports(&mut uhci, &mut |step| steps.push(step));
+        let up = bring_up_ports(&mut uhci, &mut |step| steps.push(step), &mut |_, _| true);
 
         assert_eq!(
             up,
@@ -322,6 +348,11 @@ mod tests {
                 }
             ),
             "not enabled"
+        );
+        assert_eq!(PortStep::Disabled { port: 2 }.port(), 2);
+        assert_eq!(
+            format!("{}", PortStep::Disabled { port: 2 }),
+            "disabled after a failed enumeration"
         );
     }
 }

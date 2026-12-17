@@ -153,8 +153,14 @@ fn probe_node(
         dma::free(frame_list.length, frame_list.bus, frame_list.va);
         return false;
     }
-    // The root hub's port bring-up: power each port, read its status/control, report connect and
-    // status-change, reset and enable.
+    // The root hub's ports, one at a time: power the port, read its status/control, report
+    // connect and status-change, reset and enable it, then discover the device tree on it before
+    // the next port is reset (only one device on the bus may sit at address 0, USB 2.0 §9.1.2):
+    // the device is enumerated (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION over the control
+    // seam), and when it is a hub, its downstream ports are brought up and each device found on
+    // them is enumerated recursively, behind the hub's port path (1, 1.1, ...). Each step is
+    // reported with its path; each device is assigned the next free address (1..=127). A port
+    // whose device did not enumerate is disabled by the bring-up.
     let mut port_report = |step: hub::PortStep| {
         crate::klog!(
             Debug,
@@ -167,79 +173,55 @@ fn probe_node(
             step.port()
         );
     };
-    let up = hub::bring_up_ports(&mut uhci, &mut port_report);
-    // Discover the device tree on each connected, enabled root port: the device is enumerated
-    // (GET_DESCRIPTOR/SET_ADDRESS/SET_CONFIGURATION over the control seam), and when it is a
-    // hub, its downstream ports are powered/reset/enabled and each device found on them is
-    // enumerated recursively, behind the hub's port path (1, 1.1, ...). Each step is reported
-    // with its path; each device is assigned the next free address. USB device addresses run
-    // 1..=127 (0 is the default before SET_ADDRESS), so past 127 no more devices can be
-    // addressed.
-    const MAX_ADDRESS: u8 = 127;
+    let mut hub_report = |step: hub::HubStep| {
+        crate::klog!(
+            Debug,
+            "usb",
+            sos,
+            "usb: {:02x}:{:02x}.{} port {}: {step}",
+            node.address.bus,
+            node.address.dev,
+            node.address.func,
+            step.path()
+        );
+    };
+    let mut enum_report = |path: hub::PortPath, step: usb_enum::EnumStep| {
+        crate::klog!(
+            Debug,
+            "usb",
+            sos,
+            "usb: {:02x}:{:02x}.{} port {path}: {step}",
+            node.address.bus,
+            node.address.dev,
+            node.address.func
+        );
+    };
+    // Every enumerated device is offered to the mass-storage slice: an MSC interface
+    // (class 0x08/0x06/0x50) becomes a block device in the block registry.
+    let mut on_device = |controller: &mut Uhci<'static, Ports>,
+                         info: &usb_enum::DeviceInfo,
+                         path: hub::PortPath| {
+        // A fresh no-op pump: discover's own is borrowed while this runs.
+        let mut noop = |_: &mut Uhci<'static, Ports>| {};
+        crate::hw::usb::msc::attach(controller, info, index, path, &mut noop);
+    };
     let mut next_address = 1u8;
-    for port in 1..=up.ports {
-        if next_address > MAX_ADDRESS {
-            crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} port {}: no free device addresses left",
-                node.address.bus,
-                node.address.dev,
-                node.address.func,
-                port
-            );
-            break;
-        }
-        let status = HostController::port_status(&mut uhci, port);
-        if !status.connected() || !status.enabled() {
-            continue;
-        }
-        let mut hub_report = |step: hub::HubStep| {
-            crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} port {}: {step}",
-                node.address.bus,
-                node.address.dev,
-                node.address.func,
-                step.path()
-            );
-        };
-        let mut enum_report = |path: hub::PortPath, step: usb_enum::EnumStep| {
-            crate::klog!(
-                Debug,
-                "usb",
-                sos,
-                "usb: {:02x}:{:02x}.{} port {path}: {step}",
-                node.address.bus,
-                node.address.dev,
-                node.address.func
-            );
-        };
+    let mut enumerate = |controller: &mut Uhci<'static, Ports>, port: u8| {
         // On target the controller runs by itself; the pump between completion polls is a
         // no-op.
         let mut pump = |_: &mut Uhci<'static, Ports>| {};
-        // Every enumerated device is offered to the mass-storage slice: an MSC interface
-        // (class 0x08/0x06/0x50) becomes a block device in the block registry.
-        let mut on_device = |controller: &mut Uhci<'static, Ports>,
-                             info: &usb_enum::DeviceInfo,
-                             path: hub::PortPath| {
-            // A fresh no-op pump: `pump` itself is discover's, borrowed below.
-            let mut noop = |_: &mut Uhci<'static, Ports>| {};
-            crate::hw::usb::msc::attach(controller, info, index, path, &mut noop);
-        };
         hub::discover(
-            &mut uhci,
+            controller,
             hub::PortPath::root(port),
             &mut next_address,
             &mut enum_report,
             &mut hub_report,
             &mut on_device,
             &mut pump,
-        );
-    }
+        )
+        .is_some()
+    };
+    hub::bring_up_ports(&mut uhci, &mut port_report, &mut enumerate);
     // The node is claimed from here on: keep its slot.
     let slot: &'static mut Slot = claim.commit();
     // The frame-list interrupt through the routed pin: the node's vector, the line's level.
