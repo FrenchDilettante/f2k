@@ -1,0 +1,22 @@
+# MSGINA.dll 5.0.2195.6669: its export table, dumped by scripts/dump_exports.py
+# linked 2003-06-20 02:43:43 UTC, sha256 3c822e5e2eb6e3435c87a383e01106000dc21bba5b020cd08efd8a76184cd9da
+# 19 exports: <ordinal> <name> [data | -> forward]
+1 ShellShutdownDialog
+2 WlxActivateUserShell
+3 WlxDisplayLockedNotice
+4 WlxDisplaySASNotice
+5 WlxDisplayStatusMessage
+6 WlxGetStatusMessage
+7 WlxInitialize
+8 WlxIsLockOk
+9 WlxIsLogoffOk
+10 WlxLoggedOnSAS
+11 WlxLoggedOutSAS
+12 WlxLogoff
+13 WlxNegotiate
+14 WlxNetworkProviderLoad
+15 WlxRemoveStatusMessage
+16 WlxScreenSaverNotify
+17 WlxShutdown
+18 WlxStartApplication
+19 WlxWkstaLockedSAS

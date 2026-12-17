@@ -1,0 +1,140 @@
+# MSGINA.dll's exports: the one source every list of them derives from (the format is
+# kernel32's, documented in userland/kernel32/exports.toml).
+#
+# F2K's msgina is the GINA stub: the twelve Wlx* exports winlogon resolves by name at its load
+# are implemented here (impl = { native = "<Name>" }), and the stub answers the auto-logon —
+# WlxLoggedOutSAS returns WLX_SAS_ACTION_LOGON. The rest of the records are catalogued from
+# MSGINA.dll 5.0.2195.6669's export table (exports-5.0.2195.6669.txt): their name and ordinal.
+# The optional Wlx* ones stay catalogued: winlogon supplies its built-in defaults for them.
+
+[[group]]
+key = "gina"
+title = "the GINA interface (Wlx*)"
+
+# --- the GINA interface winlogon drives ----------------------------------------------------------------------------
+
+[[export]]
+name = "WlxNegotiate"
+group = "gina"
+args = ["u32 dwWinlogonVersion", "ptr<u32> pdwDllVersion"]
+impl = { native = "WlxNegotiate" }
+ordinal = 13
+note = "Version negotiation: the stub speaks dispatch version 1.3, so it accepts any winlogon version and reports the lower of the two, never more than WLX_CURRENT_VERSION (a GINA reporting a higher level is one winlogon cannot support)."
+
+[[export]]
+name = "WlxInitialize"
+group = "gina"
+args = ["strW lpWinsta", "handle hWlx", "ptr pReserved", "ptr pWinlogonFunctions", "ptr pWlxContext"]
+impl = { native = "WlxInitialize" }
+ordinal = 7
+note = "Initialization: the stub keeps the hWlx handle and the winlogon dispatch table it is passed and hands back its context; returns TRUE."
+
+[[export]]
+name = "WlxDisplaySASNotice"
+group = "gina"
+args = ["ptr pWlxContext"]
+impl = { native = "WlxDisplaySASNotice" }
+ordinal = 4
+note = "The logon prompt's notice: a stub shows nothing, so it returns."
+
+[[export]]
+name = "WlxLoggedOutSAS"
+group = "gina"
+args = ["ptr pWlxContext", "u32 dwSasType", "ptr pAuthenticationId", "ptr pLogonSid", "ptr<u32> pdwOptions", "ptr<u32> phToken", "ptr pMprInfo", "ptr pProfile"]
+impl = { native = "WlxLoggedOutSAS" }
+ordinal = 11
+note = "The logon attempt: the stub auto-logs-on the built-in administrator, so it returns WLX_SAS_ACTION_LOGON. The token itself is later work: phToken is not filled yet."
+
+[[export]]
+name = "WlxActivateUserShell"
+group = "gina"
+args = ["ptr pWlxContext", "strW pszDesktop", "strW pszLogonScripts", "ptr pEnvironment"]
+impl = { native = "WlxActivateUserShell" }
+ordinal = 2
+note = "The shell start is later work: the stub answers FALSE (no shell started)."
+
+[[export]]
+name = "WlxLoggedOnSAS"
+group = "gina"
+args = ["ptr pWlxContext", "u32 dwSasType", "ptr pReserved"]
+impl = { native = "WlxLoggedOnSAS" }
+ordinal = 10
+note = "A SAS while logged on: the stub answers WLX_SAS_ACTION_NONE (stay logged on)."
+
+[[export]]
+name = "WlxDisplayLockedNotice"
+group = "gina"
+args = ["ptr pWlxContext"]
+impl = { native = "WlxDisplayLockedNotice" }
+ordinal = 3
+note = "The locked-workstation notice: a stub shows nothing, so it returns."
+
+[[export]]
+name = "WlxWkstaLockedSAS"
+group = "gina"
+args = ["ptr pWlxContext", "u32 dwSasType"]
+impl = { native = "WlxWkstaLockedSAS" }
+ordinal = 19
+note = "A SAS while locked: the stub answers WLX_SAS_ACTION_UNLOCK_WKSTA."
+
+[[export]]
+name = "WlxIsLockOk"
+group = "gina"
+args = ["ptr pWlxContext"]
+impl = { native = "WlxIsLockOk" }
+ordinal = 8
+note = "Locking is allowed: TRUE."
+
+[[export]]
+name = "WlxIsLogoffOk"
+group = "gina"
+args = ["ptr pWlxContext"]
+impl = { native = "WlxIsLogoffOk" }
+ordinal = 9
+note = "Logging off is allowed: TRUE."
+
+[[export]]
+name = "WlxLogoff"
+group = "gina"
+args = ["ptr pWlxContext"]
+impl = { native = "WlxLogoff" }
+ordinal = 12
+note = "The logoff notification: the stub has nothing to undo, so it returns."
+
+[[export]]
+name = "WlxShutdown"
+group = "gina"
+args = ["ptr pWlxContext", "u32 dwShutdownType"]
+impl = { native = "WlxShutdown" }
+ordinal = 17
+note = "The shutdown notification: the stub has nothing to do, so it returns."
+
+# --- not implemented yet: the rest of MSGINA.dll 5.0.2195.6669's export table, by ordinal ---------------------------
+
+[[export]]
+name = "ShellShutdownDialog"
+ordinal = 1
+
+[[export]]
+name = "WlxDisplayStatusMessage"
+ordinal = 5
+
+[[export]]
+name = "WlxGetStatusMessage"
+ordinal = 6
+
+[[export]]
+name = "WlxNetworkProviderLoad"
+ordinal = 14
+
+[[export]]
+name = "WlxRemoveStatusMessage"
+ordinal = 15
+
+[[export]]
+name = "WlxScreenSaverNotify"
+ordinal = 16
+
+[[export]]
+name = "WlxStartApplication"
+ordinal = 18

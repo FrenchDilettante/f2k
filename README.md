@@ -13,7 +13,7 @@ Its behaviour is checked against the real thing: every test program is also run 
 - **Files** on a FAT32 disk, the registry (kept in memory), the clipboard, TrueType fonts and bitmaps.
 - **Legacy drivers**: a `.sys` file can be loaded and talked to, as on Windows 2000.
 
-F2K provides its own versions of eight of Windows 2000's system DLLs: ntdll, kernel32, msvcrt, advapi32, user32, gdi32, shell32 and winmm.
+F2K provides its own versions of nine of Windows 2000's system DLLs: ntdll, kernel32, msvcrt, advapi32, user32, gdi32, shell32, winmm and msgina.
 None of them is complete yet: a function F2K doesn't have is either absent or a stub that logs its call, and the [compatibility report](#the-compatibility-report) shows which.
 A PS/2 mouse works, wheel included: the cursor, clicks and drags in windows, menus, edit controls and the window frame (moving, sizing, closing).
 USB devices, networking, sound, printing and running on more than one processor are not there yet.
@@ -137,7 +137,7 @@ f2k/
 │                 # fat32sys (the fat32.sys driver image: its binary links by scripts/driver.x86,
 │                 # the build script emits the PE32 module the disk carries as f2k-sys)
 ├── userland/     # The system DLLs (rtl, ntdll, kernel32, msvcrt, advapi32, user32, gdi32,
-│                 # shell32, winmm) and F2K's own programs; its own Cargo workspace, which also builds
+│                 # shell32, winmm, msgina) and F2K's own programs; its own Cargo workspace, which also builds
 │                 # the screen tests' programs (tests/screens/)
 ├── tests/        # The Windows 2000 corpus and the pytest suite (see tests/README.md)
 ├── tools/        # exportgen: the export specs' reader and generator

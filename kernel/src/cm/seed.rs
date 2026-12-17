@@ -70,6 +70,7 @@ impl Registry {
         )
         .expect("the registry holds the seed");
         self.seed_session_manager();
+        self.seed_winlogon();
     }
 
     /// The key `path` names below the root (ASCII), each of its keys made in turn when missing,
@@ -307,8 +308,12 @@ mod tests {
         let machine = r.open(root, &wide("MACHINE")).unwrap();
         assert_eq!(
             r.subkey(machine, 0).unwrap(),
+            Some(r.open(machine, &wide("SOFTWARE")).unwrap())
+        );
+        assert_eq!(
+            r.subkey(machine, 1).unwrap(),
             Some(r.open(machine, &wide("SYSTEM")).unwrap())
         );
-        assert_eq!(r.subkey(machine, 1).unwrap(), None);
+        assert_eq!(r.subkey(machine, 2).unwrap(), None);
     }
 }

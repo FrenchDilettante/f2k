@@ -1,0 +1,26 @@
+[package]
+name = "msgina"
+version = "0.1.0"
+edition = "2021"
+
+# msgina's user-mode code, host-testable: the Wlx* exports' bodies (the GINA stub).
+[lib]
+name = "msgina"
+path = "src/lib.rs"
+
+# The DLL: the library's exports and its entry point.
+[[bin]]
+name = "msgina"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+rtl = { path = "../rtl" }
+
+# The host tests take their imports' stand-ins from rtl (its `host` module).
+[dev-dependencies]
+rtl = { path = "../rtl", features = ["testing"] }
+
+# The build script generates the .def and the exports' descriptions from the export specs.
+[build-dependencies]
+exportgen = { path = "../../tools/exportgen" }

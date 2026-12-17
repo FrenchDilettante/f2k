@@ -58,8 +58,10 @@
 //! and `SystemBootDevice` (see `crate::process::smss`). The Session Manager's key,
 //! `\Registry\Machine\SYSTEM\CurrentControlSet\Control\Session Manager`, holds smss's
 //! configuration with Windows 2000's defaults (`session`); NtInitializeRegistry's once rules are
-//! `initialize`'s. A hive's root (`\Registry`, its two
-//! roots, `SYSTEM`, the user's hive) cannot be deleted.
+//! `initialize`'s. The Winlogon key,
+//! `\Registry\Machine\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`, holds the logon
+//! subsystem's configuration, its `GinaDll` value naming the GINA DLL (`winlogon`). A hive's root
+//! (`\Registry`, its two roots, `SYSTEM`, the user's hive) cannot be deleted.
 
 mod initialize;
 mod kernel;
@@ -72,6 +74,7 @@ mod storage;
 #[cfg(test)]
 mod testkit;
 mod values;
+mod winlogon;
 
 pub use initialize::{initialize_registry, REG_INIT_BOOT_SM};
 #[cfg(target_arch = "x86")]

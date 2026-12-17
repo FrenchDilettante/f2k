@@ -1,9 +1,13 @@
-//! winlogon's pieces of logic: the announcement it makes at its start and the report it makes when
-//! the session manager's Initial Command request arrives on its port, both on the debugger's
-//! channel (DbgPrint), as smss reports its own command line. The program itself (src/main.rs) is a
-//! Win32 image that prints them and serves the port.
+//! winlogon's pieces of logic: the announcement it makes at its start, the report it makes when
+//! the session manager's Initial Command request arrives on its port, and the seam to the GINA
+//! ([`gina`]): the registry read that names the GINA DLL, the version negotiation, and the reports
+//! of the GINA's answers — all on the debugger's channel (DbgPrint), as smss reports its own
+//! command line. The program itself (src/main.rs) is a Win32 image that prints them and serves
+//! the port.
 
 #![cfg_attr(not(test), no_std)]
+
+pub mod gina;
 
 use core::fmt;
 
