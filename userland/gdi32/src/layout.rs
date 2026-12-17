@@ -182,7 +182,9 @@ pub unsafe extern "system" fn get_text_extent_ex_point_a(
     .unwrap_or(0)
 }
 
-/// GetTextExtentExPointI: GetTextExtentExPointW's over glyph indices.
+/// GetTextExtentExPointI: GetTextExtentExPointW's over glyph indices — each one measured as the
+/// glyph of that index, so over a raster-style face (whose indices are its codes) it answers
+/// unlike the same text's characters.
 #[unsafe(export_name = "f2k_export_GetTextExtentExPointI")]
 pub extern "system" fn get_text_extent_ex_point_i(
     dc: usize,
@@ -205,8 +207,11 @@ pub extern "system" fn get_text_extent_ex_point_i(
     )
 }
 
-/// GetTextExtentPointI: the glyphs' SIZE (0 by 0 for none); FALSE with ERROR_INVALID_PARAMETER
-/// for a negative count.
+/// GetTextExtentPointI: the glyph indices' SIZE over the GTEEFL_INDICES path — win32k measures
+/// them as glyph indices over an outline face, as the characters their codes stand for over a
+/// raster-style face (whose indices are its codes), so over the System face this answers the same
+/// as GetTextExtentPoint32W of the text; 0 by 0 for none; FALSE with ERROR_INVALID_PARAMETER for
+/// a negative count.
 #[unsafe(export_name = "f2k_export_GetTextExtentPointI")]
 pub extern "system" fn get_text_extent_point_i(
     dc: usize,
@@ -217,13 +222,10 @@ pub extern "system" fn get_text_extent_point_i(
     if count < 0 {
         return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
     }
-    answered(imports::text_extent_ex(
+    answered(imports::text_extent(
         dc,
         Caller(glyphs as usize),
         count as u32,
-        u32::MAX,
-        Caller::NONE,
-        Caller::NONE,
         Caller(size as usize),
         GTEEFL_INDICES,
     ))
@@ -695,8 +697,13 @@ mod tests {
         assert_eq!(fit, 5, "a negative maximum fits everything");
     }
 
-    /// The glyph-index forms: GetGlyphIndicesW's indices measured by GetTextExtentPointI as the
-    /// characters are; a count of 0 is 0 by 0; GetTextExtentPointA as GetTextExtentPoint32A.
+    /// The glyph-index forms over both face kinds: over the stand-in's raster-style System face
+    /// GetGlyphIndicesW's indices are the characters' codes, and GetTextExtentPointI measures them
+    /// as the characters while GetTextExtentExPointI measures each index as the glyph of that
+    /// index, answering unlike the text's characters; over a face with outlines the indices are
+    /// its cmap's and GetTextExtentPointI measures them as glyphs, answering
+    /// GetTextExtentPoint32W's SIZE of the text either way; a count of 0 is 0 by 0;
+    /// GetTextExtentPointA as GetTextExtentPoint32A.
     ///
     /// Pins: gdi32.GetGlyphIndicesW gdi32.GetTextExtentPointI gdi32.GetTextExtentExPointI
     /// gdi32.GetTextExtentPointA
@@ -709,26 +716,24 @@ mod tests {
             get_glyph_indices_w(DC, text.as_ptr(), 11, glyphs.as_mut_ptr(), 0),
             11
         );
-        assert_eq!(glyphs[2], glyphs[3]);
+        assert_eq!(
+            glyphs,
+            [0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x20, 0x77, 0x6F, 0x72, 0x6C, 0x64]
+        );
         let (mut by_glyph, mut by_char) = (Size::default(), Size::default());
         assert_eq!(
             get_text_extent_point_i(DC, glyphs.as_ptr(), 11, &mut by_glyph),
             1
         );
         assert_eq!(
-            get_text_extent_ex_point_w(
-                DC,
-                text.as_ptr(),
-                11,
-                0,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                &mut by_char
-            ),
+            crate::text::get_text_extent_point32_w(DC, text.as_ptr(), 11, &mut by_char),
             1
         );
-        assert_eq!(by_glyph, by_char);
+        assert_eq!(by_glyph, by_char, "the same as GetTextExtentPoint32W's");
+        // The extent with a maximum over the indices: every glyph 8 wide here, so 5 within 40
+        // and 88 in all, unlike the text's characters (6 within 40, 72 in all).
         let mut fit = 0;
+        let mut dx = [0i32; 11];
         assert_eq!(
             get_text_extent_ex_point_i(
                 DC,
@@ -736,12 +741,36 @@ mod tests {
                 11,
                 40,
                 &mut fit,
-                core::ptr::null_mut(),
+                dx.as_mut_ptr(),
                 &mut by_glyph
             ),
             1
         );
-        assert_eq!(fit, 6);
+        let mut fit_w = 0;
+        let mut dx_w = [0i32; 11];
+        let mut by_text = Size::default();
+        assert_eq!(
+            get_text_extent_ex_point_w(
+                DC,
+                text.as_ptr(),
+                11,
+                40,
+                &mut fit_w,
+                dx_w.as_mut_ptr(),
+                &mut by_text
+            ),
+            1
+        );
+        assert_eq!(
+            (fit, dx, by_glyph),
+            (
+                5,
+                [8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88],
+                Size { cx: 88, cy: 16 }
+            )
+        );
+        assert_eq!((fit_w, by_text), (6, Size { cx: 72, cy: 16 }));
+        assert!(fit != fit_w && dx != dx_w && by_glyph != by_text);
         assert_eq!(
             get_text_extent_point_i(DC, glyphs.as_ptr(), 0, &mut by_glyph),
             1
@@ -758,6 +787,28 @@ mod tests {
             GDI_ERROR
         );
         assert_eq!(last_error(), ERROR_INVALID_HANDLE);
+        // Over a face with outlines the indices are its cmap's ('H' the glyph 0x2B): the
+        // index-form measurement is face-aware, so GetTextExtentPointI measures them as the
+        // glyphs of those indices, answering GetTextExtentPoint32W's SIZE of the text as well.
+        reset();
+        HOST_DC.with(|dc| dc.borrow_mut().raster_face = false);
+        assert_eq!(
+            get_glyph_indices_w(DC, text.as_ptr(), 11, glyphs.as_mut_ptr(), 0),
+            11
+        );
+        assert_eq!(glyphs[0], 0x48 - 0x1D);
+        assert_eq!(glyphs[2], glyphs[3]);
+        let (mut by_glyph, mut by_char) = (Size::default(), Size::default());
+        assert_eq!(
+            get_text_extent_point_i(DC, glyphs.as_ptr(), 11, &mut by_glyph),
+            1
+        );
+        assert_eq!(
+            crate::text::get_text_extent_point32_w(DC, text.as_ptr(), 11, &mut by_char),
+            1
+        );
+        assert_eq!(by_glyph, by_char, "the same as GetTextExtentPoint32W's");
+        assert_eq!(by_glyph, Size { cx: 72, cy: 16 });
     }
 
     /// GetCharacterPlacement's arithmetic: each advance the difference of the partial extents,

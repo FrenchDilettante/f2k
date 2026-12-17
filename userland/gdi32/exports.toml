@@ -467,7 +467,7 @@ internal = true
 [[export]]
 name = "NtGdiGetTextExtent"
 group = "text"
-args = ["handle Dc", "ptr String", "u32 Count", "ptr Size"]
+args = ["handle Dc", "ptr String", "u32 Count", "ptr Size", "u32 Flags"]
 impl = { syscall = "crate::win32k::dc::get_text_extent" }
 internal = true
 
@@ -539,7 +539,7 @@ args = ["handle hdc", "ptr pgiIn", "i32 cgi", "ptr lpSize"]
 impl = { native = "GetTextExtentPointI" }
 ordinal = 378
 fails = "FALSE"
-note = "the glyphs' advances, as GetTextExtentPoint32W's of their characters"
+note = "the glyph indices over the GTEEFL_INDICES path: as glyph indices over an outline face, as the characters their codes stand for over a raster-style face, as GetTextExtentPoint32W's of the text over the system font"
 
 [[export]]
 name = "GetTextExtentExPointA"
@@ -565,7 +565,7 @@ args = ["handle hdc", "ptr pgiIn", "i32 cgi", "i32 nMaxExtent", "ptr lpnFit", "p
 impl = { native = "GetTextExtentExPointI" }
 ordinal = 372
 fails = "FALSE"
-note = "GetTextExtentExPointW's over glyph indices: the txlayout capture's Windows 2000 answers otherwise over the system font (its extentex block stays pending)"
+note = "GetTextExtentExPointW's over glyph indices: each index measured as the glyph of that index, so over the system font it answers unlike the same text's characters"
 
 [[export]]
 name = "GetCharacterPlacementA"

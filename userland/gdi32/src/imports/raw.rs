@@ -122,7 +122,13 @@ unsafe extern "system" {
     #[link_name = "\u{1}_f2k_nt_NtGdiGetTextMetricsW"]
     pub fn NtGdiGetTextMetricsW(dc: usize, metric: *mut TextMetricW) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtGdiGetTextExtent"]
-    pub fn NtGdiGetTextExtent(dc: usize, string: *const u16, count: u32, size: *mut Size) -> u32;
+    pub fn NtGdiGetTextExtent(
+        dc: usize,
+        string: *const u16,
+        count: u32,
+        size: *mut Size,
+        flags: u32,
+    ) -> u32;
     #[link_name = "\u{1}_f2k_nt_NtGdiGetTextExtentExW"]
     pub fn NtGdiGetTextExtentExW(
         dc: usize,

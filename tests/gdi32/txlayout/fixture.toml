@@ -11,10 +11,6 @@ kind = "sectioned"
 gate = true
 system_fonts = true
 
-[pending]
-# G9 of .scratch/plans/user32-gdi32-completeness.md: drop each entry once its block passes.
-extentex = "Windows 2000's GetTextExtentExPointI over GetGlyphIndicesW's indices of the System font answers a fit, partial extents and a size unlike GetTextExtentExPointW's of the same text (the capture's 'no no no', what it answers unprinted); F2K's answers GetTextExtentExPointW's ('yes yes yes'). Every other line matches."
-
 [masks]
 # The green count is a drawing's cells less its glyphs' pixels, so it hangs on the glyphs' shapes
 # after all (a fixture bug: its header says otherwise): F2K's System face is Wine's (fonts/README.md),

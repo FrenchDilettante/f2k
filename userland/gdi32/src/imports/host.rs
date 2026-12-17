@@ -91,6 +91,9 @@ pub struct HostDc {
     pub char_extra: u32,
     pub break_extra: u32,
     pub break_count: u32,
+    /// The selected font's face kind: a raster-style one (the stock System face's), or a face
+    /// with outlines.
+    pub raster_face: bool,
 }
 
 impl HostDc {
@@ -117,6 +120,7 @@ impl HostDc {
             char_extra: 0,
             break_extra: 0,
             break_count: 0,
+            raster_face: true,
         }
     }
 }

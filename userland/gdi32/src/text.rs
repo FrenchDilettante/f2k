@@ -273,6 +273,7 @@ pub extern "system" fn get_text_extent_point32_w(
         Caller(string as usize),
         count as u32,
         Caller(size as usize),
+        0,
     ))
     .map_or(0, |()| 1)
 }
@@ -453,7 +454,7 @@ mod tests {
         let hello = wide("Hello");
         let mut size = Size::default();
         assert_eq!(get_text_extent_point_w(DC, hello.as_ptr(), 5, &mut size), 1);
-        assert_eq!(size, Size { cx: 40, cy: 16 });
+        assert_eq!(size, Size { cx: 32, cy: 16 });
         assert_eq!(
             get_text_extent_point_w(DC, hello.as_ptr(), -1, &mut size),
             0
@@ -468,8 +469,9 @@ mod tests {
         );
     }
 
-    /// The extents and the metrics, wide and narrow: "Hello" 5 cells of 8 by 16; the metrics'
-    /// height and width, the narrow characters converted (the euro sign is 0x80).
+    /// The extents and the metrics, wide and narrow: "Hello" 8, 8, 4, 4, 8 by 16 in the stand-in's
+    /// font; the metrics' height and width, the narrow characters converted (the euro sign is
+    /// 0x80).
     #[test]
     fn extents_and_metrics() {
         calls();
@@ -481,13 +483,13 @@ mod tests {
                 get_text_extent_point32_a(DC, b"Hello".as_ptr(), 5, &mut size),
                 1
             );
-            assert_eq!(size, Size { cx: 40, cy: 16 });
+            assert_eq!(size, Size { cx: 32, cy: 16 });
             size = Size::default();
             assert_eq!(
                 get_text_extent_point32_w(DC, hello.as_ptr(), 5, &mut size),
                 1
             );
-            assert_eq!(size, Size { cx: 40, cy: 16 });
+            assert_eq!(size, Size { cx: 32, cy: 16 });
             assert_eq!(
                 get_text_extent_point32_w(DC, hello.as_ptr(), -1, &mut size),
                 0

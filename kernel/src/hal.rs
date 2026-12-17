@@ -598,7 +598,7 @@ mod tests {
     /// The named exceptions: files outside this layer's reach that still reach the hardware past
     /// it, each with what it reaches. Each must still do so; one that no longer does leaves the
     /// list.
-    const EXCEPTIONS: [(&str, &str); 9] = [
+    const EXCEPTIONS: [(&str, &str); 10] = [
         (
             "boot/diagnostics.rs",
             "(test-hooks builds only) the display's default mode set, for a stop drawn in \
@@ -614,7 +614,12 @@ mod tests {
              character cells (hw::vbe's cells and with_framebuffer)",
         ),
         (
-            "win32k/dc.rs",
+            "win32k/dc/mod.rs",
+            "the display driver's framebuffer (hw::vbe's Framebuffer, as the dc group's mod.rs \
+             imports it)",
+        ),
+        (
+            "win32k/dc/select.rs",
             "the display driver's framebuffer (hw::vbe's Framebuffer, PixelMemory, LfbMemory and \
              with_framebuffer)",
         ),

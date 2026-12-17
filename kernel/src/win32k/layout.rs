@@ -31,7 +31,7 @@
 //! - NtGdiGetGlyphIndicesW(handle Dc, ptr String, u32 Count, ptr Glyphs, u32 Flags, ptr<u32>
 //!   Converted): each character's glyph index in the DC's font (0xFFFF for one it lacks under
 //!   GGI_MARK_NONEXISTING_GLYPHS, its missing glyph's otherwise), the count converted; the built-in
-//!   font's are its code page 437 cells;
+//!   font's are its code page 437 cells, a raster-style face's its codes;
 //! - NtGdiGetTextCharsetInfo(handle Dc, ptr Signature, u32 Flags, ptr<u32> CharSet): the font's
 //!   character set, its FONTSIGNATURE into `Signature` when it is not null (zeros for the built-in
 //!   font and a raster-style face, as for Windows 2000's raster fonts).
@@ -143,6 +143,20 @@ pub fn base_advances(realization: &Realization, units: &[u16], indices: bool, ou
         Realization::BuiltIn { .. } => out.fill(font::WIDTH),
         Realization::TrueType { key, .. } => super::fonts::advances(*key, units, indices, out),
     }
+}
+
+/// The glyph indices of `units` in a raster-style face, into `out`: the character's code itself,
+/// as a raster font's glyphs are addressed by their codes (a face with outlines maps through its
+/// cmap instead).
+fn raster_indices(units: &[u16], out: &mut [u16]) {
+    out.copy_from_slice(units);
+}
+
+/// Whether the GTEEFL_INDICES units of a realised font are glyph indices (an outline face's) or
+/// the characters' codes (a raster-style face's or the built-in font's, measured as characters):
+/// `raster` the realised face's kind, none for the built-in font.
+pub fn extent_indices(raster: Option<bool>, flags: u32) -> bool {
+    flags & GTEEFL_INDICES != 0 && raster == Some(false)
 }
 
 /// The reference point (`x`, `y`) of a text `width` wide, in a font of `ascent` and `height`,
@@ -345,7 +359,9 @@ pub fn get_glyph_indices_w(
                 }
             }
             Realization::TrueType { key, .. } => {
-                if !super::fonts::glyph_indices(key, units, indices) {
+                if key.raster {
+                    raster_indices(units, indices);
+                } else if !super::fonts::glyph_indices(key, units, indices) {
                     indices.fill(0);
                 }
                 if flags & GGI_MARK_NONEXISTING_GLYPHS != 0 {
@@ -491,6 +507,27 @@ mod tests {
         scaled.window_ext = (1, 1);
         scaled.viewport_ext = (2, 2);
         assert_eq!(moved_position(TA_LEFT, scaled, (10, 3), 16), (18, 3));
+    }
+
+    /// A raster-style face's glyph index of a character is the character's code (the System face's
+    /// are), unlike a face with outlines', which maps through its cmap.
+    #[test]
+    fn a_raster_faces_glyph_index_is_the_code() {
+        let mut out = [0u16; 3];
+        raster_indices(&units("H l"), &mut out);
+        assert_eq!(out, [0x48, 0x20, 0x6C]);
+    }
+
+    /// The index-form measurement is face-aware: over an outline face the GTEEFL_INDICES units
+    /// are glyph indices; over a raster-style face or the built-in font they are the characters'
+    /// codes, measured as characters; without the flag the units are characters whatever the face.
+    #[test]
+    fn the_index_form_measurement_depends_on_the_face() {
+        assert!(extent_indices(Some(false), GTEEFL_INDICES));
+        assert!(!extent_indices(Some(true), GTEEFL_INDICES));
+        assert!(!extent_indices(None, GTEEFL_INDICES));
+        assert!(!extent_indices(Some(false), 0));
+        assert!(!extent_indices(Some(true), 0));
     }
 
     /// GetTextExtentExPoint's fit over the capture's "Hello world" partial extents: 0 within 0, 2

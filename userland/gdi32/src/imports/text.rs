@@ -41,12 +41,24 @@ pub fn text_metrics(dc: usize, metric: Caller) -> Result<(), NtStatus> {
     checked(unsafe { raw::NtGdiGetTextMetricsW(dc, metric.0 as *mut TextMetricW) })
 }
 
-/// NtGdiGetTextExtent: the SIZE of `count` UTF-16 units at `string` in `dc`'s font, into the
-/// structure at `size`.
-pub fn text_extent(dc: usize, string: Caller, count: u32, size: Caller) -> Result<(), NtStatus> {
+/// NtGdiGetTextExtent: the SIZE of `count` UTF-16 units at `string` in `dc`'s font (glyph indices
+/// with GTEEFL_INDICES in `flags`), into the structure at `size`.
+pub fn text_extent(
+    dc: usize,
+    string: Caller,
+    count: u32,
+    size: Caller,
+    flags: u32,
+) -> Result<(), NtStatus> {
     // SAFETY: the kernel reads the string and writes the SIZE through its fault-tolerant copies.
     checked(unsafe {
-        raw::NtGdiGetTextExtent(dc, string.0 as *const u16, count, size.0 as *mut Size)
+        raw::NtGdiGetTextExtent(
+            dc,
+            string.0 as *const u16,
+            count,
+            size.0 as *mut Size,
+            flags,
+        )
     })
 }
 
