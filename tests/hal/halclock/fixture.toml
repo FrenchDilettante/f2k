@@ -1,0 +1,44 @@
+# halclock: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halclock.exe, the program, loads its driver, halclock.sys
+# (built beside it from halclocksys.c), for each section, runs the section in it and prints what it
+# returns. The real-machine capture has landed: halclock.exe, halclock.sys and output.txt are in the
+# working copy, so the suite runs this fixture against the capture.
+# HalQueryRealTimeClock only reads the clock; its fields print as verdicts (written past a sentinel,
+# in range), never as values - the capture's date is its own, so no line needs a mask. The rtc block
+# is clean: the capture shows every field written and in range, the return true.
+# HalSetTimeIncrement reprograms the interval timer: the section asks only for the increment in
+# effect and twice it, restoring the increment in effect at once (both rates give a timer divisor
+# inside 16 bits), and prints what each call returns and what KeQueryTimeIncrement answers after it -
+# relations between the calls, not absolute rates. The CMOS is never written.
+# Settled by the capture: the predicted divergence did not happen. Real Windows 2000 also declines
+# HalSetTimeIncrement(twice the increment) - the capture shows "returned twice: no, returned the
+# increment in effect: yes" and "KeQueryTimeIncrement after: twice: no, unchanged: yes" - and F2K's
+# set_time_increment (kernel/src/hal/exports.rs) likewise declines by design, returning the period in
+# effect. The increment block is expected to pass on F2K exactly as captured; no [pending] reason is
+# needed. Not gated yet, verified on F2K: the driver does not load there - the section imports
+# ntoskrnl's KeQueryTimeIncrement, which kernel/exports.toml catalogues (ordinal 495) without an
+# implementation (the loader names it unresolved on COM1 and NtLoadDriver answers 0xC0000263; the
+# loader fails fast, so any further unresolved import would surface only after this one lands). The
+# same gap blocks tests/hal/irql and tests/hal/timing, which import it too. By code reading both
+# blocks should pass exactly as captured once F2K exports it (F2K's HalQueryRealTimeClock writes all
+# eight fields in range; its HalSetTimeIncrement returns the period in effect, which KeQueryTimeIncrement
+# must answer with the same value for the relations to hold); unverified until the driver loads.
+# Gate it after a green run.
+description = "halclock - hal.dll's clock routines from a driver: HalQueryRealTimeClock (the return, and each TIME_FIELDS field written past a sentinel and in its range - year, month, day, hour, minute, second, milliseconds, weekday), and HalSetTimeIncrement with ntoskrnl's KeQueryTimeIncrement beside it (the increment in effect asked for again, twice it, then the increment in effect restored: what each call returns and what KeQueryTimeIncrement answers after it)."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+rtc = ["hal.HalQueryRealTimeClock"]
+increment = ["hal.HalSetTimeIncrement", "ntoskrnl.KeQueryTimeIncrement"]

@@ -1,0 +1,35 @@
+# halport: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halport.exe, the program, loads its driver, halport.sys (built
+# beside it from halportsys.c), for each section, runs the section in it and prints what it returns.
+# The real-machine capture has landed: halport.exe, halport.sys and output.txt are in the working
+# copy, so the suite runs this fixture against the capture.
+# Every probe stays inside what the RTC documents as side-effect free: the index port only selects a
+# register (every index written is below 0x80, so the NMI-enable bit is untouched), the data port is
+# only read, and only with status register D selected (a read-only register; register C, whose read
+# clears the RTC's interrupt flags, is never selected). No data port is ever written.
+# Every line prints a relation between reads - the same value on two reads, a buffer read against the
+# single read of the same width, status register D read the same after a write - never a port's
+# value, a read-back or a byte-composition claim: a probe boot on F2K/QEMU showed the capture
+# machine's and QEMU's port models disagree on exactly those, so they are not pinned and no line
+# needs a mask.
+description = "halport - hal.dll's port access routines from a driver: READ_PORT_UCHAR/USHORT/ULONG over the CMOS/RTC index and data ports (the same value on two reads), READ_PORT_BUFFER_UCHAR/USHORT/ULONG (every element the single read of the same width's, the port not advancing, the bytes past the count untouched, a count of 0 leaving the buffer untouched), and WRITE_PORT_UCHAR/WRITE_PORT_BUFFER_UCHAR as index selects only, with status register D read the same after each probe, a count of 0 included."
+kind = "sectioned"
+gate = true
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+read = ["hal.READ_PORT_UCHAR", "hal.READ_PORT_USHORT", "hal.READ_PORT_ULONG", "hal.WRITE_PORT_UCHAR"]
+readbuf = ["hal.READ_PORT_BUFFER_UCHAR", "hal.READ_PORT_BUFFER_USHORT", "hal.READ_PORT_BUFFER_ULONG",
+           "hal.READ_PORT_UCHAR", "hal.READ_PORT_USHORT", "hal.READ_PORT_ULONG", "hal.WRITE_PORT_UCHAR"]
+write = ["hal.WRITE_PORT_UCHAR", "hal.WRITE_PORT_BUFFER_UCHAR", "hal.READ_PORT_UCHAR"]

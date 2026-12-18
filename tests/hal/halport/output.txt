@@ -1,0 +1,26 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halport F2KT-SOURCE-CRC=0xCDD5D52E
+>>> halport.exe read
+== read
+READ_PORT_UCHAR(the index port): the same on two reads: yes
+READ_PORT_UCHAR(the data port, register D selected): the same on two reads: yes
+READ_PORT_USHORT(the index port): the same on two reads: yes
+READ_PORT_ULONG(the index port): the same on two reads: yes
+halport: done
+<<< exit code=0
+>>> halport.exe readbuf
+== readbuf
+READ_PORT_BUFFER_UCHAR(the data port, 4): every byte the single read's: yes, past the count untouched: yes
+READ_PORT_BUFFER_UCHAR(the index port, 4): every byte the single read's: yes
+READ_PORT_BUFFER_USHORT(the index port, 3): every word the single read's: yes
+READ_PORT_BUFFER_ULONG(the index port, 2): every dword the single read's: yes
+READ_PORT_BUFFER_UCHAR(the data port, 0): the buffer untouched: yes
+halport: done
+<<< exit code=0
+>>> halport.exe write
+== write
+WRITE_PORT_UCHAR (index selects 0x00, 0x09, 0x0D): register D read the same after: yes
+WRITE_PORT_BUFFER_UCHAR (4 index selects): register D read the same after: yes
+WRITE_PORT_BUFFER_UCHAR (0): register D read the same after: yes
+halport: done
+<<< exit code=0

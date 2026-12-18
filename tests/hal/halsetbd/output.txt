@@ -1,0 +1,16 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halsetbd F2KT-SOURCE-CRC=0xC8BB78EC
+>>> halsetbd.exe setbus
+== setbus
+a device on bus 0: yes
+HalGetBusData(its function 0, 4 bytes): 4
+HalSetBusData(its ID registers, the same 4 bytes): 4, read back unchanged: yes
+HalSetBusData(its VendorID, the same 2 bytes): 2
+HalSetBusData(its function 0, 0 bytes): 0
+an empty slot on bus 0: yes
+HalSetBusData(an empty slot, 4 bytes): 0
+a single-function device on bus 0: yes
+HalSetBusData(its function 1, which does not exist, 4 bytes): 0
+HalSetBusData(bus 255, 4 bytes): 0
+halsetbd: done
+<<< exit code=0

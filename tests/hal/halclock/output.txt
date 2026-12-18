@@ -1,0 +1,20 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halclock F2KT-SOURCE-CRC=0x434D16DD
+>>> halclock.exe rtc
+== rtc
+HalQueryRealTimeClock: true: yes
+  the year written: yes, in 1980-2099: yes, the month written: yes, in 1-12: yes
+  the day written: yes, in 1-31: yes, the hour written: yes, in 0-23: yes
+  the minute written: yes, in 0-59: yes, the second written: yes, in 0-59: yes
+  the milliseconds written: yes, in 0-999: yes, the weekday written: yes, in 0-6: yes
+halclock: done
+<<< exit code=0
+>>> halclock.exe increment
+== increment
+KeQueryTimeIncrement: in 1-20 ms (10000-200000 units of 100 ns): yes
+HalSetTimeIncrement(the increment in effect): returned it: yes, KeQueryTimeIncrement unchanged: yes
+HalSetTimeIncrement(twice the increment): returned twice: no, returned the increment in effect: yes
+  KeQueryTimeIncrement after: twice: no, unchanged: yes
+HalSetTimeIncrement(the increment in effect, restoring): returned it: yes, KeQueryTimeIncrement restored: yes
+halclock: done
+<<< exit code=0

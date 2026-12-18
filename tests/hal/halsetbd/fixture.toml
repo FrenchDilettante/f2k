@@ -1,0 +1,38 @@
+# halsetbd: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halsetbd.exe, the program, loads its driver, halsetbd.sys
+# (built beside it from halsetbdsys.c), for each section, runs the section in it and prints what it
+# returns. The real-machine capture has landed: halsetbd.exe, halsetbd.sys and output.txt are in the
+# working copy, so the suite runs this fixture against the capture.
+# The only bytes written are a present function's read-only ID registers, read first and written back
+# unchanged (the shape tests/hal/halbus captures for HalSetBusDataByOffset's VendorID write);
+# everything else reaches no device (a length of 0, an empty slot, a function that does not exist, a
+# bus that does not exist). The command register, the BARs and the CMOS are never written.
+# Every line prints a HAL-contract return (the bytes the call read or wrote) or a relation (read back
+# unchanged), or a shape verdict (whether a device of a kind exists on bus 0) - the same class
+# tests/hal/halbus pins unmasked. No line prints a device's absolute hardware state (no id, class or
+# slot), so no line needs a mask.
+# Not gated yet, verified on F2K: the driver does not load there - its read-back check imports
+# ntoskrnl's RtlCompareMemory, which kernel/exports.toml catalogues without an implementation (the
+# loader names it unresolved on COM1 and NtLoadDriver answers 0xC0000263; the loader fails fast, so
+# any further unresolved import would surface only after this one lands). The same gap blocks
+# tests/hal/halbus and tests/ntoskrnl/mmio, which import RtlCompareMemory too. By code reading the
+# block should pass exactly as captured once F2K exports it (F2K's set_bus_data returns the length
+# for a present function and 0 for an empty slot, a nonexistent function and bus 255); unverified
+# until the driver loads. Gate it after a green run.
+description = "halsetbd - hal.dll's HalSetBusData from a driver, the bus-data write that starts at offset 0, over PCI configuration space: a present function's read-only ID registers read, written back and read back unchanged (4 bytes, then 2, then 0), and the writes that reach no device (an empty slot, the function 1 of a single-function device, bus 255): the return values."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+setbus = ["hal.HalSetBusData", "hal.HalGetBusData"]
