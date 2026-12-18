@@ -12,10 +12,11 @@
 //!   STATUS_UNSUCCESSFUL ([`PANIC_STATUS`]);
 //! - the debugger's channel, DbgPrint ([`debug!`]): a native program has no console;
 //! - the calls a native program makes first, wrapped safely (src/sys.rs): handles that close
-//!   themselves, a process made with RtlCreateUserProcess and its first thread resumed, a thread of
-//!   its own with RtlCreateUserThread, waits, delays, exit statuses, the process's and a thread's
-//!   end, the subsystem registration of a process it started ([`register_subsystem`]) and the
-//!   machine's stop for a failed required subsystem ([`stop_subsystem`]);
+//!   themselves, a process made with RtlCreateUserProcess — its standard handles its creator's own
+//!   (src/create.rs) — and its first thread resumed, a thread of its own with RtlCreateUserThread,
+//!   waits, delays, exit statuses, the process's and a thread's end, the subsystem registration of
+//!   a process it started ([`register_subsystem`]) and the machine's stop for a failed required
+//!   subsystem ([`stop_subsystem`]);
 //! - the calls smss's configuration makes: object directories and symbolic links (src/object.rs),
 //!   registry keys and values and NtInitializeRegistry (src/registry.rs, its answers' parsing
 //!   host-tested), files renamed and deleted (src/file.rs), image sections made and views read
@@ -35,6 +36,7 @@
 // What the compiler expects of an MSVC environment without its C runtime.
 extern crate compiler_helpers as _;
 
+mod create;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub mod file;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]

@@ -59,12 +59,12 @@ So a bare `cargo check` in `kernel/` (and rust-analyzer) fails until `make userl
 ### Running
 
 ```bash
-make run                                   # boot into F2K's cmd.exe in a QEMU window
-make run CMDLINE='CORPUS\sync.exe event'   # boot into another program
+make run                                   # boot through the session stack into F2K's cmd.exe, in a QEMU window
 ```
 
+The boot runs kernel → smss → csrss → winlogon → auto-logon → the Initial Command's hand-off, and lands at a usable cmd.
 The QEMU window shows the screen and takes the keyboard; the kernel's log (COM1) goes to the terminal.
-A GUI program runs under `fish`: type `fish <program>` at the prompt, or `make run CMDLINE='WINNT\system32\fish.exe \WINNT\system32\drawdemo.exe'`.
+A GUI program runs under `fish`: type `fish <program>` at the prompt.
 `shutdown /l /y` ends the session cleanly.
 
 To run F2K in VirtualBox, `make vbox-image` writes the same disk as `target/f2k.vdi`, with any files under `vbox-image/` (not committed) laid over it.
@@ -149,22 +149,22 @@ f2k/
 
 ## Make targets
 
-| Target            | Description                                                                      |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `make userland`   | Build the system DLLs (`target/userland/`)                                       |
-| `make kernel`     | Build the kernel, its image `ntoskrnl.exe` and the boot loader, the DLLs first   |
-| `make disk`       | Create the Limine-bootable disk image the tests boot                             |
-| `make cmd-disk`   | The disk with `cmd.exe` and the fonts added, booting `CMDLINE` (default cmd.exe) |
-| `make run`        | Boot the cmd disk in a QEMU window                                               |
-| `make run-uefi`   | As `make run`, under UEFI firmware (OVMF): COM1 only                             |
-| `make vbox-image` | The cmd disk as a VirtualBox disk (`target/f2k.vdi`)                             |
-| `make run-tests`  | Run the host unit tests                                                          |
-| `make test`       | Run every on-target QEMU test                                                    |
-| `make compat`     | Check the tests' pins, run the host scenarios, write the compatibility report    |
-| `make check-all`  | `run-tests`, `compat` and `test`, in that order                                  |
-| `make check`      | `cargo check` and clippy                                                         |
-| `make fmt`        | Format the Rust sources and the Markdown files                                   |
-| `make fmt-check`  | Fail if a Rust source or a Markdown file is unformatted                          |
-| `make limine`     | Download the Limine bootloader                                                   |
-| `make clean`      | Clean build artifacts                                                            |
-| `make clobber`    | Remove all build artifacts                                                       |
+| Target            | Description                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `make userland`   | Build the system DLLs (`target/userland/`)                                            |
+| `make kernel`     | Build the kernel, its image `ntoskrnl.exe` and the boot loader, the DLLs first        |
+| `make disk`       | Create the Limine-bootable disk image the tests boot                                  |
+| `make cmd-disk`   | The disk with `cmd.exe` and the fonts added, booting through the session stack to cmd |
+| `make run`        | Boot the cmd disk in a QEMU window                                                    |
+| `make run-uefi`   | As `make run`, under UEFI firmware (OVMF): COM1 only                                  |
+| `make vbox-image` | The cmd disk as a VirtualBox disk (`target/f2k.vdi`)                                  |
+| `make run-tests`  | Run the host unit tests                                                               |
+| `make test`       | Run every on-target QEMU test                                                         |
+| `make compat`     | Check the tests' pins, run the host scenarios, write the compatibility report         |
+| `make check-all`  | `run-tests`, `compat` and `test`, in that order                                       |
+| `make check`      | `cargo check` and clippy                                                              |
+| `make fmt`        | Format the Rust sources and the Markdown files                                        |
+| `make fmt-check`  | Fail if a Rust source or a Markdown file is unformatted                               |
+| `make limine`     | Download the Limine bootloader                                                        |
+| `make clean`      | Clean build artifacts                                                                 |
+| `make clobber`    | Remove all build artifacts                                                            |

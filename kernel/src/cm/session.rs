@@ -64,7 +64,7 @@ const VALUES: [(&str, Data); 9] = [
     ("GlobalFlag", Data::Dword(0)),
     (
         "Initial Command",
-        Data::Expand("%SystemRoot%\\System32\\userinit.exe"),
+        Data::Expand("%SystemRoot%\\System32\\cmd.exe"),
     ),
     ("LicensedProcessors", Data::Dword(2)),
     (
@@ -303,7 +303,7 @@ mod tests {
         // a real machine leaves the value absent.
         assert_eq!(
             read(r, key, "Initial Command"),
-            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\userinit.exe".into())
+            (REG_EXPAND_SZ, "%SystemRoot%\\System32\\cmd.exe".into())
         );
         assert!(
             r.query_value(open, &wide("PendingFileRenameOperations"))

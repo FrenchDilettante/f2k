@@ -323,6 +323,28 @@ pub fn parent_process_id() -> Result<u32, Status> {
     Ok(information.rest[4])
 }
 
+/// The PEB's ProcessParameters field (NT 5.0, x86).
+const PEB_PROCESS_PARAMETERS: u32 = 0x10;
+
+/// The calling process's own process parameters block, as its PEB points at it (the PEB's
+/// address from ProcessBasicInformation, then its ProcessParameters field).
+fn own_parameters() -> Result<*const u8, Status> {
+    let mut information = BasicInformation::default();
+    // SAFETY: the record is the class's, of its size, on this frame.
+    checked(unsafe {
+        NtQueryInformationProcess(
+            CURRENT_PROCESS,
+            BASIC_INFORMATION,
+            (&raw mut information).cast::<u8>(),
+            24,
+            core::ptr::null_mut(),
+        )
+    })?;
+    let peb = information.rest[0];
+    // SAFETY: the process's own PEB, mapped for its whole life, and its ProcessParameters field.
+    Ok(unsafe { ((peb + PEB_PROCESS_PARAMETERS) as *const u32).read() as *const u8 })
+}
+
 /// A process's handle, opened by its client id for query (NtOpenProcess, no attributes): the id
 /// names a live process, or the call fails — an ended process's id names nothing.
 pub fn open_process(client_id: ClientId) -> Result<Handle, Status> {
@@ -427,7 +449,8 @@ impl Process {
 /// A new process of the image at the NT path `image` (`\??\C:\...`), its command line
 /// `command_line`, as smss makes one: its parameters (RtlCreateProcessParameters: the image's path
 /// and the command line; the DLL path, the current directory and the environment the program's
-/// own), then RtlCreateUserProcess (the name case-insensitive, the program its parent, no handles
+/// own), the standard handles the calling process's own (see [`crate::create`]), then
+/// RtlCreateUserProcess (the name case-insensitive, the program its parent, no handles
 /// inherited, no ports); its first thread suspended.
 pub fn create_process(image: &[u16], command_line: &[u16]) -> Result<Process, Status> {
     let name = UnicodeString::of(image)?;
@@ -450,6 +473,19 @@ pub fn create_process(image: &[u16], command_line: &[u16]) -> Result<Process, St
             null,
         )
     })?;
+    // The standard handles the new block carries: the calling process's own three, so a console
+    // program started here writes to the console it shares with its creator
+    // (RtlCreateProcessParameters leaves them zero, the caller's to set).
+    let own = own_parameters()?;
+    // SAFETY: the calling process's own parameters block, mapped and readable for its whole life,
+    // at least STANDARD_HANDLES_END bytes.
+    let own = unsafe { core::slice::from_raw_parts(own, crate::create::STANDARD_HANDLES_END) };
+    // SAFETY: the new block is this process's own memory until RtlCreateUserProcess copies it
+    // into the child — mapped, writable, at least STANDARD_HANDLES_END bytes.
+    let child = unsafe {
+        core::slice::from_raw_parts_mut(parameters as *mut u8, crate::create::STANDARD_HANDLES_END)
+    };
+    crate::create::share_standard_handles(own, child);
     let mut information = UserProcessInformation::default();
     // SAFETY: the name borrowed for the call, the block ntdll just made, no descriptors, the
     // information on this frame.

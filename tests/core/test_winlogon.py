@@ -4,18 +4,26 @@ winlogon.exe as the session's Debug subsystem, winlogon loads the GINA the Winlo
 the stub answers with the auto-logon; the Initial Command arrives on winlogon's LPC port, the
 session's logon token is applied to winlogon's own process and read back (its user, its groups,
 its logon session's id), the Initial Command's shell is started in session 0 and its token read
-back through the shell's own process handle, the shell runs and reports on the debugger's
-channel, and a Ctrl+Alt+Del chord injected through QEMU's keyboard is routed to the GINA's
-WlxLoggedOnSAS, which the stub answers with NONE.
+back through the shell's own process handle, the shell — a Win32 console program — writes to the
+console through the hand-off and ends with 0, and a Ctrl+Alt+Del chord injected through QEMU's
+keyboard is routed to the GINA's WlxLoggedOnSAS, which the stub answers with NONE.
 
 The boot is the `smss` one (tests/core/test_smssboot.py's): the kernel starts smss.exe, which
 starts csrss.exe and winlogon.exe and sends the Initial Command through the started session. The
-disk is a copy of the built one with the shell stand-in copied in as \\WINNT\\system32\\userinit.exe
-(the Initial Command the seed carries, expanded): nativehello.exe, the native test program that
-reports on the debugger's channel and ends with 0x2A — a Win32 program started through the shell
-hand-off cannot write to the console yet, so the stand-in's report is the debug channel's. The
-keyboard subsystem is declared (the chord arrives through it), and the chord is pressed once,
-through QMP, when the Initial Command's receipt shows on COM1.
+disk is a copy of the built one with the shell stand-in copied in as \\WINNT\\system32\\cmd.exe
+(the Initial Command the seed carries, expanded): pwd.exe, the Win32 console program that prints
+the current directory and ends with 0. Through the hand-off it writes to the console the chain
+shares — its line on COM1 as raw console bytes — which is the regression this test pins: started
+through the shell hand-off, a Win32 console program used to exit 1 silently, its process
+parameters carrying no standard handles. The keyboard subsystem is declared (the chord arrives
+through it), and the chord is pressed once, through QMP, when the Initial Command's receipt shows
+on COM1.
+
+A second boot pins the default image's boot order: the cmd disk `make cmd-disk` makes — the disk
+`make run` and `make vbox-image` boot — carries a Limine entry whose command line is `smss` before
+the `--` and F2K's cmd.exe after it; booted through Limine by that entry, the boot runs the whole
+chain and lands at a usable cmd: the chain's reports on COM1, then cmd's banner, and the prompt on
+the screen, which reads a line from the keyboard.
 
 Every expected string is a named constant below, matched as a whole line against the captured
 log: a plain string is an exact line, a compiled pattern a shape with the machine's own values
@@ -29,6 +37,7 @@ against the lines actually captured.
 """
 from __future__ import annotations
 
+import fcntl
 import re
 import subprocess
 from pathlib import Path
@@ -38,17 +47,20 @@ import pytest
 import f2kboot
 
 SMSS = f2kboot.BUILT_PROGRAMS / "smss.exe"
-# The shell stand-in: a native image that reports on the debugger's channel and ends with 0x2A,
-# copied in as the Initial Command's image.
-NATIVEHELLO = f2kboot.BUILT_PROGRAMS / "nativehello.exe"
-USERINIT_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}userinit.exe"
+# The shell stand-in: pwd.exe, a Win32 console program that prints the current directory and ends
+# with 0, copied in as the Initial Command's image.
+PWD = f2kboot.BUILT_PROGRAMS / "pwd.exe"
+SHELL_ON_DISK = f"{f2kboot.SYSTEM_DIRECTORY}cmd.exe"
 OPTION = "smss"
 # The subsystems the boot declares: the keyboard, the chord the SAS arrives through.
 NEEDS = ["keyboard"]
 # The Initial Command the seed carries (the Session Manager key's stand-in value), expanded
 # through smss's environment (%SystemRoot% = C:\\WINNT); winlogon starts its first word as the
 # shell's image.
-INITIAL_COMMAND = r"C:\WINNT\System32\userinit.exe"
+INITIAL_COMMAND = r"C:\WINNT\System32\cmd.exe"
+# The line the shell stand-in prints on the console: the current directory the chain hands down
+# (smss's own, the system directory), as raw console bytes on COM1 — no debug prefix.
+SHELL_OUTPUT = r"C:\WINNT\system32"
 
 # --- The expected strings, as whole-line rules (a string: that exact line; a pattern: a shape) --
 
@@ -79,8 +91,8 @@ WINLOGON_STARTUP = [
 # to are the machine's own, masked); the token applied and read back — its user (the account
 # domain's sub-authorities masked, as tests/core/test_smssboot.py masks them), its groups' count
 # and its logon session's id; the shell started (its process id masked) and its token read back
-# through the shell's own process handle; the shell's own reports on the debugger's channel; and
-# its end (the stand-in's exit status, 0x2A).
+# through the shell's own process handle; the shell's own output on the console (raw bytes, no
+# debug prefix); and its end (exit code 0).
 LOGON_CHAIN = [
     f"winlogon: Initial Command received: {INITIAL_COMMAND}",
     re.compile(r"F2K: logon session 0x0000c1a5: token 0x[0-9a-f]{8} given to process \d+"
@@ -92,10 +104,8 @@ LOGON_CHAIN = [
     re.compile(rf"winlogon: shell started: {re.escape(INITIAL_COMMAND)} \(process \d+\)"),
     re.compile(r"winlogon: shell token user: S-1-5-21-\d+-\d+-\d+-1000"),
     "winlogon: shell token logon id: 0x0000c1a5",
-    "nativehello: entry argument is the PEB: yes",
-    "nativehello: PEB ImageSubsystem: 1",
-    "nativehello: kernel32 loaded: no",
-    re.compile(r"F2K: child process \d+ \(userinit\) exited normally \(exit code=42\)"),
+    SHELL_OUTPUT,
+    re.compile(r"F2K: child process \d+ \(cmd\) exited normally \(exit code=0\)"),
 ]
 
 # The SAS the boot injects, routed to the GINA: the chord received on the port as the
@@ -126,11 +136,11 @@ def whole(expected: str | re.Pattern[str], line: str) -> bool:
 
 def disk_with_shell(build: f2kboot.Build, path: Path) -> Path:
     """A copy of `build`'s disk at `path` with the shell stand-in copied in as the Initial
-    Command's image, \\WINNT\\system32\\userinit.exe."""
+    Command's image, \\WINNT\\system32\\cmd.exe."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(build.disk.read_bytes())
     subprocess.run(
-        ["mcopy", "-o", "-i", f"{path}{f2kboot.PARTITION}", str(NATIVEHELLO), USERINIT_ON_DISK],
+        ["mcopy", "-o", "-i", f"{path}{f2kboot.PARTITION}", str(PWD), SHELL_ON_DISK],
         check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     return path
@@ -148,16 +158,17 @@ def debug_lines(log: str, program: str) -> list[str]:
 
 
 def chain_lines(log: str) -> list[str]:
-    """The chain's lines in the log's order, prefixes dropped: winlogon's and the shell
-    stand-in's reports, the kernel's logon record and the shell's end — the SAS pair left out
-    (its place among them is the injecting host's timing)."""
+    """The chain's lines in the log's order, prefixes dropped: winlogon's reports, the kernel's
+    logon record, the shell's console output and its end — the SAS pair left out (its place among
+    them is the injecting host's timing)."""
     kept = []
     for line in f2kboot.lines_of(log):
         line = normalized(line)
         if "SAS received" in line or "WlxLoggedOnSAS" in line:
             continue
-        if (line.startswith(("winlogon:", "nativehello:", "F2K: logon session"))
-                or re.match(r"F2K: child process \d+ \(userinit\) ", line)):
+        if (line.startswith(("winlogon:", "F2K: logon session"))
+                or line == SHELL_OUTPUT
+                or re.match(r"F2K: child process \d+ \(cmd\) ", line)):
             kept.append(line)
     return kept
 
@@ -189,8 +200,9 @@ def in_order(lines: list[str], expected: list[str | re.Pattern[str]]) -> bool:
 @pytest.mark.kernel
 def test_the_logon_chain_from_smss_to_the_shell(builder, log_path, boot_timeout):
     """One boot, the whole chain: smss starts winlogon, the GINA stub loads and auto-logs-on,
-    the token is applied, the shell starts and runs, and an injected SAS reaches the GINA."""
-    for program in (SMSS, NATIVEHELLO):
+    the token is applied, the shell starts, writes to the console through the hand-off and ends
+    with 0, and an injected SAS reaches the GINA."""
+    for program in (SMSS, PWD):
         assert program.exists(), f"{program} is missing: `make userland` builds and copies it"
     build = builder([])
     variant = disk_with_shell(build, f2kboot.WORK / "variants" / f"{log_path.stem}.img")
@@ -206,7 +218,7 @@ def test_the_logon_chain_from_smss_to_the_shell(builder, log_path, boot_timeout)
 
     def done(log: str) -> bool:
         return ("STOP: " in log
-                or ("WlxLoggedOnSAS" in log and "exit code=42" in log))
+                or ("WlxLoggedOnSAS" in log and "exit code=0" in log))
 
     try:
         log, stopped = f2kboot.boot(
@@ -246,3 +258,145 @@ def test_the_logon_chain_from_smss_to_the_shell(builder, log_path, boot_timeout)
         expects=[*f2kboot.BOOT_CHECKS], forbids=FORBIDS).check(log)
     assert status == "pass", f"the boot: {detail} {context}"
     assert stopped == "done", context
+
+
+# --- The default image's boot order -------------------------------------------------------------
+
+# The cmd disk `make cmd-disk` makes — the disk `make run` and `make vbox-image` boot.
+CMD_DISK = f2kboot.BUILT / "f2k-cmd-disk.img"
+# The command line its Limine entry carries: the option `smss` before the `--` (the session stack
+# instead of the command line's programs), F2K's cmd.exe after it (the Makefile's CMDLINE).
+DEFAULT_ENTRY = r"smss -- WINNT\system32\cmd.exe"
+# cmd's banner and prompt, as console output: raw bytes on COM1, and rows on the screen.
+BANNER = "F2K [Version 5.00.2195]"
+PROMPT = r"C:\WINNT\system32>"
+
+# The chain the default image's boot runs, as whole-line rules in causal order, in two groups:
+# smss's own reports (its configuration's lines between them left out), and winlogon's with the
+# shell's — the two processes run concurrently, so their lines interleave and each group is
+# asserted in order within itself. Then cmd's banner as console output (raw bytes, no prefix).
+DEFAULT_SMSS = [
+    r"smss: subsystem Windows: \??\C:\WINNT\System32\csrss.exe started",
+    "smss: subsystem Windows: registered",
+    r"smss: subsystem Debug: \??\C:\WINNT\System32\winlogon.exe started",
+    "smss: subsystem Debug: registered",
+    f"smss: Initial Command: {INITIAL_COMMAND} sent to the session",
+    "smss: subsystem Windows: waiting",
+]
+DEFAULT_SHELL = [
+    *WINLOGON_STARTUP,
+    f"winlogon: Initial Command received: {INITIAL_COMMAND}",
+    re.compile(r"F2K: logon session 0x0000c1a5: token 0x[0-9a-f]{8} given to process \d+"
+               r" \(logon recorded\)"),
+    "winlogon: logon token applied (0x00000000)",
+    re.compile(rf"winlogon: shell started: {re.escape(INITIAL_COMMAND)} \(process \d+\)"),
+    BANNER,
+]
+
+
+def rows_of(screen: f2kboot.TextScreen) -> list[str]:
+    """The text screen's rows, their trailing blanks dropped."""
+    return [screen.text(row).rstrip(" \0") for row in range(f2kboot.ROWS)]
+
+
+@pytest.mark.kernel
+def test_the_default_cmd_disk_boots_to_a_usable_cmd(builder, log_path, boot_timeout, request):
+    """The default image — the cmd disk `make cmd-disk` makes, the one `make run` and
+    `make vbox-image` boot — boots through the session stack and lands at a usable cmd. Its
+    Limine entry's command line, read back off the volume, is pinned; booted through Limine by
+    that entry, the boot runs kernel → smss → csrss → winlogon → auto-logon → token → hand-off,
+    and cmd — the Initial Command's shell — prints its banner and prompt and reads a line from
+    the keyboard (Return is typed at the prompt; a fresh prompt below it ends the boot)."""
+    if request.config.getoption("--no-build"):
+        pytest.skip("--no-build: this test makes the cmd disk itself")
+    build = builder([])
+    # The cmd disk the Makefile's cmd-disk target makes, without rebuilding the disk under the
+    # other workers' boots: `-o disk` leaves the disk as the run's build left it, and the build
+    # lock keeps this make clear of another worker's build. Only the cmd disk image is written.
+    with open(f2kboot.WORK / "build.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        subprocess.run(
+            ["make", "-o", "disk", "cmd-disk", "CARGO_FEATURES=",
+             f"KERNEL_PROFILE={f2kboot.PROFILE}", "DEBUGPORT=1", "TEST_HOOKS=1"],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # The entry's command line, read back off the cmd disk's volume: the Makefile's recipe,
+    # pinned, and the boot below is driven by it.
+    conf = f2kboot.WORK / "variants" / f"{log_path.stem}.conf"
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["mcopy", "-o", "-i", f"{CMD_DISK}{f2kboot.PARTITION}",
+         "::/boot/limine/limine.conf", str(conf)],
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    entry = conf.read_text()
+    conf.unlink()
+    line = next((line for line in entry.splitlines()
+                 if line.strip().startswith("cmdline:")), None)
+    assert line == f"    cmdline: {DEFAULT_ENTRY}", (
+        f"the cmd disk's Limine entry carries {line!r}, expected"
+        f" '    cmdline: {DEFAULT_ENTRY}'\n{entry}")
+    options, separator, command = line.strip()[len("cmdline:"):].strip().partition(" -- ")
+    assert separator, f"no `--` in the entry's command line: {line!r}"
+
+    # The boot the entry describes, through Limine. Return is typed at the prompt once it shows
+    # on the screen; the boot ends when a fresh prompt shows below it — the line was read from
+    # the keyboard and run — and the screen is kept.
+    pressed_at: int | None = None
+    screen: f2kboot.TextScreen | None = None
+
+    def during(socket: Path, log: str) -> None:
+        nonlocal pressed_at, screen
+        if screen is not None:
+            return
+        current = f2kboot.read_text_screen(socket)
+        rows = rows_of(current)
+        last = next((row for row in reversed(range(len(rows))) if rows[row]), None)
+        if last is None:
+            return
+        if pressed_at is not None:
+            if last > pressed_at and rows[last] == PROMPT:
+                screen = current
+            return
+        if rows[last] == PROMPT:
+            pressed_at = last
+            f2kboot.press(socket, ["ret"])
+
+    def done(log: str) -> bool:
+        return screen is not None or "STOP: " in log
+
+    log, stopped = f2kboot.boot(
+        f2kboot.Build(build.kernel, CMD_DISK), image="disk", memory=f2kboot.RAM_MEMORY,
+        log_path=log_path, kernel_options=options.strip(), cmdline=command.strip(),
+        needs=f2kboot.command_needs(command.strip(), "keyboard"),
+        done=done, during=during, timeout=boot_timeout(TIMEOUT))
+    context = f"(stopped: {stopped})\n{f2kboot.failure_context(log_path, log)}"
+
+    # The chain, in causal order, from the one boot's captured log: smss's reports within
+    # themselves, then winlogon's and the shell's within themselves (the two processes run
+    # concurrently, so their lines interleave), and cmd's banner as raw console bytes.
+    smss_lines = [line for line in debug_lines(log, "smss")
+                  if line.startswith(("smss: subsystem", "smss: Initial Command"))]
+    shell_lines = []
+    for line in f2kboot.lines_of(log):
+        line = normalized(line)
+        if (line.startswith(("winlogon:", "F2K: logon session")) or line == BANNER):
+            shell_lines.append(line)
+    for name, lines, expected in (("smss", smss_lines, DEFAULT_SMSS),
+                                  ("winlogon and the shell", shell_lines, DEFAULT_SHELL)):
+        wanted = "\n".join(rule.pattern if isinstance(rule, re.Pattern) else rule
+                           for rule in expected)
+        captured = "\n".join(lines)
+        assert in_order(lines, expected), (
+            f"the default image's boot did not run {name}'s part of the chain in order;"
+            f" expected, in order:\n{wanted}\ncaptured:\n{captured}\n{context}")
+
+    # The usable cmd: the prompt showed on the screen, Return was read from the keyboard, and a
+    # fresh prompt showed below it.
+    assert screen is not None, f"no prompt on the screen, or no answer to Return {context}"
+    rows = rows_of(screen)
+    shown_rows = "\n".join(rows)
+    assert BANNER in rows and PROMPT in rows, (
+        f"the screen does not show cmd's banner and prompt:\n{shown_rows}\n{context}")
+    assert stopped == "done", context
+    status, detail = f2kboot.Expectation(
+        expects=[*f2kboot.BOOT_CHECKS], forbids=FORBIDS).check(log)
+    assert status == "pass", f"the boot: {detail} {context}"

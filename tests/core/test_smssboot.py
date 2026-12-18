@@ -80,7 +80,7 @@ OPTION = "smss"
 KNOWN_ON_DISK = {"advapi32", "gdi32", "kernel32", "shell32", "user32"}
 # The Initial Command the seed carries (kernel/src/cm/session.rs), expanded through smss's
 # environment (%SystemRoot% = C:\WINNT); winlogon's stand-in reports receiving it on its port.
-INITIAL_COMMAND = r"C:\WINNT\System32\userinit.exe"
+INITIAL_COMMAND = r"C:\WINNT\System32\cmd.exe"
 WINLOGON_RECEIVED = rf"winlogon: Initial Command received: {INITIAL_COMMAND}"
 # smss's reports, in order: its command line (Windows 2000's), then its configuration's steps.
 # Each is a whole line; the processors' variables (PROCESSOR_*, which the kernel's processor

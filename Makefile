@@ -79,8 +79,10 @@ LOADER_DIR ?= kernel/loader
 DRIVERS_DIR ?= drivers
 BUILD_DIR ?= target
 SCRIPTS_DIR ?= scripts
-# What a manual boot (make run, make vbox-image) runs: the program's path on the volume and its
-# arguments, the Limine entry's command line after the kernel's "--".
+# The cmd disk's Limine entry command line after the kernel's "--": the program's path on the
+# volume and its arguments. The entry carries the option `smss` before the "--" (see cmd-disk), so
+# the boot runs the session stack to its Initial Command's shell — cmd.exe, the registry seed's —
+# and runs no program of this line's own.
 CMDLINE ?= WINNT\system32\cmd.exe
 # make vbox-image: the files laid over the VirtualBox disk's volume (at their paths in it), and the
 # VDI.
@@ -160,7 +162,8 @@ SMSS ?= 1
 DISK_SYSTEM_EXES = $(if $(filter 0,$(SMSS)),$(filter-out %/smss.exe,$(SYSTEM_EXES)),$(SYSTEM_EXES))
 # F2K's command interpreter (userland/cmd), built and copied to its .exe name as the programs are,
 # but kept off the disk the tests boot: it goes on its own disk (`cmd-disk`), a copy of that one
-# whose boot runs CMDLINE, the disk make run and make vbox-image boot.
+# whose boot runs the session stack (`smss` before the `--`) to the Initial Command's shell, the
+# disk make run and make vbox-image boot.
 CMD_PROGRAM = cmd
 CMD_EXE = $(BUILD_DIR)/userland/i686-f2k-pe/release/$(CMD_PROGRAM).exe
 # F2K's own test programs (tests/screens/<program>, each beside the test that runs it), built and
@@ -233,9 +236,9 @@ help:
 	@echo "  fmt          - Format the Rust sources (rustfmt) and the Markdown files (rumdl)"
 	@echo "  fmt-check    - Fail if a Rust source or a Markdown file is not formatted"
 	@echo "  disk         - Create Limine-bootable hard disk image (needs mtools), the one the tests boot"
-	@echo "  cmd-disk     - The disk with cmd.exe added, its boot running CMDLINE"
+	@echo "  cmd-disk     - The disk with cmd.exe added, booting through the session stack to cmd"
 	@echo "  limine       - Download/setup limine bootloader (if needed)"
-	@echo "  run          - Boot the cmd disk in a QEMU window: cmd.exe, or what CMDLINE names"
+	@echo "  run          - Boot the cmd disk in a QEMU window: the session stack, then cmd.exe"
 	@echo "  run-uefi     - As run, under UEFI firmware (OVMF) on an x86-64 machine: COM1 only, the"
 	@echo "                 screen keeps the boot loader's last line"
 	@echo "                 (keyboard and screen in the window, COM1 on the terminal)"
@@ -252,8 +255,8 @@ help:
 	@echo "  TEST_HOOKS=1         - The suite's diagnostic boots in the kernel, inert unless named:"
 	@echo "                         1 for every profile but release (the default there: 0)"
 	@echo "  SMSS=1               - smss.exe on the disk (1, the default); 0 leaves it out (the minimal image)"
-	@echo "  CMDLINE='...'        - What make run and make vbox-image boot into: the program's path"
-	@echo "                         on the volume and its arguments (default: F2K's cmd.exe)"
+	@echo "  CMDLINE='...'        - The cmd disk's command line after the \"--\" (default: F2K's cmd.exe);"
+	@echo "                         the boot runs the session stack to the Initial Command's shell"
 	@echo "  KERNEL_PROFILE=release - Kernel cargo profile: release (the default), checked (release, checks on), or dev"
 	@echo "  TEST_PROFILE=checked   - Profile make test builds and boots: checked (the default), release, or dev"
 
@@ -377,10 +380,12 @@ disk: kernel drivers limine
 
 # The cmd disk: the disk with cmd.exe beside the system's programs, the system's fonts (fonts/*.ttf)
 # in \WINNT\Fonts, where win32k loads them at its start, and its Limine entry's command line, after
-# the kernel's path, `-- $(CMDLINE)`. The disk the tests boot carries no fonts.
+# the kernel's path, `smss -- $(CMDLINE)`: the option `smss` before the `--` starts the session
+# manager instead of the command line's programs, and the stack's Initial Command (the registry
+# seed's, cmd.exe) is the shell winlogon's hand-off starts. The disk the tests boot carries no fonts.
 .PHONY: cmd-disk
 cmd-disk: disk
-	@printf 'Creating the disk that boots into %s...\n' '$(CMDLINE)'
+	@printf 'Creating the disk that boots through the session stack to cmd.exe...\n'
 	rm -f $(CMD_DISK_IMG)
 	cp $(DISK_IMG) $(CMD_DISK_IMG)
 	mcopy -i $(CMD_DISK_IMG)@@1M $(CMD_EXE) ::/WINNT/system32/
@@ -388,7 +393,7 @@ cmd-disk: disk
 	mcopy -i $(CMD_DISK_IMG)@@1M $(SYSTEM_FONTS) ::/WINNT/Fonts/
 	grep -q '^    path: boot():/f2k-kernel$$' $(LIMINE_CONF)
 	{ sed '/^    path: boot():\/f2k-kernel$$/q' $(LIMINE_CONF); \
-	  printf '    cmdline: -- %s\n' '$(CMDLINE)'; \
+	  printf '    cmdline: smss -- %s\n' '$(CMDLINE)'; \
 	  sed '1,/^    path: boot():\/f2k-kernel$$/d' $(LIMINE_CONF); } > $(CMD_DISK_IMG).conf
 	mcopy -o -i $(CMD_DISK_IMG)@@1M $(CMD_DISK_IMG).conf ::/boot/limine/limine.conf
 	rm -f $(CMD_DISK_IMG).conf
@@ -397,13 +402,13 @@ cmd-disk: disk
 # The cmd disk booted through Limine, in a QEMU window.
 .PHONY: run
 run: cmd-disk
-	@printf 'Booting %s in QEMU: %s\n' '$(CMD_DISK_IMG)' '$(CMDLINE)'
+	@printf 'Booting %s in QEMU: smss -- %s\n' '$(CMD_DISK_IMG)' '$(CMDLINE)'
 	$(QEMU) $(QEMU_FLAGS) -drive file=$(CMD_DISK_IMG),format=raw,if=ide
 
 # The cmd disk under UEFI: OVMF runs Limine's \EFI\BOOT\BOOTX64.EFI off the same image.
 .PHONY: run-uefi
 run-uefi: cmd-disk
-	@printf 'Booting %s in QEMU under OVMF: %s\n' '$(CMD_DISK_IMG)' '$(CMDLINE)'
+	@printf 'Booting %s in QEMU under OVMF: smss -- %s\n' '$(CMD_DISK_IMG)' '$(CMDLINE)'
 	cp $(OVMF_DIR)/edk2-i386-vars.fd $(OVMF_VARS)
 	$(QEMU_UEFI) $(QEMU_UEFI_FLAGS) $(QEMU_FLAGS) -drive file=$(CMD_DISK_IMG),format=raw,if=ide
 

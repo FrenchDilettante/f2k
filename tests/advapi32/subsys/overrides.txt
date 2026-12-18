@@ -6,9 +6,9 @@
 # leaves it absent; output.txt keeps the captured answer.
 >>> subsys.exe smkey
 == smkey
-RegQueryValueExA("Initial Command"): ret=0 err=- type=2 cb=35
+RegQueryValueExA("Initial Command"): ret=0 err=- type=2 cb=30
 data: expand=%SystemRoot% yes
-data: image=userinit.exe params=0 allnamed=yes
+data: image=cmd.exe params=0 allnamed=yes
 RegQueryValueExA("BootExecute"): ret=0 err=- type=7 cb=21
 multi[0]: autocheck autochk *
 multi: count=1 end=yes
