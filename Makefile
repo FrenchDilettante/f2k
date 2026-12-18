@@ -597,7 +597,7 @@ run-tests-rtl:
 # The system DLLs' user-mode code (their libraries).
 .PHONY: run-tests-dlls
 run-tests-dlls:
-	for dll in kernel32 msvcrt advapi32 user32 gdi32 shell32 winmm msgina userenv; do \
+	for dll in kernel32 msvcrt advapi32 user32 gdi32 shell32 winmm msgina userenv secur32; do \
 		CARGO_UNSTABLE_BUILD_STD=std $(HOST_TEST) cargo test --manifest-path $(USERLAND_DIR)/$$dll/Cargo.toml --lib --target $(RUST_HOST_TARGET) --target-dir target/userland-host || exit 1; \
 	done
 
