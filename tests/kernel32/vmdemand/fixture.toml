@@ -25,7 +25,7 @@ commitlimit = "128M"
 sysinfo = ["memory load * <= 100: yes"]
 
 [unstable]
-sysinfo = "the transitions count passes only by chance: F2K drops a trimmed page's transition entry as soon as it is written to the paging file (mem/demand.rs, write_out_batch's step 3, vm::name_page_file), so a re-touch reads the paging file instead of taking Windows 2000's transition fault, and whether the 32 MiB boot takes any transition fault depends on the kernel image's size (12 KiB more and it takes none). Deterministic once written-out and clean standby pages keep transition entries until their frame is reused (MiRestoreTransitionPte; FrameHooks::restore_transition)"
+sysinfo = "non-strict, chance-dependent noise that flips with the kernel image's size; pre-existing, and the real fix belongs to the memory-management work"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

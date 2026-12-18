@@ -14,8 +14,9 @@
 # [[export]]     one export the kernel implements, in its group's section, with `name`, `group`,
 #                `args` and `impl = { native = "<body>" }`: the kernel's own code, or, with
 #                `data = true`, its own storage, an `f2k_export_<body>` symbol its Rust defines,
-#                which the image exports by name at its `ordinal` (Windows 2000's own; without one,
-#                the next free one). Nothing else: ntoskrnl's system services are ntdll's records
+#                which the image exports by name at its `ordinal` (Windows 2000's own, or F2K's own
+#                for an internal record; without one, the next free one). Nothing else: ntoskrnl's
+#                system services are ntdll's records
 #                (userland/ntdll/exports.toml), the kernel serves them from its service table and
 #                they are not exported from here; the kernel forwards nothing, and it has no
 #                generated stub bodies: what it does not implement stays catalogued.
@@ -255,12 +256,16 @@ fails = "void"
 ordinal = 411
 note = "the control device object off the registry (dev/fsd.rs)"
 
+# --- The F2K-internal hand-over pair: not Windows 2000 exports, so their ordinals are F2K's own,
+# --- pinned past the platform's table so the assignment is deterministic.
+
 [[export]]
 name = "F2kBootVolumeDevice"
 group = "f2k"
 args = []
 impl = { native = "F2kBootVolumeDevice" }
 fails = "0"
+ordinal = 1225
 internal = true
 note = "the boot volume's device object, handed to a loaded file system; F2K-internal, not a Windows 2000 export (dev/fsd.rs's hand-over)"
 
@@ -270,6 +275,7 @@ group = "f2k"
 args = ["ptr Volume"]
 impl = { native = "F2kSetMountedVolume" }
 fails = "void"
+ordinal = 1226
 internal = true
 note = "the volume a loaded file system mounted, handed back as a raw pointer (dev/fsd.rs's hand-over); F2K-internal"
 

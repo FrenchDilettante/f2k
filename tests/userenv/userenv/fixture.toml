@@ -1,5 +1,6 @@
-# userenv: one test per block of the capture (output.txt, landed by tests\build.bat userenv and
-# tests\capture.bat userenv on the VM trip); see tests/README.md.
+# userenv: one test per block of the real-machine capture (output.txt); see tests/README.md.
+# The real-machine capture has landed: userenv.exe and output.txt are in the working copy, so the
+# suite runs this fixture against the capture.
 #
 # The blocks pin the userenv.dll exports winlogon's profile and environment setup calls: all
 # 30 named exports, implemented in userland/userenv/exports.toml. The program resolves

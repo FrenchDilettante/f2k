@@ -104,8 +104,9 @@ mod tests {
     /// IoCreateDevice, IoAttachDeviceToDeviceStack, IoRegisterFileSystem,
     /// IoUnregisterFileSystem, F2kBootVolumeDevice and F2kSetMountedVolume is implemented as a
     /// native whose `f2k_export_<body>` symbol this file defines, in a known group; the two
-    /// F2k* hand-over entries are internal (not Windows 2000 exports, no ordinal), and the
-    /// IoRegister/IoUnregister pair keeps its platform ordinals from the catalogued seed.
+    /// F2k* hand-over entries are internal (not Windows 2000 exports) at their pinned F2K-own
+    /// ordinals, and the IoRegister/IoUnregister pair keeps its platform ordinals from the
+    /// catalogued seed.
     #[test]
     fn the_fsd_contracts_records_pin_their_bodies_here() {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -207,8 +208,12 @@ mod tests {
             );
         }
 
-        // The F2K-internal hand-over pair: internal, no ordinal, in the f2k group, bodies here.
-        for name in ["F2kBootVolumeDevice", "F2kSetMountedVolume"] {
+        // The F2K-internal hand-over pair: internal, in the f2k group, bodies here, each at its
+        // pinned F2K-own ordinal (past the platform's table).
+        for (name, ordinal) in [
+            ("F2kBootVolumeDevice", "1225"),
+            ("F2kSetMountedVolume", "1226"),
+        ] {
             let record = find(name);
             assert_eq!(field(&record, "group").as_deref(), Some("f2k"), "{name}");
             assert_eq!(
@@ -216,7 +221,11 @@ mod tests {
                 Some("true"),
                 "{name}: internal, not a Windows 2000 export"
             );
-            assert_eq!(field(&record, "ordinal"), None, "{name}: no ordinal");
+            assert_eq!(
+                field(&record, "ordinal").as_deref(),
+                Some(ordinal),
+                "{name}: its pinned F2K-own ordinal"
+            );
             let body = field(&record, "native")
                 .unwrap_or_else(|| panic!("{name}: no native body in its record"));
             let symbol = format!("f2k_export_{body}");
