@@ -169,8 +169,8 @@ impl Windows {
     /// the top of its pile. A window to go after must be a sibling; one landing in the other pile
     /// goes to the boundary. Children have no topmost status: HWND_TOPMOST is HWND_TOP,
     /// HWND_NOTOPMOST nothing. An owned pop-up follows its owner's band change ([`super::owned`]):
-    /// one the move leaves below its owner goes back directly above it, and the bit change reaches
-    /// the owner's whole owned tree.
+    /// the owner's whole owned group is re-homed as one block directly above the owner, and the
+    /// bit change reaches the whole group.
     /// Where `window` is among its siblings: its index from the top and whether it is topmost.
     pub(super) fn z_place(&self, window: WindowId) -> (usize, bool) {
         let topmost = self.at(window).ex_style & WS_EX_TOPMOST != 0;
@@ -220,7 +220,13 @@ impl Windows {
             InsertAfter::Top => (Place::Boundary, None),
             InsertAfter::TopMost if child => (Place::Top, None),
             InsertAfter::TopMost => (Place::Top, Some(true)),
-            InsertAfter::NoTopMost if !is_topmost => return,
+            InsertAfter::NoTopMost if !is_topmost => {
+                // No z-order move, but the owner's tree still loses the topmost bit.
+                if !child {
+                    self.clear_owned_topmost(window);
+                }
+                return;
+            }
             InsertAfter::NoTopMost => (Place::Boundary, Some(false)),
             InsertAfter::Bottom if child => (Place::Bottom, None),
             InsertAfter::Bottom => (Place::Bottom, Some(false)),
@@ -249,9 +255,10 @@ impl Windows {
             }
         };
         self.link_window(window, z, parent);
-        // An owned pop-up follows its owner's band change ([`super::owned`]): one the move left
-        // below its owner goes back directly above it, and the bit change reaches the owner's
-        // whole owned tree. A plain move (HWND_TOP, a sibling) leaves the pop-ups' places alone.
+        // An owned pop-up follows its owner's band change ([`super::owned`]): the owner's whole
+        // owned group is re-homed as one block directly above the owner, and the bit change
+        // reaches the whole group. A plain move (HWND_TOP, a sibling) leaves the pop-ups'
+        // places alone.
         if !child {
             if let Some(topmost) = make_topmost {
                 self.follow_owned_move(window, topmost);

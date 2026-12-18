@@ -6,8 +6,9 @@
 # bounded at 512 steps, so other windows on the capture machine interleaving the chain cannot
 # change an answer. F2K's SetWindowPos and GetWindow are implemented (movepnt pins SetWindowPos's
 # repaints). The bands and toggle blocks gate now: F2K already answers the capture exactly,
-# line for line (run 2026-12-18, owner ruling to un-pend them). The owned block waits for the
-# owned-band gap the F2K run showed to be fixed.
+# line for line (run 2026-12-18, owner ruling to un-pend them). The owned block gates since the
+# owned-band fix: an owned popup follows its owner's band change, so D stays above A through both
+# transitions (the 2026-12-18 F2K run diverged on it before the fix; owner ruling 2026-12-18).
 #
 # Captured facts (2026-12-18, exit 0): B (WS_EX_TOPMOST) is above A and C whatever the creation
 # order, and C (created last, plain) is above A; after SetWindowPos(B, HWND_NOTOPMOST) B still
