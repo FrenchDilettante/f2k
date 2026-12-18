@@ -3,9 +3,10 @@
 #
 # The fixture sets and restores the work area itself, derived from GetSystemMetrics, so its
 # lines are the same on any machine; fWinIni is never SPIF_UPDATEINIFILE, so the capture
-# machine's profile is not written. F2K's win32k serves SPI_GETWORKAREA only
-# (kernel/src/win32k/display/mod.rs): every block waits for SPI_SETWORKAREA, which F2K's win32k
-# does not serve yet.
+# machine's profile is not written. F2K's win32k serves SPI_GETWORKAREA and SPI_SETWORKAREA
+# (kernel/src/win32k/display/colors.rs): the flags block passes as an ordinary gated test;
+# getset and invalid stay pending on their machine-state lines (their reasons below) and
+# resolve by recapture once D3 lands a taskbar.
 #
 # Captured facts (2026-12-18, all relations hold, exit 0): a valid inset rect sets through A
 # and W (ret=1) and reads back equal; a reversed rect (right<left, bottom<top) is refused
@@ -20,9 +21,8 @@ kind = "sectioned"
 gate = true
 
 [pending]
-getset = "captured: a valid inset rect sets through A and W (ret=1) and reads back equal, the original restores; F2K's win32k serves SPI_GETWORKAREA only (kernel/src/win32k/display/mod.rs: SPI_GETWORKAREA, the whole screen, no taskbar takes any of it), so the set lines wait for SPI_SETWORKAREA to be implemented"
-invalid = "captured: reversed rects refused ret=0 with the last error untouched, outside rects ret=0 err=87, a NULL rect ret=0 err=998, the work area unchanged after each; these SPI_SETWORKAREA refusals are win32k work that does not exist yet (NtUserSystemParametersInfo serves SPI_GETWORKAREA only)"
-flags = "captured: uiParam=1 and fWinIni=0x2 (SPIF_SENDWININICHANGE) sets accepted ret=1 and read back equal; the variants need the set action itself, which F2K's win32k does not serve yet"
+getset = "the set itself matches the capture line for line (A and W set ret=1, each read back equal, the original restored); the one diverging line is machine state, not behavior - the capture machine's own taskbar made its work area smaller than its screen ('equals no, smaller yes'), where F2K's, with no taskbar yet, is the whole screen ('equals yes, smaller no'); the block stays pending on that line and resolves by recapture once D3 lands a taskbar"
+invalid = "every refusal matches the capture (reversed rects ret=0 with the last error untouched, outside rects ret=0 err=87, a NULL rect ret=0 err=998, the work area unchanged after each); the one diverging line is machine state - the NULL rect's readback against the screen answers the capture's 'no' (the capture machine's own taskbar made its work area smaller than its screen) where F2K answers 'yes' (no taskbar yet); the block stays pending on that line and resolves by recapture once D3 lands a taskbar"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

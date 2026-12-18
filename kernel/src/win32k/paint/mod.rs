@@ -432,7 +432,15 @@ fn covers(area: &[Rect], rect: Rect) -> bool {
 
 /// Add `part` (client coordinates; empty only with `frame`, or for an internal paint) to the
 /// window's update region, its erase and its frame asked when `erase` and `frame` say.
+///
+/// A desktop root window is the exception: its thread is the window manager's own, which runs no
+/// message loop, so no update region is left for it — its background is painted where it is
+/// invalidated, under the lock ([`desktop::fill_desktop_background`]).
 fn add(windows: &mut Windows, window: WindowId, part: OwnedRegion, erase: bool, frame: bool) {
+    if desktop::is_desktop_root(windows, window) {
+        desktop::fill_desktop_background(windows, window, &part);
+        return;
+    }
     let thread = windows.window_thread(window);
     let updates = &mut windows.queues.updates;
     let id = match updates.find(window) {
@@ -898,6 +906,7 @@ pub fn frame_now(windows: &mut Windows, window: WindowId) -> bool {
     false
 }
 
+mod desktop;
 #[cfg(target_arch = "x86")]
 mod services;
 #[cfg(not(target_arch = "x86"))]
@@ -907,6 +916,7 @@ mod services;
 mod tests;
 mod visible;
 
+pub(crate) use desktop::*;
 #[cfg(target_arch = "x86")]
 pub use services::validate_rgn;
 pub use services::{

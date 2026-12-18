@@ -1,7 +1,7 @@
 //! The system metrics (GetSystemMetrics) and parameters (SystemParametersInfo): the screen and the
 //! work area from win32k's display services, the mouse's metrics from the window manager (which
 //! knows whether a mouse is present, and whether its buttons are swapped), Windows 2000's standard
-//! scheme's constants for the rest; and SystemParametersInfo's SPI_GETWORKAREA,
+//! scheme's constants for the rest; and SystemParametersInfo's SPI_GETWORKAREA and SPI_SETWORKAREA,
 //! SPI_GETKEYBOARDCUES, SPI_GETDRAGFULLWINDOWS, SPI_GETGRADIENTCAPTIONS and the mouse's hover
 //! (SPI_GETMOUSEHOVERTIME, SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT).
 
@@ -20,6 +20,7 @@ use rtl::display::{
     SM_MOUSEWHEELPRESENT,
     SM_SWAPBUTTON,
     SPI_GETWORKAREA,
+    SPI_SETWORKAREA,
 };
 use rtl::gdi::Rect;
 use rtl::nonclient;
@@ -202,9 +203,10 @@ fn hover_parameter(action: u32) -> Option<u32> {
 }
 
 /// SystemParametersInfo's core: SPI_GETWORKAREA from the kernel (TRUE, or FALSE with the last
-/// error); SPI_GETKEYBOARDCUES [`keyboard_cues`], SPI_GETDRAGFULLWINDOWS [`drag_full_windows`]
-/// and SPI_GETGRADIENTCAPTIONS [`gradient_captions`] into pvParam's BOOL, the hover's parameters
-/// ([`hover_parameter`]) into its UINT (TRUE); another action to the stub routine.
+/// error); SPI_SETWORKAREA ([`set_work_area`]); SPI_GETKEYBOARDCUES [`keyboard_cues`],
+/// SPI_GETDRAGFULLWINDOWS [`drag_full_windows`] and SPI_GETGRADIENTCAPTIONS
+/// [`gradient_captions`] into pvParam's BOOL, the hover's parameters ([`hover_parameter`]) into
+/// its UINT (TRUE); another action to the stub routine.
 ///
 /// # Safety
 ///
@@ -230,22 +232,47 @@ unsafe fn parameters(
         unsafe { crate::Out::new(param as *mut u32) }.set(value);
         return 1;
     }
-    if action != SPI_GETWORKAREA {
-        let args = [
-            u64::from(action),
-            u64::from(ui_param),
-            param as u64,
-            u64::from(win_ini),
-        ];
-        // SAFETY: the arguments as the export's kinds read them: the parameter is an address,
-        // not read.
-        return unsafe { crate::stub::stubbed(entry, "SPI_GETWORKAREA alone is served", &args) };
+    match action {
+        SPI_GETWORKAREA => crate::failed_with(
+            imports::system_parameters_info(action, ui_param, param, win_ini),
+            imports::dos_error,
+        )
+        .is_some() as u32,
+        SPI_SETWORKAREA => set_work_area(action, ui_param, param, win_ini),
+        _ => {
+            let args = [
+                u64::from(action),
+                u64::from(ui_param),
+                param as u64,
+                u64::from(win_ini),
+            ];
+            // SAFETY: the arguments as the export's kinds read them: the parameter is an address,
+            // not read.
+            unsafe {
+                crate::stub::stubbed(
+                    entry,
+                    "SPI_GETWORKAREA and SPI_SETWORKAREA alone are served",
+                    &args,
+                )
+            }
+        }
     }
-    crate::failed_with(
-        imports::system_parameters_info(action, ui_param, param, win_ini),
-        imports::dos_error,
-    )
-    .is_some() as u32
+}
+
+/// SPI_SETWORKAREA's body: the kernel's answer mapped to the call's return and last error — the
+/// set made, TRUE; a rect empty or not fully inside its monitor, FALSE with
+/// ERROR_INVALID_PARAMETER; a null or unreadable rect pointer, FALSE with ERROR_NOACCESS (the
+/// kernel's probe of it); a reversed rect, FALSE with the last error left as it was — the refusal
+/// carries no error of its own (STATUS_UNSUCCESSFUL).
+fn set_work_area(action: u32, ui_param: u32, param: usize, win_ini: u32) -> u32 {
+    match imports::system_parameters_info(action, ui_param, param, win_ini) {
+        Ok(()) => 1,
+        Err(status) if status.0 == rtl::status::STATUS_UNSUCCESSFUL => 0,
+        Err(status) => {
+            imports::set_last_error(imports::dos_error(status));
+            0
+        }
+    }
 }
 
 /// SystemParametersInfoW: SPI_GETWORKAREA, the primary monitor's work area into pvParam's RECT.
@@ -286,6 +313,96 @@ pub unsafe extern "system" fn system_parameters_info_a(
 mod tests {
     use super::*;
     use crate::imports::host::LAST_ERROR;
+
+    /// SPI_SETWORKAREA through A and W: a valid inset rect set and read back; a reversed rect
+    /// refused with the last error untouched; an outside rect refused with ERROR_INVALID_PARAMETER;
+    /// a null rect with ERROR_NOACCESS; the uiParam and fWinIni variants accepted; the refusals
+    /// leaving the work area unchanged and the original restored.
+    ///
+    /// Pins: user32.SystemParametersInfoA, user32.SystemParametersInfoW
+    #[test]
+    fn the_work_area_set() {
+        let inset = Rect {
+            left: 0,
+            top: 0,
+            right: 640,
+            bottom: 440,
+        };
+        let original = crate::imports::host::SCREEN;
+        let mut work = Rect::default();
+        let address = &raw mut work as usize;
+        // A and W set the inset rect and read it back equal.
+        unsafe {
+            assert_eq!(
+                system_parameters_info_a(SPI_SETWORKAREA, 0, &raw const inset as usize, 0),
+                1
+            );
+            assert_eq!(system_parameters_info_w(SPI_GETWORKAREA, 0, address, 0), 1);
+        }
+        assert_eq!(work, inset);
+        // A reversed rect: refused, the last error untouched.
+        LAST_ERROR.with(|error| error.set(0xF2F2_F2F2));
+        let reversed = Rect {
+            left: 100,
+            top: 0,
+            right: 50,
+            bottom: 480,
+        };
+        unsafe {
+            assert_eq!(
+                system_parameters_info_a(SPI_SETWORKAREA, 0, &raw const reversed as usize, 0),
+                0
+            );
+        }
+        assert_eq!(LAST_ERROR.with(|error| error.get()), 0xF2F2_F2F2);
+        // A rect partly outside the screen: ERROR_INVALID_PARAMETER.
+        let outside = Rect {
+            left: -10,
+            top: 0,
+            right: 640,
+            bottom: 480,
+        };
+        unsafe {
+            assert_eq!(
+                system_parameters_info_a(SPI_SETWORKAREA, 0, &raw const outside as usize, 0),
+                0
+            );
+        }
+        assert_eq!(
+            LAST_ERROR.with(|error| error.get()),
+            rtl::winerror::ERROR_INVALID_PARAMETER
+        );
+        // A null rect: ERROR_NOACCESS.
+        unsafe {
+            assert_eq!(system_parameters_info_a(SPI_SETWORKAREA, 0, 0, 0), 0);
+        }
+        assert_eq!(
+            LAST_ERROR.with(|error| error.get()),
+            rtl::winerror::ERROR_NOACCESS
+        );
+        // The uiParam and fWinIni variants accepted, each read back equal.
+        unsafe {
+            assert_eq!(
+                system_parameters_info_a(SPI_SETWORKAREA, 1, &raw const inset as usize, 0),
+                1
+            );
+            assert_eq!(
+                system_parameters_info_a(SPI_SETWORKAREA, 0, &raw const inset as usize, 0x2),
+                1
+            );
+            assert_eq!(system_parameters_info_w(SPI_GETWORKAREA, 0, address, 0), 1);
+        }
+        assert_eq!(work, inset, "the refusals left the work area unchanged");
+        // The original restored and read back equal.
+        unsafe {
+            assert_eq!(
+                system_parameters_info_a(SPI_SETWORKAREA, 0, &raw const original as usize, 0),
+                1
+            );
+            assert_eq!(system_parameters_info_w(SPI_GETWORKAREA, 0, address, 0), 1);
+        }
+        assert_eq!(work, original);
+    }
 
     /// The metrics: the screen's and the work area's from the services, the scheme's constants;
     /// an index outside the served set is the stub routine's 0.

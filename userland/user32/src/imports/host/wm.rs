@@ -214,6 +214,8 @@ pub struct Wm {
     pub mem_dcs: Vec<u32>,
     /// The system colors SetSysColors set, in order.
     pub colors: Vec<(u32, u32)>,
+    /// The work area SPI_GETWORKAREA answers and SPI_SETWORKAREA sets (the screen's until set).
+    pub work_area: Rect,
     /// The calling thread's focus and active windows, and the foreground window (0 for none).
     pub focus: u32,
     pub active: u32,
@@ -250,6 +252,7 @@ impl Wm {
         let mut wm = Wm {
             next_atom,
             cursor_level: -1,
+            work_area: SCREEN,
             ..Wm::default()
         };
         for (handle, atom) in [(MESSAGE_WINDOW, 0xC000), (DESKTOP_WINDOW, DESKTOP_ATOM)] {

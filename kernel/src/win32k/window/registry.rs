@@ -135,10 +135,14 @@ impl Desktop {
     };
 }
 
-/// A monitor: its rectangle (the work area, in the minimal subset) and the cascade counter.
+/// A monitor: its own rectangle (the screen), the work area within it (the part of the screen a
+/// taskbar does not take), and the cascade counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Monitor {
+    /// The monitor's own rectangle (the screen).
     pub rect: Rect,
+    /// The work area within it (SPI_GETWORKAREA's; the whole of `rect` until a set reduces it).
+    pub work: Rect,
     /// How many cascaded windows the monitor has stacked.
     pub window_stack: i32,
 }
@@ -146,6 +150,12 @@ pub struct Monitor {
 impl Monitor {
     const EMPTY: Self = Monitor {
         rect: Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        work: Rect {
             left: 0,
             top: 0,
             right: 0,
@@ -307,14 +317,27 @@ impl Windows {
         };
     }
 
-    /// Set a monitor's rectangle (the display side's call).
+    /// Set a monitor's rectangle (the display side's call): its own rectangle and, with it, the
+    /// work area — the whole of the new screen until a taskbar reserves part of it.
     pub fn set_monitor(&mut self, index: u16, rect: Rect) {
-        self.monitors[index as usize].rect = rect;
+        let monitor = &mut self.monitors[index as usize];
+        monitor.rect = rect;
+        monitor.work = rect;
+    }
+
+    /// A monitor's own rectangle (the screen; the work-area set's containment bound).
+    pub fn monitor_rect(&self, index: u16) -> Rect {
+        self.monitors[index as usize].rect
     }
 
     /// A monitor's work area (SystemParametersInfo's SPI_GETWORKAREA, for the primary).
     pub fn work_area(&self, index: u16) -> Rect {
-        self.monitors[index as usize].rect
+        self.monitors[index as usize].work
+    }
+
+    /// A monitor's work area set (SystemParametersInfo's SPI_SETWORKAREA).
+    pub fn set_work_area(&mut self, index: u16, rect: Rect) {
+        self.monitors[index as usize].work = rect;
     }
 
     /// Every desktop window covers `screen`, the display's new extent (its client area too: a

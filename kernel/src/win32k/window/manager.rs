@@ -206,7 +206,10 @@ impl WindowManager {
     }
 
     /// The display's mode is now `width` by `height`: the primary work area is the whole screen
-    /// (no taskbar) and every desktop window covers it. WM_DISPLAYCHANGE is not sent yet.
+    /// (no taskbar) and every desktop window covers it. The mode set leaves the framebuffer as
+    /// the BIOS left it, so each desktop window's background is painted over what of it shows
+    /// (its client area less its shown children), with the desktop's color from the system color
+    /// table ([`crate::win32k::paint`]'s desktop fill). WM_DISPLAYCHANGE is not sent yet.
     pub fn display_changed(&mut self, width: i32, height: i32) {
         let screen = Rect {
             left: 0,
@@ -216,6 +219,16 @@ impl WindowManager {
         };
         self.windows.set_monitor(PRIMARY_MONITOR, screen);
         self.windows.cover_screen(screen);
+        for index in 0..DESKTOPS {
+            if let Some(window) = self.windows.desktops[index].window {
+                let client = self.windows.at(window).client_rect;
+                crate::win32k::paint::fill_desktop_background(
+                    &self.windows,
+                    window,
+                    &crate::win32k::region::OwnedRegion::rect(client),
+                );
+            }
+        }
     }
 }
 
@@ -498,5 +511,31 @@ mod tests {
         let desktop = m.windows.desktop_by_id(DESKTOP).unwrap().window.unwrap();
         assert_eq!(m.windows.at(desktop).window_rect, screen);
         assert_eq!(m.windows.at(desktop).client_rect, screen);
+    }
+
+    /// The work area set: stored per-monitor, the monitor's own rectangle left alone; a display
+    /// change resets it to the whole of the new screen.
+    #[test]
+    fn the_work_area_set_is_stored_per_monitor() {
+        let m = manager();
+        m.boot_desktop(DESKTOP, SCREEN).unwrap();
+        let inset = Rect {
+            left: 0,
+            top: 0,
+            right: SCREEN.right,
+            bottom: SCREEN.bottom - 40,
+        };
+        m.windows.set_work_area(PRIMARY_MONITOR, inset);
+        assert_eq!(m.windows.work_area(PRIMARY_MONITOR), inset);
+        assert_eq!(m.windows.monitor_rect(PRIMARY_MONITOR), SCREEN);
+        m.display_changed(1024, 768);
+        let screen = Rect {
+            left: 0,
+            top: 0,
+            right: 1024,
+            bottom: 768,
+        };
+        assert_eq!(m.windows.work_area(PRIMARY_MONITOR), screen);
+        assert_eq!(m.windows.monitor_rect(PRIMARY_MONITOR), screen);
     }
 }

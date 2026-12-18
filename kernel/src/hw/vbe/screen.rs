@@ -6,7 +6,9 @@
 //! mode through the real-mode trampoline ([`super::trampoline`]); a UEFI boot has the GOP's
 //! framebuffer in the one mode the firmware left ([`crate::hw::gop`]), and never calls the BIOS,
 //! which is not there. Both end the same way: the framebuffer mapped into the framebuffer region,
-//! the screen cleared to the desktop color, the mode recorded once for every caller after.
+//! the mode recorded once for every caller after. What the screen shows once the mode is set is
+//! the window manager's painting, not the driver's ([`crate::win32k::window`]'s
+//! `display_changed`).
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -192,7 +194,9 @@ fn gop_set(request: &ModeRequest) -> Result<(Geometry, u32), ModeError> {
     Ok((geometry, lfb_va))
 }
 
-/// The work of the mode set: the backend's, then the screen cleared to the desktop color.
+/// The work of the mode set: the backend's, then the framebuffer mapped. The screen's contents
+/// are the window manager's to paint ([`crate::win32k::window`]'s `display_changed`), not the
+/// driver's.
 fn do_set(request: &ModeRequest) -> Result<(Geometry, u32), ModeError> {
     let (geometry, lfb_va) = match backend() {
         // The modes are listed from the answers the mode set reads anyway (a failure leaves them
@@ -202,7 +206,6 @@ fn do_set(request: &ModeRequest) -> Result<(Geometry, u32), ModeError> {
         })?,
         Backend::Gop => gop_set(request)?,
     };
-    Framebuffer::new(LfbMemory::new(lfb_va, &geometry), geometry).clear(super::DESKTOP_RGB);
     Ok((geometry, lfb_va))
 }
 
@@ -218,9 +221,8 @@ fn set_mode_for(request: &ModeRequest) -> Result<Geometry, ModeError> {
 }
 
 /// Set the graphics mode `request` asks for (once; later calls are answered the mode that was
-/// set, when it answers them): the backend's mode set, the framebuffer mapped, the screen cleared
-/// to the desktop color. A call while another caller sets it is answered [`ModeError::Busy`] at
-/// once, never made to wait.
+/// set, when it answers them): the backend's mode set, the framebuffer mapped. A call while
+/// another caller sets it is answered [`ModeError::Busy`] at once, never made to wait.
 pub fn enter_graphics_mode(request: &ModeRequest) -> Result<Geometry, ModeError> {
     match STATE.enter() {
         Entry::Set => set_mode_for(request),

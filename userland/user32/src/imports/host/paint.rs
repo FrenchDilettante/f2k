@@ -399,10 +399,29 @@ pub unsafe extern "system" fn NtUserSystemParametersInfo(
     _win_ini: u32,
 ) -> u32 {
     SERVICES.with(|count| count.set(count.get() + 1));
-    if action != SPI_GETWORKAREA {
-        return STATUS_INVALID_PARAMETER;
+    match action {
+        SPI_GETWORKAREA => {
+            let work = wm(|wm| wm.work_area);
+            // SAFETY: the caller's RECT.
+            unsafe { (param as *mut Rect).write_unaligned(work) };
+            STATUS_SUCCESS
+        }
+        SPI_SETWORKAREA => {
+            // The kernel's rules as far as the tests reach them: the probe of the rect first,
+            // then the decision — a reversed rect refused carrying no error, an empty or
+            // outside one STATUS_INVALID_PARAMETER.
+            let Some(rect) = rect_at(param) else {
+                return STATUS_ACCESS_VIOLATION;
+            };
+            if rect.right < rect.left || rect.bottom < rect.top {
+                return STATUS_UNSUCCESSFUL;
+            }
+            if rect.is_empty() || SCREEN.intersect(rect) != rect {
+                return STATUS_INVALID_PARAMETER;
+            }
+            wm(|wm| wm.work_area = rect);
+            STATUS_SUCCESS
+        }
+        _ => STATUS_INVALID_PARAMETER,
     }
-    // SAFETY: the caller's RECT.
-    unsafe { (param as *mut Rect).write_unaligned(SCREEN) };
-    STATUS_SUCCESS
 }

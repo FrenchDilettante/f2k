@@ -95,10 +95,6 @@ pub enum ModeError {
     Busy,
 }
 
-/// The color the screen is cleared to when the mode is set: the desktop's, Redmond blue
-/// (`0x3A6EA5`, Windows 2000's default desktop color).
-pub const DESKTOP_RGB: u32 = 0x003A_6EA5;
-
 /// The `AX=4F00h` VBE information block's size.
 pub const VBE_INFO_BYTES: usize = 512;
 /// The VBE information block's leading fields the driver reads: the signature, the version, the

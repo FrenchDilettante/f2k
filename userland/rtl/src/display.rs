@@ -235,6 +235,8 @@ pub const SM_CMONITORS: i32 = 80;
 ///
 /// SPI_GETWORKAREA: the primary monitor's work area, a RECT into pvParam.
 pub const SPI_GETWORKAREA: u32 = 0x0030;
+/// SPI_SETWORKAREA: the primary monitor's work area set from the RECT at pvParam.
+pub const SPI_SETWORKAREA: u32 = 0x002F;
 
 /// The system colors' indexes (winuser.h's COLOR_*), and how many Windows 2000 has.
 pub const COLOR_SCROLLBAR: u32 = 0;

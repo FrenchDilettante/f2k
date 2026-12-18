@@ -35,7 +35,8 @@
 //!   callback left to user32 (the kernel calls nothing back in user mode);
 //! - NtUserSetSysColors (0x1204): the system colors, Windows 2000's default scheme until set;
 //! - NtUserSystemParametersInfo (0x121C): SPI_GETWORKAREA, the primary monitor's work area (the
-//!   window manager's, the whole screen: no taskbar takes any of it).
+//!   window manager's, the whole screen until a taskbar reserves part of it), and SPI_SETWORKAREA,
+//!   that work area set from the caller's RECT.
 
 use rtl::cstr::ascii_into;
 use rtl::display::*;

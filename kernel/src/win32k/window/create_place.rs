@@ -43,7 +43,7 @@ impl Windows {
     /// offset by the monitor's window-stack counter (reset when the offset leaves the top-left
     /// quarter of the work area), and the counter moves on.
     fn set_tiled_rect(&mut self, rc: &mut Rect, monitor: u16) {
-        let work = self.monitors[monitor as usize].rect;
+        let work = self.monitors[monitor as usize].work;
         let mut x = self.monitors[monitor as usize].window_stack * (CXSIZEFRAME + CXSIZE);
         let mut y = self.monitors[monitor as usize].window_stack * (CYSIZEFRAME + CYSIZE);
         if x > (work.right - work.left) / 4 || y > (work.bottom - work.top) / 4 {

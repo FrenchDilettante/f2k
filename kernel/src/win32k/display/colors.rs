@@ -1,4 +1,4 @@
-//! The system colors and the one SystemParametersInfo action the subset serves:
+//! The system colors and the SystemParametersInfo actions the subset serves:
 //! NtUserSetSysColors (behind user32's SetSysColors) and NtUserSystemParametersInfo (behind
 //! SystemParametersInfo). See the module notes ([`super`]).
 
@@ -84,8 +84,11 @@ pub fn set_sys_colors(
 }
 
 /// NtUserSystemParametersInfo(Action, UiParam, Param, WinIni): SystemParametersInfoW's
-/// arguments. SPI_GETWORKAREA answers the primary monitor's work area into `param`, a RECT; any
-/// other action is STATUS_INVALID_PARAMETER, as no other is served yet.
+/// arguments. SPI_GETWORKAREA answers the primary monitor's work area into `param`, a RECT;
+/// SPI_SETWORKAREA sets it from the RECT at `param` ([`set_work_area`]); any other action is
+/// STATUS_INVALID_PARAMETER, as no other is served yet. uiParam and fWinIni change nothing
+/// either way (the window repositioning and the setting-change broadcast come with later
+/// slices).
 pub fn system_parameters_info(
     call: &mut NtCall,
     action: u32,
@@ -99,8 +102,52 @@ pub fn system_parameters_info(
             param.cast::<Rect>().write(area)?;
             Ok(STATUS_SUCCESS)
         }
+        SPI_SETWORKAREA => {
+            // The rect probed from the caller first: a null or unreadable pointer faults the
+            // copy (STATUS_ACCESS_VIOLATION), before any validation, as the platform's probe
+            // refuses it.
+            let rect = param.cast::<Rect>().read()?;
+            set_work_area(call, rect)
+        }
         _ => Err(STATUS_INVALID_PARAMETER),
     }
+}
+
+/// The work-area set's decision, on the monitor whose own rectangle is `screen`: the work area
+/// `rect` asks for. A reversed rect (right < left or bottom < top) is refused carrying no error
+/// of its own — STATUS_UNSUCCESSFUL, which user32 answers FALSE with the last error left as it
+/// was; any other rect that is empty or not fully inside the monitor is STATUS_INVALID_PARAMETER;
+/// otherwise the new work area.
+fn work_area_set(screen: Rect, rect: Rect) -> Result<Rect, NtStatus> {
+    if rect.right < rect.left || rect.bottom < rect.top {
+        return Err(STATUS_UNSUCCESSFUL);
+    }
+    if rect.is_empty() || screen.intersect(rect) != rect {
+        return Err(STATUS_INVALID_PARAMETER);
+    }
+    Ok(rect)
+}
+
+/// SPI_SETWORKAREA's store: the decision against the primary monitor's own rectangle, the new
+/// work area stored per-monitor under the window manager's lock. What reads it — user32's
+/// GetSystemMetrics, the window placement — follows it live, as the platform refreshes the
+/// system metrics on the primary monitor's change.
+#[cfg(target_arch = "x86")]
+fn set_work_area(call: &mut NtCall, rect: Rect) -> NtResult {
+    let mut manager = crate::win32k::window::lock(call.passive());
+    let windows = &mut manager.windows;
+    let screen = windows.monitor_rect(crate::win32k::window::PRIMARY_MONITOR);
+    let area = work_area_set(screen, rect)?;
+    windows.set_work_area(crate::win32k::window::PRIMARY_MONITOR, area);
+    Ok(STATUS_SUCCESS)
+}
+
+// The host builds have no window manager behind a lock: the decision is pinned by the tests
+// ([`work_area_set`]); the service answers it against the screen's own rectangle.
+
+#[cfg(not(target_arch = "x86"))]
+fn set_work_area(_: &mut NtCall, rect: Rect) -> NtResult {
+    work_area_set(super::screen_rect(), rect).map(|_| STATUS_SUCCESS)
 }
 
 /// The primary monitor's work area, read under the window manager's lock (the caller's memory is
@@ -191,6 +238,88 @@ mod tests {
         );
         assert_eq!(
             with_call(|call| system_parameters_info(call, 0x0029, 0, rect, 0)),
+            Err(STATUS_INVALID_PARAMETER)
+        );
+    }
+
+    /// SPI_SETWORKAREA: the decision table — a valid rect set (the screen's own, an inset one); a
+    /// reversed rect refused carrying no error (STATUS_UNSUCCESSFUL); an empty, partly outside or
+    /// wholly outside rect STATUS_INVALID_PARAMETER; a null rect pointer the probe's
+    /// STATUS_ACCESS_VIOLATION, before any validation; uiParam and fWinIni changing nothing.
+    #[test]
+    fn the_work_area_set() {
+        let screen = Rect {
+            left: 0,
+            top: 0,
+            right: 640,
+            bottom: 480,
+        };
+        let inset = Rect {
+            left: 0,
+            top: 0,
+            right: 640,
+            bottom: 440,
+        };
+        assert_eq!(work_area_set(screen, inset), Ok(inset));
+        assert_eq!(work_area_set(screen, screen), Ok(screen));
+        // Reversed: right < left, then bottom < top — refused carrying no error.
+        let right_left = Rect {
+            left: 100,
+            top: 0,
+            right: 50,
+            bottom: 480,
+        };
+        assert_eq!(work_area_set(screen, right_left), Err(STATUS_UNSUCCESSFUL));
+        let bottom_top = Rect {
+            left: 0,
+            top: 100,
+            right: 640,
+            bottom: 50,
+        };
+        assert_eq!(work_area_set(screen, bottom_top), Err(STATUS_UNSUCCESSFUL));
+        // Empty (right == left), partly outside (left = -10), wholly outside.
+        let empty = Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 480,
+        };
+        assert_eq!(work_area_set(screen, empty), Err(STATUS_INVALID_PARAMETER));
+        let partly = Rect {
+            left: -10,
+            top: 0,
+            right: 640,
+            bottom: 480,
+        };
+        assert_eq!(work_area_set(screen, partly), Err(STATUS_INVALID_PARAMETER));
+        let wholly = Rect {
+            left: 740,
+            top: 0,
+            right: 840,
+            bottom: 480,
+        };
+        assert_eq!(work_area_set(screen, wholly), Err(STATUS_INVALID_PARAMETER));
+
+        // Through the service: the probe first (a null pointer faults), then the decision.
+        let (_page, _installed) = page();
+        let rect = UserAddr(0x1000);
+        assert_eq!(
+            with_call(|call| system_parameters_info(call, SPI_SETWORKAREA, 0, UserAddr(0), 0)),
+            Err(STATUS_ACCESS_VIOLATION)
+        );
+        rect.cast::<Rect>().write(inset).unwrap();
+        assert_eq!(
+            with_call(|call| system_parameters_info(call, SPI_SETWORKAREA, 0, rect, 0)),
+            Ok(STATUS_SUCCESS)
+        );
+        rect.cast::<Rect>().write(right_left).unwrap();
+        assert_eq!(
+            with_call(|call| system_parameters_info(call, SPI_SETWORKAREA, 1, rect, 0x2)),
+            Err(STATUS_UNSUCCESSFUL)
+        );
+        rect.cast::<Rect>().write(partly).unwrap();
+        assert_eq!(
+            with_call(|call| system_parameters_info(call, SPI_SETWORKAREA, 0, rect, 0)),
             Err(STATUS_INVALID_PARAMETER)
         );
     }
