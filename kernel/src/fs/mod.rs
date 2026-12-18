@@ -1,7 +1,7 @@
 //! File systems over block devices, the named-pipe file system, and the open files programs read
 //! through them.
 //!
-//! The FAT32 file system is the `drivers/fat32` crate — the same code a loaded `fat32.sys` driver
+//! The FAT32 file system is the `drivers/fat32` crate — the same code a loaded `fastfat.sys` driver
 //! image links — re-exported here as `fs::fat32`, so the kernel's consumers (the boot volume's
 //! mount, the file services) keep their paths. The bootstrap reader's glue (the spine hooks the
 //! crate calls on the kernel target) is [`bootvol`]; the general volume the file services run on

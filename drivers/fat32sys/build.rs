@@ -1,9 +1,9 @@
-//! Builds the fat32.sys driver image: generates the IAT's slot indices from the driver's spec
+//! Builds the fastfat.sys driver image: generates the IAT's slot indices from the driver's spec
 //! (exports.toml, the one source both the image's code and its .idata derive from), links the
 //! crate's binary with scripts/driver.x86 (preferred base = the modules region's start, so the
 //! first module the loader maps lands at its base), and — on the build after the link, the
 //! Makefile's `drivers` target runs cargo twice with the link's checksum, as `make kernel` does
-//! for the boot loader — emits the PE32 kernel module fat32.sys beside the link with
+//! for the boot loader — emits the PE32 kernel module fastfat.sys beside the link with
 //! tools/exportgen (its .idata from the spec, its .edata naming DriverEntry), validated against
 //! both by check_driver.
 //!
@@ -17,7 +17,7 @@ use exportgen::pe;
 /// The driver's spec, crate-relative.
 const SPEC: &str = "exports.toml";
 /// The module name the image's export directory carries.
-const MODULE: &str = "fat32.sys";
+const MODULE: &str = "fastfat.sys";
 /// The crate's binary: the link the image is emitted from.
 const LINK: &str = "fat32sys";
 

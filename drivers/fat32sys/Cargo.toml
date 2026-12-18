@@ -3,12 +3,12 @@ name = "fat32sys"
 version = "0.1.0"
 edition = "2021"
 authors = ["F2K Team"]
-description = "F2K's fat32.sys: the FAT32 file system as a loadable driver image (DriverEntry over the .sys loader's import slots)"
+description = "F2K's fastfat.sys: the FAT32 file system as a loadable driver image (DriverEntry over the .sys loader's import slots)"
 license = "MIT OR Apache-2.0"
 
 # The library is the driver's logic, host-tested (`make run-tests-drivers`); the binary is the
 # image's link (target/x86-f2k/<profile>/fat32sys, an ELF), which the build script turns into the
-# PE32 kernel module fat32.sys beside it (linked by scripts/driver.x86).
+# PE32 kernel module fastfat.sys beside it (linked by scripts/driver.x86).
 [lib]
 name = "fat32sys"
 path = "src/lib.rs"

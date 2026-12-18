@@ -11,7 +11,7 @@ members = [
     # reader as `fs::fat32`).
     "drivers/ddk",
     "drivers/fat32",
-    # The fat32.sys driver image: the FAT32 file system as a loadable .sys (its binary links by
+    # The fastfat.sys driver image: the FAT32 file system as a loadable .sys (its binary links by
     # scripts/driver.x86; the build script emits the PE32 module beside the link).
     "drivers/fat32sys",
 ]

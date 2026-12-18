@@ -37,8 +37,9 @@ pub const MODULE_LINE_LIMIT: usize = 256;
 /// f2k-disk"`, GRUB's `module <path> f2k-disk`, Limine's `module_string: f2k-disk`.
 pub const DISK_MODULE: &[u8] = b"f2k-disk";
 /// The name the driver image's module carries as a word of its command line (Limine's
-/// `module_string: f2k-sys`): the `fat32.sys` image the boot loads through the `.sys` loader.
-pub const SYS_MODULE: &[u8] = b"f2k-sys";
+/// `module_string: fastfat.sys`): the `fastfat.sys` image the boot loads through the `.sys`
+/// loader.
+pub const SYS_MODULE: &[u8] = b"fastfat.sys";
 
 /// One run of the memory map: `len` bytes from `base`, of type `kind` ([`MEMORY_AVAILABLE`] or a
 /// reservation).
@@ -472,14 +473,14 @@ mod tests {
         };
         let mut record = BootRecord::new(Protocol::Multiboot2);
         record.modules.push(module(b"disk.img f2k-disk"));
-        record.modules.push(module(b"f2k-sys"));
+        record.modules.push(module(b"fastfat.sys"));
         assert_eq!(
             record.disk_module().map(|m| m.line.as_slice()),
             Some(&b"disk.img f2k-disk"[..])
         );
         assert_eq!(
             record.sys_module().map(|m| m.line.as_slice()),
-            Some(&b"f2k-sys"[..])
+            Some(&b"fastfat.sys"[..])
         );
         // A record without the driver image's module finds none.
         let mut record = BootRecord::new(Protocol::Multiboot1);

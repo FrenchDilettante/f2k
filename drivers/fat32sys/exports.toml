@@ -1,4 +1,4 @@
-# fat32.sys's spec: the loadable driver image's import table (its .idata) and its one export
+# fastfat.sys's spec: the loadable driver image's import table (its .idata) and its one export
 # (its .edata, naming DriverEntry). tools/exportgen reads this file (pe::driver): the build
 # script turns it into the IAT's slot indices the image's code calls through, and the emitted
 # image's import directory; the export names the image's entry point in its export directory.

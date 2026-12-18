@@ -2,7 +2,7 @@
 //! Table's entries, and file lookup, reads and writes, all through a block device.
 //!
 //! This is the `drivers/fat32` crate: the same code the kernel's bootstrap reader links (as
-//! `fs::fat32`, mounted at boot) and a loaded `fat32.sys` driver image links, over the shared
+//! `fs::fat32`, mounted at boot) and a loaded `fastfat.sys` driver image links, over the shared
 //! layouts in `ddk` — the block contract ([`ddk::block`]) and, on the kernel target, the spine
 //! hooks ([`ddk::spine`]) for the registry, the pool and the volume lock.
 //!

@@ -1,6 +1,6 @@
 //! PE32 images emitted from ELF links, as the Microsoft PE/COFF specification lays them out:
 //! the kernel's image `ntoskrnl.exe` ([`emit`], from the kernel's link and its export spec), and
-//! the loadable driver images `fat32.sys` ([`emit_driver`], from a driver's link and its spec —
+//! the loadable driver images `fastfat.sys` ([`emit_driver`], from a driver's link and its spec —
 //! [`driver`]), which carry an import directory the `.sys` loader snaps at load.
 //!
 //! The link ([`Linked::from_elf`]) lays the image out the way its PE32 form maps it: the headers'

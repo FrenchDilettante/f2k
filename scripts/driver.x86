@@ -1,5 +1,5 @@
-/* Linker script for F2K's loadable driver images (drivers/fat32sys's fat32.sys, 32-bit x86).
- * The link is an ELF the export generator turns into the PE32 kernel module fat32.sys
+/* Linker script for F2K's loadable driver images (drivers/fat32sys's fastfat.sys, 32-bit x86).
+ * The link is an ELF the export generator turns into the PE32 kernel module fastfat.sys
  * (tools/exportgen/src/pe/driver.rs), which the .sys loader maps into the modules region and
  * enters at its DriverEntry; the build script links it with --emit-relocs, so the image carries
  * its base relocations. */

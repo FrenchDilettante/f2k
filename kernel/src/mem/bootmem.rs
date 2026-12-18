@@ -20,7 +20,7 @@
 //!
 //! The driver module's frames stay withheld for the kernel's lifetime too (a recorded follow-up:
 //! the load copies the image into a pool block, so they could be released once the load returns
-//! — their cost is the image's size in frames, 8 frames for the current fat32.sys — but no
+//! — their cost is the image's size in frames, 8 frames for the current fastfat.sys — but no
 //! release path exists yet, and releasing a loader's frames is the loader plan's to design).
 //!
 //! The database then lives in the memory manager's database ([`super::Database`]), and serves the

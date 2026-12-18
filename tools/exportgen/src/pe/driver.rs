@@ -1,4 +1,4 @@
-//! The loadable driver image, `fat32.sys`: a PE32 kernel module emitted from a driver crate's
+//! The loadable driver image, `fastfat.sys`: a PE32 kernel module emitted from a driver crate's
 //! ELF link, the one the `.sys` loader maps into the modules region and enters at its
 //! `DriverEntry`.
 //!
@@ -510,10 +510,10 @@ impl = { native = "DriverEntry" }
         assert_eq!(word(0x4C), 0, "hal's zero thunk");
         assert_eq!(&idata[0x52..0x52 + 15], b"IoCreateDevice\0");
         // The whole image emits and checks, and reads back with its imports and its export.
-        let file = emit_driver(&linked, &spec, "fat32.sys").unwrap();
-        check_driver(&file, &linked, &spec, "fat32.sys").unwrap();
+        let file = emit_driver(&linked, &spec, "fastfat.sys").unwrap();
+        check_driver(&file, &linked, &spec, "fastfat.sys").unwrap();
         let image = read(&file).unwrap();
-        assert_eq!(image.module, "fat32.sys");
+        assert_eq!(image.module, "fastfat.sys");
         assert_eq!(
             image.imports,
             [
@@ -566,7 +566,7 @@ impl = { native = "DriverEntry" }
             .symbols
             .retain(|s| s.name != format!("{EXPORT_PREFIX}DriverEntry"));
         assert!(
-            emit_driver(&no_body, &parse_driver_spec(SPEC).unwrap(), "fat32.sys")
+            emit_driver(&no_body, &parse_driver_spec(SPEC).unwrap(), "fastfat.sys")
                 .unwrap_err()
                 .contains("f2k_export_DriverEntry")
         );

@@ -134,8 +134,8 @@ f2k/
 │                 # win32k (windows and GDI)
 ├── drivers/      # The shared driver crates: ddk (the block and driver-model layouts the kernel
 │                 # and its driver images share), fat32 (the FAT32 file system both link), and
-│                 # fat32sys (the fat32.sys driver image: its binary links by scripts/driver.x86,
-│                 # the build script emits the PE32 module the disk carries as f2k-sys)
+│                 # fat32sys (the fastfat.sys driver image: its binary links by scripts/driver.x86,
+│                 # the build script emits the PE32 module the disk carries as fastfat.sys)
 ├── userland/     # The system DLLs (rtl, ntdll, kernel32, msvcrt, advapi32, user32, gdi32,
 │                 # shell32, winmm, msgina, userenv) and F2K's own programs; its own Cargo workspace, which also builds
 │                 # the screen tests' programs (tests/screens/)

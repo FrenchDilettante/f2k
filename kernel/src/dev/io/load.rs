@@ -164,8 +164,8 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
     .map(|_| ())
 }
 
-/// The boot's load of a driver image from its bytes — the `f2k-sys` boot module's frames, or
-/// the volume's `/f2k-sys` when the loader carried no module: the image mapped, DriverEntry
+/// The boot's load of a driver image from its bytes — the `fastfat.sys` boot module's frames, or
+/// the volume's `/fastfat.sys` when the loader carried no module: the image mapped, DriverEntry
 /// called with a null registry path (the recorded seam) and the driver registered under
 /// `\Driver\<name>`. It runs single-threaded in the boot, under the load lock on a drivers'
 /// stack as NtLoadDriver's load does, and the driver is never unloaded (a recorded seam). Each

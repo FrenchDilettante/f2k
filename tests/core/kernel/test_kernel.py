@@ -375,9 +375,9 @@ EXITED_CLEAN = (
 )
 
 # S8's boot wiring (additive; this slice's own block — another agent edits this file too): the
-# loaded-driver chain every boot reports once the fat32.sys image is obtainable, from the mapping
-# on. The line above the chain names the image's source — the f2k-sys module when the loader
-# carried it, /f2k-sys read from the boot volume when it did not — and is pinned per case. The
+# loaded-driver chain every boot reports once the fastfat.sys image is obtainable, from the mapping
+# on. The line above the chain names the image's source — the fastfat.sys module when the loader
+# carried it, /fastfat.sys read from the boot volume when it did not — and is pinned per case. The
 # addresses vary with the build, so those lines are patterns.
 SYS_LOAD_CHAIN = (
     r"re:^F2K: sys-load: image mapped at 0xc6800000 \(\d+ bytes\), \d+ imports resolved$",
@@ -643,18 +643,18 @@ CASES = (
         ordered=True,
     ),
     # S8's boot wiring (additive; this slice's own block — another agent edits this file too): the
-    # fat32.sys image loaded at boot through the .sys loader and the general volume mounted
-    # through the loaded driver. The kernel path carries no f2k-sys module (QEMU's -initrd carries
-    # only the disk image), so the boot reads /f2k-sys from the boot volume; a loader that carries
+    # fastfat.sys image loaded at boot through the .sys loader and the general volume mounted
+    # through the loaded driver. The kernel path carries no fastfat.sys module (QEMU's -initrd carries
+    # only the disk image), so the boot reads /fastfat.sys from the boot volume; a loader that carries
     # the module takes the same chain from the mapping on.
     Case(
         name="sys-load",
-        description="the fat32.sys image read from the boot volume and loaded through the .sys loader — mapped at the modules region, its imports resolved, DriverEntry called, the driver registered — the boot partition handed over, the mount through the loaded driver, and the general volume served by it, hello.exe read through it (kernel path)",
+        description="the fastfat.sys image read from the boot volume and loaded through the .sys loader — mapped at the modules region, its imports resolved, DriverEntry called, the driver registered — the boot partition handed over, the mount through the loaded driver, and the general volume served by it, hello.exe read through it (kernel path)",
         image="kernel",
         cmdline="hello.exe",
         ordered=True,
         expects=(
-            "F2K: sys-load: no f2k-sys module; reading /f2k-sys from the boot volume",
+            "F2K: sys-load: no fastfat.sys module; reading /fastfat.sys from the boot volume",
             *SYS_LOAD_CHAIN,
             "F2K: image loaded",
             "F2K: entering ring 3",
@@ -664,12 +664,12 @@ CASES = (
     ),
     Case(
         name="sys-load-disk",
-        description="the same loaded-driver chain on the Limine disk path, whose source line names the f2k-sys module the loader carries (boot/limine.conf) — or the volume's /f2k-sys on a boot that carries no module",
+        description="the same loaded-driver chain on the Limine disk path, whose source line names the fastfat.sys module the loader carries (boot/limine.conf) — or the volume's /fastfat.sys on a boot that carries no module",
         image="disk",
         cmdline="hello.exe",
         ordered=True,
         expects=(
-            r"re:^F2K: sys-load: (no f2k-sys module; reading /f2k-sys from the boot volume|f2k-sys module found \(\d+ bytes at 0x[0-9a-f]+\))$",
+            r"re:^F2K: sys-load: (no fastfat\.sys module; reading /fastfat\.sys from the boot volume|fastfat\.sys module found \(\d+ bytes at 0x[0-9a-f]+\))$",
             *SYS_LOAD_CHAIN,
             "F2K: image loaded",
             "F2K: entering ring 3",
@@ -971,8 +971,8 @@ CASES = (
     # disk, one run, one command (its FAT sector is already cached) — plus the boot wiring's two
     # (S8, deliberate): the loaded driver's mount read of the boot sector through the handed-over
     # partition, and the proof's lookup read through the loaded volume's own empty caches. The
-    # image itself arrives as the f2k-sys module (boot/limine.conf), costing no disk read; a boot
-    # that reads /f2k-sys from the volume instead (the kernel path) adds two commands.
+    # image itself arrives as the fastfat.sys module (boot/limine.conf), costing no disk read; a boot
+    # that reads /fastfat.sys from the volume instead (the kernel path) adds two commands.
     Case(
         name="disk-smoke",
         description="the IDE diagnostic boot reads the MBR, the volume boot sector, and the first fixture's sectors through the block layer and IRQ14, then the default image exits 0 (Limine disk path)",

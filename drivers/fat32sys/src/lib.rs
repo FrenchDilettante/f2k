@@ -1,4 +1,4 @@
-//! fat32.sys: the FAT32 file system as a loadable driver image, the first `.sys` the kernel's
+//! fastfat.sys: the FAT32 file system as a loadable driver image, the first `.sys` the kernel's
 //! loader maps into the modules region and enters at its `DriverEntry`.
 //!
 //! The image is this crate's binary, linked by `scripts/driver.x86` at the modules region's
@@ -53,7 +53,7 @@ mod tests {
         let profile = option_env!("F2K_KERNEL_PROFILE").unwrap_or("release");
         let profile_dir = if profile == "dev" { "debug" } else { profile };
         let profile = manifest.join(format!("../../target/x86-f2k/{profile_dir}"));
-        let image_path = profile.join("fat32.sys");
+        let image_path = profile.join("fastfat.sys");
         let file = std::fs::read(&image_path).unwrap_or_else(|error| {
             panic!(
                 "{}: {error} (`make drivers` builds it)",
@@ -67,10 +67,10 @@ mod tests {
         let linked = exportgen::pe::Linked::from_elf(&elf).expect("the link reads as an image");
         let spec = exportgen::pe::load_driver_spec(&manifest.join("exports.toml"))
             .expect("the spec reads");
-        exportgen::pe::check_driver(&file, &linked, &spec, "fat32.sys")
+        exportgen::pe::check_driver(&file, &linked, &spec, "fastfat.sys")
             .expect("the emitted image checks");
         let read_back = exportgen::pe::read(&file).expect("the image reads back");
-        assert_eq!(read_back.module, "fat32.sys");
+        assert_eq!(read_back.module, "fastfat.sys");
         assert!(
             read_back
                 .exports

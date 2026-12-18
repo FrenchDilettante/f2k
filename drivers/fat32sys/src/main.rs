@@ -1,5 +1,5 @@
-//! The fat32.sys image's binary: the link the build script turns into the PE32 kernel module
-//! fat32.sys (linked by scripts/driver.x86, relocations kept). All the driver's code lives in
+//! The fastfat.sys image's binary: the link the build script turns into the PE32 kernel module
+//! fastfat.sys (linked by scripts/driver.x86, relocations kept). All the driver's code lives in
 //! the library crate; this binary carries the entry point the loader calls and the panic
 //! handler (defined exactly once, in the final binary).
 
@@ -19,7 +19,7 @@ fn panic(info: &PanicInfo) -> ! {
     {
         use core::fmt::Write;
         let mut com1 = Com1;
-        let _ = write!(com1, "F2K: fat32.sys panic: {}", info.message());
+        let _ = write!(com1, "F2K: fastfat.sys panic: {}", info.message());
         if let Some(location) = info.location() {
             let _ = write!(com1, " ({}:{})", location.file(), location.line());
         }

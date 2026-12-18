@@ -1,5 +1,5 @@
 //! The boot's driver load and the general volume's mount through the loaded driver: the
-//! `f2k-sys` boot module's image — or the volume's `/f2k-sys` when the loader carried no
+//! `fastfat.sys` boot module's image — or the volume's `/fastfat.sys` when the loader carried no
 //! module — loaded through the `.sys` loader, DriverEntry called with a null registry path, the
 //! driver registered, and the general volume mounted through it: the boot partition's disk
 //! device (created through the same `IoCreateDevice` body a driver's device goes through, owned
@@ -23,14 +23,14 @@ use crate::status::{NtStatus, STATUS_UNSUCCESSFUL};
 /// Where the boot's driver image comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageSource {
-    /// The `f2k-sys` boot module the loader carried.
+    /// The `fastfat.sys` boot module the loader carried.
     Module,
-    /// The volume's `/f2k-sys`, read through the bootstrap reader (no module was carried).
+    /// The volume's `/fastfat.sys`, read through the bootstrap reader (no module was carried).
     VolumeFile,
 }
 
-/// The source the boot record gives: the `f2k-sys` module when the loader carried one, else the
-/// volume's file.
+/// The source the boot record gives: the `fastfat.sys` module when the loader carried one, else
+/// the volume's file.
 pub fn image_source(record: &BootRecord) -> ImageSource {
     if record.sys_module().is_some() {
         ImageSource::Module
@@ -191,7 +191,7 @@ mod target {
                 ImageSource::Module => {
                     let bytes = bootmem::sys_module()?;
                     self.report(format_args!(
-                        "f2k-sys module found ({} bytes at {:#x})",
+                        "fastfat.sys module found ({} bytes at {:#x})",
                         bytes.end.as_u64() - bytes.start.as_u64(),
                         bytes.start.get()
                     ));
@@ -199,10 +199,10 @@ mod target {
                 }
                 ImageSource::VolumeFile => {
                     self.report(format_args!(
-                        "no f2k-sys module; reading /f2k-sys from the boot volume"
+                        "no fastfat.sys module; reading /fastfat.sys from the boot volume"
                     ));
                     let mut path = [0u16; 32];
-                    let length = rtl::cstr::ascii_into(&mut path, b"\\??\\C:\\f2k-sys");
+                    let length = rtl::cstr::ascii_into(&mut path, b"\\??\\C:\\fastfat.sys");
                     crate::nt::file::read_whole_file(&path[..length])
                         .ok()
                         .map(Image)
@@ -211,7 +211,7 @@ mod target {
         }
 
         fn load_driver(&mut self, image: &[u8]) -> Result<u32, NtStatus> {
-            io::load_boot_driver(image, "Fat32", &mut |line| self.report(line))
+            io::load_boot_driver(image, "Fastfat", &mut |line| self.report(line))
         }
 
         fn boot_disk_device(&mut self) -> Result<u32, NtStatus> {
@@ -381,7 +381,7 @@ mod tests {
             ..BootModule::default()
         };
         let mut carried = BootRecord::new(Protocol::Multiboot2);
-        carried.modules.push(module(b"f2k-sys"));
+        carried.modules.push(module(b"fastfat.sys"));
         assert_eq!(image_source(&carried), ImageSource::Module);
         let mut bare = BootRecord::new(Protocol::Multiboot1);
         bare.modules.push(module(b"disk.img f2k-disk"));

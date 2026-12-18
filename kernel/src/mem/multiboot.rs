@@ -15,7 +15,7 @@ use super::phys::{self, Pfn};
 pub use crate::boot::handoff::{MemoryRun, MemorySource, MEMORY_AVAILABLE};
 
 /// How many frame spans a plan withholds besides the kernel's: the disk image's module, the
-/// driver image's module (the f2k-sys boot module, when the loader carries it), the frame
+/// driver image's module (the fastfat.sys boot module, when the loader carries it), the frame
 /// database's storage and its page tables — with headroom for further boot modules a loader may
 /// carry (a fifth withheld span panics the boot rather than silently releasing a module's
 /// frames, so the count is deliberately above the current four).
