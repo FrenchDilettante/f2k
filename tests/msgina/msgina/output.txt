@@ -1,0 +1,110 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+msgina F2KT-SOURCE-CRC=0x7E09192F
+>>> msgina.exe exports
+== exports
+export ShellShutdownDialog: found
+export WlxActivateUserShell: found
+export WlxDisplayLockedNotice: found
+export WlxDisplaySASNotice: found
+export WlxDisplayStatusMessage: found
+export WlxGetStatusMessage: found
+export WlxInitialize: found
+export WlxIsLockOk: found
+export WlxIsLogoffOk: found
+export WlxLoggedOnSAS: found
+export WlxLoggedOutSAS: found
+export WlxLogoff: found
+export WlxNegotiate: found
+export WlxNetworkProviderLoad: found
+export WlxRemoveStatusMessage: found
+export WlxScreenSaverNotify: found
+export WlxShutdown: found
+export WlxStartApplication: found
+export WlxWkstaLockedSAS: found
+msgina: done
+<<< exit code=0
+>>> msgina.exe negotiate
+== negotiate
+WlxNegotiate(winlogon=0x00000000): ret=no err=- dll=untouched
+WlxNegotiate(winlogon=0x00010000): ret=no err=- dll=untouched
+WlxNegotiate(winlogon=0x00010001): ret=yes err=- dll=0x00010003
+WlxNegotiate(winlogon=0x00010002): ret=yes err=- dll=0x00010003
+WlxNegotiate(winlogon=0x00010003): ret=yes err=- dll=0x00010003
+WlxNegotiate(winlogon=0x00010004): ret=yes err=- dll=0x00010003
+WlxNegotiate(winlogon=0x00020000): ret=yes err=- dll=0x00010003
+WlxNegotiate(winlogon=0xFFFFFFFF): ret=yes err=- dll=0x00010003
+WlxNegotiate(1.3, NULL out): fault=0xC0000005
+msgina: done
+<<< exit code=0
+>>> msgina.exe initialize
+== initialize
+probe window: created
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(WinSta0, real hwnd, table): ret=no err=- ctx=no dispatch=2
+initialize: green call gave no context (refused or faulted, see above); context-dependent green probes unavailable from this process
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(second call): ret=no err=- ctx=no dispatch=2
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(bogus hWlx): ret=no err=-
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(NULL winsta): ret=no err=-
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(bogus winsta): ret=no err=-
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(NULL hWlx): ret=no err=-
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+WlxInitialize(NULL context out): fault=0xC0000005
+WlxInitialize(NULL table): ret=no err=-
+msgina: done
+<<< exit code=0
+>>> msgina.exe queries
+== queries
+probe window: created
+  dispatch WlxGetOption(option=65539) answering TRUE value=100
+  dispatch WlxUseCtrlAltDel
+WlxInitialize(for queries): ret=no err=- ctx=no dispatch=2
+queries: green probes unavailable - WlxInitialize gave no context (see the initialize block); red probes still run
+WlxIsLockOk(NULL ctx): fault=0xC0000005
+WlxIsLockOk(bogus ctx): fault=0xC0000005
+WlxIsLogoffOk(NULL ctx): ret=yes err=-
+WlxScreenSaverNotify(NULL ctx): fault=0xC0000005
+WlxLogoff(NULL ctx): fault=0xC0000005
+WlxShutdown(NULL ctx, type=5): returned
+WlxNetworkProviderLoad(NULL ctx): fault=0xC0000005
+msgina: done
+<<< exit code=0
+>>> msgina.exe sasred
+== sasred
+WlxLoggedOutSAS(NULL ctx, type=1): fault=0xC0000005
+WlxLoggedOutSAS(NULL ctx, type=4): fault=0xC0000005
+WlxLoggedOutSAS(NULL ctx, type=4294967295): fault=0xC0000005
+WlxLoggedOutSAS(bogus ctx, type=1): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=0): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=1): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=2): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=3): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=4): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=5): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=6): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=7): fault=0xC0000005
+WlxLoggedOnSAS(NULL ctx, type=4294967295): fault=0xC0000005
+WlxLoggedOnSAS(bogus ctx, type=1): fault=0xC0000005
+WlxWkstaLockedSAS(NULL ctx, type=1): fault=0xC0000005
+WlxWkstaLockedSAS(NULL ctx, type=4): fault=0xC0000005
+WlxWkstaLockedSAS(NULL ctx, type=4294967295): fault=0xC0000005
+WlxWkstaLockedSAS(bogus ctx, type=1): fault=0xC0000005
+WlxDisplaySASNotice(NULL ctx): fault=0xC0000005
+WlxDisplayLockedNotice(NULL ctx): fault=0xC0000005
+WlxDisplayStatusMessage(NULL ctx): ret=no err=87
+WlxGetStatusMessage(NULL ctx): ret=no err=87
+WlxRemoveStatusMessage(NULL ctx): ret=no err=87
+WlxActivateUserShell(NULL ctx): fault=0xC0000005
+WlxStartApplication(NULL ctx): fault=0xC0000005
+msgina: done
+<<< exit code=0

@@ -1,0 +1,56 @@
+# msgina: one test per block of the landed capture (output.txt, built by tests\build.bat msgina
+# and captured by tests\capture.bat msgina on the VM); see tests/README.md.
+#
+# The blocks pin the interactive GINA's Wlx* export surface probed standalone (LoadLibraryA +
+# GetProcAddress, fabricated parameters). Settled by the capture: the real msgina refuses every
+# standalone WlxInitialize - even with the fixture's own real window HWND as hWlx and a recording
+# dispatch table whose option stubs answer as winlogon does - right after exactly two dispatch
+# calls (WlxGetOption(DISPATCH_TABLE_SIZE) answered TRUE with the table's size in bytes, then
+# WlxUseCtrlAltDel), which is consistent with a caller-identity check: msgina expects to be
+# loaded by winlogon.exe. No GINA context is therefore available to a standalone process, so the
+# context-dependent green paths are unprobeable from a corpus fixture and wait for an in-winlogon
+# capture (open question for the owner); the blocks print an explicit unavailability line where a
+# green path cannot run, so the capture records the limitation instead of silently skipping it.
+# F2K ships the auto-logon GINA stub, whose answers differ from the real msgina's, so
+# every block is pending until the interactive GINA exists.
+description = "msgina - the interactive GINA's Wlx* exports probed standalone (msgina.c), as the landed capture shows: the 19 named exports resolved by name, all found (exports); WlxNegotiate over a winlogon-version matrix (0, 1.0-1.4, 2.0, 0xFFFFFFFF) with a sentinel preset in the out parameter - refusals leave it untouched, accepts answer dll version 0x00010003 - and a NULL out in __try, which faults 0xC0000005 (negotiate); WlxInitialize with the fixture's own 25-entry recording dispatch table (every winlogon callback msgina makes lands in a stub that prints and answers as winlogon does, the dispatch-table-size option with the table's size in bytes) and the fixture's own real window HWND as hWlx - refused after exactly two dispatch calls (WlxGetOption(65539) answering TRUE value=100, then WlxUseCtrlAltDel), no context, the second call identical - then the refusals: bogus hWlx, NULL winstation, bogus winstation, NULL hWlx (stops after the GetOption, no UseCtrlAltDel), NULL context out (faults 0xC0000005), NULL table (refuses with no dispatch call) (initialize); no context was yielded, so the block prints its unavailability line and pins the NULL/bogus-context red paths only - WlxIsLockOk NULL and bogus (fault 0xC0000005), WlxIsLogoffOk NULL (returns TRUE without faulting), WlxScreenSaverNotify NULL (fault), WlxLogoff NULL (fault), WlxShutdown NULL type=5 (returns without faulting), WlxNetworkProviderLoad NULL (fault) (queries); the SAS, display, status and shell-start exports red-path only, every other parameter a valid buffer - WlxLoggedOutSAS with NULL context over types 1/4/0xFFFFFFFF, WlxLoggedOnSAS over types 0-7/0xFFFFFFFF, WlxWkstaLockedSAS over types 1/4/0xFFFFFFFF, each also with a bogus context at type 1, WlxDisplaySASNotice, WlxDisplayLockedNotice, WlxActivateUserShell and WlxStartApplication with NULL context (all fault 0xC0000005), and the status-message trio WlxDisplayStatusMessage, WlxGetStatusMessage, WlxRemoveStatusMessage with NULL context (ret=no err=87 instead of faulting) (sasred)."
+kind = "sectioned"
+gate = true
+
+[pending]
+exports = "pins the real msgina.dll's 19 named exports, all found in the capture; F2K's GINA stub implements only the 12 mandatory Wlx* exports, the interactive GINA is later work"
+negotiate = "pins the real msgina's version negotiation as captured: refuses winlogon versions below 1.1 (0 and 1.0, the out parameter left untouched), accepts 1.1 and everything above including 2.0 and 0xFFFFFFFF, always answering dll version 0x00010003, and faults 0xC0000005 on a NULL out parameter; F2K's stub accepts any version and answers the lower of the two, so it diverges"
+initialize = "pins the real msgina's initialization as captured: even with the fixture's own real window HWND as hWlx and a recording dispatch table whose option stubs answer as winlogon does (dispatch-table size in bytes, 100), WlxInitialize refuses after exactly two dispatch calls - WlxGetOption(65539) answered TRUE value=100, then WlxUseCtrlAltDel - and yields no context, the second call identical; consistent with a caller-identity check (msgina expects to be loaded by winlogon.exe), so the context-dependent green paths need an in-winlogon capture; F2K's stub keeps the table, calls no entry and hands back the hWlx as its context"
+queries = "pins the query and notification exports' NULL/bogus-context red paths as captured (WlxIsLockOk NULL and bogus fault 0xC0000005, WlxIsLogoffOk NULL returns TRUE without faulting, WlxScreenSaverNotify NULL faults, WlxLogoff NULL faults, WlxShutdown NULL type=5 returns without faulting, WlxNetworkProviderLoad NULL faults); no GINA context was yielded standalone, so the block prints its unavailability line and the green probes wait for an in-winlogon capture; F2K's stub answers the ruled stub values"
+sasred = "pins the SAS, display, status and shell-start exports' NULL/bogus-context red paths as captured: the SAS family, the display notices and the shell-start calls fault 0xC0000005, while the status-message trio (WlxDisplayStatusMessage, WlxGetStatusMessage, WlxRemoveStatusMessage) answers ret=no err=87 instead of faulting; F2K's stub reads no context and answers without faulting"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the msgina exports a section calls itself, never what the C runtime's startup calls.
+negotiate = [
+    "msgina.WlxNegotiate",
+]
+initialize = [
+    "msgina.WlxInitialize",
+]
+queries = [
+    "msgina.WlxInitialize",
+    "msgina.WlxIsLockOk",
+    "msgina.WlxIsLogoffOk",
+    "msgina.WlxLogoff",
+    "msgina.WlxShutdown",
+    "msgina.WlxScreenSaverNotify",
+    "msgina.WlxNetworkProviderLoad",
+]
+sasred = [
+    "msgina.WlxLoggedOutSAS",
+    "msgina.WlxLoggedOnSAS",
+    "msgina.WlxWkstaLockedSAS",
+    "msgina.WlxDisplaySASNotice",
+    "msgina.WlxDisplayLockedNotice",
+    "msgina.WlxDisplayStatusMessage",
+    "msgina.WlxGetStatusMessage",
+    "msgina.WlxRemoveStatusMessage",
+    "msgina.WlxActivateUserShell",
+    "msgina.WlxStartApplication",
+]
