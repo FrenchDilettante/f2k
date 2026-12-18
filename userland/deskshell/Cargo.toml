@@ -1,0 +1,19 @@
+[package]
+name = "deskshell"
+version = "0.1.0"
+edition = "2021"
+
+# The desktop shell's geometry and reservation rules, host-testable.
+[lib]
+name = "deskshell"
+path = "src/lib.rs"
+
+# The program: deskshell.exe (the target names its images .dll: the Makefile copies it to its
+# name).
+[[bin]]
+name = "deskshell"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+exe = { path = "../exe" }

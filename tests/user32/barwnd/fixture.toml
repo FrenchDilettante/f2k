@@ -1,0 +1,59 @@
+# barwnd: the bar window a desktop shell docks to a screen edge and the work-area strip it
+# reserves. Declared ahead of its real-machine build and capture (barwnd.exe and output.txt are
+# absent: it is one skipped test until the owner's VM trip runs tests\build.bat barwnd and
+# tests\capture.bat barwnd); the sections below say what the capture will pin.
+#
+# The fixture derives every rect from GetSystemMetrics and prints relations against the screen's
+# and the metrics', never absolute coordinates, so its lines are the same on any machine; style
+# bits print as yes/no per bit. Every window it makes is destroyed and every work-area set
+# restored before its section ends, and fWinIni is never SPIF_UPDATEINIFILE, so the capture
+# machine's profile is not written. On the capture machine its own taskbar already reserves a
+# strip, which the fixture's sets and restores ride over, as wrkarea's do.
+#
+# The geometry the fixture derives is the shell's (userland/deskshell): the bar's rect is the
+# screen's widened by the edge metrics on every side and cut on the bottom edge by the thickness
+# (the start button's height plus the frame strip), and the reduced work area is the screen less
+# the bar's band at the bottom - the appbar subtraction. F2K's deskshell makes exactly this
+# window and publishes exactly this rect; tests/core/test_deskshell.py holds the shell's own boot
+# to it on F2K.
+description = "barwnd - the bar window a desktop shell docks to a screen edge and the work-area strip it reserves: window (a WS_POPUP tool window made through CreateWindowExA and W at the derived bottom-docked rect - the creation's return, the class name read back through GetClassNameA and W, the style bits read back through GetWindowLongA and W (WS_POPUP, WS_VISIBLE, WS_CLIPCHILDREN set, WS_CHILD clear; WS_EX_TOOLWINDOW set), the GetWindowRect read-back against the requested rect, GetParent NULL, IsWindowVisible, EnumWindows listing the own window); dock (the derived rect's relations against the screen's and the metrics' - docked to the bottom edge, spanning the width, hanging past the left, right and bottom by the edge metrics, the thickness the start button's height plus the frame strip - and the window made at it with its GetWindowRect read back against the same relations); reserve (SPI_GETWORKAREA the original, SPI_SETWORKAREA A and W of the reduced rect - the screen less the bar's band at the bottom, uiParam 1, fWinIni SPIF_SENDWININICHANGE - each read back through SPI_GETWORKAREA against the set rect and against the screen's (smaller, its bottom the bar's top), the original restored and read back)."
+kind = "sectioned"
+gate = true
+
+[pending]
+window = "awaits its real-machine build and capture (barwnd.exe, output.txt): the block pins the bar-shaped window's observable state - the class name, style and ex-style read back, the rect read back against the requested, GetParent NULL, IsWindowVisible, EnumWindows listing it - none of it yet run on F2K"
+dock = "awaits its real-machine build and capture (barwnd.exe, output.txt): the block pins the derived rect's relations against the screen's and the metrics' (the docking edge, the width, the hang past the other sides by the edge metrics, the thickness) and the GetWindowRect read-back against them - none of it yet run on F2K"
+reserve = "awaits its real-machine build and capture (barwnd.exe, output.txt): the block pins the work-area reservation - SPI_SETWORKAREA A and W of the screen less the bar's band, each read back through SPI_GETWORKAREA against the set rect and the screen's, the original restored - none of it yet run on F2K (D2's SPI_SETWORKAREA path and the wrkarea capture pin the set and its refusals; this block pins the shell's own reservation shape)"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers around them (GetProcAddress,
+# GetModuleHandleA).
+window = [
+    "user32.RegisterClassA",
+    "user32.RegisterClassW",
+    "user32.CreateWindowExA",
+    "user32.CreateWindowExW",
+    "user32.GetClassNameA",
+    "user32.GetClassNameW",
+    "user32.GetWindowLongA",
+    "user32.GetWindowLongW",
+    "user32.GetWindowRect",
+    "user32.GetParent",
+    "user32.IsWindowVisible",
+    "user32.EnumWindows",
+    "user32.DestroyWindow",
+    "user32.GetSystemMetrics",
+]
+dock = [
+    "user32.RegisterClassA",
+    "user32.CreateWindowExA",
+    "user32.GetWindowRect",
+    "user32.DestroyWindow",
+    "user32.GetSystemMetrics",
+]
+reserve = [
+    "user32.SystemParametersInfoA",
+    "user32.SystemParametersInfoW",
+    "user32.GetSystemMetrics",
+]
