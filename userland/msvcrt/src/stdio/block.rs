@@ -73,9 +73,8 @@ pub unsafe extern "C" fn fread(
     unsafe { with_stream(stream, |s, _| read_bytes(s, bytes)) / size }
 }
 
-/// fwrite: `count` items of `size` bytes from `buffer` to the stream (stdout or stderr on a device
-/// through a buffer lent for the call, as fputs writes): the count of items written whole; 0 for an
-/// empty request.
+/// fwrite: `count` items of `size` bytes from `buffer` to the stream: the count of items written
+/// whole; 0 for an empty request.
 ///
 /// # Safety
 ///

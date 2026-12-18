@@ -6,10 +6,9 @@
 //!   room left in it while writing (0 once flushed: the next character starts it again), the bytes
 //!   left to read while reading. Text mode is the descriptor's, applied when the buffer goes out or
 //!   comes in.
-//! - stdout and stderr writing to a character device flush each formatted call's output at the
-//!   call's end, through a buffer lent for the call (MSDN: "flushed … after each library call" on a
-//!   device); a putc to them takes the stream's own buffer, like any stream. Writing to a file,
-//!   both are buffered like any stream.
+//! - stdout and stderr are buffered like any stream: a call's output stays in the stream's buffer
+//!   until a flush, a full buffer or the exit's (fd's captures: putchar's output waits for the
+//!   following fflush, and vfprintf's stderr text lands after "fd: done", at the exit's flush).
 //! - setvbuf flushes, then gives the stream the caller's buffer (`_IOYOURBUF | _IOSETVBUF`), one of
 //!   its own of that size, or none (`_IONBF`).
 //! - fflush(NULL) flushes every stream writing; fflush of a stream reading drops what it holds.
@@ -54,11 +53,12 @@
 //! export converts its `FILE *` once and holds the lock across the descriptor's reads and writes,
 //! so a thread waiting on stdin (reading the console) keeps no other stream from the rest. An
 //! exception unwinding out of a call (a fault in a caller's string or buffer, taken by the
-//! program's `__except`) lets the lock go, a buffer lent for the call given back first, its bytes
-//! written, as the call's end would have.
+//! program's `__except`) lets the lock go, the output so far kept in the stream's buffer, as the
+//! call's end would have.
 
 /// The `_flag` bits (stdio.h's, and the C runtime's own: `_IOYOURBUF` a buffer the stream does not
-/// own, `_IOSETVBUF` one setvbuf gave, `TEMPORARY` one lent for a call).
+/// own, `_IOSETVBUF` one setvbuf gave, `TEMPORARY` one a call lent — none is lent now, and setvbuf
+/// still clears the bit).
 const IOREAD: i32 = 0x0001;
 const IOWRT: i32 = 0x0002;
 const IONBF: i32 = 0x0004;

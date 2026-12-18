@@ -1,5 +1,5 @@
 //! A stream's buffer: given on the first transfer, filled and flushed through the descriptor
-//! (`_filbuf`, `_flsbuf`), lent to stdout and stderr for a call, and set by setvbuf; fflush.
+//! (`_filbuf`, `_flsbuf`), and set by setvbuf; fflush.
 
 use super::table::{flush_all, with_stream};
 use super::{
@@ -199,25 +199,6 @@ pub(super) fn get(s: &mut File) -> i32 {
         return (unsafe { take(s) }) as i32;
     }
     fill(s)
-}
-
-/// The buffer stdout or stderr is lent for a call, given to the stream.
-pub(super) fn lend(s: &mut File, buffer: &mut [u8; STREAM_BUFFER]) {
-    s.base = buffer.as_mut_ptr();
-    s.ptr = s.base;
-    s.cnt = STREAM_BUFFER as i32;
-    s.bufsiz = STREAM_BUFFER as i32;
-    s.flag |= IOWRT | IOYOURBUF | TEMPORARY;
-}
-
-/// The buffer lent for a call taken back from the stream, its bytes written first.
-pub(super) fn give_back(s: &mut File) {
-    flush(s);
-    s.base = core::ptr::null_mut();
-    s.ptr = core::ptr::null_mut();
-    s.cnt = 0;
-    s.bufsiz = 0;
-    s.flag &= !(IOYOURBUF | TEMPORARY);
 }
 
 /// fflush: the stream's pending output written (every writing stream's for NULL); 0 or EOF.

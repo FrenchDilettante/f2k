@@ -54,8 +54,7 @@ pub unsafe extern "C" fn fgets(buffer: *mut u8, n: i32, stream: *mut File) -> *m
     }
 }
 
-/// fputs: the string written to the stream (stdout or stderr on a device through a buffer lent
-/// for the call, as printf's output); 0, or EOF when a write failed.
+/// fputs: the string written to the stream; 0, or EOF when a write failed.
 ///
 /// # Safety
 ///

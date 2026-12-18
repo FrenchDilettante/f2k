@@ -60,8 +60,8 @@ fn index_of(stream: *mut File) -> Option<usize> {
 ///
 /// The `&mut File` lent is the one place the C runtime forms one, and the functions below rely on
 /// what a `FILE` the C runtime keeps holds: its `_base`, `_bufsiz`, `_ptr` and `_cnt` describe its
-/// buffer (the stream's own, one lent for the call, or one setvbuf was given for the stream's
-/// life), as the getc and putc macros programs inline keep them too.
+/// buffer (the stream's own, or one setvbuf was given for the stream's life), as the getc and putc
+/// macros programs inline keep them too.
 ///
 /// The lock is recursive for its holder, as Windows 2000's is: a call faulting in its caller's
 /// memory holds its stream while the exception's filters run, and a program's `__except` filter

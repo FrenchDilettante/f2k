@@ -1,22 +1,16 @@
 //! Formatted output: printf's family to a stream (wide characters as the descriptor's mode
 //! takes them) and to a caller's buffer, bounded or not.
 
-use rtl::sync::Locked;
-
-use super::buffer::{give_back, lend, put};
+use super::buffer::put;
 use super::table::{stream_at, with_stream};
-use super::{BUFFERED, IOERR};
+use super::IOERR;
 use crate::ctype;
-use crate::data::{File, STREAM_BUFFER};
+use crate::data::File;
 use crate::edge::{self, WideUnit};
 use crate::format::{self, Args, Output, Unbounded};
 use crate::lowio;
-use crate::thread::{set_errno, UnwindLock, EILSEQ};
+use crate::thread::{set_errno, EILSEQ};
 use crate::unwind;
-
-/// The buffers lent to stdout and stderr for a call, each taken under its stream's lock.
-static LENT: [Locked<[u8; STREAM_BUFFER], UnwindLock>; 2] =
-    [const { Locked::new(UnwindLock::new(), [0; STREAM_BUFFER]) }; 2];
 
 /// A stream the formatter writes to, under its lock: its `FILE`.
 pub(super) struct Stream<'a> {
@@ -128,55 +122,39 @@ pub unsafe extern "C" fn fwprintf_va(stream: *mut File, text: *const u16, args: 
     unsafe { wide_output(stream, |wide| format::format(text, &mut args, wide)) }
 }
 
-/// A call's output to a stream, `emit`'s, under the stream's lock: stdout or stderr on a device
-/// lent a buffer for the call and flushed at its end. What `emit` counted, or -1 when a write
-/// failed (the call's `_IOERR`, the stream's own kept apart). An exception unwinding out of `emit`
-/// (a fault in the caller's memory it reads) ends the call as its end would: the lent buffer given
-/// back, its bytes written, and the stream's `_IOERR` as it was.
+/// A call's output to a stream, `emit`'s, under the stream's lock. What `emit` counted, or -1
+/// when a write failed (the call's `_IOERR`, the stream's own kept apart). The output stays in
+/// the stream's buffer — an unbuffered stream takes its own on the first write, as a putc does —
+/// until a flush, a full buffer or the exit's, as fd's vformat capture pins for stderr. An
+/// exception unwinding out of `emit` (a fault in the caller's memory it reads) ends the call as
+/// its end would: the output so far kept in the stream's buffer, and the stream's `_IOERR` as it
+/// was.
 ///
 /// # Safety
 ///
 /// `stream` is a stream.
 pub(super) unsafe fn output(stream: *mut File, emit: impl FnOnce(&mut Stream<'_>) -> usize) -> i32 {
-    let body = |s: &mut File, index: Option<usize>| {
-        let lent = match index {
-            Some(i @ (1 | 2)) if s.flag & BUFFERED == 0 && lowio::is_device(s.file) => {
-                Some(&LENT[i - 1])
-            }
-            _ => None,
+    let body = |s: &mut File, _index: Option<usize>| {
+        let errors = s.flag & IOERR;
+        s.flag &= !IOERR;
+        // The call's end: whether a write failed.
+        let finish = |s: &mut File| {
+            let failed = s.flag & IOERR != 0;
+            s.flag |= errors;
+            failed
         };
-        let format_into = |s: &mut File| {
-            let errors = s.flag & IOERR;
-            s.flag &= !IOERR;
-            // The call's end: the lent buffer given back, and whether a write failed.
-            let finish = |s: &mut File| {
-                if lent.is_some() {
-                    give_back(s);
-                }
-                let failed = s.flag & IOERR != 0;
-                s.flag |= errors;
-                failed
-            };
-            let abandon = || {
-                // SAFETY: run only as an exception unwinds out of the formatting below. The
-                // `&mut File` it was lent is abandoned with its frames, never used again; the
-                // stream's lock (and the lent buffer's), still this thread's until the frames
-                // outside this one let them go, keep every other thread from the stream.
-                finish(unsafe { &mut *stream });
-            };
-            let count = unwind::on_unwind(&abandon, || emit(&mut Stream { file: s }));
-            if finish(s) {
-                -1
-            } else {
-                count as i32
-            }
+        let abandon = || {
+            // SAFETY: run only as an exception unwinds out of the formatting below. The
+            // `&mut File` the formatting borrowed is abandoned with its frames, never used
+            // again; the stream's lock, still this thread's until the frames outside this one
+            // let them go, keeps every other thread from the stream.
+            finish(unsafe { &mut *stream });
         };
-        match lent {
-            Some(lent) => lent.with(|buffer| {
-                lend(s, buffer);
-                format_into(s)
-            }),
-            None => format_into(s),
+        let count = unwind::on_unwind(&abandon, || emit(&mut Stream { file: s }));
+        if finish(s) {
+            -1
+        } else {
+            count as i32
         }
     };
     // SAFETY: the caller's stream.
@@ -398,9 +376,11 @@ pub unsafe extern "C" fn vsnwprintf(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stdio::buffer::pending;
+    use crate::data::{open_standard_streams, IOB_TESTS};
     use crate::stdio::buffer::tests::writing;
-    use crate::stdio::{IOWRT, IOYOURBUF};
+    use crate::stdio::buffer::{free_buffer, pending};
+    use crate::stdio::table::with_iob;
+    use crate::stdio::{IOMYBUF, IOWRT, IOYOURBUF};
 
     /// Arguments whose string faults when the formatter reads it (on the host, a panic stands in
     /// for the exception).
@@ -625,5 +605,146 @@ mod tests {
             run(false, "[α]\n"),
             (4, false, b"[\0\xB1\x03]\0\n\0".to_vec())
         );
+    }
+
+    /// fd's vformat capture: the va_list forms answer the characters written — vsprintf's 10 for
+    /// "%d|%s|%5.2f" of 42, "x", 3.14159 (and 0 for an empty format), vfprintf's 4 for "%d|%s" of
+    /// 42, "x" to a file stream, vfwprintf's 7 for L"%d|%s" of 42, L"wide" (wide characters
+    /// counted, each written as its two bytes to a stream whose descriptor is not open).
+    #[test]
+    fn the_vformat_capture_counts() {
+        use rtl::testing::wide_z;
+        let x = b"x\0";
+        let mut list = Vec::new();
+        list.extend(42u32.to_ne_bytes());
+        list.extend((x.as_ptr() as usize).to_ne_bytes());
+        list.extend(3.14159f64.to_ne_bytes());
+        let mut out = [b'#'; 32];
+        // SAFETY: a buffer of 32 bytes; the list holds what the format consumes.
+        let n = unsafe { vsprintf(out.as_mut_ptr(), b"%d|%s|%5.2f\0".as_ptr(), list.as_ptr()) };
+        assert_eq!((n, &out[..11]), (10, &b"42|x| 3.14\0"[..]));
+        // SAFETY: as above, an empty format.
+        let n = unsafe { vsprintf(out.as_mut_ptr(), b"\0".as_ptr(), list.as_ptr()) };
+        assert_eq!((n, out[0]), (0, 0));
+
+        let mut buffer = [0u8; 32];
+        let mut file = writing(&mut buffer);
+        let stream = core::ptr::addr_of_mut!(file);
+        let mut list = Vec::new();
+        list.extend(42u32.to_ne_bytes());
+        list.extend((x.as_ptr() as usize).to_ne_bytes());
+        // SAFETY: the test's stream; the list holds what the format consumes.
+        let n = unsafe { vfprintf(stream, b"%d|%s\0".as_ptr(), list.as_ptr()) };
+        // SAFETY: the test's stream.
+        assert_eq!((n, unsafe { pending(&*stream) }.1), (4, &b"42|x"[..]));
+
+        let wide = wide_z("wide");
+        let mut buffer = [0u8; 32];
+        let mut file = writing(&mut buffer);
+        let stream = core::ptr::addr_of_mut!(file);
+        let mut list = Vec::new();
+        list.extend(42u32.to_ne_bytes());
+        list.extend((wide.as_ptr() as usize).to_ne_bytes());
+        // SAFETY: the test's stream; the list holds what the format consumes.
+        let n = unsafe { vfwprintf(stream, wide_z("%d|%s").as_ptr(), list.as_ptr()) };
+        // SAFETY: the test's stream.
+        assert_eq!(
+            (n, unsafe { pending(&*stream) }.1),
+            (7, &b"4\x002\x00|\x00w\x00i\x00d\x00e\x00"[..])
+        );
+    }
+
+    /// fd's vformat capture's ordering: a call's output to an unbuffered standard stream stays in
+    /// the stream's own buffer until a flush — vprintf's 16 bytes and vwprintf's 20 wide
+    /// characters to stdout, vfprintf's 20 bytes to stderr, none of it written at the call's end
+    /// (the capture's stderr text lands after "fd: done", at the exit's flush; a write here would
+    /// reach the descriptor, which the host does not serve). Each stream keeps the buffer it took.
+    #[test]
+    fn a_call_to_an_unbuffered_standard_stream_defers_its_output() {
+        use rtl::testing::wide_z;
+        let _iob = IOB_TESTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        open_standard_streams();
+        // Two descriptors opened as character devices, so is_device answers yes for them; no
+        // other test uses these fds.
+        crate::lowio::open_test_device(2040, 0xA40);
+        crate::lowio::open_test_device(2041, 0xA41);
+        let x = b"x\0";
+        let wide = wide_z("wide");
+
+        with_iob(1, |s, _| {
+            *s = File {
+                flag: IOWRT,
+                file: 2040,
+                ..File::UNUSED
+            }
+        });
+        let mut list = Vec::new();
+        list.extend(42u32.to_ne_bytes());
+        list.extend((x.as_ptr() as usize).to_ne_bytes());
+        // SAFETY: `_iob[1]`, the test's under the lock; the list holds what the format consumes.
+        let n = unsafe { vprintf(b"vprintf: %d [%s]\n\0".as_ptr(), list.as_ptr()) };
+        assert_eq!(n, 16);
+        with_iob(1, |s, _| {
+            assert_eq!(pending(s).1, b"vprintf: 42 [x]\n");
+            assert_ne!(s.flag & IOMYBUF, 0, "the stream took its own buffer");
+        });
+
+        with_iob(1, |s, _| {
+            free_buffer(s);
+            *s = File {
+                flag: IOWRT,
+                file: 2040,
+                ..File::UNUSED
+            }
+        });
+        let mut list = Vec::new();
+        list.extend(42u32.to_ne_bytes());
+        list.extend((wide.as_ptr() as usize).to_ne_bytes());
+        // SAFETY: as above, in wide units.
+        let n = unsafe { vwprintf(wide_z("vwprintf: %d [%s]\n").as_ptr(), list.as_ptr()) };
+        assert_eq!(n, 20);
+        with_iob(1, |s, _| {
+            assert_eq!(pending(s).0, 40, "each wide character as its two bytes");
+            assert_eq!(
+                pending(s).1,
+                b"v\x00w\x00p\x00r\x00i\x00n\x00t\x00f\x00:\x00 \x004\x002\x00 \x00[\x00w\x00i\x00d\x00e\x00]\x00\n\x00"
+            );
+        });
+
+        with_iob(2, |s, _| {
+            *s = File {
+                flag: IOWRT,
+                file: 2041,
+                ..File::UNUSED
+            }
+        });
+        let list = 7u32.to_ne_bytes();
+        // SAFETY: `_iob[2]`, the test's under the lock; the list holds what the format consumes.
+        let n = unsafe {
+            vfprintf(
+                stream_at(2),
+                b"vfprintf(stderr): %d\n\0".as_ptr(),
+                list.as_ptr(),
+            )
+        };
+        assert_eq!(n, 20);
+        with_iob(2, |s, _| {
+            assert_eq!(pending(s).1, b"vfprintf(stderr): 7\n");
+            assert_ne!(s.flag & IOMYBUF, 0, "the stream took its own buffer");
+        });
+
+        // The test's streams and descriptors given back.
+        with_iob(1, |s, _| {
+            free_buffer(s);
+            *s = File::UNUSED;
+        });
+        with_iob(2, |s, _| {
+            free_buffer(s);
+            *s = File::UNUSED;
+        });
+        crate::lowio::close_test_descriptor(2040);
+        crate::lowio::close_test_descriptor(2041);
     }
 }

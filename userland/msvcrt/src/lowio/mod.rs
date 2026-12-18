@@ -244,6 +244,20 @@ fn store(fd: usize, descriptor: Descriptor) {
     with_table(|table| table.entries[fd] = descriptor);
 }
 
+/// A descriptor opened over `handle` as a character device, for the host tests that need
+/// `is_device` to answer yes (this module's own test apart, the only other way onto the table).
+/// Pick an `fd` no other test uses and close it again with [`close_test_descriptor`].
+#[cfg(test)]
+pub(crate) fn open_test_device(fd: usize, handle: usize) {
+    store(fd, Descriptor::open(handle, FDEV));
+}
+
+/// A test descriptor closed again ([`open_test_device`]'s reverse).
+#[cfg(test)]
+pub(crate) fn close_test_descriptor(fd: usize) {
+    store(fd, CLOSED);
+}
+
 /// Descriptor `fd`'s entry changed by `change`, if it is still open over `handle`. A caller that
 /// copied the entry and let the table's lock go (for a kernel32 call that can block, so that one
 /// thread waiting on the console does not stop another's output) writes back what changed only
@@ -561,7 +575,8 @@ mod tests {
 
     /// A reserved descriptor reads as closed but is not free: the next open takes the one after
     /// it; dropped, it is free again. One that `_dup2` took meanwhile is filled elsewhere, and its
-    /// reservation's drop leaves it alone. (The only host test that reaches the table.)
+    /// reservation's drop leaves it alone. (With the test helpers above, the only ways onto the
+    /// table.)
     #[test]
     fn a_reservation_holds_its_descriptor() {
         let first = Reservation::lowest().expect("a free descriptor");

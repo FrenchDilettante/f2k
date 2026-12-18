@@ -183,12 +183,12 @@ conctrlz = [
     "kernel32.ReadFile",
     "kernel32.CloseHandle",
 ]
-# The vformat, scan, unget, popen and pipe sections are new in fd.c and await their capture: a pin
+vformat = ["msvcrt.vprintf", "msvcrt.vfprintf", "msvcrt.vsprintf", "msvcrt.vwprintf",
+           "msvcrt.vfwprintf", "msvcrt._iob", "msvcrt.fflush", "msvcrt.fclose",
+           "msvcrt._open_osfhandle", "msvcrt._fdopen", "msvcrt.sprintf", "kernel32.CreateFileA",
+           "kernel32.ReadFile", "kernel32.CloseHandle"]
+# The scan, unget, popen and pipe sections are new in fd.c and await their capture: a pin
 # needs its captured block, so their lists land with the capture trip —
-# vformat = ["msvcrt.vprintf", "msvcrt.vfprintf", "msvcrt.vsprintf", "msvcrt.vwprintf",
-#            "msvcrt.vfwprintf", "msvcrt._iob", "msvcrt.fflush", "msvcrt.fclose",
-#            "msvcrt._open_osfhandle", "msvcrt._fdopen", "msvcrt.sprintf", "kernel32.CreateFileA",
-#            "kernel32.ReadFile", "kernel32.CloseHandle"]
 # scan = ["msvcrt.scanf", "msvcrt.fscanf", "msvcrt.fwscanf", "msvcrt.wscanf", "msvcrt.fopen",
 #         "msvcrt.fclose", "msvcrt.fseek", "msvcrt._open_osfhandle", "msvcrt._fdopen", "msvcrt._pipe",
 #         "msvcrt._dup", "msvcrt._dup2", "msvcrt._close", "msvcrt._write", "msvcrt._read",
@@ -207,6 +207,5 @@ conctrlz = [
 #         "kernel32.GetProcAddress"]
 
 [pending]
-vformat = "F2K's vfprintf returns the wrong count for stderr (the %d argument, not the 20 chars written): msvcrt format-engine return-value gap"
 pipe = "F2K's _isatty answers yes for the redirected stdout/stderr (handles 1/2), where Windows 2000 answers no: the console-vs-file distinction is missing"
 popen = "the capture's popen block came out empty on the VM (its output was lost); recapture fd on the next trip, then un-pend"
