@@ -838,6 +838,16 @@ CASES = (
         ordered=True,
         expects=PROCESS_CONCURRENT_MANY,
         forbids=("not created", "FAILED"),
+        # A hundred program loads off the boot volume, so the boot's need follows the storage the
+        # run boots: measured on this machine, 0.6 s on the boot's clock from the RAM disk, 2.3 s
+        # through the xHCI key, and 33-53 s through the UHCI key (F2K_STORAGE=usb) — full-speed bulk
+        # moves 64-byte packets a frame apart, and the need moves with the host core's clock (this
+        # machine's cores scale between about 3.0 and 5.7 GHz independently), which the boot clock's
+        # load compensation does not see: a core running slowly is running, not waiting. The bound is
+        # a hang-catcher, not a performance bound (the owner's ruling of 2026-12-18): 120 s sits
+        # clear of the worst measured UHCI need, and every one of the hundred legs and the summary
+        # is still checked.
+        timeout=120.0,
     ),
     # Interrupt/timer core: the irq-smoke diagnostic boot proves the hardware layer and the
     # interrupt core are live, then the normal boot proceeds to the default image's exit (the tick
