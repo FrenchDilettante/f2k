@@ -22,10 +22,11 @@
 #
 # A record without an impl is one of ntoskrnl's exports F2K does not implement yet: its name,
 # `data = true` for a variable, a `note`, and its `ordinal`. Nothing is generated for it. The
-# records below are seeded from the Windows 2000 DDK's documented names, without ordinals; Windows
-# 2000's own export table, dumped from the real machine, takes their place, ordinals and all, and
-# adds the names the DDK does not document. Implementing one moves its record to its group's
-# section, with its group, args and impl.
+# records below were seeded from the Windows 2000 DDK's documented names and are folded from the
+# real machine's MP build 5.0.2195.6717 export table, dumped by scripts/dump_exports.py and folded
+# by scripts/catalogue_exports.py: the dump gives their ordinals and adds the names the DDK does
+# not document. Implementing one moves its record to its group's section, with its group, args and
+# impl.
 #
 # The image imports nothing: Windows 2000's ntoskrnl.exe imports from hal.dll (and its boot
 # drivers' modules), where F2K compiles its hardware layer into the kernel.
@@ -272,283 +273,368 @@ fails = "void"
 internal = true
 note = "the volume a loaded file system mounted, handed back as a raw pointer (dev/fsd.rs's hand-over); F2K-internal"
 
-# --- Catalogued: the Windows 2000 DDK's names, F2K's seed until the real table is folded in -----
+# --- Catalogued: the DDK's names, ordinals folded from the real machine's MP build 5.0.2195.6717 dump
 
 [[export]]
 name = "ExAcquireResourceExclusiveLite"
+ordinal = 89
 
 [[export]]
 name = "ExAcquireResourceSharedLite"
+ordinal = 90
 
 [[export]]
 name = "ExAllocatePool"
+ordinal = 94
 
 [[export]]
 name = "ExAllocatePoolWithTag"
+ordinal = 97
 note = "the nonpaged pool allocates it (mem/pool.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "ExDeleteResourceLite"
+ordinal = 104
 
 [[export]]
 name = "ExEventObjectType"
+ordinal = 108
 data = true
 
 [[export]]
 name = "ExFreePool"
+ordinal = 110
 note = "the nonpaged pool frees it (mem/pool.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "ExInitializeResourceLite"
+ordinal = 119
 
 [[export]]
 name = "ExRaiseStatus"
+ordinal = 143
 
 [[export]]
 name = "ExReleaseResourceForThreadLite"
+ordinal = 147
 
 [[export]]
 name = "ExSystemTimeToLocalTime"
+ordinal = 152
 
 [[export]]
 name = "IoAllocateIrp"
+ordinal = 277
 
 [[export]]
 name = "IoAllocateMdl"
+ordinal = 278
 
 [[export]]
 name = "IoBuildDeviceIoControlRequest"
+ordinal = 285
 
 [[export]]
 name = "IoDetachDevice"
+ordinal = 314
 
 [[export]]
 name = "IoFileObjectType"
+ordinal = 322
 data = true
 
 [[export]]
 name = "IoFreeIrp"
+ordinal = 324
 
 [[export]]
 name = "IoFreeMdl"
+ordinal = 325
 
 [[export]]
 name = "IoGetDeviceObjectPointer"
+ordinal = 335
 
 [[export]]
 name = "IofCallDriver"
+ordinal = 23
 note = "fastcall: IoCallDriver is the DDK's macro over it"
 
 [[export]]
 name = "KeBugCheckEx"
+ordinal = 438
 
 [[export]]
 name = "KeCancelTimer"
+ordinal = 439
 note = "the timer object implements it (sched/timer.rs, nt/sync.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "KeDelayExecutionThread"
+ordinal = 443
 
 [[export]]
 name = "KeInitializeDpc"
+ordinal = 467
 
 [[export]]
 name = "KeInitializeEvent"
+ordinal = 468
 
 [[export]]
 name = "KeInitializeSpinLock"
+ordinal = 474
 
 [[export]]
 name = "KeInitializeTimer"
+ordinal = 475
 
 [[export]]
 name = "KeInsertQueueDpc"
+ordinal = 482
 
 [[export]]
 name = "KeQuerySystemTime"
+ordinal = 493
 note = "the wall clock reads it (time.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "KeResetEvent"
+ordinal = 513
 note = "the event object implements it (nt/sync.rs, sched/event.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "KeServiceDescriptorTable"
+ordinal = 519
 data = true
 note = "the system service tables' descriptors: each table's base, counts, limit and argument bytes"
 
 [[export]]
 name = "KeSetEvent"
+ordinal = 523
 note = "the event object implements it (nt/sync.rs, sched/event.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "KeSetTimer"
+ordinal = 533
 note = "the timer object implements it (sched/timer.rs, nt/sync.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "KeTickCount"
+ordinal = 538
 data = true
 note = "the interval clock counts the ticks (interrupt/clock.rs); the DDK-named variable is not wired yet"
 
 [[export]]
 name = "KeWaitForMultipleObjects"
+ordinal = 543
 note = "the wait services implement it (nt/sync.rs, sched/wait.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "KeWaitForSingleObject"
+ordinal = 545
 note = "the wait services implement it (nt/sync.rs, sched/wait.rs); the DDK-named entry point is not wired yet"
 
 [[export]]
 name = "LpcRequestPort"
+ordinal = 558
 
 [[export]]
 name = "LpcRequestWaitReplyPort"
+ordinal = 559
 
 [[export]]
 name = "MmAllocateContiguousMemory"
+ordinal = 569
 
 [[export]]
 name = "MmBuildMdlForNonPagedPool"
+ordinal = 573
 
 [[export]]
 name = "MmFreeContiguousMemory"
+ordinal = 580
 
 [[export]]
 name = "MmGetPhysicalAddress"
+ordinal = 584
 
 [[export]]
 name = "MmGetSystemRoutineAddress"
+ordinal = 586
 
 [[export]]
 name = "MmIsAddressValid"
+ordinal = 590
 
 [[export]]
 name = "MmMapLockedPages"
+ordinal = 599
 
 [[export]]
 name = "MmProbeAndLockPages"
+ordinal = 608
 
 [[export]]
 name = "MmUnlockPages"
+ordinal = 622
 
 [[export]]
 name = "MmUnmapIoSpace"
+ordinal = 623
 
 [[export]]
 name = "MmUnmapLockedPages"
+ordinal = 624
 
 [[export]]
 name = "ObReferenceObjectByHandle"
+ordinal = 703
 
 [[export]]
 name = "ObReferenceObjectByPointer"
+ordinal = 705
 
 [[export]]
 name = "ObfDereferenceObject"
+ordinal = 32
 note = "fastcall: ObDereferenceObject is the DDK's macro over it"
 
 [[export]]
 name = "ObfReferenceObject"
+ordinal = 33
 note = "fastcall: ObReferenceObject is the DDK's macro over it"
 
 [[export]]
 name = "PsCreateSystemThread"
+ordinal = 729
 
 [[export]]
 name = "PsGetVersion"
+ordinal = 735
 
 [[export]]
 name = "PsLookupProcessByProcessId"
+ordinal = 740
 
 [[export]]
 name = "PsProcessType"
+ordinal = 743
 data = true
 
 [[export]]
 name = "PsSetCreateProcessNotifyRoutine"
+ordinal = 749
 
 [[export]]
 name = "PsSetCreateThreadNotifyRoutine"
+ordinal = 750
 
 [[export]]
 name = "PsSetLoadImageNotifyRoutine"
+ordinal = 752
 
 [[export]]
 name = "PsTerminateSystemThread"
+ordinal = 755
 
 [[export]]
 name = "PsThreadType"
+ordinal = 756
 data = true
 
 [[export]]
 name = "RtlAnsiStringToUnicodeString"
+ordinal = 771
 
 [[export]]
 name = "RtlCompareUnicodeString"
+ordinal = 790
 
 [[export]]
 name = "RtlCopyUnicodeString"
+ordinal = 800
 
 [[export]]
 name = "RtlEqualUnicodeString"
+ordinal = 832
 
 [[export]]
 name = "RtlFreeAnsiString"
+ordinal = 853
 
 [[export]]
 name = "RtlFreeUnicodeString"
+ordinal = 857
 
 [[export]]
 name = "RtlInitAnsiString"
+ordinal = 874
 
 [[export]]
 name = "RtlInitString"
+ordinal = 876
 
 [[export]]
 name = "RtlIntegerToUnicodeString"
+ordinal = 887
 
 [[export]]
 name = "RtlQueryRegistryValues"
+ordinal = 925
 
 [[export]]
 name = "RtlTimeFieldsToTime"
+ordinal = 951
 
 [[export]]
 name = "RtlTimeToTimeFields"
+ordinal = 954
 
 [[export]]
 name = "RtlUnicodeStringToAnsiString"
+ordinal = 964
 
 [[export]]
 name = "RtlUnicodeStringToInteger"
+ordinal = 966
 
 [[export]]
 name = "RtlUpcaseUnicodeChar"
+ordinal = 974
 
 [[export]]
 name = "SeAccessCheck"
+ordinal = 996
 
 [[export]]
 name = "SeAssignSecurity"
+ordinal = 998
 
 [[export]]
 name = "SeCaptureSubjectContext"
+ordinal = 1005
 
 [[export]]
 name = "SeExports"
+ordinal = 1013
 data = true
 
 [[export]]
 name = "SeLockSubjectContext"
+ordinal = 1017
 
 [[export]]
 name = "SeReleaseSubjectContext"
+ordinal = 1030
 
 [[export]]
 name = "SeSinglePrivilegeCheck"
+ordinal = 1034
 
 [[export]]
 name = "SeUnlockSubjectContext"
+ordinal = 1040
 
 # --- not implemented yet: the rest of ntoskrnl.exe 5.0.2195.6717's export table, by ordinal ------
 
@@ -4397,9 +4483,6 @@ name = "ZwAllocateVirtualMemory"
 ordinal = 1052
 
 [[export]]
-name = "ZwAreMappedFilesTheSame"
-
-[[export]]
 name = "ZwCancelIoFile"
 ordinal = 1053
 
@@ -4488,9 +4571,6 @@ name = "ZwEnumerateValueKey"
 ordinal = 1074
 
 [[export]]
-name = "ZwExtendSection"
-
-[[export]]
 name = "ZwFlushInstructionCache"
 ordinal = 1075
 
@@ -4521,9 +4601,6 @@ ordinal = 1081
 [[export]]
 name = "ZwLoadKey"
 ordinal = 1082
-
-[[export]]
-name = "ZwLockVirtualMemory"
 
 [[export]]
 name = "ZwMakeTemporaryObject"
@@ -4584,9 +4661,6 @@ ordinal = 1096
 [[export]]
 name = "ZwPowerInformation"
 ordinal = 1097
-
-[[export]]
-name = "ZwProtectVirtualMemory"
 
 [[export]]
 name = "ZwPulseEvent"
@@ -4653,9 +4727,6 @@ name = "ZwQuerySystemInformation"
 ordinal = 1113
 
 [[export]]
-name = "ZwQueryVirtualMemory"
-
-[[export]]
 name = "ZwQueryValueKey"
 ordinal = 1114
 
@@ -4666,9 +4737,6 @@ ordinal = 1115
 [[export]]
 name = "ZwReadFile"
 ordinal = 1116
-
-[[export]]
-name = "ZwReadVirtualMemory"
 
 [[export]]
 name = "ZwReplaceKey"
@@ -4759,9 +4827,6 @@ name = "ZwUnloadKey"
 ordinal = 1138
 
 [[export]]
-name = "ZwUnlockVirtualMemory"
-
-[[export]]
 name = "ZwUnmapViewOfSection"
 ordinal = 1139
 
@@ -4776,9 +4841,6 @@ ordinal = 1141
 [[export]]
 name = "ZwWriteFile"
 ordinal = 1142
-
-[[export]]
-name = "ZwWriteVirtualMemory"
 
 [[export]]
 name = "ZwYieldExecution"

@@ -12,8 +12,9 @@ heading of the spec's catalogued section. For each module:
 
 - every export of the spec must be in the dump's table (an F2K-internal one excepted), and a
   forwarder exactly where the DLL forwards, to the same target: otherwise nothing is written;
-- each implemented export gets the table's ordinal (`ordinal`), a system service its Zw alias's
-  too (`zw_ordinal`);
+- each export the table has gets the table's ordinal (`ordinal`) — an implemented one after its
+  impl line, a catalogued one after its name line —, a system service its Zw alias's too
+  (`zw_ordinal`);
 - every other export of the table is appended as a catalogued record (name, ordinal, `data` for a
   variable, a note where the DLL forwards it), in ordinal order, under the spec's closing
   section; a spec that does not exist yet is created with them alone.
@@ -115,13 +116,17 @@ def fold(text, spec, source, table):
     """The spec's text with the platform's ordinals added and the rest of its table appended."""
     declared = {export["name"]: export for export in spec.get("export", [])}
     aliases = {zw_alias(name) for name, export in declared.items() if "syscall" in export.get("impl", {})}
-    # The ordinals, after each implemented record's impl line.
+    # The ordinals: an implemented record's after its impl line, a catalogued record's after its
+    # name line.
     out, current = [], None
     for line in text.split("\n"):
         out.append(line)
         match = re.match(r'name = "(\w+)"$', line)
         if match:
             current = declared.get(match.group(1))
+            if current is not None and not current.get("internal") and "impl" not in current \
+                    and "ordinal" not in current:
+                out.append(f"ordinal = {table[current['name']][0]}")
         if current is not None and line.startswith("impl = ") and not current.get("internal"):
             name = current["name"]
             if "ordinal" not in current:
