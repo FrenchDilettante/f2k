@@ -4,8 +4,10 @@
 //!   offsets the capability registers name), the controller's reset and run model, and the
 //!   [`Mmio`]/[`Delay`] implementations the driver runs against;
 //! - [`ports`]: the root-hub ports' PORTSC;
-//! - [`machine`]: the command ring, endpoint rings and event ring, answering commands and running
-//!   control transfers against queued device responses.
+//! - [`machine`]: the command ring, the endpoint rings and the event ring, answering commands
+//!   (enable-slot, address-device, configure-endpoint, stop/reset-endpoint, set-dequeue) and
+//!   running control transfers against queued device responses and bulk/interrupt transfers against
+//!   queued bulk responses.
 //!
 //! The machine is synchronous, modeled on the documented controller behavior: a doorbell write
 //! runs the ring it
@@ -301,9 +303,19 @@ impl Sim {
         self.machine.queue_response(bytes);
     }
 
+    /// Queue a device response for the next bulk/interrupt IN transfer.
+    pub fn queue_bulk_response(&mut self, bytes: &[u8]) {
+        self.machine.queue_bulk_response(bytes);
+    }
+
     /// Stall the next control transfer's setup stage (until cleared).
     pub fn set_stall(&mut self, stall: bool) {
         self.machine.set_stall(stall);
+    }
+
+    /// Stall the bulk/interrupt transfers (until cleared).
+    pub fn set_bulk_stall(&mut self, stall: bool) {
+        self.machine.set_bulk_stall(stall);
     }
 
     /// Hold the reset bit set forever, so a reset never completes.
@@ -340,6 +352,11 @@ impl Sim {
     /// The OUT data stages seen on endpoint rings.
     pub fn out_data(&self) -> &[u8] {
         &self.machine.out_data
+    }
+
+    /// The bulk/interrupt OUT data seen on the extra endpoints' rings.
+    pub fn bulk_out(&self) -> &[u8] {
+        &self.machine.bulk_out
     }
 
     /// The controller reset (the HCRST write): the operational registers to their defaults, the

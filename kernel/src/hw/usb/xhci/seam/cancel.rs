@@ -21,19 +21,38 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             return Some(completion);
         }
         let slot_id = self.slots[pending.slot].id;
-        let stopped = self.command(trb::stop_endpoint(slot_id, 1)).is_ok();
+        let dci = pending.dci;
+        let (dequeue, cycle) = if dci == 1 {
+            self.slots[pending.slot].ep0.resume_point()
+        } else {
+            self.slots[pending.slot].eps[usize::from(dci - 2)]
+                .ring
+                .resume_point()
+        };
+        let stopped = self.command(trb::stop_endpoint(slot_id, dci)).is_ok();
         let dequeued = stopped && {
-            let (dequeue, cycle) = self.slots[pending.slot].ep0.resume_point();
-            self.command(trb::set_dequeue(dequeue, cycle, slot_id, 1))
+            self.command(trb::set_dequeue(dequeue, cycle, slot_id, dci))
                 .is_ok()
         };
         // Retire the abandoned TD either way, so the producer's accounting stays consistent;
-        // when the controller did not move past it, the slot is marked stale and refuses
-        // further submissions, so the TRBs are never reused underneath a controller that
-        // still targets them.
-        self.slots[pending.slot].ep0.retire(pending.trb_count);
-        if !dequeued {
-            self.slots[pending.slot].ep0_stale = true;
+        // when the controller did not move past it, the endpoint is marked stale and refuses
+        // further submissions, so the TRBs are never reused underneath a controller that still
+        // targets them.
+        if dci == 1 {
+            self.slots[pending.slot].ep0.retire(pending.trb_count);
+            if !dequeued {
+                self.slots[pending.slot].ep0_stale = true;
+            }
+        } else {
+            let ep = &mut self.slots[pending.slot].eps[usize::from(dci - 2)];
+            ep.ring.retire(pending.trb_count);
+            if !dequeued {
+                ep.stale = true;
+            }
+            // The controller confirmed some of the packets before the cancel; the device may
+            // be one toggle out of step with the host. The next toggle reset re-configures the
+            // endpoint to force both sides back to DATA0.
+            ep.toggle_unknown = true;
         }
         Some(completion)
     }

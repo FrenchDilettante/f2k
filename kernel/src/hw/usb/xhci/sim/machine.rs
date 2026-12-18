@@ -1,9 +1,10 @@
 //! The simulated controller's machine: the command ring consumer that answers enable-slot,
-//! address-device, stop-endpoint and set-dequeue commands, the endpoint ring consumer that runs
-//! control transfers against the queued device responses, and the event ring producer that
-//! writes completion events back — all with the semantics the hardware applies (cycle-bit ring
-//! walking with link TRBs, synchronous command and port-reset completion, short-packet events
-//! only on ISP-carrying data TRBs, wire addresses assigned from the slot id).
+//! address-device, configure-endpoint, stop-endpoint, reset-endpoint and set-dequeue commands,
+//! the endpoint ring consumers that run control transfers against the queued device responses
+//! and bulk/interrupt transfers against the queued bulk responses, and the event ring producer
+//! that writes completion events back — all with the semantics the hardware applies (cycle-bit
+//! ring walking with link TRBs, synchronous command and port-reset completion, short-packet
+//! events on ISP-carrying data TRBs, wire addresses assigned from the slot id).
 
 use std::collections::VecDeque;
 
@@ -21,11 +22,13 @@ use super::super::trb::{
     TOGGLE_CYCLE,
     TYPE_ADDRESS_DEVICE,
     TYPE_COMMAND_COMPLETION,
+    TYPE_CONFIGURE_ENDPOINT,
     TYPE_DATA,
     TYPE_DISABLE_SLOT,
     TYPE_ENABLE_SLOT,
     TYPE_LINK,
     TYPE_NOOP_COMMAND,
+    TYPE_NORMAL,
     TYPE_PORT_STATUS_CHANGE,
     TYPE_RESET_ENDPOINT,
     TYPE_SETUP,
@@ -53,6 +56,9 @@ const SLOT_ADDRESSED: u32 = 2;
 /// The endpoint state the controller writes back: running.
 const EP_RUNNING: u32 = 1;
 
+/// How many endpoint contexts a slot model carries (DCI 1 through 31).
+const EP_MODELS: usize = 31;
+
 /// A processed command, for the tests' assertions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandLog {
@@ -70,6 +76,8 @@ pub enum CommandLog {
         max_packet: u16,
         wire_address: u8,
     },
+    /// Configure endpoint: the slot, the dropped and the added context flags.
+    ConfigureEndpoint { slot: u8, drop: u32, add: u32 },
     /// Stop endpoint.
     StopEndpoint { slot: u8, epid: u8 },
     /// Reset endpoint (the recovery from a halted endpoint).
@@ -87,37 +95,61 @@ pub enum CommandLog {
     Rejected { code: u8 },
 }
 
+/// One endpoint's model (index 0 is DCI 1, endpoint 0).
+struct EpModel {
+    /// The endpoint is configured (address-device for endpoint 0, configure-endpoint for the
+    /// others): its ring may run.
+    configured: bool,
+    /// The endpoint's ring: the segment base, the current base (link TRBs followed), the
+    /// consumer index and cycle state.
+    ring_base: u64,
+    base: u64,
+    index: usize,
+    cycle: bool,
+    stopped: bool,
+    halted: bool,
+    /// A NAKed transfer waiting at the consumer, as its first TRB's bus address.
+    inflight: Option<u64>,
+    /// The endpoint type and maximum packet size from its context.
+    ep_type: u32,
+    max_packet: u16,
+}
+
+impl EpModel {
+    fn new() -> Self {
+        EpModel {
+            configured: false,
+            ring_base: 0,
+            base: 0,
+            index: 0,
+            cycle: true,
+            stopped: false,
+            halted: false,
+            inflight: None,
+            ep_type: 0,
+            max_packet: 0,
+        }
+    }
+}
+
 /// One slot's model.
 struct SlotModel {
     enabled: bool,
     port: u8,
     speed: u8,
     wire_address: u8,
-    /// Endpoint 0's ring: base, consumer index and cycle state.
-    ep0_base: u64,
-    ep0_ring_base: u64,
-    ep0_index: usize,
-    ep0_cycle: bool,
-    ep0_stopped: bool,
-    ep0_halted: bool,
-    /// A NAKed transfer waiting at the consumer, as its setup TRB's bus address.
-    inflight: Option<u64>,
+    /// The endpoint models, index 0 = DCI 1.
+    eps: Vec<EpModel>,
 }
 
 impl SlotModel {
-    const fn new() -> Self {
+    fn new() -> Self {
         SlotModel {
             enabled: false,
             port: 0,
             speed: 0,
             wire_address: 0,
-            ep0_base: 0,
-            ep0_ring_base: 0,
-            ep0_index: 0,
-            ep0_cycle: true,
-            ep0_stopped: false,
-            ep0_halted: false,
-            inflight: None,
+            eps: (0..EP_MODELS).map(|_| EpModel::new()).collect(),
         }
     }
 }
@@ -140,10 +172,14 @@ pub struct Machine {
     event_ready: bool,
     /// The slot models, 0-based (slot id 1 at index 0).
     slots: Vec<SlotModel>,
-    /// The device's queued IN responses.
+    /// The device's queued control IN responses.
     responses: VecDeque<Vec<u8>>,
+    /// The device's queued bulk/interrupt IN responses.
+    bulk_responses: VecDeque<Vec<u8>>,
     /// Stall the control transfers' setup stage while set.
     stall: bool,
+    /// Stall the bulk/interrupt transfers while set.
+    bulk_stall: bool,
     /// Refuse Set TR Dequeue commands (a controller that will not move the dequeue pointer).
     fail_set_dequeue: bool,
     /// The processed commands.
@@ -152,6 +188,8 @@ pub struct Machine {
     pub setups: Vec<[u8; 8]>,
     /// The OUT data stages seen on endpoint rings.
     pub out_data: Vec<u8>,
+    /// The bulk/interrupt OUT data seen on the extra endpoints' rings.
+    pub bulk_out: Vec<u8>,
 }
 
 impl Machine {
@@ -171,11 +209,14 @@ impl Machine {
             event_ready: false,
             slots: (0..num_slots).map(|_| SlotModel::new()).collect(),
             responses: VecDeque::new(),
+            bulk_responses: VecDeque::new(),
             stall: false,
+            bulk_stall: false,
             fail_set_dequeue: false,
             log: Vec::new(),
             setups: Vec::new(),
             out_data: Vec::new(),
+            bulk_out: Vec::new(),
         }
     }
 
@@ -249,14 +290,24 @@ impl Machine {
         }
     }
 
-    /// Queue a device response for the next IN data stage.
+    /// Queue a device response for the next control IN data stage.
     pub fn queue_response(&mut self, bytes: &[u8]) {
         self.responses.push_back(bytes.to_vec());
+    }
+
+    /// Queue a device response for the next bulk/interrupt IN transfer.
+    pub fn queue_bulk_response(&mut self, bytes: &[u8]) {
+        self.bulk_responses.push_back(bytes.to_vec());
     }
 
     /// Stall the control transfers' setup stage while set.
     pub fn set_stall(&mut self, stall: bool) {
         self.stall = stall;
+    }
+
+    /// Stall the bulk/interrupt transfers while set.
+    pub fn set_bulk_stall(&mut self, stall: bool) {
+        self.bulk_stall = stall;
     }
 
     /// Refuse Set TR Dequeue commands while set.
@@ -366,31 +417,38 @@ impl Machine {
             TYPE_ADDRESS_DEVICE => {
                 self.address_device(mem, ports, bus, trb, slot_id);
             }
+            TYPE_CONFIGURE_ENDPOINT => {
+                self.configure_endpoint(mem, bus, trb, slot_id);
+            }
             TYPE_STOP_ENDPOINT => {
                 let epid = trb.endpoint_id();
                 if !self.slot_enabled(slot_id) {
                     self.refuse(mem, bus, CC_SLOT_NOT_ENABLED);
                     return;
                 }
+                let Some(ep_index) = self.ep_index(slot_id, epid) else {
+                    self.refuse(mem, bus, CC_CONTEXT_STATE);
+                    return;
+                };
                 let index = usize::from(slot_id) - 1;
-                if self.slots[index].ep0_halted {
+                if self.slots[index].eps[ep_index].halted {
                     // A Stop Endpoint command received while the endpoint is Halted has no
                     // effect: Context State Error. The halt is cleared by Reset Endpoint.
                     self.refuse(mem, bus, CC_CONTEXT_STATE);
                     return;
                 }
                 let inflight = {
-                    let slot = &mut self.slots[index];
-                    let inflight = slot.inflight.take();
-                    slot.ep0_stopped = true;
-                    slot.ep0_halted = false;
+                    let ep = &mut self.slots[index].eps[ep_index];
+                    let inflight = ep.inflight.take();
+                    ep.stopped = true;
+                    ep.halted = false;
                     inflight
                 };
-                if let Some(setup_bus) = inflight {
+                if let Some(first_bus) = inflight {
                     self.write_event(
                         mem,
                         CC_STOPPED,
-                        setup_bus,
+                        first_bus,
                         0,
                         slot_id,
                         epid,
@@ -409,18 +467,22 @@ impl Machine {
                     self.refuse(mem, bus, CC_SLOT_NOT_ENABLED);
                     return;
                 }
+                let Some(ep_index) = self.ep_index(slot_id, epid) else {
+                    self.refuse(mem, bus, CC_CONTEXT_STATE);
+                    return;
+                };
                 let index = usize::from(slot_id) - 1;
-                if !self.slots[index].ep0_halted {
+                if !self.slots[index].eps[ep_index].halted {
                     // Reset Endpoint is only valid from the Halted state.
                     self.refuse(mem, bus, CC_CONTEXT_STATE);
                     return;
                 }
                 // Halted -> Stopped: the halt (and with TSP clear the data toggle) is cleared
                 // and the doorbell re-enabled; the next doorbell ring returns to Running.
-                let slot = &mut self.slots[index];
-                slot.ep0_halted = false;
-                slot.ep0_stopped = true;
-                slot.inflight = None;
+                let ep = &mut self.slots[index].eps[ep_index];
+                ep.halted = false;
+                ep.stopped = true;
+                ep.inflight = None;
                 self.log.push(CommandLog::ResetEndpoint {
                     slot: slot_id,
                     epid,
@@ -437,26 +499,27 @@ impl Machine {
                     self.refuse(mem, bus, CC_CONTEXT_STATE);
                     return;
                 }
+                let Some(ep_index) = self.ep_index(slot_id, epid) else {
+                    self.refuse(mem, bus, CC_CONTEXT_STATE);
+                    return;
+                };
                 let dequeue = trb.parameter();
                 let cycle = dequeue & 1 != 0;
                 let index = usize::from(slot_id) - 1;
-                let slot = &mut self.slots[index];
-                if !slot.ep0_stopped {
-                    self.log.push(CommandLog::Rejected {
-                        code: CC_CONTEXT_STATE,
-                    });
-                    self.write_event(mem, CC_CONTEXT_STATE, bus, 0, 0, 0, TYPE_COMMAND_COMPLETION);
+                let ep = &mut self.slots[index].eps[ep_index];
+                if !ep.stopped {
+                    self.refuse(mem, bus, CC_CONTEXT_STATE);
                     return;
                 }
                 let base = dequeue & !0xF;
                 // The consumer resumes at the dequeue pointer: the segment base stays the
                 // ring's, the index walks to the pointer within it.
-                slot.ep0_base = slot.ep0_ring_base;
-                slot.ep0_index = ((base - slot.ep0_ring_base) / TRB_BYTES as u64) as usize;
-                slot.ep0_cycle = cycle;
-                slot.ep0_stopped = false;
-                slot.ep0_halted = false;
-                slot.inflight = None;
+                ep.base = ep.ring_base;
+                ep.index = ((base - ep.ring_base) / TRB_BYTES as u64) as usize;
+                ep.cycle = cycle;
+                ep.stopped = false;
+                ep.halted = false;
+                ep.inflight = None;
                 self.log.push(CommandLog::SetDequeue {
                     slot: slot_id,
                     epid,
@@ -480,6 +543,21 @@ impl Machine {
         slot_id > 0
             && usize::from(slot_id) <= self.slots.len()
             && self.slots[usize::from(slot_id) - 1].enabled
+    }
+
+    /// The endpoint model index for `epid` (the DCI) on `slot_id`: None when the endpoint is
+    /// out of range, or an extra endpoint (DCI 2 and up) that is not configured. Endpoint 0 is
+    /// always modelled once the slot exists, as the address-device command sets it up.
+    fn ep_index(&self, slot_id: u8, epid: u8) -> Option<usize> {
+        if epid == 0 || usize::from(epid) > EP_MODELS {
+            return None;
+        }
+        let index = usize::from(epid) - 1;
+        let slot = &self.slots[usize::from(slot_id) - 1];
+        if epid > 1 && !slot.eps[index].configured {
+            return None;
+        }
+        Some(index)
     }
 
     /// Refuse a command with the completion code `code`.
@@ -512,6 +590,7 @@ impl Machine {
         let port = (mem.read_u32(slot_ctx + 4) >> 16) as u8;
         let speed = ((info >> 20) & 0xF) as u8;
         let ep0_info = mem.read_u32(ep0_ctx + 4);
+        let ep_type = (ep0_info >> 3) & 0x7;
         let max_packet = (ep0_info >> 16) as u16;
         let dequeue = mem.read_u64(ep0_ctx + 8);
         // The port must have a device, and no other slot may hold it.
@@ -535,13 +614,16 @@ impl Machine {
             slot.port = port;
             slot.speed = speed;
             slot.wire_address = wire_address;
-            slot.ep0_ring_base = dequeue & !0xF;
-            slot.ep0_base = dequeue & !0xF;
-            slot.ep0_index = 0;
-            slot.ep0_cycle = dequeue & 1 != 0;
-            slot.ep0_stopped = false;
-            slot.ep0_halted = false;
-            slot.inflight = None;
+            slot.eps[0] = EpModel {
+                configured: true,
+                ring_base: dequeue & !0xF,
+                base: dequeue & !0xF,
+                index: 0,
+                cycle: dequeue & 1 != 0,
+                ep_type,
+                max_packet,
+                ..EpModel::new()
+            };
         }
         // The output context: the slot context's address and state, endpoint 0 running.
         let out = mem.read_u64(self.dcbaa + 8 * u64::from(slot_id));
@@ -561,63 +643,118 @@ impl Machine {
         self.write_event(mem, CC_SUCCESS, bus, 0, slot_id, 0, TYPE_COMMAND_COMPLETION);
     }
 
-    /// Step the slot's endpoint consumer past its current TRB, following a link TRB when the
-    /// next position holds one whose cycle bit matches.
-    fn consumer_step(&mut self, mem: &MemView, index: usize) {
-        let slot = &mut self.slots[index];
-        slot.ep0_index += 1;
-        let bus = slot.ep0_base + (slot.ep0_index * TRB_BYTES) as u64;
+    /// The configure-endpoint command: each added endpoint context (DCI 2 and up, at input
+    /// context index DCI + 1) sets up that endpoint's ring from its dequeue pointer; each
+    /// dropped one disables it. The slot context's fields are read but not validated.
+    fn configure_endpoint(&mut self, mem: &MemView, bus: u64, trb: &Trb, slot_id: u8) {
+        if !self.slot_enabled(slot_id) {
+            self.refuse(mem, bus, CC_SLOT_NOT_ENABLED);
+            return;
+        }
+        let index = usize::from(slot_id) - 1;
+        let input = trb.parameter() & !0xF;
+        let drop = mem.read_u32(input);
+        let add = mem.read_u32(input + 4);
+        // The drop flags are applied before the add flags, so a drop-and-add of one endpoint
+        // re-initializes it.
+        for dci in 2..32u8 {
+            if drop & (1u32 << dci) != 0 {
+                self.slots[index].eps[usize::from(dci) - 1].configured = false;
+            }
+        }
+        for dci in 2..32u8 {
+            let flag = 1u32 << dci;
+            if add & flag != 0 {
+                let at = input + context::ctx_offset(self.ctx_size, usize::from(dci) + 1) as u64;
+                let info = mem.read_u32(at + 4);
+                let ep_type = (info >> 3) & 0x7;
+                let max_packet = (info >> 16) as u16;
+                let dequeue = mem.read_u64(at + 8);
+                self.slots[index].eps[usize::from(dci) - 1] = EpModel {
+                    configured: true,
+                    ring_base: dequeue & !0xF,
+                    base: dequeue & !0xF,
+                    index: 0,
+                    cycle: dequeue & 1 != 0,
+                    ep_type,
+                    max_packet,
+                    ..EpModel::new()
+                };
+            }
+        }
+        self.log.push(CommandLog::ConfigureEndpoint {
+            slot: slot_id,
+            drop,
+            add,
+        });
+        self.write_event(mem, CC_SUCCESS, bus, 0, slot_id, 0, TYPE_COMMAND_COMPLETION);
+    }
+
+    /// Step the endpoint's consumer past its current TRB, following a link TRB when the next
+    /// position holds one whose cycle bit matches.
+    fn consumer_step(&mut self, mem: &MemView, index: usize, ep_index: usize) {
+        let ep = &mut self.slots[index].eps[ep_index];
+        ep.index += 1;
+        let bus = ep.base + (ep.index * TRB_BYTES) as u64;
         let trb = mem.read_trb(bus);
-        if trb.cycle() == slot.ep0_cycle && trb.trb_type() == TYPE_LINK {
-            slot.ep0_base = trb.parameter() & !0xF;
-            slot.ep0_ring_base = slot.ep0_base;
-            slot.ep0_index = 0;
+        if trb.cycle() == ep.cycle && trb.trb_type() == TYPE_LINK {
+            ep.base = trb.parameter() & !0xF;
+            ep.ring_base = ep.base;
+            ep.index = 0;
             if trb.control() & TOGGLE_CYCLE != 0 {
-                slot.ep0_cycle = !slot.ep0_cycle;
+                ep.cycle = !ep.cycle;
             }
         }
     }
 
     /// An endpoint doorbell: run the endpoint's ring.
     pub fn kick_endpoint(&mut self, mem: &MemView, slot_id: u8, epid: u8) {
-        if epid != 1 {
-            return; // only endpoint 0 is modelled
-        }
         if !self.slot_enabled(slot_id) {
             return;
         }
+        let Some(ep_index) = self.ep_index(slot_id, epid) else {
+            return;
+        };
         let index = usize::from(slot_id) - 1;
-        if self.slots[index].ep0_halted {
+        if self.slots[index].eps[ep_index].halted {
             return; // the doorbell is disabled while the endpoint is halted
         }
-        if self.slots[index].ep0_stopped {
+        if self.slots[index].eps[ep_index].stopped {
             // Ringing the doorbell transitions a Stopped endpoint back to Running.
-            self.slots[index].ep0_stopped = false;
+            self.slots[index].eps[ep_index].stopped = false;
         }
         loop {
             let bus = {
-                let slot = &self.slots[index];
-                slot.ep0_base + (slot.ep0_index * TRB_BYTES) as u64
+                let ep = &self.slots[index].eps[ep_index];
+                ep.base + (ep.index * TRB_BYTES) as u64
             };
             let trb = mem.read_trb(bus);
-            if trb.cycle() != self.slots[index].ep0_cycle {
+            if trb.cycle() != self.slots[index].eps[ep_index].cycle {
                 break;
             }
             if trb.trb_type() == TYPE_LINK {
-                let slot = &mut self.slots[index];
-                slot.ep0_base = trb.parameter() & !0xF;
-                slot.ep0_ring_base = slot.ep0_base;
-                slot.ep0_index = 0;
+                let ep = &mut self.slots[index].eps[ep_index];
+                ep.base = trb.parameter() & !0xF;
+                ep.ring_base = ep.base;
+                ep.index = 0;
                 if trb.control() & TOGGLE_CYCLE != 0 {
-                    slot.ep0_cycle = !slot.ep0_cycle;
+                    ep.cycle = !ep.cycle;
                 }
                 continue;
             }
-            if trb.trb_type() != TYPE_SETUP {
-                break; // unexpected TRB: stop the walk
-            }
-            if !self.control_td(mem, index, slot_id, bus, &trb) {
-                break; // NAKed: the transfer waits at the ring position
+            let ran = if epid == 1 {
+                if trb.trb_type() != TYPE_SETUP {
+                    break; // unexpected TRB: stop the walk
+                }
+                self.control_td(mem, index, ep_index, slot_id, bus, &trb)
+            } else {
+                if trb.trb_type() != TYPE_NORMAL {
+                    break; // unexpected TRB: stop the walk
+                }
+                self.bulk_td(mem, index, ep_index, slot_id, bus, &trb)
+            };
+            if !ran {
+                break; // NAKed or stalled: the transfer waits at the ring position
             }
         }
     }
@@ -628,28 +765,32 @@ impl Machine {
         &mut self,
         mem: &MemView,
         index: usize,
+        ep_index: usize,
         slot_id: u8,
         setup_bus: u64,
         setup: &Trb,
     ) -> bool {
         // The consumer state at the TD's start, restored when the transfer stalls or NAKs.
-        let start = (
-            self.slots[index].ep0_base,
-            self.slots[index].ep0_index,
-            self.slots[index].ep0_cycle,
-        );
+        let start = {
+            let ep = &self.slots[index].eps[ep_index];
+            (ep.base, ep.index, ep.cycle)
+        };
         let packet = setup.parameter().to_le_bytes();
         self.setups.push(packet);
         let trt = (setup.control() >> 16) & 0x3;
-        self.consumer_step(mem, index);
+        self.consumer_step(mem, index, ep_index);
 
         let mut data_bus = 0u64;
         let mut residual = 0u32;
         let mut isp = false;
         if trt != 0 {
-            let bus = self.slots[index].ep0_base + (self.slots[index].ep0_index * TRB_BYTES) as u64;
+            let bus = {
+                let ep = &self.slots[index].eps[ep_index];
+                ep.base + (ep.index * TRB_BYTES) as u64
+            };
             let data = mem.read_trb(bus);
-            if data.trb_type() != TYPE_DATA || data.cycle() != self.slots[index].ep0_cycle {
+            if data.trb_type() != TYPE_DATA || data.cycle() != self.slots[index].eps[ep_index].cycle
+            {
                 return true; // malformed: stop the walk after the setup
             }
             let len = data.status() & 0x1_FFFF;
@@ -660,11 +801,11 @@ impl Machine {
             if dir_in {
                 let Some(response) = self.responses.pop_front() else {
                     // NAK: the consumer goes back to the TD and the transfer waits.
-                    let slot = &mut self.slots[index];
-                    slot.ep0_base = start.0;
-                    slot.ep0_index = start.1;
-                    slot.ep0_cycle = start.2;
-                    slot.inflight = Some(setup_bus);
+                    let ep = &mut self.slots[index].eps[ep_index];
+                    ep.base = start.0;
+                    ep.index = start.1;
+                    ep.cycle = start.2;
+                    ep.inflight = Some(setup_bus);
                     return false;
                 };
                 let moved = response.len().min(len as usize);
@@ -677,26 +818,30 @@ impl Machine {
                 mem.read_bytes(buffer, &mut bytes);
                 self.out_data.extend_from_slice(&bytes);
             }
-            self.consumer_step(mem, index);
+            self.consumer_step(mem, index, ep_index);
         }
 
         // The status TRB.
-        let status_bus =
-            self.slots[index].ep0_base + (self.slots[index].ep0_index * TRB_BYTES) as u64;
+        let status_bus = {
+            let ep = &self.slots[index].eps[ep_index];
+            ep.base + (ep.index * TRB_BYTES) as u64
+        };
         let status = mem.read_trb(status_bus);
-        if status.trb_type() != TYPE_STATUS || status.cycle() != self.slots[index].ep0_cycle {
+        if status.trb_type() != TYPE_STATUS
+            || status.cycle() != self.slots[index].eps[ep_index].cycle
+        {
             return true; // malformed
         }
-        self.consumer_step(mem, index);
+        self.consumer_step(mem, index, ep_index);
 
         if self.stall {
             // The device stalls the transfer: an error event on the setup TRB, the endpoint
             // halted with its consumer back at the TD.
-            let slot = &mut self.slots[index];
-            slot.ep0_base = start.0;
-            slot.ep0_index = start.1;
-            slot.ep0_cycle = start.2;
-            slot.ep0_halted = true;
+            let ep = &mut self.slots[index].eps[ep_index];
+            ep.base = start.0;
+            ep.index = start.1;
+            ep.cycle = start.2;
+            ep.halted = true;
             self.write_event(mem, CC_STALL, setup_bus, 0, slot_id, 1, TYPE_TRANSFER_EVENT);
             return true;
         }
@@ -720,6 +865,87 @@ impl Machine {
             1,
             TYPE_TRANSFER_EVENT,
         );
+        true
+    }
+
+    /// Run one bulk/interrupt transfer's normal TRB at `trb_bus`. False when the device NAKed
+    /// (no response queued: the transfer waits inflight at the TRB) or stalled the endpoint.
+    fn bulk_td(
+        &mut self,
+        mem: &MemView,
+        index: usize,
+        ep_index: usize,
+        slot_id: u8,
+        trb_bus: u64,
+        trb: &Trb,
+    ) -> bool {
+        let epid = ep_index as u8 + 1;
+        let len = trb.status() & 0x1_FFFF;
+        let dir_in = trb.control() & (1 << 16) != 0;
+        let buffer = trb.parameter();
+        if self.bulk_stall {
+            // The device stalls the endpoint: an error event on the TRB, the endpoint halted
+            // with its consumer at the TRB.
+            self.slots[index].eps[ep_index].halted = true;
+            self.write_event(
+                mem,
+                CC_STALL,
+                trb_bus,
+                0,
+                slot_id,
+                epid,
+                TYPE_TRANSFER_EVENT,
+            );
+            return false;
+        }
+        if dir_in {
+            let Some(response) = self.bulk_responses.pop_front() else {
+                // NAK: the transfer waits at the TRB.
+                self.slots[index].eps[ep_index].inflight = Some(trb_bus);
+                return false;
+            };
+            let moved = response.len().min(len as usize);
+            mem.write_bytes(buffer, &response[..moved]);
+            self.consumer_step(mem, index, ep_index);
+            let residual = len - moved as u32;
+            if residual > 0 {
+                // A short packet ends the IN transfer with the bytes actually moved (the
+                // driver's TRB carries the interrupt-on-short-packet bit).
+                self.write_event(
+                    mem,
+                    CC_SHORT,
+                    trb_bus,
+                    residual,
+                    slot_id,
+                    epid,
+                    TYPE_TRANSFER_EVENT,
+                );
+            } else {
+                self.write_event(
+                    mem,
+                    CC_SUCCESS,
+                    trb_bus,
+                    0,
+                    slot_id,
+                    epid,
+                    TYPE_TRANSFER_EVENT,
+                );
+            }
+        } else {
+            let mut bytes = vec![0u8; len as usize];
+            mem.read_bytes(buffer, &mut bytes);
+            self.bulk_out.extend_from_slice(&bytes);
+            self.consumer_step(mem, index, ep_index);
+            self.write_event(
+                mem,
+                CC_SUCCESS,
+                trb_bus,
+                0,
+                slot_id,
+                epid,
+                TYPE_TRANSFER_EVENT,
+            );
+        }
         true
     }
 }

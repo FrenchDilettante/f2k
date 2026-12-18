@@ -1,23 +1,27 @@
 //! The [`HostController`] seam for the xHCI driver: transfer submission and completion over the
-//! endpoint 0 rings, the intercepted SET_ADDRESS request, cancellation, and the interrupt entry.
+//! endpoint rings, the intercepted SET_ADDRESS request, cancellation, and the interrupt entry.
 //!
 //! Submission maps the URB's address to a device slot — address 0 binds to the pending root-hub
 //! port's slot ([`super::command`]), any other address to the slot the enumeration path assigned
-//! it — and builds the control transfer's TD (setup, data, status TRBs) on the slot's endpoint 0
-//! ring, copying an OUT data stage into the staging buffer first. The completion comes back
-//! through the event ring: a short-packet event on the data TRB records the residual, and the
-//! status TRB's event completes the transfer, copying an IN data stage back out of the staging
-//! buffer into the caller's live buffer at each poll.
+//! it. A control transfer's TD (setup, data, status TRBs) goes on the slot's endpoint 0 ring; a
+//! bulk or interrupt transfer's single normal TRB goes on its endpoint's own ring, the endpoint
+//! configured from its sniffed descriptor on its first transfer (the configure-endpoint command).
+//! An OUT data stage is copied into the staging buffer first. The completion comes back through
+//! the event ring: a control transfer's short-packet event on the data TRB records the residual
+//! and its status TRB's event completes it; a bulk transfer's normal TRB event completes it, a
+//! short packet ending an IN transfer with the bytes actually moved. An IN data stage is copied
+//! back out of the staging buffer into the caller's live buffer at each poll.
 //!
 //! SET_ADDRESS is the one request that never goes out on the bus: xHCI assigns addresses with
 //! the address-device command, so the request is answered by re-addressing the slot (unblocking
 //! the set-address request) and reported as a synthetic completion.
 //!
-//! Only endpoint 0 has a ring in this change; bulk and interrupt endpoints are later work
-//! (configure-endpoint). Data toggles are sequenced by the controller for the control
-//! endpoint, so the toggle resets are no-ops here. Cancellation stops the endpoint and moves
+//! Data toggles are sequenced by the controller, so the toggle resets have no register to
+//! clear: an endpoint whose toggle may be out of step with the device's (a transfer cancelled
+//! mid-flight) is re-configured (the configure-endpoint command's drop and add force DATA0),
+//! while an endpoint already in step needs nothing. Cancellation stops the endpoint and moves
 //! its dequeue pointer past the abandoned TRBs to where the producer continues.
-//! The group splits into [`submit`] (submission, the SET_ADDRESS intercept and the control TD),
+//! The group splits into [`submit`] (submission, the SET_ADDRESS intercept and the TDs),
 //! [`complete`] (the event ring and transfer completion) and [`cancel`] (cancellation); this file
 //! wires the [`HostController`] trait and holds the test rig the group's tests share. The group is
 //! impl-only — consumers reach it through the trait, not through item paths.
@@ -26,7 +30,8 @@ mod complete;
 mod submit;
 
 use super::controller::Xhci;
-use super::{Delay, Mmio, OP_USBSTS, STS_ACK};
+use super::sniff::SniffedEndpoint;
+use super::{Delay, Mmio, EP_RINGS, OP_USBSTS, STS_ACK};
 use crate::hw::usb::{Completion, HostController, InterruptEvent, PortStatus, Step, Urb, UrbError};
 
 impl<M: Mmio + Delay + Send> HostController for Xhci<'_, M> {
@@ -70,8 +75,8 @@ impl<M: Mmio + Delay + Send> HostController for Xhci<'_, M> {
     }
 
     /// Submit one transfer. Endpoint 0 runs as a control transfer on its slot's ring; any other
-    /// endpoint is refused ([`UrbError::NotRunning`]) until later work (configure-endpoint)
-    /// adds its ring. One transfer is outstanding at a time.
+    /// endpoint runs as a single normal TRB on its own ring, the endpoint configured from its
+    /// sniffed descriptor on its first transfer. One transfer is outstanding at a time.
     fn submit(&mut self, urb: &Urb<'_>) -> Result<(), UrbError> {
         self.submit_urb(urb)
     }
@@ -91,13 +96,50 @@ impl<M: Mmio + Delay + Send> HostController for Xhci<'_, M> {
         self.mmio.delay_us(microseconds);
     }
 
-    /// The control endpoint's data toggles are sequenced by the controller, so there is no host
-    /// toggle to reset; the bulk endpoints' toggle reset (the reset-endpoint command) arrives
-    /// with the bulk-endpoint work.
-    fn reset_toggle(&mut self, _address: u8, _endpoint: u8) {}
+    /// Return one endpoint's data toggle to DATA0 on the host side. The controller sequences the
+    /// toggles itself, so there is no host register to clear: an endpoint whose toggle may be out
+    /// of step with the device's (a transfer was cancelled mid-flight) is re-configured — the
+    /// configure-endpoint command's drop and add re-initialize the endpoint, toggle to DATA0 —
+    /// while an endpoint already in step (configured, or recovered from a stall by a reset
+    /// endpoint command) needs nothing.
+    fn reset_toggle(&mut self, address: u8, endpoint: u8) {
+        let Some(index) = self.find_slot(address) else {
+            return;
+        };
+        let dci = super::dci_of(endpoint);
+        if dci < 2 || usize::from(dci) > EP_RINGS + 1 {
+            return;
+        }
+        let ep = self.slots[index].eps[usize::from(dci - 2)];
+        if ep.address != endpoint || ep.stale || !ep.toggle_unknown {
+            return;
+        }
+        let sniffed = SniffedEndpoint {
+            address: ep.address,
+            kind: ep.kind,
+            max_packet: ep.max_packet,
+        };
+        let _ = self.configure_endpoint(index, dci, sniffed, true);
+    }
 
-    /// As [`HostController::reset_toggle`], for every endpoint of the device.
-    fn reset_device_toggles(&mut self, _address: u8) {}
+    /// As [`HostController::reset_toggle`], for every configured endpoint of the device.
+    fn reset_device_toggles(&mut self, address: u8) {
+        let Some(index) = self.find_slot(address) else {
+            return;
+        };
+        for ring_index in 0..EP_RINGS {
+            let ep = self.slots[index].eps[ring_index];
+            if ep.address == 0 || ep.stale || !ep.toggle_unknown {
+                continue;
+            }
+            let sniffed = SniffedEndpoint {
+                address: ep.address,
+                kind: ep.kind,
+                max_packet: ep.max_packet,
+            };
+            let _ = self.configure_endpoint(index, ring_index as u8 + 2, sniffed, true);
+        }
+    }
 
     /// The interrupt entry: read USBSTS and acknowledge the interrupt bits that are
     /// write-1-to-clear. The event ring is drained thread-side by
@@ -137,7 +179,7 @@ mod tests {
         REQ_SET_CONFIGURATION,
     };
     use crate::hw::usb::uhci::transfer::SETUP_BYTES;
-    use crate::hw::usb::{wait, Transfer, Urb};
+    use crate::hw::usb::{wait, CompletionStatus, Transfer, Urb, UrbError};
 
     const BUS: u64 = 0x0050_0000;
 
@@ -151,6 +193,17 @@ mod tests {
     ];
     /// The 9-byte configuration descriptor header: 0x20 bytes total, one interface, value 1.
     const CONFIG_9: [u8; 9] = [0x09, 0x02, 0x20, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32];
+    /// The 44-byte mass-storage configuration descriptor: one MSC interface (class 0x08/0x06/
+    /// 0x50) with a bulk-OUT endpoint (0x01) and a bulk-IN endpoint (0x82), 1024-byte packets,
+    /// each with its SuperSpeed companion descriptor.
+    const MSC_CONFIG: [u8; 44] = [
+        0x09, 0x02, 0x2C, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
+        0x09, 0x04, 0x00, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00, // interface
+        0x07, 0x05, 0x01, 0x02, 0x00, 0x04, 0x00, // endpoint OUT 0x01, bulk, 1024
+        0x06, 0x30, 0x00, 0x00, 0x00, 0x00, // SuperSpeed companion
+        0x07, 0x05, 0x82, 0x02, 0x00, 0x04, 0x00, // endpoint IN 0x82, bulk, 1024
+        0x06, 0x30, 0x00, 0x00, 0x00, 0x00, // SuperSpeed companion
+    ];
 
     /// A controller over a sim with its common buffer attached (leaked, like the target's).
     pub(crate) fn rig_raw<'a>(sim: &'a mut Sim) -> Xhci<'static, &'a mut Sim> {
@@ -380,5 +433,323 @@ mod tests {
             0,
             "the acknowledge bits cleared"
         );
+    }
+
+    // --- The bulk endpoints ------------------------------------------------------------------
+
+    /// Run one control transfer through the wait path: the completion and the data bytes.
+    fn control(
+        xhci: &mut Xhci<'_, &mut Sim>,
+        address: u8,
+        setup: [u8; 8],
+        len: usize,
+        data_in: bool,
+    ) -> (Completion, Vec<u8>) {
+        let mut buffer = vec![0u8; SETUP_BYTES + len];
+        buffer[..SETUP_BYTES].copy_from_slice(&setup);
+        {
+            let urb = Urb {
+                address,
+                endpoint: if data_in { 0x80 } else { 0x00 },
+                transfer: if data_in {
+                    Transfer::In(&mut buffer[..])
+                } else {
+                    Transfer::Out(&buffer[..])
+                },
+            };
+            wait::submit(xhci, &urb).expect("the submission is accepted");
+        }
+        let mut pump = |_: &mut Xhci<'_, &mut Sim>| {};
+        let completion = wait::await_completion(
+            xhci,
+            &mut buffer[SETUP_BYTES..],
+            wait::CONTROL_TIMEOUT_US,
+            &mut pump,
+        );
+        (completion, buffer[SETUP_BYTES..].to_vec())
+    }
+
+    /// Run one bulk transfer through the wait path: the completion and the IN bytes.
+    fn bulk(
+        xhci: &mut Xhci<'_, &mut Sim>,
+        address: u8,
+        endpoint: u8,
+        out: &[u8],
+        in_len: usize,
+    ) -> (Completion, Vec<u8>) {
+        let data_in = in_len > 0;
+        let mut buffer = vec![0u8; if data_in { in_len } else { out.len() }];
+        if !data_in {
+            buffer.copy_from_slice(out);
+        }
+        {
+            let urb = Urb {
+                address,
+                endpoint,
+                transfer: if data_in {
+                    Transfer::In(&mut buffer[..])
+                } else {
+                    Transfer::Out(&buffer[..])
+                },
+            };
+            wait::submit(xhci, &urb).expect("the submission is accepted");
+        }
+        let mut pump = |_: &mut Xhci<'_, &mut Sim>| {};
+        let completion = wait::await_completion(
+            xhci,
+            if data_in { &mut buffer[..] } else { &mut [] },
+            wait::BULK_TIMEOUT_US,
+            &mut pump,
+        );
+        (completion, buffer)
+    }
+
+    /// A rig with a device enumerated at address 7 and its full configuration descriptor read
+    /// by the class driver (the sniff): the MSC interface with its bulk endpoint pair.
+    fn msc_rig(sim: &mut Sim) -> (Xhci<'static, &mut Sim>, crate::hw::usb::msc::MscInterface) {
+        sim.plug(1, SPEED_FULL);
+        sim.queue_response(&DEVICE_8);
+        sim.queue_response(&DEVICE_18);
+        sim.queue_response(&CONFIG_9);
+        sim.queue_response(&MSC_CONFIG);
+        let mut xhci = plugged_rig(sim);
+        // GET_DESCRIPTOR(device) 8 at the default address: binds the slot.
+        let (completion, _) = control(&mut xhci, 0, get_descriptor(DESC_DEVICE, 8), 8, true);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        // SET_ADDRESS 7, answered by the address-device command.
+        let setup = setup_packet(0x00, crate::hw::usb::r#enum::REQ_SET_ADDRESS, 7, 0, 0);
+        let (completion, _) = control(&mut xhci, 0, setup, 0, false);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        // The descriptor reads and SET_CONFIGURATION 1, at address 7.
+        let (completion, _) = control(&mut xhci, 7, get_descriptor(DESC_DEVICE, 18), 18, true);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        let (completion, _) = control(&mut xhci, 7, get_descriptor(DESC_CONFIG, 9), 9, true);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        let setup = setup_packet(0x00, REQ_SET_CONFIGURATION, 1, 0, 0);
+        let (completion, _) = control(&mut xhci, 7, setup, 0, false);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        // The class driver's full configuration-descriptor read: the sniff.
+        let interface = crate::hw::usb::msc::find_interface(&mut xhci, 7, 0x2C, &mut |_| {})
+            .expect("the MSC interface");
+        (xhci, interface)
+    }
+
+    /// The bulk chain over the seam: the class driver's configuration read sniffs the endpoint
+    /// descriptors, the first transfer on each endpoint configures it (the configure-endpoint
+    /// command), and the transfers run on the endpoints' own rings — the OUT data recorded, the
+    /// IN data copied back.
+    #[test]
+    fn bulk_transfers_run_over_the_configured_endpoints() {
+        let mut sim = Sim::new();
+        let (mut xhci, interface) = msc_rig(&mut sim);
+        assert_eq!(interface.ep_out, 0x01);
+        assert_eq!(interface.ep_in, 0x82);
+        // The sniff recorded both endpoint descriptors; no endpoint is configured yet.
+        assert_eq!(xhci.slots[0].sniffed_count, 2);
+        assert!(xhci.slots[0].eps.iter().all(|ep| ep.address == 0));
+
+        // The first bulk OUT (a CBW): the endpoint is configured, then the transfer runs.
+        let cbw = [0x43u8; 31];
+        let commands_before = xhci.mmio.command_log().len();
+        let (completion, _) = bulk(&mut xhci, 7, interface.ep_out, &cbw, 0);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(completion.transferred, 31);
+        assert_eq!(xhci.mmio.bulk_out(), &cbw);
+        let dci_out = super::super::dci_of(interface.ep_out);
+        assert!(matches!(
+            xhci.mmio.command_log()[commands_before],
+            CommandLog::ConfigureEndpoint {
+                slot: 1,
+                drop: 0,
+                add
+            } if add == super::super::context::ADD_SLOT | (1 << dci_out)
+        ));
+        assert_eq!(xhci.slots[0].eps[usize::from(dci_out - 2)].address, 0x01);
+
+        // The first bulk IN (a CSW answer): the IN endpoint is configured, the answer copied
+        // back.
+        let csw = [0x53u8; 13];
+        xhci.mmio.queue_bulk_response(&csw);
+        let commands_before = xhci.mmio.command_log().len();
+        let (completion, data) = bulk(&mut xhci, 7, interface.ep_in, &[], 13);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(completion.transferred, 13);
+        assert_eq!(data, csw);
+        let dci_in = super::super::dci_of(interface.ep_in);
+        assert!(matches!(
+            xhci.mmio.command_log()[commands_before],
+            CommandLog::ConfigureEndpoint {
+                slot: 1,
+                drop: 0,
+                add
+            } if add == super::super::context::ADD_SLOT | (1 << dci_in)
+        ));
+
+        // A second transfer on the configured endpoint needs no new command.
+        let commands_before = xhci.mmio.command_log().len();
+        let (completion, _) = bulk(&mut xhci, 7, interface.ep_out, &cbw, 0);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(xhci.mmio.command_log().len(), commands_before);
+    }
+
+    /// A short bulk IN answer completes the transfer with the bytes actually moved.
+    #[test]
+    fn a_short_bulk_in_answer_reports_the_bytes_actually_moved() {
+        let mut sim = Sim::new();
+        let (mut xhci, interface) = msc_rig(&mut sim);
+        xhci.mmio.queue_bulk_response(&[0x53u8; 13]);
+        let (completion, data) = bulk(&mut xhci, 7, interface.ep_in, &[], 64);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(completion.transferred, 13);
+        assert_eq!(&data[..13], &[0x53u8; 13]);
+    }
+
+    /// The bulk refusals: an endpoint no descriptor named, an empty transfer, an oversized
+    /// one, the default address, and an address no slot holds.
+    #[test]
+    fn the_bulk_refusals_are_reported() {
+        let mut sim = Sim::new();
+        let (mut xhci, interface) = msc_rig(&mut sim);
+        let mut buffer = [0u8; 64];
+        // An endpoint no sniffed descriptor named.
+        {
+            let urb = Urb {
+                address: 7,
+                endpoint: 0x03,
+                transfer: Transfer::In(&mut buffer[..]),
+            };
+            assert_eq!(
+                HostController::submit(&mut xhci, &urb),
+                Err(UrbError::NotRunning)
+            );
+        }
+        // An empty bulk transfer is malformed.
+        {
+            let urb = Urb {
+                address: 7,
+                endpoint: interface.ep_out,
+                transfer: Transfer::Out(&[]),
+            };
+            assert_eq!(
+                HostController::submit(&mut xhci, &urb),
+                Err(UrbError::Invalid)
+            );
+        }
+        // A transfer larger than the staging buffer.
+        {
+            let mut big = vec![0u8; super::super::STAGING_BYTES + 1];
+            let urb = Urb {
+                address: 7,
+                endpoint: interface.ep_in,
+                transfer: Transfer::In(&mut big[..]),
+            };
+            assert_eq!(
+                HostController::submit(&mut xhci, &urb),
+                Err(UrbError::TooLarge)
+            );
+        }
+        // The default address has no slot to bind to.
+        {
+            let urb = Urb {
+                address: 0,
+                endpoint: interface.ep_out,
+                transfer: Transfer::Out(&buffer[..]),
+            };
+            assert_eq!(
+                HostController::submit(&mut xhci, &urb),
+                Err(UrbError::NotEnabled)
+            );
+        }
+        // An address no slot holds.
+        {
+            let urb = Urb {
+                address: 9,
+                endpoint: interface.ep_out,
+                transfer: Transfer::Out(&buffer[..]),
+            };
+            assert_eq!(
+                HostController::submit(&mut xhci, &urb),
+                Err(UrbError::NotEnabled)
+            );
+        }
+    }
+
+    /// A stalled bulk transfer reports the stall and recovers the endpoint (reset endpoint,
+    /// set dequeue at the endpoint's own DCI), so the next transfer on it completes.
+    #[test]
+    fn a_stalled_bulk_transfer_recovers_the_endpoint() {
+        let mut sim = Sim::new();
+        let (mut xhci, interface) = msc_rig(&mut sim);
+        let dci_out = super::super::dci_of(interface.ep_out);
+        let cbw = [0x43u8; 31];
+        xhci.mmio.set_bulk_stall(true);
+        let (completion, _) = bulk(&mut xhci, 7, interface.ep_out, &cbw, 0);
+        assert_eq!(completion.status, CompletionStatus::Stalled);
+        let log = xhci.mmio.command_log();
+        assert!(log.contains(&CommandLog::ResetEndpoint {
+            slot: 1,
+            epid: dci_out,
+        }));
+        assert!(matches!(
+            log.last(),
+            Some(CommandLog::SetDequeue {
+                slot: 1,
+                epid,
+                ..
+            }) if *epid == dci_out
+        ));
+        assert!(!xhci.slots[0].eps[usize::from(dci_out - 2)].stale);
+
+        // The next transfer on the same endpoint completes.
+        xhci.mmio.set_bulk_stall(false);
+        let (completion, _) = bulk(&mut xhci, 7, interface.ep_out, &cbw, 0);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+    }
+
+    /// A bulk transfer whose device NAKs forever times out; the cancel stops the endpoint and
+    /// marks its toggle unknown, and the toggle reset re-configures the endpoint (drop and
+    /// add), forcing both sides back to DATA0.
+    #[test]
+    fn a_naked_bulk_transfer_times_out_and_the_toggle_reset_reconfigures() {
+        let mut sim = Sim::new();
+        let (mut xhci, interface) = msc_rig(&mut sim);
+        let dci_in = super::super::dci_of(interface.ep_in);
+        // No bulk response queued: the device NAKs forever.
+        let (completion, _) = bulk(&mut xhci, 7, interface.ep_in, &[], 13);
+        assert_eq!(completion.status, CompletionStatus::TimedOut);
+        let log = xhci.mmio.command_log();
+        assert!(log.contains(&CommandLog::StopEndpoint {
+            slot: 1,
+            epid: dci_in,
+        }));
+        assert!(matches!(
+            log.last(),
+            Some(CommandLog::SetDequeue {
+                slot: 1,
+                epid,
+                ..
+            }) if *epid == dci_in
+        ));
+        assert!(xhci.slots[0].eps[usize::from(dci_in - 2)].toggle_unknown);
+
+        // The toggle reset (after the transport's clear-halt): the endpoint is re-configured
+        // with its drop and add flags, and the toggle is in step again.
+        let commands_before = xhci.mmio.command_log().len();
+        HostController::reset_toggle(&mut xhci, 7, interface.ep_in);
+        assert!(matches!(
+            xhci.mmio.command_log()[commands_before],
+            CommandLog::ConfigureEndpoint {
+                slot: 1,
+                drop,
+                add
+            } if drop == 1 << dci_in && add == super::super::context::ADD_SLOT | (1 << dci_in)
+        ));
+        assert!(!xhci.slots[0].eps[usize::from(dci_in - 2)].toggle_unknown);
+
+        // The endpoint takes transfers again.
+        xhci.mmio.queue_bulk_response(&[0x53u8; 13]);
+        let (completion, data) = bulk(&mut xhci, 7, interface.ep_in, &[], 13);
+        assert_eq!(completion.status, CompletionStatus::Completed);
+        assert_eq!(data, [0x53u8; 13]);
     }
 }

@@ -17,8 +17,9 @@
 //! SET_ADDRESS request then re-addresses the slot with the request unblocked.
 
 use super::context::{self, ADD_EP0, ADD_SLOT};
-use super::controller::{CommandResult, Slot, Xhci};
+use super::controller::{CommandResult, Endpoint, Slot, Xhci};
 use super::ring::Ring;
+use super::sniff::{KIND_BULK, KIND_INTERRUPT};
 use super::trb::{self, Trb, CC_COMMAND_RING_STOPPED, CC_SUCCESS};
 use super::{
     Delay,
@@ -28,6 +29,8 @@ use super::{
     CRCR_CRR,
     CRCR_RCS,
     EP0_ENTRIES,
+    EP_ENTRIES,
+    EP_RINGS,
     OP_CRCR,
     POLL_US,
     PORTSC_CCS,
@@ -158,7 +161,9 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             context::write_input_control(
                 mem,
                 input + context::ctx_offset(ctx, context::INPUT_CONTROL),
+                0,
                 ADD_SLOT | ADD_EP0,
+                0,
             );
             context::write_slot_context(
                 mem,
@@ -242,6 +247,12 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             {
                 *byte = 0;
             }
+            for ring in 0..EP_RINGS {
+                let at = layout.slot_ep_rings[index][ring];
+                for byte in &mut mem[at..at + (EP_ENTRIES + 1) * 16] {
+                    *byte = 0;
+                }
+            }
             slots[index] = Slot {
                 id: slot_id,
                 port,
@@ -251,6 +262,14 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
                 max_packet0: 8,
                 ep0: Ring::new(ep0_bus, EP0_ENTRIES),
                 ep0_stale: false,
+                eps: [Endpoint::new(); EP_RINGS],
+                sniffed: [super::sniff::SniffedEndpoint {
+                    address: 0,
+                    kind: 0,
+                    max_packet: 0,
+                }; super::MAX_SNIFFED],
+                sniffed_count: 0,
+                config_value: 0,
             };
             slots[index].ep0.reset(mem, layout.slot_ep0_ring[index]);
             // The DCBAA entry points at the slot's device context.
@@ -277,5 +296,115 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
                 .iter()
                 .position(|slot| slot.id != 0 && slot.enum_address == address)
         })?
+    }
+
+    /// Issue a configure-endpoint command for the slot at `index`, adding the endpoint at DCI
+    /// `dci` described by `ep` (dropping it first when `drop`, which re-initializes the endpoint
+    /// and forces its data toggle back to DATA0). The input context carries the slot context
+    /// (its context-entries field covering the highest configured DCI) and the endpoint's context
+    /// (its transfer type, maximum packet size and ring dequeue point). The endpoint's ring
+    /// starts fresh on the first configuration and keeps its producer state on a
+    /// re-configuration. `Err` carries the completion code when the command fails.
+    pub(crate) fn configure_endpoint(
+        &mut self,
+        index: usize,
+        dci: u8,
+        ep: super::sniff::SniffedEndpoint,
+        drop: bool,
+    ) -> Result<(), u8> {
+        let ring_index = usize::from(dci - 2);
+        let layout = self.layout;
+        let slot_id = self.slots[index].id;
+        let (port, speed, wire_address, config_value, already) = {
+            let slot = &self.slots[index];
+            (
+                slot.port,
+                slot.speed,
+                slot.wire_address,
+                slot.config_value,
+                slot.eps[ring_index].address != 0,
+            )
+        };
+        // The context-entries field covers the highest DCI configured so far, this one included.
+        let mut entries = dci;
+        for (i, configured) in self.slots[index].eps.iter().enumerate() {
+            if configured.address != 0 {
+                entries = entries.max(i as u8 + 2);
+            }
+        }
+        let ep_type = match (ep.kind, ep.address & 0x80 != 0) {
+            (KIND_BULK, false) => context::EP_TYPE_BULK_OUT,
+            (KIND_BULK, true) => context::EP_TYPE_BULK_IN,
+            (KIND_INTERRUPT, false) => context::EP_TYPE_INTERRUPT_OUT,
+            _ => context::EP_TYPE_INTERRUPT_IN,
+        };
+        // The ring's dequeue point: the producer's resume point on a re-configuration, a fresh
+        // ring (its link TRB written) on the first configuration.
+        let (dequeue, cycle) = if already {
+            self.slots[index].eps[ring_index].ring.resume_point()
+        } else {
+            let bus = self.slot_ep_bus(index, ring_index);
+            let at = layout.slot_ep_rings[index][ring_index];
+            let mut ring = Ring::new(bus, EP_ENTRIES);
+            {
+                let mem = self
+                    .mem
+                    .as_deref_mut()
+                    .expect("the common buffer is attached");
+                ring.reset(mem, at);
+            }
+            self.slots[index].eps[ring_index].ring = ring;
+            ring.resume_point()
+        };
+        let input_bus = self.slot_input_bus(index);
+        {
+            let ctx = self.geom.context_size;
+            let input = layout.slot_input[index];
+            let mem = self
+                .mem
+                .as_deref_mut()
+                .expect("the common buffer is attached");
+            for byte in &mut mem[input..input + 33 * ctx] {
+                *byte = 0;
+            }
+            context::write_input_control(
+                mem,
+                input + context::ctx_offset(ctx, context::INPUT_CONTROL),
+                if drop { 1u32 << dci } else { 0 },
+                ADD_SLOT | (1u32 << dci),
+                config_value,
+            );
+            context::write_slot_context(
+                mem,
+                input + context::ctx_offset(ctx, context::INPUT_SLOT),
+                0,
+                speed,
+                port,
+                entries,
+                wire_address,
+            );
+            context::write_endpoint(
+                mem,
+                input + context::ctx_offset(ctx, usize::from(dci) + 1),
+                ep_type,
+                ep.max_packet,
+                dequeue,
+                cycle,
+                ep.max_packet,
+                0,
+            );
+        }
+        self.command(trb::configure_endpoint(input_bus, slot_id))?;
+        // Record the endpoint: configured, running, its toggle in step with the device's.
+        let ring = self.slots[index].eps[ring_index].ring;
+        self.slots[index].eps[ring_index] = Endpoint {
+            address: ep.address,
+            kind: ep.kind,
+            max_packet: ep.max_packet,
+            ring,
+            stale: false,
+            toggle_unknown: false,
+        };
+        Ok(())
     }
 }

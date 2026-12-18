@@ -1,9 +1,11 @@
 //! Completion: the event ring drained, transfer events matched to the outstanding transfer, and
 //! the transfer finished — an IN data stage copied back out of the staging buffer, bMaxPacketSize0
-//! sniffed out of a device-descriptor answer, the TD's TRBs retired, and a halted endpoint
-//! recovered after an error completion.
+//! sniffed out of a device-descriptor answer, the endpoint descriptors sniffed out of a
+//! configuration-descriptor answer, the TD's TRBs retired, and a halted endpoint recovered after
+//! an error completion.
 
-use super::super::controller::{CommandResult, Xhci};
+use super::super::controller::{CommandResult, Sniff, Xhci};
+use super::super::sniff::{self, SniffedEndpoint};
 use super::super::trb::{
     self,
     Trb,
@@ -14,7 +16,7 @@ use super::super::trb::{
     TYPE_PORT_STATUS_CHANGE,
     TYPE_TRANSFER_EVENT,
 };
-use super::super::{read_bytes, Delay, Mmio, RUN_ERDP, SPEED_SUPER};
+use super::super::{read_bytes, Delay, Mmio, MAX_SNIFFED, RUN_ERDP, SPEED_SUPER};
 use crate::hw::usb::{Completion, CompletionStatus};
 
 impl<M: Mmio + Delay> Xhci<'_, M> {
@@ -97,10 +99,11 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
     /// One transfer event for the outstanding transfer: record a short data stage's residual,
     /// or complete the transfer. None when the event is not the transfer's.
     fn transfer_event(&mut self, trb: Trb, in_dest: &mut [u8]) -> Option<Completion> {
-        let (slot_index, data_len, setup_bus, data_bus, status_bus, short) = {
+        let (slot_index, dci, data_len, setup_bus, data_bus, status_bus, short) = {
             let p = self.pending.as_ref()?;
             (
                 p.slot,
+                p.dci,
                 p.data_len,
                 p.setup_bus,
                 p.data_bus,
@@ -108,11 +111,25 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
                 p.short,
             )
         };
-        if trb.slot_id() != self.slots[slot_index].id || trb.endpoint_id() != 1 {
+        if trb.slot_id() != self.slots[slot_index].id || trb.endpoint_id() != dci {
             return None;
         }
         let ptr = trb.parameter();
         let code = trb.completion_code();
+        if dci != 1 {
+            // A bulk or interrupt transfer: its single normal TRB's event completes it, a short
+            // packet ending an IN transfer with the bytes actually moved.
+            if ptr != data_bus {
+                return None;
+            }
+            let status = match code {
+                CC_SUCCESS | CC_SHORT => CompletionStatus::Completed,
+                CC_STALL => CompletionStatus::Stalled,
+                _ => CompletionStatus::Error,
+            };
+            let transferred = data_len.saturating_sub(trb.residual());
+            return self.finish_transfer(status, transferred, in_dest);
+        }
         let is_data = data_bus != 0 && ptr == data_bus;
         let is_setup = ptr == setup_bus;
         let is_status = ptr == status_bus;
@@ -143,8 +160,9 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
     }
 
     /// Complete the outstanding transfer with `status` and `transferred`: copy an IN data stage
-    /// back out of the staging buffer, sniff bMaxPacketSize0 out of a device-descriptor answer,
-    /// and retire the TD's TRBs.
+    /// back out of the staging buffer, sniff what the data stage carries (bMaxPacketSize0 out of
+    /// a device-descriptor answer, the endpoint descriptors out of a configuration-descriptor
+    /// answer), and retire the TD's TRBs.
     fn finish_transfer(
         &mut self,
         status: CompletionStatus,
@@ -160,27 +178,54 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             let mem = self.mem.as_deref().expect("the common buffer is attached");
             read_bytes(mem, staging, &mut in_dest[..n]);
         }
-        if p.sniff && p.data_in && transferred >= 8 && in_dest.len() >= 8 {
-            // bMaxPacketSize0 is a literal byte count at USB 2 speeds and an exponent of two
-            // at SuperSpeed and above (2^v bytes), so the port's speed decides the decode.
-            let byte = in_dest[7];
-            let max_packet = if self.slots[p.slot].speed >= SPEED_SUPER {
-                (3..=9).contains(&byte).then(|| 1u16 << byte)
-            } else {
-                matches!(byte, 8 | 16 | 32 | 64).then(|| u16::from(byte))
-            };
-            if let Some(max_packet) = max_packet {
-                self.slots[p.slot].max_packet0 = max_packet;
+        match p.sniff {
+            Sniff::DeviceDescriptor if p.data_in && transferred >= 8 && in_dest.len() >= 8 => {
+                // bMaxPacketSize0 is a literal byte count at USB 2 speeds and an exponent of two
+                // at SuperSpeed and above (2^v bytes), so the port's speed decides the decode.
+                let byte = in_dest[7];
+                let max_packet = if self.slots[p.slot].speed >= SPEED_SUPER {
+                    (3..=9).contains(&byte).then(|| 1u16 << byte)
+                } else {
+                    matches!(byte, 8 | 16 | 32 | 64).then(|| u16::from(byte))
+                };
+                if let Some(max_packet) = max_packet {
+                    self.slots[p.slot].max_packet0 = max_packet;
+                }
             }
+            Sniff::ConfigDescriptor if p.data_in && transferred > 0 => {
+                // The endpoint descriptors, remembered for the configure-endpoint command their
+                // first transfer triggers. An address already remembered is not recorded twice.
+                let n = (transferred as usize).min(in_dest.len());
+                let mut found = [SniffedEndpoint {
+                    address: 0,
+                    kind: 0,
+                    max_packet: 0,
+                }; MAX_SNIFFED];
+                let count = sniff::parse_endpoints(&in_dest[..n], &mut found);
+                let slot = &mut self.slots[p.slot];
+                for ep in &found[..count] {
+                    if slot.sniffed[..slot.sniffed_count]
+                        .iter()
+                        .any(|seen| seen.address == ep.address)
+                    {
+                        continue;
+                    }
+                    if slot.sniffed_count < MAX_SNIFFED {
+                        slot.sniffed[slot.sniffed_count] = *ep;
+                        slot.sniffed_count += 1;
+                    }
+                }
+            }
+            _ => {}
         }
         if status == CompletionStatus::Completed {
             // The controller consumed the whole TD.
-            self.slots[p.slot].ep0.retire(p.trb_count);
+            self.retire(p.slot, p.dci, p.trb_count);
         } else {
             // The controller stopped mid-TD and halted the endpoint: recover it before
-            // retiring, so the next submission starts from a Setup TD instead of re-executing
+            // retiring, so the next submission starts from a fresh TD instead of re-executing
             // the abandoned one.
-            self.recover_endpoint(p.slot, p.trb_count);
+            self.recover_endpoint(p.slot, p.dci, p.trb_count);
         }
         Some(Completion {
             address: p.address,
@@ -190,23 +235,50 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
         })
     }
 
-    /// Recover a slot's endpoint 0 after an error completion halted it mid-TD: Reset Endpoint
-    /// clears the halt (a Stop Endpoint command is refused in the Halted state), then Set TR
+    /// Count the TD's TRBs as retired on the ring the transfer ran on.
+    fn retire(&mut self, index: usize, dci: u8, trb_count: usize) {
+        if dci == 1 {
+            self.slots[index].ep0.retire(trb_count);
+        } else {
+            self.slots[index].eps[usize::from(dci - 2)]
+                .ring
+                .retire(trb_count);
+        }
+    }
+
+    /// Recover an endpoint after an error completion halted it mid-TD: Reset Endpoint clears the
+    /// halt (and, with the transfer-state-preserve flag clear, the data toggle), then Set TR
     /// Dequeue moves the controller past the abandoned TD to where the producer continues, so
-    /// the next doorbell starts at a Setup TD. The TD's TRBs are retired either way; when a
-    /// command fails the slot is marked stale and refuses further submissions until its
-    /// endpoint is re-initialized (later work), so the ring is never reused underneath a
-    /// controller that still targets the abandoned TRBs.
-    fn recover_endpoint(&mut self, index: usize, trb_count: usize) {
+    /// the next doorbell starts at a fresh TD. The TD's TRBs are retired either way; when a
+    /// command fails the endpoint is marked stale and refuses further submissions until it is
+    /// re-configured, so the ring is never reused underneath a controller that still targets the
+    /// abandoned TRBs.
+    fn recover_endpoint(&mut self, index: usize, dci: u8, trb_count: usize) {
         let slot_id = self.slots[index].id;
-        let recovered = self.command(trb::reset_endpoint(slot_id, 1)).is_ok() && {
-            let (dequeue, cycle) = self.slots[index].ep0.resume_point();
-            self.command(trb::set_dequeue(dequeue, cycle, slot_id, 1))
+        let (dequeue, cycle) = if dci == 1 {
+            self.slots[index].ep0.resume_point()
+        } else {
+            self.slots[index].eps[usize::from(dci - 2)]
+                .ring
+                .resume_point()
+        };
+        let recovered = self.command(trb::reset_endpoint(slot_id, dci)).is_ok() && {
+            self.command(trb::set_dequeue(dequeue, cycle, slot_id, dci))
                 .is_ok()
         };
-        self.slots[index].ep0.retire(trb_count);
-        if !recovered {
-            self.slots[index].ep0_stale = true;
+        self.retire(index, dci, trb_count);
+        if dci == 1 {
+            if !recovered {
+                self.slots[index].ep0_stale = true;
+            }
+        } else {
+            let ep = &mut self.slots[index].eps[usize::from(dci - 2)];
+            if !recovered {
+                ep.stale = true;
+            } else {
+                // The reset cleared the halt and returned the host-side toggle to DATA0.
+                ep.toggle_unknown = false;
+            }
         }
     }
 }

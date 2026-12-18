@@ -14,6 +14,7 @@
 //! disables it.
 
 use super::ring::{EventRing, Ring};
+use super::sniff::SniffedEndpoint;
 use super::{
     port_status,
     Geometry,
@@ -24,9 +25,12 @@ use super::{
     CMD_RUN,
     CRCR_RCS,
     EP0_ENTRIES,
+    EP_ENTRIES,
+    EP_RINGS,
     EVENT_ENTRIES,
     HALT_WAIT_US,
     MAX_SLOTS,
+    MAX_SNIFFED,
     OP_CONFIG,
     OP_CRCR,
     OP_DCBAAP,
@@ -47,6 +51,50 @@ use super::{
     STS_HCH,
 };
 use crate::hw::usb::{Completion, PortStatus, Step};
+
+/// What a control transfer's SETUP packet asks the driver to sniff out of its data stage as the
+/// answer passes through the staging buffer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sniff {
+    /// Nothing.
+    None,
+    /// A GET_DESCRIPTOR(device) answer: bMaxPacketSize0.
+    DeviceDescriptor,
+    /// A GET_DESCRIPTOR(configuration) answer: the endpoint descriptors.
+    ConfigDescriptor,
+}
+
+/// One extra endpoint's state, by ring slot (its DCI - 2; endpoint 0 has its own ring).
+#[derive(Clone, Copy)]
+pub(crate) struct Endpoint {
+    /// The USB endpoint address this ring serves (0: not configured).
+    pub(crate) address: u8,
+    /// The endpoint's transfer type (2 bulk, 3 interrupt), for its endpoint context.
+    pub(crate) kind: u8,
+    /// The maximum packet size, from the endpoint descriptor.
+    pub(crate) max_packet: u16,
+    /// The endpoint's transfer ring producer.
+    pub(crate) ring: Ring,
+    /// The endpoint's controller-side state is unknown (a recovery command failed): it refuses
+    /// transfers until it is re-configured.
+    pub(crate) stale: bool,
+    /// The host-side data toggle may be out of step with the device's (a transfer was cancelled
+    /// mid-flight): the next toggle reset re-configures the endpoint to force DATA0.
+    pub(crate) toggle_unknown: bool,
+}
+
+impl Endpoint {
+    pub(crate) const fn new() -> Self {
+        Endpoint {
+            address: 0,
+            kind: 0,
+            max_packet: 0,
+            ring: Ring::new(0, EP_ENTRIES),
+            stale: false,
+            toggle_unknown: false,
+        }
+    }
+}
 
 /// One device slot's state. Slot ids come from the controller; the driver's regions are indexed
 /// by slot id - 1, so a slot id past [`MAX_SLOTS`] is refused.
@@ -70,6 +118,15 @@ pub(crate) struct Slot {
     /// The endpoint's controller-side state is unknown (a recovery command failed): the slot
     /// refuses transfers until its endpoint is re-initialized, which is later work.
     pub(crate) ep0_stale: bool,
+    /// The extra endpoints (DCI 2 through EP_RINGS + 1), by ring slot (DCI - 2).
+    pub(crate) eps: [Endpoint; EP_RINGS],
+    /// The endpoint descriptors sniffed out of the configuration-descriptor data stages, waiting
+    /// for their first transfer to configure them.
+    pub(crate) sniffed: [SniffedEndpoint; MAX_SNIFFED],
+    /// How many of [`Slot::sniffed`] are filled.
+    pub(crate) sniffed_count: usize,
+    /// The configuration value the enumeration path set, for the configure-endpoint commands.
+    pub(crate) config_value: u8,
 }
 
 impl Slot {
@@ -83,6 +140,14 @@ impl Slot {
             max_packet0: 8,
             ep0: Ring::new(0, EP0_ENTRIES),
             ep0_stale: false,
+            eps: [Endpoint::new(); EP_RINGS],
+            sniffed: [SniffedEndpoint {
+                address: 0,
+                kind: 0,
+                max_packet: 0,
+            }; MAX_SNIFFED],
+            sniffed_count: 0,
+            config_value: 0,
         }
     }
 }
@@ -94,12 +159,15 @@ pub(crate) struct Pending {
     /// The address and endpoint the URB named.
     pub(crate) address: u8,
     pub(crate) endpoint: u8,
+    /// The endpoint's DCI (1 for endpoint 0, 2n / 2n+1 for endpoint n OUT / IN).
+    pub(crate) dci: u8,
     /// The data stage's length and direction.
     pub(crate) data_len: u32,
     pub(crate) data_in: bool,
-    /// The SETUP packet (kept for the descriptor sniff).
+    /// The SETUP packet (kept for the descriptor sniff; zero for a bulk transfer).
     pub(crate) setup: [u8; 8],
-    /// The bus addresses of the TD's TRBs (data_bus 0 when there is no data stage).
+    /// The bus addresses of the TD's TRBs (data_bus 0 when there is no data stage; setup_bus and
+    /// status_bus 0 for a bulk transfer, whose single normal TRB is data_bus).
     pub(crate) setup_bus: u64,
     pub(crate) data_bus: u64,
     pub(crate) status_bus: u64,
@@ -107,9 +175,8 @@ pub(crate) struct Pending {
     pub(crate) trb_count: usize,
     /// The residual a short-packet event on the data TRB reported.
     pub(crate) short: Option<u32>,
-    /// Whether the SETUP packet is a GET_DESCRIPTOR(device) whose answer carries
-    /// bMaxPacketSize0.
-    pub(crate) sniff: bool,
+    /// What the transfer's data stage is sniffed for.
+    pub(crate) sniff: Sniff,
     /// A completion reported without any ring traffic (the intercepted SET_ADDRESS).
     pub(crate) synthetic: Option<Completion>,
 }
@@ -271,6 +338,11 @@ impl<'a, M: Mmio> Xhci<'a, M> {
     /// The bus address of a slot's endpoint 0 ring.
     pub(crate) fn slot_ep0_bus(&self, index: usize) -> u64 {
         self.bus(self.layout.slot_ep0_ring[index])
+    }
+
+    /// The bus address of a slot's extra endpoint ring (`ring` is the ring slot, DCI - 2).
+    pub(crate) fn slot_ep_bus(&self, index: usize, ring: usize) -> u64 {
+        self.bus(self.layout.slot_ep_rings[index][ring])
     }
 
     /// The staging buffer's bus address.

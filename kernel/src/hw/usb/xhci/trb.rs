@@ -194,6 +194,18 @@ pub fn status_stage(dir_in: bool) -> Trb {
     )
 }
 
+/// A normal TRB moving `len` bytes at the bus address `buffer` on a bulk or interrupt endpoint,
+/// IN when `dir_in`. The IOC bit makes the TRB's event complete the transfer; the ISP bit (IN
+/// only) reports a short packet's residual on that event, so the driver learns how many bytes
+/// actually moved.
+pub fn normal_stage(buffer: u64, len: u32, dir_in: bool) -> Trb {
+    Trb::new(
+        buffer,
+        len,
+        TYPE_NORMAL | IOC | if dir_in { DIR_IN | ISP } else { DIR_OUT },
+    )
+}
+
 /// An enable slot command.
 pub fn enable_slot() -> Trb {
     Trb::new(0, 0, TYPE_ENABLE_SLOT)
@@ -211,6 +223,16 @@ pub fn address_device(input_ctx: u64, slot: u8, bsr: bool) -> Trb {
         input_ctx,
         0,
         TYPE_ADDRESS_DEVICE | if bsr { BSR } else { 0 } | (u32::from(slot) << 24),
+    )
+}
+
+/// A configure endpoint command: the input context at the bus address `input_ctx`, for `slot`,
+/// adding (and dropping, per its control context) the endpoint contexts it carries.
+pub fn configure_endpoint(input_ctx: u64, slot: u8) -> Trb {
+    Trb::new(
+        input_ctx,
+        0,
+        TYPE_CONFIGURE_ENDPOINT | (u32::from(slot) << 24),
     )
 }
 
@@ -334,6 +356,19 @@ mod tests {
         // A control transfer without a data stage: no transfer type, status stage IN.
         let setup = setup_stage(&packet, TRT_NONE);
         assert_eq!(setup.control() & (3 << 16), TRT_NONE);
+
+        // A normal TRB: the buffer and length, IOC always, ISP and the direction for IN.
+        let normal = normal_stage(0x0060_0000, 0x400, true);
+        assert_eq!(normal.parameter(), 0x0060_0000);
+        assert_eq!(normal.status(), 0x400);
+        assert_eq!(normal.trb_type(), TYPE_NORMAL);
+        assert_ne!(normal.control() & IOC, 0);
+        assert_ne!(normal.control() & ISP, 0, "interrupt on short packet");
+        assert_eq!(normal.control() & (1 << 16), DIR_IN);
+        let out = normal_stage(0x0060_0000, 0x400, false);
+        assert_eq!(out.control() & ISP, 0, "no short packets OUT");
+        assert_eq!(out.control() & (1 << 16), DIR_OUT);
+        assert_ne!(out.control() & IOC, 0);
     }
 
     /// The command builders pin the slot id, endpoint id and flag positions the controller
@@ -360,6 +395,11 @@ mod tests {
         assert_eq!(address.slot_id(), 3);
         assert_ne!(address.control() & BSR, 0, "block set address request");
         assert_eq!(address_device(0x0060_0000, 3, false).control() & BSR, 0);
+
+        let configure = configure_endpoint(0x0060_0000, 3);
+        assert_eq!(configure.parameter(), 0x0060_0000);
+        assert_eq!(configure.trb_type(), TYPE_CONFIGURE_ENDPOINT);
+        assert_eq!(configure.slot_id(), 3);
 
         let stop = stop_endpoint(2, 1);
         assert_eq!(stop.trb_type(), TYPE_STOP_ENDPOINT);

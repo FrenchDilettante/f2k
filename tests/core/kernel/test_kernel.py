@@ -77,9 +77,16 @@ PCI_ENUMERATION = (
     "F2K: pci: 00:02.0 1234:1111 class 030000 rev 02 pin 0 irq -",
 )
 # The same scan on a boot that reads its disk by "usb" (F2K_STORAGE=usb): the image is attached
-# through a qemu-xhci controller, which the scan reports as a sixth function, its pin routed to
-# ISA IRQ 11. A Limine boot always reads the IDE disk, so it sees the five whatever the run asks.
+# through a piix3-usb-uhci controller, which the scan reports as a sixth function, its pin routed
+# to ISA IRQ 11. A Limine boot always reads the IDE disk, so it sees the five whatever the run asks.
 PCI_ENUMERATION_USB = (
+    "F2K: pci: 6 devices",
+    *PCI_ENUMERATION[1:],
+    "F2K: pci: 00:03.0 8086:7020 class 0c0300 rev 01 pin 4 irq 11",
+)
+# The same scan on a boot that reads its disk by "xhci" (F2K_STORAGE=xhci): the image attached
+# through a qemu-xhci controller instead, its pin routed to ISA IRQ 11.
+PCI_ENUMERATION_XHCI = (
     "F2K: pci: 6 devices",
     *PCI_ENUMERATION[1:],
     "F2K: pci: 00:03.0 1b36:000d class 0c0330 rev 01 pin 1 irq 11",
@@ -267,6 +274,11 @@ SESSION_MACHINE_END = (
     "F2K: shutdown: registry flushed (no hive on disk)",
     "F2K: shutdown complete",
 )
+# The shutdown's disk-cache line, by the boot volume's disk: a RAM or IDE disk flushes its cache
+# (DISK_CACHE_FLUSHED, above); a USB key's mass-storage LUN takes no cache flush, and the shutdown
+# reports that instead (swapped in by storage_aware_expectations for a "usb" or "xhci" boot).
+DISK_CACHE_FLUSHED = "F2K: shutdown: disk cache flushed"
+USB_NO_CACHE_FLUSH = "F2K: shutdown: the disk takes no cache flush"
 # The runner's summary once every leg is torn down. The session's end waits for every ended
 # process's teardown before the machine's end, so the summary (which follows every leg's audit
 # line, at the last reap) and the machine's end are consecutive lines.
@@ -395,9 +407,10 @@ class Case:
     # under a parallel run's load).
     timeout: float = DEFAULT_TIMEOUT
     # Where a kernel-path boot reads its disk (`f2kboot.STORAGES`): "ide", the IDE disk (a case of
-    # the IDE path: the disk's interrupts, a read that blocks), or "ram", the image as a Multiboot
-    # module the kernel's RAM disk reads; None, by default, the run's (F2K_STORAGE, "ram" unless
-    # set). A Limine boot always reads the IDE disk.
+    # the IDE path: the disk's interrupts, a read that blocks), "ram", the image as a Multiboot
+    # module the kernel's RAM disk reads, or "usb"/"xhci", the key attached through a UHCI/xHCI
+    # controller the kernel's own USB stack enumerates; None, by default, the run's (F2K_STORAGE,
+    # "ram" unless set). A Limine boot always reads the IDE disk.
     storage: str | None = None
     # The guest memory, QEMU's -m ("512M"; None: the boot's default). A RAM-disk boot always has
     # f2kboot.RAM_MEMORY, so a case declaring memory boots the IDE disk.
@@ -639,13 +652,61 @@ CASES = (
     ),
     *both_paths(
         "pci-enumeration",
-        "the boot enumerates the PCI bus through the config ports and reports the development machine's functions on COM1 (five, or six with the USB controller a usb run attaches), the PM function's pin routed to IRQ 10, then a program loads and runs clean",
+        "the boot enumerates the PCI bus through the config ports and reports the development machine's functions on COM1 (five, or six with the USB controller a usb or xhci run attaches), the PM function's pin routed to IRQ 10, then a program loads and runs clean",
         cmdline="CORPUS\\hellomd.exe",
         contiguous=PCI_ENUMERATION,
         needs=("pci",),
         expects=(
             *BOOTED,
             *PCI_ENUMERATION,
+            "F2K: image loaded",
+            "F2K: entering ring 3",
+            "Hello, world!",
+            *EXITED_CLEAN,
+        ),
+    ),
+    # The storage-variant boot checks, in the standard suite: each USB variant's whole chain —
+    # the controller claimed, the key's mass-storage LUN enumerated over it and registered as a
+    # block device, the boot volume mounted from the key's partition — pinned by one cheap boot
+    # each, so a regression in a variant fails make test without a separate F2K_STORAGE run. Each
+    # case declares its storage, so it boots its variant whatever the run asks (a Limine boot
+    # always reads the IDE disk, so these are kernel-path cases). The controller lines tell the
+    # variants apart: the UHCI function and its BAR4, the xHCI function and its driver's running
+    # report; the block lines are the chain's own evidence, the same either way.
+    Case(
+        name="usb-storage-boot",
+        description="the usb variant end to end: the UHCI controller claimed, the key's LUN enumerated over it and registered, the boot volume mounted from the key, and a program run from it",
+        image="kernel",
+        storage="usb",
+        cmdline="CORPUS\\hellomd.exe",
+        ordered=True,
+        expects=(
+            *BOOTED,
+            "F2K: pci: 00:03.0 8086:7020 class 0c0300 rev 01 pin 4 irq 11",
+            "F2K: usb: 00:03.0 BAR4 0xc000: interrupts enabled 0x000f",
+            "F2K: usb: 1 host controller(s) claimed",
+            "F2K: block: disk DeviceId(2) bus Usb removable true: Partitions(1)",
+            "F2K: block: boot volume on bus Usb, removable true, 129024 sectors",
+            "F2K: image loaded",
+            "F2K: entering ring 3",
+            "Hello, world!",
+            *EXITED_CLEAN,
+        ),
+    ),
+    Case(
+        name="xhci-storage-boot",
+        description="the xhci variant end to end: the xHCI controller claimed, the key's LUN enumerated over it and registered, the boot volume mounted from the key, and a program run from it",
+        image="kernel",
+        storage="xhci",
+        cmdline="CORPUS\\hellomd.exe",
+        ordered=True,
+        expects=(
+            *BOOTED,
+            "F2K: pci: 00:03.0 1b36:000d class 0c0330 rev 01 pin 1 irq 11",
+            "F2K: usb: 00:03.0 xhci running, 8 ports, polled",
+            "F2K: usb: 1 host controller(s) claimed",
+            "F2K: block: disk DeviceId(2) bus Usb removable true: Partitions(1)",
+            "F2K: block: boot volume on bus Usb, removable true, 129024 sectors",
             "F2K: image loaded",
             "F2K: entering ring 3",
             "Hello, world!",
@@ -1056,16 +1117,31 @@ def case_storage(case: Case) -> str:
 
 
 def storage_aware_expectations(case: Case) -> tuple[list[str], list[str]]:
-    """The case's `expects` and `contiguous`, with the PCI enumeration its boot reports in place of
-    PCI_ENUMERATION (the pci-enumeration cases): a boot that reads its disk by "usb" attaches the
-    image through a qemu-xhci controller, which the scan reports as a sixth function."""
-    if case.contiguous != PCI_ENUMERATION:
-        return list(case.expects), list(case.contiguous)
-    enumeration = PCI_ENUMERATION_USB if case_storage(case) == "usb" else PCI_ENUMERATION
+    """The case's `expects` and `contiguous`, adjusted for the storage its boot reads its disk
+    by. Two things depend on it: the PCI enumeration the pci-enumeration cases pin (a boot that
+    reads its disk by "usb" or "xhci" attaches the image through a USB controller — a
+    piix3-usb-uhci, a qemu-xhci — which the scan reports as a sixth function), and the
+    shutdown's disk-cache line the session cases pin (the boot volume is then the key's
+    partition, and its mass-storage LUN takes no cache flush, where a RAM or IDE disk's is
+    flushed)."""
+    storage = case_storage(case)
     expects = list(case.expects)
-    first = expects.index(PCI_ENUMERATION[0])
-    expects[first:first + len(PCI_ENUMERATION)] = list(enumeration)
-    return expects, list(enumeration)
+    contiguous = list(case.contiguous)
+    if contiguous == list(PCI_ENUMERATION):
+        enumeration = {
+            "usb": PCI_ENUMERATION_USB,
+            "xhci": PCI_ENUMERATION_XHCI,
+        }.get(storage, PCI_ENUMERATION)
+        first = expects.index(PCI_ENUMERATION[0])
+        expects[first:first + len(PCI_ENUMERATION)] = list(enumeration)
+        contiguous = list(enumeration)
+    if storage in ("usb", "xhci"):
+        # The boot volume is the key's partition: its LUN reports no cache flush support.
+        expects = [USB_NO_CACHE_FLUSH if line == DISK_CACHE_FLUSHED else line for line in expects]
+        contiguous = [
+            USB_NO_CACHE_FLUSH if line == DISK_CACHE_FLUSHED else line for line in contiguous
+        ]
+    return expects, contiguous
 
 
 @pytest.mark.parametrize(

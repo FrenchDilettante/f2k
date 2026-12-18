@@ -1,11 +1,19 @@
-//! Submission: one transfer's URB validated, its slot bound, and its control TD (setup, data,
-//! status TRBs) queued on the slot's endpoint 0 ring — plus the intercepted SET_ADDRESS request,
+//! Submission: one transfer's URB validated, its slot bound, and its TD queued on the slot's
+//! endpoint ring — a control transfer's setup, data and status TRBs on endpoint 0's ring, a bulk
+//! or interrupt transfer's single normal TRB on its endpoint's ring (the endpoint configured from
+//! the sniffed descriptor on its first transfer) — plus the intercepted SET_ADDRESS request,
 //! which xHCI answers with an address-device command instead of bus traffic.
 
-use super::super::controller::{Pending, Xhci};
+use super::super::controller::{Pending, Sniff, Xhci};
 use super::super::trb;
-use super::super::{write_bytes, Delay, Mmio, STAGING_BYTES};
-use crate::hw::usb::r#enum::{DESC_DEVICE, REQ_GET_DESCRIPTOR, REQ_SET_ADDRESS};
+use super::super::{write_bytes, Delay, Mmio, EP_RINGS, STAGING_BYTES};
+use crate::hw::usb::r#enum::{
+    DESC_CONFIG,
+    DESC_DEVICE,
+    REQ_GET_DESCRIPTOR,
+    REQ_SET_ADDRESS,
+    REQ_SET_CONFIGURATION,
+};
 use crate::hw::usb::uhci::transfer::SETUP_BYTES;
 use crate::hw::usb::{Completion, CompletionStatus, Transfer, Urb, UrbError};
 
@@ -19,9 +27,7 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             return Err(UrbError::NotRunning);
         }
         if urb.endpoint & 0x7F != 0 {
-            // Only endpoint 0 has a ring in this change; bulk and interrupt endpoints are
-            // later work (configure-endpoint).
-            return Err(UrbError::NotRunning);
+            return self.submit_bulk(urb);
         }
         let (setup, data_len, data_in): ([u8; 8], u32, bool) = match &urb.transfer {
             Transfer::In(buf) => {
@@ -62,7 +68,119 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             // re-initializing it is later work.
             return Err(UrbError::NotRunning);
         }
+        // The configuration value a configure-endpoint command will name, learned from the
+        // SET_CONFIGURATION request as it goes out.
+        if setup[0] == 0x00 && setup[1] == REQ_SET_CONFIGURATION {
+            self.slots[index].config_value = setup[2];
+        }
         self.queue_control(index, urb, &setup, data_len, data_in)
+    }
+
+    /// Submit one bulk or interrupt transfer's URB: bind its slot and endpoint, configure the
+    /// endpoint on its first transfer (from the descriptor the configuration sniff recorded),
+    /// and queue its single normal TRB on the endpoint's ring, the data staged through the
+    /// common buffer like a control transfer's.
+    fn submit_bulk(&mut self, urb: &Urb<'_>) -> Result<(), UrbError> {
+        if urb.address == 0 {
+            // A bulk transfer to the default address has no slot to bind to.
+            return Err(UrbError::NotEnabled);
+        }
+        let index = self.find_slot(urb.address).ok_or(UrbError::NotEnabled)?;
+        let dci = super::super::dci_of(urb.endpoint);
+        if usize::from(dci) > EP_RINGS + 1 {
+            // No ring for this endpoint number.
+            return Err(UrbError::NotRunning);
+        }
+        let ring_index = usize::from(dci - 2);
+        let (data_len, data_in): (u32, bool) = match &urb.transfer {
+            Transfer::In(buf) => (buf.len() as u32, true),
+            Transfer::Out(buf) => (buf.len() as u32, false),
+        };
+        if data_len == 0 {
+            return Err(UrbError::Invalid);
+        }
+        if data_len as usize > STAGING_BYTES {
+            return Err(UrbError::TooLarge);
+        }
+        // The endpoint: already configured, or configured now from its sniffed descriptor.
+        if self.slots[index].eps[ring_index].address != urb.endpoint {
+            if self.slots[index].eps[ring_index].address != 0 {
+                // The ring serves a different endpoint.
+                return Err(UrbError::NotRunning);
+            }
+            let sniffed = {
+                let slot = &self.slots[index];
+                slot.sniffed[..slot.sniffed_count]
+                    .iter()
+                    .find(|ep| ep.address == urb.endpoint)
+                    .copied()
+            };
+            let Some(sniffed) = sniffed else {
+                // No descriptor named this endpoint: the device has no such endpoint.
+                return Err(UrbError::NotRunning);
+            };
+            self.configure_endpoint(index, dci, sniffed, false)
+                .map_err(|_| UrbError::NotRunning)?;
+        }
+        if self.slots[index].eps[ring_index].stale {
+            // The endpoint's controller-side state is unknown after a failed recovery.
+            return Err(UrbError::NotRunning);
+        }
+        // An OUT transfer goes out of the staging buffer.
+        if !data_in {
+            if let Transfer::Out(buf) = &urb.transfer {
+                let layout = self.layout;
+                let mem = self
+                    .mem
+                    .as_deref_mut()
+                    .expect("the common buffer is attached");
+                write_bytes(mem, layout.staging, &buf[..data_len as usize]);
+            }
+        }
+        let layout = self.layout;
+        let staging_bus = self.staging_bus();
+        let ring_at = layout.slot_ep_rings[index][ring_index];
+        let slot_id = self.slots[index].id;
+        let data_bus = {
+            let slots = &mut self.slots;
+            let mem = self
+                .mem
+                .as_deref_mut()
+                .expect("the common buffer is attached");
+            let ring = &mut slots[index].eps[ring_index].ring;
+            // Preflight the TRB: a refusal leaves nothing on the ring.
+            if !ring.can_push() {
+                return Err(UrbError::Busy);
+            }
+            let bus = ring.resume_point().0;
+            if !ring.push(
+                mem,
+                ring_at,
+                trb::normal_stage(staging_bus, data_len, data_in),
+            ) {
+                return Err(UrbError::Busy);
+            }
+            bus
+        };
+        // Ring the endpoint's doorbell: the target is the endpoint's DCI.
+        self.db_write(u32::from(slot_id), u32::from(dci));
+        self.pending = Some(Pending {
+            slot: index,
+            address: urb.address,
+            endpoint: urb.endpoint,
+            dci,
+            data_len,
+            data_in,
+            setup: [0; 8],
+            setup_bus: 0,
+            data_bus,
+            status_bus: 0,
+            trb_count: 1,
+            short: None,
+            sniff: Sniff::None,
+            synthetic: None,
+        });
+        Ok(())
     }
 
     /// Answer a SET_ADDRESS request with an address-device command instead of bus traffic: the
@@ -89,6 +207,7 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             slot: index,
             address: 0,
             endpoint,
+            dci: 1,
             data_len: 0,
             data_in: false,
             setup: *setup,
@@ -97,7 +216,7 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             status_bus: 0,
             trb_count: 0,
             short: None,
-            sniff: false,
+            sniff: Sniff::None,
             synthetic: Some(Completion {
                 address: 0,
                 endpoint,
@@ -180,12 +299,21 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
         };
         // Ring the endpoint's doorbell: the target is endpoint 0's DCI.
         self.db_write(u32::from(slot_id), 1);
+        // What the data stage is sniffed for: a device descriptor's answer carries
+        // bMaxPacketSize0, a configuration descriptor's the endpoint descriptors.
         let sniff =
-            setup[1] == REQ_GET_DESCRIPTOR && setup[2] == 0 && setup[3] == DESC_DEVICE as u8;
+            if setup[1] == REQ_GET_DESCRIPTOR && setup[2] == 0 && setup[3] == DESC_DEVICE as u8 {
+                Sniff::DeviceDescriptor
+            } else if setup[1] == REQ_GET_DESCRIPTOR && setup[3] == DESC_CONFIG as u8 {
+                Sniff::ConfigDescriptor
+            } else {
+                Sniff::None
+            };
         self.pending = Some(Pending {
             slot: index,
             address: urb.address,
             endpoint: urb.endpoint,
+            dci: 1,
             data_len,
             data_in,
             setup: *setup,
@@ -256,7 +384,9 @@ mod tests {
         assert_eq!(completion.transferred, 8);
         assert_eq!(dest, DEVICE_8);
 
-        // A non-control endpoint has no ring in this change.
+        // A bulk transfer to an address no slot holds is refused at the address (an endpoint
+        // with no ring of its own is refused once the slot is addressed — pinned in the bulk
+        // tests below).
         {
             let urb = Urb {
                 address: 7,
@@ -265,7 +395,7 @@ mod tests {
             };
             assert_eq!(
                 HostController::submit(&mut xhci, &urb),
-                Err(UrbError::NotRunning)
+                Err(UrbError::NotEnabled)
             );
         }
         // A control transfer without its SETUP packet is malformed.

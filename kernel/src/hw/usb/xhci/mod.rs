@@ -11,20 +11,21 @@
 //!
 //! The controller's data structures live in one common buffer ([`Layout`]): the device context
 //! base address array (DCBAA), the command ring, the event ring and its segment table, the
-//! control-transfer staging buffer, and per device slot the device context, the input context
-//! and endpoint 0's transfer ring. Bring-up ([`Xhci::bring_up`]) halts the controller, resets
-//! it, programmes the slot count, the DCBAA, the command ring and the event ring, and sets the
-//! run bit. Transfers run on endpoint 0's ring per slot: [`trb`] builds the TRBs, [`ring`]
-//! marches the producer, [`context`] writes the slot and endpoint contexts, and the
-//! [`HostController`] seam in [`seam`] turns the enumeration path's URBs into ring traffic —
-//! including the xHCI way of setting an address: a SET_ADDRESS request is answered with an
-//! address-device command instead of going out on the bus. [`sim`] is the simulated controller
-//! the host tests run the whole machine over.
+//! control-transfer staging buffer, and per device slot the device context, the input context,
+//! endpoint 0's transfer ring and the extra endpoints' transfer rings. Bring-up
+//! ([`Xhci::bring_up`]) halts the controller, resets it, programmes the slot count, the DCBAA, the
+//! command ring and the event ring, and sets the run bit. Transfers run on endpoint 0's ring per
+//! slot: [`trb`] builds the TRBs, [`ring`] marches the producer, [`context`] writes the slot and
+//! endpoint contexts, and the [`HostController`] seam in [`seam`] turns the enumeration path's URBs
+//! into ring traffic — including the xHCI way of setting an address: a SET_ADDRESS request is
+//! answered with an address-device command instead of going out on the bus. [`sim`] is the
+//! simulated controller the host tests run the whole machine over.
 //!
-//! This change covers the controller bring-up, the root-hub ports, device slot allocation and
-//! control transfers, which is what the enumeration path needs. Bulk and interrupt endpoints
-//! (configure-endpoint, the mass-storage and HID class drivers over xHCI), devices behind
-//! external hubs, and interrupt-driven operation are later work.
+//! This change covers the controller bring-up, the root-hub ports, device slot allocation,
+//! control transfers and the bulk endpoints the mass-storage class driver runs over them
+//! (configure-endpoint, the endpoint rings, normal TRBs). Interrupt endpoints (the HID class
+//! driver over xHCI), devices behind external hubs, and interrupt-driven operation are later
+//! work.
 
 // The register map's full bit set and the layout's less-used regions serve later work;
 // the target build sees no caller for all of it yet.
@@ -35,6 +36,7 @@ pub mod context;
 mod controller;
 pub mod ring;
 mod seam;
+mod sniff;
 pub mod trb;
 
 #[cfg(test)]
@@ -128,6 +130,17 @@ pub const OP_PORTSC: u32 = 0x400;
 /// base.
 pub const fn portsc_offset(port: u8) -> u32 {
     OP_PORTSC + 0x10 * (port as u32 - 1)
+}
+
+/// The context index (DCI) of a USB endpoint address (bit 7 set for an IN endpoint): endpoint 0
+/// is DCI 1, endpoint `n` OUT is DCI 2n, endpoint `n` IN is DCI 2n+1.
+pub(crate) fn dci_of(endpoint: u8) -> u8 {
+    let number = endpoint & 0x7F;
+    if number == 0 {
+        1
+    } else {
+        number * 2 + u8::from(endpoint & 0x80 != 0)
+    }
 }
 
 // Runtime registers (from RTSOFF), interrupter 0.
@@ -245,6 +258,16 @@ pub const CMD_ENTRIES: usize = 16;
 pub const EVENT_ENTRIES: usize = 64;
 /// An endpoint 0 transfer ring's usable TRBs (plus its link TRB).
 pub const EP0_ENTRIES: usize = 32;
+/// The extra endpoint rings each slot carries beside endpoint 0's: DCIs 2 through 7, endpoint
+/// numbers 1-3 in both directions — enough for a mass-storage device's bulk pair and a HID
+/// device's interrupt endpoint.
+pub const EP_RINGS: usize = 6;
+/// An extra endpoint's transfer ring usable TRBs (plus its link TRB): one transfer occupies one
+/// normal TRB, so a handful of outstanding transfers always fits.
+pub const EP_ENTRIES: usize = 16;
+/// How many endpoint descriptors a slot remembers from the configuration-descriptor sniffs,
+/// waiting for their first transfer to configure them.
+pub const MAX_SNIFFED: usize = 8;
 /// The control-transfer staging buffer's size in bytes: the largest data stage one transfer
 /// runs.
 pub const STAGING_BYTES: usize = 2048;
@@ -382,6 +405,9 @@ pub struct Layout {
     pub slot_input: [usize; MAX_SLOTS],
     /// Per slot index: endpoint 0's transfer ring ([`EP0_ENTRIES`] usable TRBs plus the link).
     pub slot_ep0_ring: [usize; MAX_SLOTS],
+    /// Per slot index, per extra endpoint ring (DCI - 2): the endpoint's transfer ring
+    /// ([`EP_ENTRIES`] usable TRBs plus the link).
+    pub slot_ep_rings: [[usize; EP_RINGS]; MAX_SLOTS],
 }
 
 impl Layout {
@@ -416,10 +442,14 @@ impl Layout {
         let mut slot_device = [0usize; MAX_SLOTS];
         let mut slot_input = [0usize; MAX_SLOTS];
         let mut slot_ep0_ring = [0usize; MAX_SLOTS];
+        let mut slot_ep_rings = [[0usize; EP_RINGS]; MAX_SLOTS];
         for slot in 0..slots {
             slot_device[slot] = region(&mut at, 32 * ctx);
             slot_input[slot] = region(&mut at, 33 * ctx);
             slot_ep0_ring[slot] = region(&mut at, (EP0_ENTRIES + 1) * ring::TRB_BYTES);
+            for ring in 0..EP_RINGS {
+                slot_ep_rings[slot][ring] = region(&mut at, (EP_ENTRIES + 1) * ring::TRB_BYTES);
+            }
         }
         Layout {
             bytes: at,
@@ -433,6 +463,7 @@ impl Layout {
             slot_device,
             slot_input,
             slot_ep0_ring,
+            slot_ep_rings,
         }
     }
 }
@@ -658,6 +689,8 @@ mod tests {
             layout.slot_device[0],
             layout.slot_input[0],
             layout.slot_ep0_ring[0],
+            layout.slot_ep_rings[0][0],
+            layout.slot_ep_rings[0][EP_RINGS - 1],
         ];
         regions.sort_unstable();
         for window in regions.windows(2) {
@@ -681,7 +714,8 @@ mod tests {
         // Per-slot regions repeat for every enabled slot, and the buffer covers them all.
         assert_ne!(layout.slot_device[1], 0);
         assert_ne!(layout.slot_ep0_ring[MAX_SLOTS - 1], 0);
-        assert!(layout.bytes > layout.slot_ep0_ring[MAX_SLOTS - 1]);
+        assert_ne!(layout.slot_ep_rings[MAX_SLOTS - 1][EP_RINGS - 1], 0);
+        assert!(layout.bytes > layout.slot_ep_rings[MAX_SLOTS - 1][EP_RINGS - 1]);
         assert_eq!(layout.bytes % 64, 0);
         // 64-byte contexts double the context regions.
         let mut regs = qemu_regs();

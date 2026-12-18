@@ -39,15 +39,30 @@ pub const ADD_EP0: u32 = 1 << 1;
 const EP_TYPE_SHIFT: u32 = 3;
 /// The control endpoint type (bidirectional).
 pub const EP_TYPE_CONTROL: u32 = 4 << EP_TYPE_SHIFT;
+/// The bulk OUT endpoint type.
+pub const EP_TYPE_BULK_OUT: u32 = 2 << EP_TYPE_SHIFT;
+/// The bulk IN endpoint type.
+pub const EP_TYPE_BULK_IN: u32 = 6 << EP_TYPE_SHIFT;
+/// The interrupt OUT endpoint type.
+pub const EP_TYPE_INTERRUPT_OUT: u32 = 3 << EP_TYPE_SHIFT;
+/// The interrupt IN endpoint type.
+pub const EP_TYPE_INTERRUPT_IN: u32 = 7 << EP_TYPE_SHIFT;
 
-/// Write the input control context at the byte offset `at`: no drops, the contexts in `add`
-/// flagged for the command.
-pub fn write_input_control(mem: &mut [u8], at: usize, add: u32) {
-    write_u32(mem, at, 0); // drop flags
+/// Write the input control context at the byte offset `at`: the contexts in `drop` flagged for
+/// dropping, the contexts in `add` flagged for the command, and the configuration value
+/// `config_value` the command applies its endpoint changes to (0 for an address-device command,
+/// whose device is not configured yet).
+pub fn write_input_control(mem: &mut [u8], at: usize, drop: u32, add: u32, config_value: u8) {
+    write_u32(mem, at, drop); // drop flags
     write_u32(mem, at + 4, add); // add flags
-                                 // The configuration value, interface and alternate setting (dword
-                                 // 7) stay zero: this
-                                 // driver's commands address endpoint 0 of an unconfigured device.
+                                 // dword 7: the configuration value (bits 7:0) the command applies
+                                 // its endpoint changes
+                                 // to, with the interface number (bits 15:8) and alternate setting
+                                 // (bits 23:16) zero — this driver
+                                 // configures one interface's endpoints at a time. An
+                                 // address-device command
+                                 // passes 0: its device is not configured yet.
+    write_u32(mem, at + 28, u32::from(config_value));
 }
 
 /// Write a slot context at the byte offset `at` for a device on the root hub port `port` at
@@ -92,15 +107,42 @@ pub fn write_control_endpoint(
     cycle: bool,
     avg_trb_len: u16,
 ) {
-    // dw0: endpoint state (bits 2:0, the controller's), mult, streams, LSA, interval — all
-    // zero for a control endpoint.
-    write_u32(mem, at, 0);
+    write_endpoint(
+        mem,
+        at,
+        EP_TYPE_CONTROL,
+        max_packet,
+        dequeue,
+        cycle,
+        avg_trb_len,
+        0,
+    );
+}
+
+/// Write an endpoint context at the byte offset `at` for a bulk or interrupt endpoint of type
+/// `ep_type` ([`EP_TYPE_BULK_OUT`] and friends) with the maximum packet size `max_packet`, its
+/// transfer ring dequeuing at the bus address `dequeue` with the cycle state `cycle` (the
+/// pointer's bit 0), the average TRB length `avg_trb_len`, and the interrupt endpoint's polling
+/// interval `interval` (0 for a bulk endpoint, which the controller does not schedule).
+pub fn write_endpoint(
+    mem: &mut [u8],
+    at: usize,
+    ep_type: u32,
+    max_packet: u16,
+    dequeue: u64,
+    cycle: bool,
+    avg_trb_len: u16,
+    interval: u8,
+) {
+    // dw0: endpoint state (bits 2:0, the controller's), mult and streams (zero), the interval
+    // (bits 23:16) for an interrupt endpoint, and the max ESIT payload (bits 31:24, zero).
+    write_u32(mem, at, u32::from(interval) << 16);
     // dw1: error count (bits 2:1, three retries), endpoint type (bits 5:3), max burst size
     // (bits 15:8, zero), maximum packet size (bits 31:16).
     write_u32(
         mem,
         at + 4,
-        (3 << 1) | EP_TYPE_CONTROL | (u32::from(max_packet) << 16),
+        (3 << 1) | ep_type | (u32::from(max_packet) << 16),
     );
     // dw2-3: the transfer ring dequeue pointer, its bit 0 the dequeue cycle state.
     write_u32(mem, at + 8, (dequeue as u32 & !0xF) | u32::from(cycle));
@@ -121,15 +163,24 @@ mod tests {
 
     const CTX: usize = 32;
 
-    /// The input control context carries the drop flags (zero) and the add flags at its first
-    /// two dwords.
+    /// The input control context carries the drop flags and the add flags at its first two
+    /// dwords, and the configuration value at dword 7.
     #[test]
     fn the_input_control_context_flags_its_contexts() {
         let mut mem = [0u8; 64];
-        write_input_control(&mut mem, 0, ADD_SLOT | ADD_EP0);
+        write_input_control(&mut mem, 0, 0, ADD_SLOT | ADD_EP0, 0);
         assert_eq!(read_u32(&mem, 0), 0, "no drops");
         assert_eq!(read_u32(&mem, 4), 0b11, "slot and endpoint 0 added");
         assert_eq!(read_u32(&mem, 8), 0, "the rest stays zero");
+        assert_eq!(read_u32(&mem, 28), 0, "no configuration value yet");
+
+        // A configure-endpoint command: endpoint DCI 3 dropped and re-added under
+        // configuration 1.
+        let mut mem = [0u8; 64];
+        write_input_control(&mut mem, 0, 1 << 3, ADD_SLOT | (1 << 3), 1);
+        assert_eq!(read_u32(&mem, 0), 1 << 3, "endpoint 3 dropped");
+        assert_eq!(read_u32(&mem, 4), 0b1001, "slot and endpoint 3 added");
+        assert_eq!(read_u32(&mem, 28), 1, "configuration value 1");
     }
 
     /// The slot context pins the route string, speed, root port and context entries at their
@@ -175,6 +226,53 @@ mod tests {
         let mut mem = [0u8; 64];
         write_control_endpoint(&mut mem, 0, 8, 0x0070_0040, false, 8);
         assert_eq!(read_u32(&mem, 8), 0x0070_0040);
+    }
+
+    /// A bulk endpoint context pins its own type, the maximum packet size and the ring's
+    /// dequeue pointer, with no polling interval.
+    #[test]
+    fn the_bulk_endpoint_context_pins_its_fields() {
+        let mut mem = [0u8; 64];
+        write_endpoint(
+            &mut mem,
+            0,
+            EP_TYPE_BULK_IN,
+            1024,
+            0x0070_0040,
+            true,
+            1024,
+            0,
+        );
+        assert_eq!(read_u32(&mem, 0), 0, "no interval for a bulk endpoint");
+        assert_eq!(
+            read_u32(&mem, 4),
+            (3 << 1) | EP_TYPE_BULK_IN | (1024 << 16),
+            "three retries, bulk IN type, 1024-byte packets"
+        );
+        assert_eq!(
+            read_u32(&mem, 8),
+            0x0070_0041,
+            "dequeue pointer with the cycle bit"
+        );
+        assert_eq!(read_u32(&mem, 16), 1024, "average TRB length");
+
+        // An interrupt IN endpoint carries its polling interval in dw0.
+        let mut mem = [0u8; 64];
+        write_endpoint(
+            &mut mem,
+            0,
+            EP_TYPE_INTERRUPT_IN,
+            8,
+            0x0070_0040,
+            false,
+            8,
+            10,
+        );
+        assert_eq!(read_u32(&mem, 0), 10 << 16, "the polling interval");
+        assert_eq!(
+            read_u32(&mem, 4),
+            (3 << 1) | EP_TYPE_INTERRUPT_IN | (8 << 16)
+        );
     }
 
     /// The context indices: the device context starts at the slot context, the input context
