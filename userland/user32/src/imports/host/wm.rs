@@ -13,6 +13,7 @@ use rtl::winerror::{
     ERROR_CLASS_DOES_NOT_EXIST,
     ERROR_CLASS_HAS_WINDOWS,
     ERROR_CLIPBOARD_NOT_OPEN,
+    ERROR_FILE_NOT_FOUND,
     ERROR_INVALID_ACCEL_HANDLE,
     ERROR_INVALID_CURSOR_HANDLE,
     ERROR_INVALID_INDEX,
@@ -86,6 +87,9 @@ pub unsafe fn call_monitor_procedure(
 pub const DESKTOP_WINDOW: u32 = 0x8;
 pub const DESKTOP_ATOM: u16 = 0x8001;
 pub const MESSAGE_WINDOW: u32 = 0x4;
+/// HWND_MESSAGE (winuser.h) as a caller passes it: the parent that makes a message-only window,
+/// which the stand-ins hold as [`MESSAGE_WINDOW`].
+pub const HWND_MESSAGE: u32 = -3i32 as u32;
 /// The screen, the work area and a listed mode of the stand-ins' display.
 pub const SCREEN: Rect = Rect {
     left: 0,
@@ -105,6 +109,7 @@ pub const INVALID_MENU_HANDLE: u32 = carried(ERROR_INVALID_MENU_HANDLE);
 pub const INVALID_ACCEL_HANDLE: u32 = carried(ERROR_INVALID_ACCEL_HANDLE);
 pub const TLW_WITH_WSCHILD: u32 = carried(ERROR_TLW_WITH_WSCHILD);
 pub const CANNOT_FIND_WND_CLASS: u32 = carried(ERROR_CANNOT_FIND_WND_CLASS);
+pub const FILE_NOT_FOUND: u32 = carried(ERROR_FILE_NOT_FOUND);
 pub const CLASS_ALREADY_EXISTS: u32 = carried(ERROR_CLASS_ALREADY_EXISTS);
 pub const CLASS_DOES_NOT_EXIST: u32 = carried(ERROR_CLASS_DOES_NOT_EXIST);
 pub const CLASS_HAS_WINDOWS: u32 = carried(ERROR_CLASS_HAS_WINDOWS);

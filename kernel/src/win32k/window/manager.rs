@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(found, Ok(None));
         let missing = wide("Missing");
         let found = m.find_window(t, None, None, Some(class::Name::Text(&missing)), None);
-        assert_eq!(found, Ok(None));
+        assert_eq!(found, Err(Failure::ClassNameNotFound));
 
         let id = m.windows.window_from_handle(boxed).unwrap();
         assert_eq!(

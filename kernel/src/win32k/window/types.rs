@@ -4,6 +4,7 @@ use rtl::gdi::Rect;
 use rtl::winerror::{
     ERROR_ACCESS_DENIED,
     ERROR_CANNOT_FIND_WND_CLASS,
+    ERROR_FILE_NOT_FOUND,
     ERROR_INVALID_INDEX,
     ERROR_INVALID_PARAMETER,
     ERROR_INVALID_WINDOW_HANDLE,
@@ -107,6 +108,9 @@ pub enum Failure {
     TlwWithWsChild,
     /// ERROR_CANNOT_FIND_WND_CLASS (1407): the class name resolved to no visible class.
     CannotFindWindowClass,
+    /// ERROR_FILE_NOT_FOUND (2): a class name that names no class, in a window search (an
+    /// integer atom names itself and simply matches no window).
+    ClassNameNotFound,
     /// ERROR_NO_MORE_USER_HANDLES (1158): the creating process holds its quota's worth of USER
     /// objects, or the user handle table has no window slot left below its ceiling.
     NoMoreUserHandles,
@@ -131,6 +135,7 @@ impl Failure {
             Failure::InvalidIndex => ERROR_INVALID_INDEX,
             Failure::TlwWithWsChild => ERROR_TLW_WITH_WSCHILD,
             Failure::CannotFindWindowClass => ERROR_CANNOT_FIND_WND_CLASS,
+            Failure::ClassNameNotFound => ERROR_FILE_NOT_FOUND,
             Failure::NoMoreUserHandles => ERROR_NO_MORE_USER_HANDLES,
             Failure::Refused => 0,
             Failure::DestroyedInNcCreate(_) => ERROR_INVALID_PARAMETER,

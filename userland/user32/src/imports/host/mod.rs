@@ -76,6 +76,7 @@ mod messages;
 mod paint;
 mod scroll;
 mod system;
+mod tree;
 mod windows;
 mod wm;
 
@@ -87,5 +88,6 @@ pub use messages::*;
 pub use paint::*;
 pub use scroll::*;
 pub use system::*;
+pub use tree::*;
 pub use windows::*;
 pub use wm::*;

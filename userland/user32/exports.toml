@@ -872,6 +872,22 @@ ordinal = 216
 fails = "NULL"
 
 [[export]]
+name = "FindWindowExA"
+group = "window"
+args = ["handle hwndParent", "handle hwndChildAfter", "ptr lpszClass", "strA? lpszWindow"]
+impl = { native = "FindWindowExA" }
+ordinal = 217
+fails = "NULL"
+
+[[export]]
+name = "FindWindowExW"
+group = "window"
+args = ["handle hwndParent", "handle hwndChildAfter", "ptr lpszClass", "strW? lpszWindow"]
+impl = { native = "FindWindowExW" }
+ordinal = 218
+fails = "NULL"
+
+[[export]]
 name = "IsWindowUnicode"
 group = "window"
 args = ["handle hWnd"]
@@ -4719,14 +4735,6 @@ args = ["handle hDC", "handle hWnd"]
 impl = { stub = "not yet implemented" }
 ordinal = 213
 fails = "0"
-
-[[export]]
-name = "FindWindowExA"
-ordinal = 217
-
-[[export]]
-name = "FindWindowExW"
-ordinal = 218
 
 [[export]]
 name = "FlashWindow"

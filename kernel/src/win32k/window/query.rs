@@ -164,8 +164,14 @@ impl WindowManager {
     }
 
     /// NtUserFindWindowEx's search: the first child of `parent` (none: the caller's desktop
-    /// window) after `after` (none: from the top) of class `class` and title `title` (none: any),
-    /// titles compared case-insensitively. A class name naming no class finds nothing.
+    /// window; HWND_MESSAGE: the desktop's message window) after `after` (none: from the top) of
+    /// class `class` and title `title` (none: any), titles compared case-insensitively, walking
+    /// the parent's list head-first. Pinned by the captures: the walk and after start, the class
+    /// atom, ERROR_FILE_NOT_FOUND for a class name naming no class (an integer atom names itself
+    /// and simply matches no window), ERROR_INVALID_WINDOW_HANDLE for a handle naming no window,
+    /// and the message window's tree searched under a NULL parent with no `after` window when the
+    /// desktop's held no match. Chosen where no capture reaches: no message-tree search once an
+    /// `after` window is given, and handle validation before the class-name refusal.
     pub fn find_window(
         &self,
         caller: ThreadId,
@@ -175,14 +181,22 @@ impl WindowManager {
         title: Option<&[u16]>,
     ) -> Result<Option<Hwnd>, Failure> {
         let w = &self.windows;
-        let parent = match parent {
-            Some(handle) => w.window_of(handle)?,
-            None => match w.thread_desktop_window(caller) {
-                Some(desktop) => desktop,
-                None => return Ok(None),
-            },
+        let (parent, top_level) = match parent {
+            Some(HWND_MESSAGE) => (
+                w.message_window(caller)
+                    .ok_or(Failure::InvalidWindowHandle)?,
+                false,
+            ),
+            Some(handle) => (w.window_of(handle)?, false),
+            None => (
+                match w.thread_desktop_window(caller) {
+                    Some(desktop) => desktop,
+                    None => return Ok(None),
+                },
+                true,
+            ),
         };
-        let mut child = match after {
+        let first = match after {
             Some(handle) => {
                 let after = w.window_of(handle)?;
                 if w.parent_of(after) != Some(parent) {
@@ -194,11 +208,33 @@ impl WindowManager {
         };
         let atom = match class {
             Some(name) => match self.classes.atom_of(name) {
+                0 if matches!(name, class::Name::Text(_)) => {
+                    return Err(Failure::ClassNameNotFound);
+                }
                 0 => return Ok(None),
                 atom => Some(atom),
             },
             None => None,
         };
+        if let Some(found) = self.find_in_children(first, atom, title) {
+            return Ok(Some(found));
+        }
+        if top_level && after.is_none() {
+            if let Some(message) = w.message_window(caller) {
+                return Ok(self.find_in_children(w.first_child(message), atom, title));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first window in a child list, from `first` on, whose class atom and title match.
+    fn find_in_children(
+        &self,
+        mut child: Option<WindowId>,
+        atom: Option<class::Atom>,
+        title: Option<&[u16]>,
+    ) -> Option<Hwnd> {
+        let w = &self.windows;
         while let Some(c) = child {
             let record = w.at(c);
             let class_matches =
@@ -206,11 +242,11 @@ impl WindowManager {
             let title_matches = title
                 .is_none_or(|title| rtl::text::eq_ignore_case(w.texts.units(record.title), title));
             if class_matches && title_matches {
-                return Ok(Some(record.handle));
+                return Some(record.handle);
             }
             child = w.next_sibling(c);
         }
-        Ok(None)
+        None
     }
 }
 
@@ -348,5 +384,171 @@ mod tests {
             Ok(None)
         );
         assert_eq!(m.child_window_from_point(parent, 15, i32::MAX, 0), Ok(None));
+    }
+
+    /// FindWindowEx's search over a parent's children: each in turn by class and title, past the
+    /// last, by title alone, by a class atom, an unregistered class name refused with
+    /// ERROR_FILE_NOT_FOUND while an atom naming no class simply matches nothing, a handle naming
+    /// no window refused with ERROR_INVALID_WINDOW_HANDLE either way, an after that is not the
+    /// parent's child answered with none.
+    ///
+    /// Pins: the find half of NtUserFindWindowEx (user32.FindWindowExA/W over it).
+    #[test]
+    fn the_find_walks_a_parents_children() {
+        use rtl::testing::wide;
+
+        use crate::win32k::queue::rig;
+        let (m, atom) = rig::manager();
+        let t = rig::thread(m, 1, 0x10);
+        let p = rig::window_at(m, atom, t, WS_POPUP, 0, 0, 0, 100, 100);
+        let a = rig::window_at(m, atom, t, WS_CHILD, p, 0, 0, 10, 10);
+        let b = rig::window_at(m, atom, t, WS_CHILD, p, 0, 0, 10, 10);
+        let c = rig::window_at(m, atom, t, WS_CHILD, p, 0, 0, 10, 10);
+        m.windows.set_window_text(a, &wide("one")).unwrap();
+        m.windows.set_window_text(b, &wide("two")).unwrap();
+        m.windows.set_window_text(c, &wide("one")).unwrap();
+        let top = rig::window_at(m, atom, t, WS_POPUP, 0, 0, 0, 10, 10);
+        m.windows.set_window_text(top, &wide("top")).unwrap();
+
+        let class = Some(class::Name::Atom(atom));
+        let find = |m: &WindowManager, parent, after, class, title: Option<&[u16]>| {
+            m.find_window(t, parent, after, class, title)
+        };
+        // Every child in turn, then past the last.
+        assert_eq!(find(m, Some(p), None, class, None), Ok(Some(a)));
+        assert_eq!(find(m, Some(p), Some(a), class, None), Ok(Some(b)));
+        assert_eq!(find(m, Some(p), Some(b), class, None), Ok(Some(c)));
+        assert_eq!(find(m, Some(p), Some(c), class, None), Ok(None));
+        // By title, compared without regard to case; the empty title matches only an untitled
+        // window.
+        assert_eq!(
+            find(m, Some(p), None, class, Some(&wide("ONE"))),
+            Ok(Some(a))
+        );
+        assert_eq!(
+            find(m, Some(p), Some(a), class, Some(&wide("one"))),
+            Ok(Some(c))
+        );
+        assert_eq!(
+            find(m, Some(p), None, None, Some(&wide("two"))),
+            Ok(Some(b))
+        );
+        assert_eq!(find(m, Some(p), None, None, Some(&wide(""))), Ok(None));
+        // A class atom naming no class matches nothing; a class name naming none is refused.
+        assert_eq!(
+            find(m, Some(p), None, Some(class::Name::Atom(0xC123)), None),
+            Ok(None)
+        );
+        let missing = wide("Missing");
+        assert_eq!(
+            find(m, Some(p), None, Some(class::Name::Text(&missing)), None),
+            Err(Failure::ClassNameNotFound)
+        );
+        assert_eq!(Failure::ClassNameNotFound.code(), 2);
+        // A handle naming no window, either way; an after that is not the parent's child.
+        assert_eq!(
+            find(m, Some(0x1234), None, None, None),
+            Err(Failure::InvalidWindowHandle)
+        );
+        assert_eq!(
+            find(m, Some(p), Some(0x1234), None, None),
+            Err(Failure::InvalidWindowHandle)
+        );
+        assert_eq!(find(m, Some(p), Some(top), None, None), Ok(None));
+    }
+
+    /// FindWindowEx's search under a NULL parent: the desktop's tree first, the message window's
+    /// tree too when theirs held no match and no after window was given; under HWND_MESSAGE, the
+    /// message window's children. The fallback and the HWND_MESSAGE parent are capture-pinned;
+    /// the after cases are chosen where noted — no capture combines a NULL parent, a valid after
+    /// window and a message-tree match.
+    ///
+    /// Pins: the find half of NtUserFindWindowEx (user32.FindWindowExA/W over it).
+    #[test]
+    fn the_find_reaches_the_message_windows_tree() {
+        use rtl::testing::wide;
+
+        use crate::win32k::queue::rig;
+        let (m, atom) = rig::manager();
+        let t = rig::thread(m, 1, 0x10);
+        let top = rig::window_at(m, atom, t, WS_POPUP, 0, 0, 0, 10, 10);
+        m.windows.set_window_text(top, &wide("top")).unwrap();
+        let msg = rig::window_at(m, atom, t, 0, HWND_MESSAGE, 0, 0, 10, 10);
+        m.windows.set_window_text(msg, &wide("msg")).unwrap();
+
+        let find = |m: &WindowManager, parent, after, title: Option<&[u16]>| {
+            m.find_window(t, parent, after, Some(class::Name::Atom(atom)), title)
+        };
+        // The desktop's tree answers first; the message window's tree is searched when theirs
+        // held no match (pinned by the winmisc capture's message-window lines).
+        assert_eq!(find(m, None, None, None), Ok(Some(top)));
+        assert_eq!(find(m, None, None, Some(&wide("msg"))), Ok(Some(msg)));
+        assert_eq!(find(m, None, None, Some(&wide("no such"))), Ok(None));
+        // HWND_MESSAGE names the message window; an after window starts the walk past it.
+        assert_eq!(find(m, Some(HWND_MESSAGE), None, None), Ok(Some(msg)));
+        assert_eq!(find(m, Some(HWND_MESSAGE), Some(msg), None), Ok(None));
+        // An after window that is not the parent's child answers none (pinned by the winmisc
+        // capture's not-its-child line).
+        assert_eq!(find(m, None, Some(msg), None), Ok(None));
+        // Chosen, no capture reaching it: with a valid after window (a desktop child) and a match
+        // existing only in the message tree, no fallback search happens.
+        assert_eq!(find(m, None, Some(top), Some(&wide("msg"))), Ok(None));
+        // The desktop window's own handle searches only the desktop's tree.
+        let desktop = m
+            .windows
+            .desktop_by_id(rig::DESKTOP)
+            .unwrap()
+            .window
+            .unwrap();
+        let desktop = m.windows.handle_of(desktop);
+        assert_eq!(find(m, Some(desktop), None, Some(&wide("msg"))), Ok(None));
+        assert_eq!(find(m, Some(desktop), None, None), Ok(Some(top)));
+    }
+
+    /// FindWindowEx's walk order: a parent's WS_CHILD children, linked at the bottom, walk in
+    /// creation order (pinned by the winmisc capture's A, B, C), while top-level and message-only
+    /// windows, linked at the top, walk newest first (pinned for top-level windows by the
+    /// wintree capture's 'two (made after one)').
+    ///
+    /// Pins: the find half of NtUserFindWindowEx (user32.FindWindowExA/W over it).
+    #[test]
+    fn the_find_walks_top_level_windows_newest_first() {
+        use rtl::testing::wide;
+
+        use crate::win32k::queue::rig;
+        let (m, atom) = rig::manager();
+        let t = rig::thread(m, 1, 0x10);
+        let one = rig::window_at(m, atom, t, WS_POPUP, 0, 0, 0, 10, 10);
+        let two = rig::window_at(m, atom, t, WS_POPUP, 0, 0, 0, 10, 10);
+        m.windows.set_window_text(one, &wide("one")).unwrap();
+        m.windows.set_window_text(two, &wide("two")).unwrap();
+        let class = Some(class::Name::Atom(atom));
+        // Top-level windows answer newest first, and the walk continues past the newer one.
+        assert_eq!(m.find_window(t, None, None, class, None), Ok(Some(two)));
+        assert_eq!(
+            m.find_window(t, None, Some(two), class, None),
+            Ok(Some(one))
+        );
+        assert_eq!(m.find_window(t, None, Some(one), class, None), Ok(None));
+        // Message-only windows link at the top as well: newest first under HWND_MESSAGE, and
+        // through the NULL-parent fallback too.
+        let msg_one = rig::window_at(m, atom, t, 0, HWND_MESSAGE, 0, 0, 10, 10);
+        let msg_two = rig::window_at(m, atom, t, 0, HWND_MESSAGE, 0, 0, 10, 10);
+        m.windows.set_window_text(msg_one, &wide("m1")).unwrap();
+        m.windows.set_window_text(msg_two, &wide("m2")).unwrap();
+        assert_eq!(
+            m.find_window(t, Some(HWND_MESSAGE), None, class, None),
+            Ok(Some(msg_two))
+        );
+        assert_eq!(
+            m.find_window(t, None, None, class, Some(&wide("m1"))),
+            Ok(Some(msg_one))
+        );
+        // A parent's WS_CHILD children still walk in creation order.
+        let p = rig::window_at(m, atom, t, WS_POPUP, 0, 0, 0, 100, 100);
+        let a = rig::window_at(m, atom, t, WS_CHILD, p, 0, 0, 10, 10);
+        let b = rig::window_at(m, atom, t, WS_CHILD, p, 0, 0, 10, 10);
+        assert_eq!(m.find_window(t, Some(p), None, class, None), Ok(Some(a)));
+        assert_eq!(m.find_window(t, Some(p), Some(a), class, None), Ok(Some(b)));
     }
 }

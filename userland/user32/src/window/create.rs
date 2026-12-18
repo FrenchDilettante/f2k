@@ -662,7 +662,7 @@ pub extern "system" fn get_window(window: usize, command: u32) -> usize {
 
 /// FindWindowW: the first top-level window, in the z-order, of the class `class` (a string or an
 /// atom; NULL: any class) titled `title` (NULL: any title; compared without regard to case); NULL
-/// when there is none.
+/// when there is none, with the last error for a refusal (2 for a class name that names no class).
 #[unsafe(export_name = "f2k_export_FindWindowW")]
 pub extern "system" fn find_window_w(class: *const u16, title: *const u16) -> usize {
     let found = imports::find_window_ex(0, 0, class as usize, title as usize);
@@ -691,4 +691,281 @@ pub unsafe extern "system" fn find_window_a(class: *const u8, title: *const u8) 
         })
         .flatten()
         .unwrap_or(0)
+}
+
+/// FindWindowExW: the first child of `parent` (NULL: the top-level windows, the message window's
+/// tree searched too when theirs held no match and no `after` window was given; HWND_MESSAGE:
+/// the message window) after `after` (NULL: from the top) of the class `class` (a string or an
+/// atom; NULL: any class) titled `title` (NULL: any title; compared without regard to case); NULL
+/// when there is none, with the last error for a refusal (1400 for a handle naming no window, 2
+/// for a class name that names no class).
+#[unsafe(export_name = "f2k_export_FindWindowExW")]
+pub extern "system" fn find_window_ex_w(
+    parent: usize,
+    after: usize,
+    class: *const u16,
+    title: *const u16,
+) -> usize {
+    let found = imports::find_window_ex(parent, after, class as usize, title as usize);
+    answered(found).unwrap_or(0) as usize
+}
+
+/// FindWindowExA: FindWindowExW's, the class name and the title converted first.
+///
+/// # Safety
+///
+/// `class` is an atom, a NUL-terminated string or null, `title` a NUL-terminated string or null,
+/// as for the platform's.
+#[unsafe(export_name = "f2k_export_FindWindowExA")]
+pub unsafe extern "system" fn find_window_ex_a(
+    parent: usize,
+    after: usize,
+    class: *const u8,
+    title: *const u8,
+) -> usize {
+    // SAFETY: the caller's contract.
+    let class = unsafe { NameA::new(class) };
+    // SAFETY: as above.
+    let title = unsafe { rtl::edge::InStr::optional(title) };
+    let find = |class: usize, title: usize| find_window_ex_w(parent, after, class as _, title as _);
+    class
+        .with_wide(|class| match title {
+            None => Some(find(class, 0)),
+            Some(title) => {
+                crate::with_wide_z(title.bytes(), |units| find(class, units.as_ptr() as usize))
+            }
+        })
+        .flatten()
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtl::user::{WS_CHILD, WS_OVERLAPPED, WS_POPUP};
+
+    use super::*;
+    use crate::class::{register_class_a, WndClass};
+    use crate::imports::host::{procedure, wm, DESKTOP_WINDOW, HWND_MESSAGE, LAST_ERROR};
+
+    const UNSET: u32 = 0xF2F2_F2F2;
+
+    fn last_error() -> u32 {
+        LAST_ERROR.with(|error| error.get())
+    }
+
+    fn arm() {
+        LAST_ERROR.with(|error| error.set(UNSET));
+    }
+
+    /// A class "F2KFindWin" of a no-op procedure; its atom.
+    fn register() -> u16 {
+        fn recorder(_: u32, _: u32, _: u32, _: i32) -> i32 {
+            0
+        }
+        let class = WndClass {
+            wnd_proc: procedure(recorder) as usize,
+            instance: 0x40_0000,
+            class_name: c"F2KFindWin".as_ptr() as usize,
+            ..WndClass::default()
+        };
+        // SAFETY: a WNDCLASSA of the tests' own.
+        let atom = unsafe { register_class_a(&class) };
+        assert_ne!(atom, 0);
+        atom
+    }
+
+    /// A window of the class, `style`, child of `parent`, titled `title`: the stand-ins keep the
+    /// creation's name out of the window's text, so the text is set as the kernel would have.
+    fn make(style: u32, parent: usize, title: &str) -> usize {
+        let class: Vec<u16> = "F2KFindWin\0".encode_utf16().collect();
+        let name: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        let window = create_window_ex_w(
+            0,
+            class.as_ptr(),
+            name.as_ptr(),
+            style,
+            0,
+            0,
+            60,
+            40,
+            parent,
+            0,
+            0,
+            0,
+        );
+        assert_ne!(window, 0);
+        wm(|wm| {
+            let w = wm
+                .windows
+                .iter_mut()
+                .find(|w| w.alive && w.handle as usize == window)
+                .unwrap();
+            w.text = title.encode_utf16().collect();
+        });
+        window
+    }
+
+    /// A NUL-terminated wide string, as a find call takes it.
+    fn wide_z(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    /// FindWindowExW over the stand-ins' tree: every child in turn, by title, past the last, by
+    /// a class atom, the top-level and message-window searches, and the refusals with their
+    /// errors (1400 for a handle naming no window, 2 for a class name naming no class, the last
+    /// error left as it was when nothing matches).
+    ///
+    /// Pins: user32.FindWindowExW
+    #[test]
+    fn the_find_ex_walks_the_tree_and_sets_its_errors() {
+        let atom = register();
+        let p = make(WS_OVERLAPPED, 0, "P1");
+        let a = make(WS_CHILD, p, "one");
+        let b = make(WS_CHILD, p, "two");
+        let c = make(WS_CHILD, p, "one");
+        let t = make(WS_POPUP, 0, "top");
+        let m = make(0, HWND_MESSAGE as usize, "msg");
+        let class = wide_z("F2KFindWin");
+        let cls = class.as_ptr();
+        let null = core::ptr::null();
+
+        // Every child in turn, then past the last: the last error left as it was.
+        arm();
+        assert_eq!(find_window_ex_w(p, 0, cls, null), a);
+        assert_eq!(last_error(), UNSET);
+        assert_eq!(find_window_ex_w(p, a, cls, null), b);
+        assert_eq!(find_window_ex_w(p, b, cls, null), c);
+        arm();
+        assert_eq!(find_window_ex_w(p, c, cls, null), 0);
+        assert_eq!(last_error(), UNSET);
+        // Top-level windows walk newest first, as the kernel links them at the head (p was made
+        // before t).
+        assert_eq!(find_window_ex_w(0, 0, cls, null), t);
+        // By title, compared without regard to case; the empty title matches nothing here.
+        let one = wide_z("ONE");
+        assert_eq!(find_window_ex_w(p, 0, cls, one.as_ptr()), a);
+        assert_eq!(find_window_ex_w(p, a, cls, one.as_ptr()), c);
+        arm();
+        assert_eq!(find_window_ex_w(p, c, cls, one.as_ptr()), 0);
+        assert_eq!(last_error(), UNSET);
+        let two = wide_z("two");
+        assert_eq!(find_window_ex_w(p, 0, null, two.as_ptr()), b);
+        let empty = wide_z("");
+        arm();
+        assert_eq!(find_window_ex_w(p, 0, null, empty.as_ptr()), 0);
+        assert_eq!(last_error(), UNSET);
+        // A class atom passes through; a class name naming no class is refused with 2.
+        assert_eq!(
+            find_window_ex_w(p, 0, atom as usize as *const u16, two.as_ptr()),
+            b
+        );
+        let missing = wide_z("NoSuchClass");
+        arm();
+        assert_eq!(find_window_ex_w(p, 0, missing.as_ptr(), null), 0);
+        assert_eq!(last_error(), 2);
+        // The top-level search: the desktop's tree first, the message window's tree too when
+        // theirs held no match; the desktop's own handle searches only the desktop's tree.
+        let top = wide_z("top");
+        assert_eq!(find_window_ex_w(0, 0, cls, top.as_ptr()), t);
+        let msg = wide_z("msg");
+        assert_eq!(find_window_ex_w(0, 0, cls, msg.as_ptr()), m);
+        assert_eq!(find_window_ex_w(HWND_MESSAGE as usize, 0, cls, null), m);
+        arm();
+        assert_eq!(
+            find_window_ex_w(DESKTOP_WINDOW as usize, 0, cls, msg.as_ptr()),
+            0
+        );
+        assert_eq!(last_error(), UNSET);
+        // An after that is not the parent's child answers none, the error left as it was.
+        arm();
+        assert_eq!(find_window_ex_w(p, t, null, null), 0);
+        assert_eq!(last_error(), UNSET);
+        // A handle naming no window, either way, and a destroyed parent: 1400.
+        arm();
+        assert_eq!(find_window_ex_w(0x1234, 0, null, null), 0);
+        assert_eq!(last_error(), 1400);
+        arm();
+        assert_eq!(find_window_ex_w(p, 0x1234, null, null), 0);
+        assert_eq!(last_error(), 1400);
+        let gone = make(WS_OVERLAPPED, 0, "gone");
+        destroy_window(gone);
+        arm();
+        assert_eq!(find_window_ex_w(gone, 0, null, null), 0);
+        assert_eq!(last_error(), 1400);
+    }
+
+    /// FindWindowExA: the W search with the class name and the title converted first, an atom
+    /// passed through as it is.
+    ///
+    /// Pins: user32.FindWindowExA
+    #[test]
+    fn the_find_ex_a_converts_and_searches() {
+        let atom = register();
+        let p = make(WS_OVERLAPPED, 0, "P1");
+        let a = make(WS_CHILD, p, "one");
+        let b = make(WS_CHILD, p, "two");
+        let null = core::ptr::null();
+        // SAFETY: the tests' own NUL-terminated strings and atom.
+        unsafe {
+            assert_eq!(
+                find_window_ex_a(p, 0, c"F2KFindWin".as_ptr() as *const u8, null),
+                a
+            );
+            assert_eq!(
+                find_window_ex_a(
+                    p,
+                    a,
+                    c"F2KFindWin".as_ptr() as *const u8,
+                    c"two".as_ptr() as *const u8
+                ),
+                b
+            );
+            assert_eq!(
+                find_window_ex_a(
+                    p,
+                    0,
+                    atom as usize as *const u8,
+                    c"two".as_ptr() as *const u8
+                ),
+                b
+            );
+            arm();
+            assert_eq!(
+                find_window_ex_a(p, 0, c"NoSuchClass".as_ptr() as *const u8, null),
+                0
+            );
+            assert_eq!(last_error(), 2);
+        }
+    }
+
+    /// FindWindowA/W over the same service as FindWindowEx: a class name naming no class is
+    /// refused with 2, as the captures pin, and a found window answers with the last error left
+    /// as it was.
+    ///
+    /// Pins: user32.FindWindowA, user32.FindWindowW
+    #[test]
+    fn the_find_window_answers_two_for_a_missing_class() {
+        register();
+        let t = make(WS_POPUP, 0, "top");
+        let class = wide_z("F2KFindWin");
+        let missing = wide_z("NoSuchClass");
+        let null = core::ptr::null();
+        arm();
+        assert_eq!(find_window_w(missing.as_ptr(), null), 0);
+        assert_eq!(last_error(), 2);
+        // SAFETY: the tests' own NUL-terminated string.
+        unsafe {
+            arm();
+            let null_a: *const u8 = core::ptr::null();
+            assert_eq!(
+                find_window_a(c"NoSuchClass".as_ptr() as *const u8, null_a),
+                0
+            );
+            assert_eq!(last_error(), 2);
+        }
+        let top = wide_z("top");
+        arm();
+        assert_eq!(find_window_w(class.as_ptr(), top.as_ptr()), t);
+        assert_eq!(last_error(), UNSET);
+    }
 }

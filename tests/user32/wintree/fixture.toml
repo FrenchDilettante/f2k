@@ -6,9 +6,6 @@ description = "wintree - the window tree: GetParent against GetWindow(GW_OWNER) 
 kind = "sectioned"
 gate = true
 
-[pending]
-find = "FindWindowA/W of a class never registered leave the last error where Windows 2000 sets ERROR_FILE_NOT_FOUND"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers it calls around them (the class, the

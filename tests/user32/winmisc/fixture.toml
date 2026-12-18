@@ -10,7 +10,6 @@ gate = true
 
 [pending]
 ancestor = "F2K's user32 lacks GetAncestor (catalogued only)"
-findwin = "F2K's user32 lacks FindWindowExA/W (catalogued only; FindWindowW runs over NtUserFindWindowEx already)"
 realclass = "F2K's user32 lacks RealGetWindowClass/A/W and RealChildWindowFromPoint (catalogued only)"
 info = "F2K's user32 lacks GetWindowInfo and GetTitleBarInfo (catalogued only)"
 enumthr = "F2K's user32 lacks EnumThreadWindows (catalogued only)"
