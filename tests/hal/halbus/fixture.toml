@@ -1,15 +1,22 @@
 # halbus: one test per block of the real-machine capture (output.txt); see tests/README.md. A
 # kernel-mode fixture (common/f2kd.h): halbus.exe, the program, loads its driver, halbus.sys (built
 # beside it from halbussys.c), for each section, runs the section in it and prints what it returns.
-# Declared ahead of its real-machine build and capture (no halbus.exe, halbus.sys or output.txt yet):
-# one skipped test until they land.
+# The real-machine capture has landed: halbus.exe, halbus.sys and output.txt are in the working
+# copy, so the suite runs this fixture against the capture.
 # Its devices are picked by what they are (the first present, empty, multi-function or
 # single-function slot, the first function with an interrupt pin), so it prints alike on
 # VirtualBox's and QEMU's buses; one scratch register (Interrupt Line) is written and restored.
-# predicted.txt holds the blocks expected from the multiprocessor VM, run with 1 CPU (the HAL
-# plan's slice H0), adjusted from the uniprocessor VM's capture (wip/hal-fixtures, 71325c8b).
+# The boot declares needs = ["pci"] for the bus-data calls' PCI device table; the driver loads
+# once ntoskrnl exports RtlCompareMemory (ordinal 787), which its read-back check imports. Four of
+# the five blocks pass exactly as captured and the fixture is gated; the cmos block stays pending
+# below.
 description = "halbus - hal.dll's HalGetBusData, HalGetBusDataByOffset and HalSetBusDataByOffset over PCI configuration space with PCI_SLOT_NUMBER built from its bit fields (present, empty and function-less slots, lengths and offsets in and past the 256 bytes, a bus that does not exist, the slot encoding), HalGetBusData over the CMOS, and one scratch register written, read back and restored."
 kind = "sectioned"
+gate = true
+needs = ["pci"]
+
+[pending]
+cmos = "HalGetBusData over the Cmos bus data type is not served (kernel/src/hw/pci/bus_data.rs answers 0 by design, the CMOS bus-data slice not landed), where the capture returns 64"
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and

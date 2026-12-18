@@ -15,17 +15,15 @@
 # increment in effect: yes" and "KeQueryTimeIncrement after: twice: no, unchanged: yes" - and F2K's
 # set_time_increment (kernel/src/hal/exports.rs) likewise declines by design, returning the period in
 # effect. The increment block is expected to pass on F2K exactly as captured; no [pending] reason is
-# needed. Not gated yet, verified on F2K: the driver does not load there - the section imports
-# ntoskrnl's KeQueryTimeIncrement, which kernel/exports.toml catalogues (ordinal 495) without an
-# implementation (the loader names it unresolved on COM1 and NtLoadDriver answers 0xC0000263; the
-# loader fails fast, so any further unresolved import would surface only after this one lands). The
-# same gap blocks tests/hal/irql and tests/hal/timing, which import it too. By code reading both
-# blocks should pass exactly as captured once F2K exports it (F2K's HalQueryRealTimeClock writes all
-# eight fields in range; its HalSetTimeIncrement returns the period in effect, which KeQueryTimeIncrement
-# must answer with the same value for the relations to hold); unverified until the driver loads.
-# Gate it after a green run.
+# needed. Verified on F2K: both blocks pass exactly as captured once ntoskrnl exports
+# KeQueryTimeIncrement (ordinal 495, implemented in kernel/src/dev/ntoskrnl.rs over
+# kernel/src/hal/exports.rs's query_time_increment, the same period in effect HalSetTimeIncrement
+# returns), so the fixture is gated. The same export unblocks the driver loads of tests/hal/irql
+# and tests/hal/timing, which import it too (their blocks stay on the work list for their own
+# further unresolved imports).
 description = "halclock - hal.dll's clock routines from a driver: HalQueryRealTimeClock (the return, and each TIME_FIELDS field written past a sentinel and in its range - year, month, day, hour, minute, second, milliseconds, weekday), and HalSetTimeIncrement with ntoskrnl's KeQueryTimeIncrement beside it (the increment in effect asked for again, twice it, then the increment in effect restored: what each call returns and what KeQueryTimeIncrement answers after it)."
 kind = "sectioned"
+gate = true
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and

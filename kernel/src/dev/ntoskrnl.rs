@@ -18,6 +18,17 @@ pub fn unicode_lengths(units: usize) -> (u16, u16) {
     (length as u16, (length + 2) as u16)
 }
 
+/// RtlCompareMemory's core: the leading bytes two buffers share — the count of equal bytes
+/// before the first mismatch, the buffers' whole length when every byte matches, none when
+/// there is nothing to compare.
+pub fn compare_memory(source1: &[u8], source2: &[u8]) -> usize {
+    source1
+        .iter()
+        .zip(source2.iter())
+        .take_while(|(a, b)| a == b)
+        .count()
+}
+
 #[cfg(target_arch = "x86")]
 mod target {
     use super::super::io;
@@ -101,6 +112,13 @@ mod target {
         io::current_thread()
     }
 
+    /// KeQueryTimeIncrement: the clock time increment in 100 ns units — the interval timer's
+    /// period in effect, the same value HalSetTimeIncrement returns.
+    #[no_mangle]
+    pub extern "stdcall" fn f2k_export_KeQueryTimeIncrement() -> u32 {
+        crate::hal::exports::query_time_increment(&*crate::hal::PLATFORM)
+    }
+
     /// ExGetPreviousMode: the mode the current request came from.
     #[no_mangle]
     pub extern "stdcall" fn f2k_export_ExGetPreviousMode() -> u8 {
@@ -123,6 +141,25 @@ mod target {
     }
 
     // --- Rtl --------------------------------------------------------------------------------
+
+    /// RtlCompareMemory(Source1, Source2, Length): the leading bytes the two buffers share, up
+    /// to Length — Length when all match, 0 when there is nothing to compare.
+    #[no_mangle]
+    pub extern "stdcall" fn f2k_export_RtlCompareMemory(
+        source1: *const u8,
+        source2: *const u8,
+        length: u32,
+    ) -> u32 {
+        if length == 0 {
+            return 0;
+        }
+        // SAFETY: the export's contract: the driver's two buffers of `length` bytes, unchecked,
+        // as Windows takes it: a bad one faults the kernel on the driver's behalf.
+        let first = unsafe { core::slice::from_raw_parts(source1, length as usize) };
+        // SAFETY: as above.
+        let second = unsafe { core::slice::from_raw_parts(source2, length as usize) };
+        super::compare_memory(first, second) as u32
+    }
 
     /// RtlInitUnicodeString(DestinationString, SourceString): the string counted up to its NUL,
     /// its room the NUL's too; NULL counts nothing.
@@ -285,5 +322,23 @@ mod tests {
         assert_eq!(unicode_lengths(0x7FFF), (0xFFFC, 0xFFFE));
         assert_eq!(unicode_lengths(0x8000), (0xFFFC, 0xFFFE));
         assert_eq!(unicode_lengths(usize::MAX), (0xFFFC, 0xFFFE));
+    }
+
+    /// RtlCompareMemory: equal buffers compare their whole length; the answer is the first
+    /// mismatch's position, wherever it falls; nothing to compare answers 0.
+    #[test]
+    fn rtl_compare_memory_counts_the_leading_equal_bytes() {
+        assert_eq!(compare_memory(b"", b""), 0);
+        assert_eq!(compare_memory(b"abc", b"abc"), 3);
+        assert_eq!(compare_memory(b"abc", b"abd"), 2);
+        assert_eq!(compare_memory(b"abc", b"xbc"), 0);
+        assert_eq!(compare_memory(b"abc", b"ab"), 2);
+        let buffer = [0xAA; 64];
+        assert_eq!(compare_memory(&buffer, &buffer), 64);
+        let mut differing = buffer;
+        differing[63] = 0x55;
+        assert_eq!(compare_memory(&buffer, &differing), 63);
+        differing[0] = 0x55;
+        assert_eq!(compare_memory(&buffer, &differing), 0);
     }
 }

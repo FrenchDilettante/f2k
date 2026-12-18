@@ -102,6 +102,14 @@ ordinal = 490
 note = "the started processors' KAFFINITY (kernel/src/processors.rs)"
 
 [[export]]
+name = "KeQueryTimeIncrement"
+group = "ke"
+args = []
+impl = { native = "KeQueryTimeIncrement" }
+ordinal = 495
+note = "the interval timer's period in effect in 100 ns units, the same value HalSetTimeIncrement returns (kernel/src/hal/exports.rs)"
+
+[[export]]
 name = "IoCreateDevice"
 group = "io"
 args = ["ptr DriverObject", "u32 DeviceExtensionSize", "ptr DeviceName", "u32 DeviceType", "u32 DeviceCharacteristics", "boolean Exclusive", "ptr DeviceObject"]
@@ -175,6 +183,14 @@ group = "ex"
 args = []
 impl = { native = "ExGetPreviousMode" }
 ordinal = 114
+
+[[export]]
+name = "RtlCompareMemory"
+group = "rtl"
+args = ["ptr Source1", "ptr Source2", "u32 Length"]
+impl = { native = "RtlCompareMemory" }
+ordinal = 787
+note = "the leading bytes two buffers share, up to Length (kernel/src/dev/ntoskrnl.rs)"
 
 [[export]]
 name = "RtlInitUnicodeString"
@@ -466,9 +482,6 @@ data = true
 
 [[export]]
 name = "RtlAnsiStringToUnicodeString"
-
-[[export]]
-name = "RtlCompareMemory"
 
 [[export]]
 name = "RtlCompareUnicodeString"
@@ -2371,10 +2384,6 @@ ordinal = 492
 [[export]]
 name = "KeQueryTickCount"
 ordinal = 494
-
-[[export]]
-name = "KeQueryTimeIncrement"
-ordinal = 495
 
 [[export]]
 name = "KeRaiseUserException"

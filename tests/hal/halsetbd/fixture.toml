@@ -11,16 +11,15 @@
 # unchanged), or a shape verdict (whether a device of a kind exists on bus 0) - the same class
 # tests/hal/halbus pins unmasked. No line prints a device's absolute hardware state (no id, class or
 # slot), so no line needs a mask.
-# Not gated yet, verified on F2K: the driver does not load there - its read-back check imports
-# ntoskrnl's RtlCompareMemory, which kernel/exports.toml catalogues without an implementation (the
-# loader names it unresolved on COM1 and NtLoadDriver answers 0xC0000263; the loader fails fast, so
-# any further unresolved import would surface only after this one lands). The same gap blocks
-# tests/hal/halbus and tests/ntoskrnl/mmio, which import RtlCompareMemory too. By code reading the
-# block should pass exactly as captured once F2K exports it (F2K's set_bus_data returns the length
-# for a present function and 0 for an empty slot, a nonexistent function and bus 255); unverified
-# until the driver loads. Gate it after a green run.
+# Verified on F2K: the driver loads once ntoskrnl exports RtlCompareMemory (ordinal 787,
+# implemented in kernel/src/dev/ntoskrnl.rs); the boot declares needs = ["pci"] for the bus-data
+# calls' PCI device table, and the block passes exactly as captured, so the fixture is gated. The
+# same export unblocks the driver loads of tests/hal/halbus and tests/ntoskrnl/mmio, which import
+# RtlCompareMemory too (their blocks stay on the work list for their own further gaps).
 description = "halsetbd - hal.dll's HalSetBusData from a driver, the bus-data write that starts at offset 0, over PCI configuration space: a present function's read-only ID registers read, written back and read back unchanged (4 bytes, then 2, then 0), and the writes that reach no device (an empty slot, the function 1 of a single-function device, bus 255): the return values."
 kind = "sectioned"
+gate = true
+needs = ["pci"]
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and

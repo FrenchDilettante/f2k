@@ -12,7 +12,7 @@
 //!   WRITE_REGISTER_*, single and buffer forms.
 //! - **Interrupts:** [`get_interrupt_vector`] (over the routing table, [`crate::dev::routing`]) and
 //!   the enable/disable over the [`Hal`] trait.
-//! - **Clock/RTC:** [`query_real_time_clock`], [`set_time_increment`].
+//! - **Clock/RTC:** [`query_real_time_clock`], [`set_time_increment`], [`query_time_increment`].
 //! - **Bus data:** HalGetBusData/HalSetBusData over the PCI config seam ([`crate::hw::pci`]).
 //! - **IRQL:** `KeGetCurrentIrql`, the processor's level as its PCR keeps it.
 //! - **DMA and MMIO:** HalAllocateCommonBuffer/HalFreeCommonBuffer and `MmMapIoSpace` over
@@ -106,6 +106,14 @@ pub fn query_real_time_clock<H: Hal>(hal: &H) -> Option<TimeFields> {
     })
 }
 
+/// KeQueryTimeIncrement's core, beside HalSetTimeIncrement's: the clock time increment in 100 ns
+/// units — the interval timer's period in effect ([`crate::interrupt::clock`] owns the rate, set
+/// from the timer period programmed at boot), the same value HalSetTimeIncrement returns.
+pub fn query_time_increment<H: Hal>(hal: &H) -> u32 {
+    let clocks = hal.interval_timer_period() as u64;
+    ((clocks * 10_000_000 + INPUT_FREQUENCY_HZ as u64 / 2) / INPUT_FREQUENCY_HZ as u64) as u32
+}
+
 /// HalSetTimeIncrement's core: the contract returns the increment actually set, which the caller
 /// (KeSetTimeIncrement's) takes as the clock's new rate. F2K's interval clock
 /// ([`crate::interrupt::clock`]) owns the rate — its tick math and the performance counter's
@@ -113,8 +121,7 @@ pub fn query_real_time_clock<H: Hal>(hal: &H) -> Option<TimeFields> {
 /// declined: the timer is left as programmed, and the increment returned is that period in 100
 /// ns units (the captured 100 144 on this platform), the one actually in effect.
 pub fn set_time_increment<H: Hal>(hal: &H, _desired: u32) -> u32 {
-    let clocks = hal.interval_timer_period() as u64;
-    ((clocks * 10_000_000 + INPUT_FREQUENCY_HZ as u64 / 2) / INPUT_FREQUENCY_HZ as u64) as u32
+    query_time_increment(hal)
 }
 
 /// HalSetRealTimeClock's stub: false. The CMOS write path lands with the clock slice that
@@ -704,6 +711,40 @@ mod tests {
         assert_eq!(query_real_time_clock(&no_clock), None);
         assert!(!set_real_time_clock(&fields), "the stub fails");
         assert_eq!(get_dma_alignment_requirement(), 1);
+    }
+
+    /// KeQueryTimeIncrement answers the period in effect in 100 ns units — the same value
+    /// HalSetTimeIncrement returns, whatever rate was asked, and unchanged across the calls
+    /// (halclock's capture, tests/hal/halclock/output.txt `increment`: the relations between the
+    /// calls, not absolute rates).
+    #[test]
+    fn the_time_increment_query_answers_the_period_in_effect() {
+        let platform = FakePlatform::new();
+        // The fake's period is the captured divisor 11_949: 100_144 in 100 ns units.
+        assert_eq!(query_time_increment(&platform), 100_144);
+        for desired in [10_000, 100_144, 200_000] {
+            assert_eq!(
+                set_time_increment(&platform, desired),
+                query_time_increment(&platform),
+                "asked {desired}"
+            );
+        }
+        assert_eq!(
+            *platform.set_increment.borrow(),
+            None,
+            "the timer left alone"
+        );
+        // Another period answers its own conversion, still the same value both calls return.
+        let mut other = FakePlatform::new();
+        other.period = 4_777;
+        assert_eq!(
+            query_time_increment(&other),
+            set_time_increment(&other, 15_625)
+        );
+        assert_ne!(
+            query_time_increment(&other),
+            query_time_increment(&platform)
+        );
     }
 
     /// A fake DMA bus: every page of the fake pool translates to the frame of the same number.
