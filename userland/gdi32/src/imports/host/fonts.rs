@@ -205,17 +205,19 @@ pub unsafe extern "system" fn NtGdiExtGetObjectW(
     let log_brush;
     let log_font;
     let log_pen;
-    let bytes = if let Some(color) = color {
+    // `whole`: a brush's LOGBRUSH answers whole for any count but none, its first `count` bytes
+    // copied; a font's LOGFONTW and a pen's LOGPEN answer their first `count` bytes, their number.
+    let (bytes, whole): (&[u8], bool) = if let Some(color) = color {
         // The kernel's rule: a solid brush's LOGBRUSH.
         log_brush = rtl::dib::LogBrush {
             style: rtl::dib::BS_SOLID,
             color,
             hatch: 0,
         };
-        rtl::pod::Pod::as_bytes(&log_brush)
+        (rtl::pod::Pod::as_bytes(&log_brush), true)
     } else if let Some(font) = font_object(object) {
         log_font = font;
-        rtl::pod::Pod::as_bytes(&log_font)
+        (rtl::pod::Pod::as_bytes(&log_font), false)
     } else if object_kind(object as u32).is_some_and(|kind| kind == OBJ_PEN)
         && rtl::gdi::stock_object(object as u32).is_none()
     {
@@ -225,19 +227,24 @@ pub unsafe extern "system" fn NtGdiExtGetObjectW(
             width: Point { x: 1, y: 0 },
             color: 0,
         };
-        rtl::pod::Pod::as_bytes(&log_pen)
+        (rtl::pod::Pod::as_bytes(&log_pen), false)
     } else {
         return STATUS_INVALID_HANDLE;
     };
-    let written = if buffer.is_null() {
-        bytes.len()
+    if buffer.is_null() {
+        return answer(size, bytes.len() as u32);
+    }
+    let copied = bytes.len().min(count as usize);
+    let answered = if whole && count != 0 {
+        bytes.len() as u32
     } else {
-        let length = bytes.len().min(count as usize);
-        // SAFETY: the caller's buffer of `count` bytes.
-        unsafe { buffer.copy_from_nonoverlapping(bytes.as_ptr(), length) };
-        length
+        copied as u32
     };
-    answer(size, written as u32)
+    if copied != 0 {
+        // SAFETY: the caller's buffer of `count` bytes.
+        unsafe { buffer.copy_from_nonoverlapping(bytes.as_ptr(), copied) };
+    }
+    answer(size, answered)
 }
 
 /// The face name the DC's font answers: the selected font object's face name, else "System".

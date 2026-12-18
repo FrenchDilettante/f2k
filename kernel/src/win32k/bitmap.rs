@@ -38,8 +38,10 @@
 //!   bitmap's top left 8 by 8 pixels (the brush keeps them: the bitmap may go), a monochrome
 //!   bitmap's as its bits, which the DC's text and background colors paint;
 //! - NtGdiExtGetObjectW(handle Object, u32 Count, ptr Buffer, ptr<u32> Size): a bitmap's
-//!   description, a brush's LOGBRUSH, or a font's LOGFONTW ([`super::fonts`]), at most `Count`
-//!   bytes of it into `Buffer` (none: its size alone).
+//!   description, a brush's LOGBRUSH, or a font's LOGFONTW ([`super::fonts`]). A bitmap's and a
+//!   font's first `Count` bytes into `Buffer`, their number (the whole size for a null buffer); a
+//!   brush's LOGBRUSH whole for any count but none, its first `Count` bytes copied (the whole size
+//!   for a null buffer).
 
 use rtl::dib::*;
 use rtl::gdi::*;
@@ -427,6 +429,19 @@ pub fn create_pattern_brush(call: &mut NtCall, bitmap: Handle, out: UserPtr<u32>
     )
 }
 
+/// How a description of `length` bytes takes a `count`-byte buffer: the bytes copied and the
+/// answer. A bitmap's first `count` bytes, their number; a brush's LOGBRUSH whole for any count
+/// but none (its first `count` bytes copied), 0 for none.
+fn copied_and_answered(length: usize, count: u32, whole: bool) -> (usize, u32) {
+    let copied = length.min(count as usize);
+    let answered = if whole && count != 0 {
+        length as u32
+    } else {
+        copied as u32
+    };
+    (copied, answered)
+}
+
 /// NtGdiExtGetObjectW(Object, Count, Buffer, Size): see the module notes.
 pub fn ext_get_object_w(
     call: &mut NtCall,
@@ -436,12 +451,12 @@ pub fn ext_get_object_w(
     out: UserPtr<u32>,
 ) -> NtResult {
     let mut bytes = [0u8; 64];
-    let length = match object_kind(object.raw()) {
+    let (length, whole) = match object_kind(object.raw()) {
         Some(OBJ_BITMAP) => {
             let (_, desc) = bitmap_of(call, object)?;
             let answer = desc.as_bytes();
             bytes[..answer.len()].copy_from_slice(answer);
-            answer.len()
+            (answer.len(), false)
         }
         Some(OBJ_PEN | OBJ_EXTPEN) if stock_object(object.raw()).is_none() => {
             return super::pen::get_object(call, object, count, buffer, out);
@@ -451,18 +466,17 @@ pub fn ext_get_object_w(
             let answer = brush.log_brush();
             let answer = answer.as_bytes();
             bytes[..answer.len()].copy_from_slice(answer);
-            answer.len()
+            (answer.len(), true)
         }
         _ => return super::fonts::ext_get_object_w(call, object, count, buffer, out),
     };
-    let written = if buffer.is_null() {
-        length
-    } else {
-        let written = length.min(count as usize);
-        buffer.write(&bytes[..written])?;
-        written
-    };
-    out.write(written as u32)?;
+    if buffer.is_null() {
+        out.write(length as u32)?;
+        return Ok(STATUS_SUCCESS);
+    }
+    let (copied, answered) = copied_and_answered(length, count, whole);
+    buffer.write(&bytes[..copied])?;
+    out.write(answered)?;
     Ok(STATUS_SUCCESS)
 }
 
@@ -751,5 +765,25 @@ mod tests {
         surface.store(0, 0, 1);
         assert_eq!(surface.load(0, 0), 0);
         assert_eq!(surface.extent(), (1, 1));
+    }
+
+    /// GetObject's buffer rules by kind: a bitmap's description answers its first `count` bytes,
+    /// their number; a brush's LOGBRUSH answers whole for any count but none, its first `count`
+    /// bytes copied (the bitmaps capture's stockobj section: a buffer one byte short of a
+    /// LOGBRUSH still answers 12 and writes).
+    #[test]
+    fn get_object_copies_and_answers_by_kind() {
+        // A brush's LOGBRUSH (12 bytes).
+        assert_eq!(copied_and_answered(12, 11, true), (11, 12));
+        assert_eq!(copied_and_answered(12, 0, true), (0, 0));
+        assert_eq!(copied_and_answered(12, 1, true), (1, 12));
+        assert_eq!(copied_and_answered(12, 12, true), (12, 12));
+        assert_eq!(copied_and_answered(12, 256, true), (12, 12));
+        assert_eq!(copied_and_answered(12, u32::MAX, true), (12, 12));
+        // A bitmap's description (24 bytes).
+        assert_eq!(copied_and_answered(24, 6, false), (6, 6));
+        assert_eq!(copied_and_answered(24, 0, false), (0, 0));
+        assert_eq!(copied_and_answered(24, 24, false), (24, 24));
+        assert_eq!(copied_and_answered(24, 64, false), (24, 24));
     }
 }
