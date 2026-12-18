@@ -21,7 +21,7 @@
 //!
 //! The driver's logic runs against two seams — the BIOS calls ([`Bios`]) and the pixel memory
 //! ([`PixelMemory`]) — so the host tests drive it against fakes, as the other drivers' are. The
-//! mode set's one-time state ([`ModeSet`]) is host-tested the same way.
+//! mode set's state ([`ModeSet`], set and left) is host-tested the same way.
 
 use core::sync::atomic::{AtomicU8, Ordering};
 
@@ -33,19 +33,40 @@ pub mod screen;
 #[cfg(target_arch = "x86")]
 pub mod trampoline;
 
+/// The boot diagnostic's mode set, which records no setter (it runs on no process's thread).
+#[cfg(all(target_arch = "x86", feature = "test-hooks"))]
+pub use screen::enter_graphics_mode;
 #[cfg(target_arch = "x86")]
 pub use screen::{
     current_geometry,
     display_modes,
-    enter_graphics_mode,
+    enter_graphics_mode_for,
     graphics_mode_set,
+    leave_graphics_mode,
+    mode_setter,
     test_graphics_mode,
     with_framebuffer,
 };
 
-/// The host build has no trampoline: the mode set is not servable there.
+/// The host build has no trampoline: the mode set is not servable there, with or without a
+/// setter of record.
 #[cfg(not(target_arch = "x86"))]
-pub fn enter_graphics_mode(_request: &ModeRequest) -> Result<Geometry, ModeError> {
+pub fn enter_graphics_mode_for(
+    _request: &ModeRequest,
+    _setter: Option<crate::ob::ObjectId>,
+) -> Result<Geometry, ModeError> {
+    Err(ModeError::Unsupported)
+}
+
+/// The host build never sets the graphics mode, so no process set it.
+#[cfg(not(target_arch = "x86"))]
+pub fn mode_setter() -> Option<crate::ob::ObjectId> {
+    None
+}
+
+/// Nor leaves it.
+#[cfg(not(target_arch = "x86"))]
+pub fn leave_graphics_mode() -> Result<(), ModeError> {
     Err(ModeError::Unsupported)
 }
 
@@ -445,15 +466,17 @@ pub fn map_framebuffer(geometry: &Geometry, map: &mut impl FnMut(PhysAddr, u32) 
     map(base, bytes) + offset
 }
 
-/// The graphics mode's one-time set: who sets it, and what the callers that come meanwhile or
-/// after are answered. Nobody waits on it: a caller arriving while another sets the mode is
-/// answered busy at once. The set is a BIOS run of no bounded length that signals nothing when
-/// it ends, so there is nothing to wait on, and a caller spinning for it instead would spin
-/// forever whenever the setter cannot run until the spinner gives way (both on one processor,
-/// the spinner masked or above the setter's level), which holds however many processors there
-/// are. The state is one atomic, claimed by compare-exchange, so exactly one caller on any
-/// processor sets the mode, and its release store publishes the result. A failed set leaves the
-/// mode unset, so a later call tries again.
+/// The graphics mode's set state: who sets it, who leaves it, and what the callers that come
+/// meanwhile or after are answered. Nobody waits on it: a caller arriving while another sets or
+/// leaves the mode is answered busy at once. The set is a BIOS run of no bounded length that
+/// signals nothing when it ends, so there is nothing to wait on, and a caller spinning for it
+/// instead would spin forever whenever the setter cannot run until the spinner gives way (both on
+/// one processor, the spinner masked or above the setter's level), which holds however many
+/// processors there are. The state is one atomic, claimed by compare-exchange, so exactly one
+/// caller on any processor sets or leaves the mode, and its release store publishes the result. A
+/// failed set leaves the mode unset, so a later call tries again; a leave unset it, so a later
+/// set starts fresh (the stopgap in [`crate::csr`] leaves the mode when the process that set it
+/// ends while a console process is still alive).
 pub struct ModeSet(AtomicU8);
 
 /// What [`ModeSet::enter`] tells its caller.
@@ -465,6 +488,18 @@ pub enum Entry {
     Busy,
     /// This caller sets it, and reports how it went through [`ModeSet::finish`].
     Proceed,
+}
+
+/// What [`ModeSet::leave`] tells its caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// The mode is set: this caller leaves it, and reports how it went through
+    /// [`ModeSet::finish`] (`false`: left, unset; `true`: the leave failed, still set).
+    Claimed,
+    /// No mode is set: nothing to leave.
+    Absent,
+    /// Another caller holds the state (a set or a leave in progress): answer busy, never wait.
+    Busy,
 }
 
 const UNSET: u8 = 0;
@@ -488,7 +523,9 @@ impl ModeSet {
         }
     }
 
-    /// The claiming caller's end of the set: the mode set, or left unset for a later try.
+    /// The claiming caller's end of a set or a leave: `set` stores SET (the mode is set), `false`
+    /// stores UNSET (a failed set tries again later; a leave leaves the mode unset, so a later
+    /// set starts fresh).
     pub fn finish(&self, set: bool) {
         self.0
             .store(if set { SET } else { UNSET }, Ordering::Release);
@@ -497,6 +534,20 @@ impl ModeSet {
     /// Whether the mode is set.
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::Acquire) == SET
+    }
+
+    /// Leave the set mode: the caller that finds it set claims the leave, to report through
+    /// [`ModeSet::finish`] — `false` leaves the mode unset, `true` puts it back (the leave
+    /// failed). Nobody waits on it, as [`ModeSet::enter`] never does.
+    pub fn leave(&self) -> Leave {
+        match self
+            .0
+            .compare_exchange(SET, SETTING, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => Leave::Claimed,
+            Err(UNSET) => Leave::Absent,
+            Err(_) => Leave::Busy,
+        }
     }
 }
 
@@ -838,6 +889,27 @@ mod tests {
         state.finish(true);
         assert!(state.is_set());
         assert_eq!(state.enter(), Entry::Set);
+        assert_eq!(state.enter(), Entry::Set);
+    }
+
+    /// The leave claims the set mode and never waits; a failed leave puts the mode back, and a
+    /// left mode is unset, so a later set starts fresh.
+    #[test]
+    fn the_mode_leave_never_waits() {
+        let state = ModeSet::new();
+        assert_eq!(state.leave(), Leave::Absent, "nothing set to leave");
+        assert_eq!(state.enter(), Entry::Proceed);
+        state.finish(true);
+        assert_eq!(state.leave(), Leave::Claimed);
+        assert_eq!(state.leave(), Leave::Busy, "a caller during the leave");
+        assert_eq!(state.enter(), Entry::Busy, "a set during the leave");
+        state.finish(false);
+        assert!(!state.is_set(), "left");
+        assert_eq!(state.enter(), Entry::Proceed, "a later set starts fresh");
+        state.finish(true);
+        assert_eq!(state.leave(), Leave::Claimed);
+        state.finish(true);
+        assert!(state.is_set(), "a failed leave puts the mode back");
         assert_eq!(state.enter(), Entry::Set);
     }
 }

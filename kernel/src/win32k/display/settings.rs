@@ -8,9 +8,23 @@ use rtl::display::*;
 use rtl::pod::Pod;
 
 use super::{current_mode, reads_primary_display};
-use crate::hw::vbe::{self, ModeError, ModeList, ModeRequest};
+use crate::hw::vbe::{self, Geometry, ModeError, ModeList, ModeRequest};
 use crate::nt::call::{Handle, NtCall, NtResult, UserAddr};
 use crate::status::*;
+
+/// The mode set, recording the calling process as the setter on target (the stopgap in csr
+/// restores the text mode at that process's end); the host builds have no processes and the
+/// driver's stub refuses the set anyway.
+#[cfg(target_arch = "x86")]
+fn enter(request: &ModeRequest) -> Result<Geometry, ModeError> {
+    vbe::enter_graphics_mode_for(request, Some(crate::process::current().object()))
+}
+
+/// The host build's mode set: the driver's stub, which refuses it.
+#[cfg(not(target_arch = "x86"))]
+fn enter(request: &ModeRequest) -> Result<Geometry, ModeError> {
+    vbe::enter_graphics_mode_for(request, None)
+}
 
 /// NtUserChangeDisplaySettings(DeviceName, DevMode, Window, Flags, Param): see the module notes.
 pub fn change_display_settings(
@@ -52,7 +66,9 @@ fn change(
             .map(|_| DISP_CHANGE_SUCCESSFUL)
             .map_err(disp_change);
     }
-    let geometry = vbe::enter_graphics_mode(&change.request).map_err(disp_change)?;
+    // The process that set the mode is recorded with it, for the stopgap's restore of the text
+    // mode at that process's end (csr's disconnect).
+    let geometry = enter(&change.request).map_err(disp_change)?;
     crate::klog!(
         File,
         "vbe",

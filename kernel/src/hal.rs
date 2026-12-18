@@ -598,7 +598,7 @@ mod tests {
     /// The named exceptions: files outside this layer's reach that still reach the hardware past
     /// it, each with what it reaches. Each must still do so; one that no longer does leaves the
     /// list.
-    const EXCEPTIONS: [(&str, &str); 10] = [
+    const EXCEPTIONS: [(&str, &str); 11] = [
         (
             "boot/diagnostics.rs",
             "(test-hooks builds only) the display's default mode set, for a stop drawn in \
@@ -612,6 +612,11 @@ mod tests {
             "bugcheck.rs",
             "the stop screen on the framebuffer, as KeBugCheckEx's boot video driver draws it: its \
              character cells (hw::vbe's cells and with_framebuffer)",
+        ),
+        (
+            "csr/stopgap.rs",
+            "the stopgap's text-mode restore at the mode-setting process's end (hw::vbe's mode \
+             setter and leave)",
         ),
         (
             "win32k/dc/mod.rs",

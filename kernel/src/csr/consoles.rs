@@ -180,6 +180,13 @@ impl Consoles {
                 .any(|(_, &console)| console == Some(index as u8))
     }
 
+    /// Whether any process is still attached to a console (a detached one, attached to none,
+    /// is not a console process): the stopgap's restore condition at a process's end
+    /// ([`super::stopgap`]).
+    pub fn any_attached(&self) -> bool {
+        self.attached.iter().any(|(_, &console)| console.is_some())
+    }
+
     /// AllocConsole's work for `process`: a console made as `making` says, `process` attached to
     /// it, and on the screen unless hidden; its index. STATUS_ACCESS_DENIED for a process attached
     /// to a console already, STATUS_NO_MEMORY when the server holds as many consoles as it can (or

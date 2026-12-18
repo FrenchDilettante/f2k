@@ -1,20 +1,38 @@
-//! The screen surface on target: which backend the display has, the graphics mode's one-time set,
-//! the framebuffer's mapping, and its pixel memory.
+//! The screen surface on target: which backend the display has, the graphics mode's set (and the
+//! stopgap's leave of it), the framebuffer's mapping, and its pixel memory.
 //!
 //! The backend follows the firmware the boot record names ([`crate::boot::handoff::Firmware`]), as
 //! Windows 2000's setup picks the video driver for the machine it finds: a BIOS boot sets a VBE
 //! mode through the real-mode trampoline ([`super::trampoline`]); a UEFI boot has the GOP's
 //! framebuffer in the one mode the firmware left ([`crate::hw::gop`]), and never calls the BIOS,
 //! which is not there. Both end the same way: the framebuffer mapped into the framebuffer region,
-//! the mode recorded once for every caller after. What the screen shows once the mode is set is
-//! the window manager's painting, not the driver's ([`crate::win32k::window`]'s
+//! the mode recorded for every caller while it stays set. What the screen shows once the mode is
+//! set is the window manager's painting, not the driver's ([`crate::win32k::window`]'s
 //! `display_changed`).
+//!
+//! The mode is set once *while it stays set*: the stopgap in [`crate::csr`] leaves it (the text
+//! mode back) when the process that set it ends while a console process is still alive, and a
+//! later set starts fresh — an accepted divergence from Windows 2000, where the mode persists.
 
+use core::cell::UnsafeCell;
+use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Entry, Framebuffer, Geometry, ModeError, ModeList, ModeRequest, ModeSet, PixelMemory};
+use super::{
+    Entry,
+    Framebuffer,
+    Geometry,
+    Leave,
+    ModeError,
+    ModeList,
+    ModeRequest,
+    ModeSet,
+    PixelMemory,
+};
 use crate::boot::handoff::{self, Firmware};
 use crate::hw::gop;
+use crate::mem::paging::PAGE_SIZE;
+use crate::ob::ObjectId;
 use crate::sync::InitOnce;
 
 /// The display's backend.
@@ -94,11 +112,59 @@ impl PixelMemory for LfbMemory {
     }
 }
 
-/// The graphics mode's state: set once, by the first caller to find it unset.
+/// The graphics mode's state: set by the caller [`ModeSet::enter`] lets in, left by the caller
+/// [`ModeSet::leave`] lets in (the stopgap in [`crate::csr`] leaves it when the process that set
+/// it ends while a console process is still alive).
 static STATE: ModeSet = ModeSet::new();
-/// The mode's geometry and the framebuffer's virtual address, set by the caller that set the mode
-/// before [`STATE`] says set.
-static MODE: InitOnce<(Geometry, u32)> = InitOnce::new();
+
+/// The mode that was set, behind [`MODE`]: its geometry, the framebuffer's virtual address and
+/// the process that set it.
+#[derive(Clone, Copy)]
+struct ModeRecord {
+    geometry: Geometry,
+    lfb_va: u32,
+    /// The process that set the mode, when the set ran on a process's thread (a boot
+    /// diagnostic's set records none): the stopgap in [`crate::csr`] restores the text mode at
+    /// that process's end.
+    setter: Option<ObjectId>,
+}
+
+/// The mode set's record: written only by the caller [`STATE`] lets in (the state is SETTING
+/// then, so no reader runs and no other writer does), read only while the state is SET, by
+/// readers that check [`ModeSet::is_set`] first (acquire, ordering after the writer's
+/// [`ModeSet::finish`] release) or hold the state's claim themselves. A leave clears the state,
+/// not the slot: the next set overwrites it under the same claim. The state machine is the
+/// slot's only synchronization.
+static MODE: ModeSlot = ModeSlot::new();
+
+/// The slot behind [`MODE`]; `Sync` because every access holds [`STATE`]'s claim (see [`MODE`]).
+struct ModeSlot(UnsafeCell<MaybeUninit<ModeRecord>>);
+
+// SAFETY: see [`MODE`]: the state machine serializes every writer and gates every reader.
+unsafe impl Sync for ModeSlot {}
+
+impl ModeSlot {
+    const fn new() -> Self {
+        ModeSlot(UnsafeCell::new(MaybeUninit::uninit()))
+    }
+
+    /// Write the record; the caller holds [`STATE`]'s SETTING claim.
+    fn set(&self, record: ModeRecord) {
+        // SAFETY: the caller holds the state's SETTING claim, so no reader runs (readers check
+        // is_set first) and no other writer does.
+        unsafe { (*self.0.get()).write(record) };
+    }
+
+    /// The record; the caller holds [`STATE`]'s SET read or its SETTING claim.
+    fn get(&self) -> &ModeRecord {
+        // SAFETY: the slot is a live static, so the cell is valid to take a reference to.
+        let uninit = unsafe { &*self.0.get() };
+        // SAFETY: the caller read the state SET (acquire, ordering after the writer's finish
+        // release) or holds the SETTING claim, which excludes every other writer and reader; the
+        // cell holds a written record then.
+        unsafe { &*uninit.as_ptr() }
+    }
+}
 
 /// Whether the graphics mode is set.
 pub fn graphics_mode_set() -> bool {
@@ -162,7 +228,7 @@ fn record_gop_modes() -> Result<&'static ModeList, ModeError> {
 /// (the display is in it from the boot on); none before it on a BIOS boot (the VGA text mode).
 pub fn current_geometry() -> Option<Geometry> {
     if STATE.is_set() {
-        return Some(MODE.get().0);
+        return Some(MODE.get().geometry);
     }
     match backend() {
         Backend::Vbe => None,
@@ -209,10 +275,10 @@ fn do_set(request: &ModeRequest) -> Result<(Geometry, u32), ModeError> {
     Ok((geometry, lfb_va))
 }
 
-/// The mode that was set, if it answers `request`: the mode is set once, and no other is offered
-/// after it.
+/// The mode that was set, if it answers `request`: the mode is set, and no other is offered
+/// while it stays set.
 fn set_mode_for(request: &ModeRequest) -> Result<Geometry, ModeError> {
-    let geometry = MODE.get().0;
+    let geometry = MODE.get().geometry;
     if request.matches(&geometry) {
         Ok(geometry)
     } else {
@@ -220,21 +286,100 @@ fn set_mode_for(request: &ModeRequest) -> Result<Geometry, ModeError> {
     }
 }
 
-/// Set the graphics mode `request` asks for (once; later calls are answered the mode that was
-/// set, when it answers them): the backend's mode set, the framebuffer mapped. A call while
-/// another caller sets it is answered [`ModeError::Busy`] at once, never made to wait.
+/// Set the graphics mode `request` asks for (while it stays set; later calls are answered the
+/// mode that was set, when they answer it): the backend's mode set, the framebuffer mapped. A
+/// call while another caller sets or leaves the mode is answered [`ModeError::Busy`] at once,
+/// never made to wait.
+///
+/// A boot diagnostic's set (the stop test, in a `test-hooks` build) records no setter: it runs on
+/// no process's thread.
+#[cfg(feature = "test-hooks")]
 pub fn enter_graphics_mode(request: &ModeRequest) -> Result<Geometry, ModeError> {
+    enter_graphics_mode_for(request, None)
+}
+
+/// [`enter_graphics_mode`], recording `setter` as the process that set the mode when this call
+/// sets it (an answer of the mode already set leaves the earlier setter): the stopgap in
+/// [`crate::csr`] restores the text mode at that process's end.
+pub fn enter_graphics_mode_for(
+    request: &ModeRequest,
+    setter: Option<ObjectId>,
+) -> Result<Geometry, ModeError> {
     match STATE.enter() {
         Entry::Set => set_mode_for(request),
         Entry::Busy => Err(ModeError::Busy),
         Entry::Proceed => {
             let result = do_set(request);
-            if let Ok(mode) = result {
-                MODE.set(mode);
+            if let Ok((geometry, lfb_va)) = result {
+                MODE.set(ModeRecord {
+                    geometry,
+                    lfb_va,
+                    setter,
+                });
             }
             STATE.finish(result.is_ok());
             result.map(|(geometry, _)| geometry)
         }
+    }
+}
+
+/// The process that set the mode, while it is set; none before a set or after a leave.
+pub fn mode_setter() -> Option<ObjectId> {
+    if STATE.is_set() {
+        MODE.get().setter
+    } else {
+        None
+    }
+}
+
+/// Leave the graphics mode: the text mode back through the trampoline (a BIOS boot; a UEFI
+/// boot's GOP has no text mode, and the leave is unsupported there), the framebuffer's mapping
+/// removed and the mode's state cleared, so a later set starts fresh.
+///
+/// This is the stopgap's restore ([`crate::csr::stopgap`]): an accepted divergence from Windows
+/// 2000, where a display-mode change persists after the program that made it ends. F2K restores
+/// the text mode when the process that set the mode ends while a console process is still alive,
+/// because its console is not drawn in the graphics mode. The caller is the console server at
+/// the mode-setting process's end, on that process's own thread, at the passive level the mode
+/// set itself runs at.
+pub fn leave_graphics_mode() -> Result<(), ModeError> {
+    match STATE.leave() {
+        Leave::Absent => Ok(()),
+        Leave::Busy => Err(ModeError::Busy),
+        Leave::Claimed => {
+            let result = match backend() {
+                Backend::Vbe => super::trampoline::leave_text_mode(),
+                Backend::Gop => Err(ModeError::Unsupported),
+            };
+            match result {
+                Ok(()) => {
+                    unmap_framebuffer();
+                    STATE.finish(false);
+                    Ok(())
+                }
+                Err(error) => {
+                    // The text mode did not come back: the display is still in the graphics
+                    // mode, so the state and the mapping stay as they were.
+                    STATE.finish(true);
+                    Err(error)
+                }
+            }
+        }
+    }
+}
+
+/// The framebuffer region's pages the set mapped, unmapped; the physical pages are the device's,
+/// kept. The caller holds [`STATE`]'s SETTING claim (from the leave), so the record is readable.
+/// The page count is [`super::map_framebuffer`]'s own arithmetic, so the unmap covers exactly
+/// what the map mapped.
+fn unmap_framebuffer() {
+    let geometry = &MODE.get().geometry;
+    let offset = geometry.lfb_phys.page_offset();
+    let bytes = (offset + geometry.bytes()).div_ceil(PAGE_SIZE) * PAGE_SIZE;
+    for page in 0..bytes / PAGE_SIZE {
+        crate::mem::paging::unmap_kernel_page(
+            crate::mem::layout::FRAMEBUFFER.start + page * PAGE_SIZE,
+        );
     }
 }
 
@@ -255,15 +400,23 @@ pub fn test_graphics_mode(request: &ModeRequest) -> Result<Geometry, ModeError> 
     }
 }
 
-/// Run `f` against the framebuffer, when the graphics mode is set; none before it (win32k's DCs
-/// paint and read the screen through it).
+/// Run `f` against the framebuffer, when the graphics mode is set; none before it or after a
+/// leave (win32k's DCs paint and read the screen through it). The state is checked again once
+/// the record is read: a leave that began meanwhile (the stopgap's, at the mode-setting
+/// process's end) unmaps the framebuffer, and a painter that saw the mode set before it must not
+/// paint through the unmapped pages. A leave that begins after the second check — another
+/// processor, or a preemption in the instructions between — can still unmap under a painter: the
+/// stopgap's known limit.
 pub fn with_framebuffer<R>(f: impl FnOnce(&mut Framebuffer<LfbMemory>) -> R) -> Option<R> {
     if !STATE.is_set() {
         return None;
     }
-    let &(geometry, base) = MODE.get();
+    let record = *MODE.get();
+    if !STATE.is_set() {
+        return None;
+    }
     Some(f(&mut Framebuffer::new(
-        LfbMemory::new(base, &geometry),
-        geometry,
+        LfbMemory::new(record.lfb_va, &record.geometry),
+        record.geometry,
     )))
 }

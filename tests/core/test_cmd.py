@@ -24,6 +24,18 @@ prints the current directory, and cmd prompts again after an empty line:
 
     C:\\WINNT\\system32>
 
+`fish pwd.exe` at the prompt (fish.exe and pwd.exe are on the disk's system32 already): FiSH sets
+the graphics mode for its child and exits with the child's code, and the text mode comes back at
+FiSH's end while cmd still holds the console — the stopgap in csr — so the screen reads as `pwd`'s
+does, with the line typed `fish pwd.exe`:
+
+    F2K [Version 5.00.2195]
+
+    C:\\WINNT\\system32>fish pwd.exe
+    C:\\WINNT\\system32
+
+    C:\\WINNT\\system32>
+
 The built-ins: `set F2KX=hello` sets a variable; `echo %F2KX% %NOPE%` prints its value, the
 undefined `%NOPE%` kept as it is typed; `ab` then Ctrl+C abandons the line, which the console
 leaves as it echoed it, and cmd prompts on the row below it, with no empty line between; `ver`
@@ -330,13 +342,17 @@ def run_with_c(builder, log_path, boot_timeout, string: str,
 
 
 def type_at_the_prompt(builder, log_path, boot_timeout, steps: list[tuple[str, list[str]]],
-                       screen: list[str], extra: list[Path] | None = None) -> tuple[f2kboot.TextScreen, str]:
+                       screen: list[str], extra: list[Path] | None = None, *,
+                       needs: frozenset[str] | None = None) -> tuple[f2kboot.TextScreen, str]:
     """Boot into cmd.exe (`extra` files beside it), take `steps`, and check the screen the last
-    prompt shows on: that screen, and the context a failure's message ends with."""
+    prompt shows on: that screen, and the context a failure's message ends with. `needs` overrides
+    the subsystems the boot starts (default: what cmd.exe's command line imports and the keyboard),
+    for a step's program another program runs."""
     typist = Typist(steps)
     log, stopped = boot_with_cmd(builder, log_path, boot_timeout, extra or [], cmdline=COMMAND_LINE,
                                  done=lambda log: typist.screen is not None or f2kboot.process_ended(log),
-                                 during=typist, needs=f2kboot.command_needs(COMMAND_LINE, "keyboard"))
+                                 during=typist,
+                                 needs=needs or f2kboot.command_needs(COMMAND_LINE, "keyboard"))
     context = (f"\n--- the screen ---\n{shown(typist.screen or typist.last)}\n"
                f"{f2kboot.failure_context(log_path, log)}")
     if typist.taken == 0:
@@ -365,6 +381,23 @@ def test_pwd_at_the_prompt(builder, log_path, boot_timeout):
         "",
         PROMPT,
     ])
+
+
+@pytest.mark.kernel
+def test_fish_returns_the_prompt(builder, log_path, boot_timeout):
+    """`fish pwd.exe` at the prompt (fish.exe and pwd.exe are on the disk's system32 already):
+    FiSH sets the graphics mode for its child and exits with the child's code, and the text mode
+    comes back at FiSH's end while cmd still holds the console (the stopgap in csr) — the console
+    is on the screen again: the line typed, pwd's output, and the prompt below, the rest blank.
+    Without the restore the screen would stay the graphics mode's."""
+    type_at_the_prompt(builder, log_path, boot_timeout, [(PROMPT, line_of("fish pwd.exe"))], [
+        BANNER,
+        "",
+        PROMPT + "fish pwd.exe",
+        "C:\\WINNT\\system32",
+        "",
+        PROMPT,
+    ], needs=f2kboot.command_needs(f"{COMMAND_LINE} fish.exe pwd.exe", "keyboard"))
 
 
 @pytest.mark.kernel

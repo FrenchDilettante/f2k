@@ -149,6 +149,8 @@ struct SaveArea {
     /// Whether this run sets the mode, and the `AX=4F02h` call's BX.
     set_mode: u16,
     mode_bx: u16,
+    /// Whether this run restores the text mode (`int 10h, AH=00h, AL=03h`), ahead of the scan.
+    text_mode: u16,
     /// The `AX=4F00h` call's AX, and the `AX=4F02h` call's (4Fh when this run does not set it).
     info_result: u16,
     set_result: u16,
@@ -238,6 +240,8 @@ core::arch::global_asm!(
     "    mov di, {vbe_info}",
     "    int 0x10",
     "    mov [{info_result}], ax",
+    "    cmp word ptr [{text_mode}], 0",
+    "    jne vbe_rm_text",
     "    cmp word ptr [{set_mode}], 0",
     "    jne vbe_rm_set",
     // The scan: every listed mode's information block into the buffer, so the kernel reads them all
@@ -269,6 +273,13 @@ core::arch::global_asm!(
     "    mov ax, [{scan_index}]",
     "    mov [{scan_count}], ax",
     "    mov word ptr [{set_result}], 0x004F",
+    "    jmp vbe_rm_back",
+    // AH=00h, AL=03h: the VGA text mode (80x25) back, when the caller armed it. The call answers
+    // no status of its own; its AX is left in the save area for the caller to log.
+    "vbe_rm_text:",
+    "    mov ax, 0x0003",
+    "    int 0x10",
+    "    mov [{set_result}], ax",
     "    jmp vbe_rm_back",
     // AX=4F02h, when the caller armed it.
     "vbe_rm_set:",
@@ -349,6 +360,7 @@ core::arch::global_asm!(
     to_protected_mode = const save_off(offset_of!(SaveArea, to_protected_mode)),
     set_mode = const save_off(offset_of!(SaveArea, set_mode)),
     mode_bx = const save_off(offset_of!(SaveArea, mode_bx)),
+    text_mode = const save_off(offset_of!(SaveArea, text_mode)),
     info_result = const save_off(offset_of!(SaveArea, info_result)),
     set_result = const save_off(offset_of!(SaveArea, set_result)),
     mode_list = const save_off(offset_of!(SaveArea, mode_list)),
@@ -373,6 +385,17 @@ pub struct TrampolineBios {
     info_ran: bool,
 }
 
+/// What a run of the blob does in real mode, armed through the save area.
+#[derive(Clone, Copy)]
+enum Arm {
+    /// The information calls and the mode scan.
+    Info,
+    /// The `AX=4F02h` mode set with that BX.
+    Set(u16),
+    /// The text mode back: `int 10h, AH=00h, AL=03h` (80x25 text).
+    Text,
+}
+
 impl TrampolineBios {
     /// The trampoline's BIOS, if its run was reserved at boot; none without it. Made only by the
     /// caller the mode set's state ([`super::screen`]) lets in, which owns the run until it
@@ -383,12 +406,18 @@ impl TrampolineBios {
             .then_some(TrampolineBios { info_ran: false })
     }
 
-    /// Run the blob: copy it into the run, fill the save area (`set_mode` arms the `AX=4F02h` call
-    /// with that BX), and drop into real mode and back in the boot directory with the low identity
+    /// Run the blob: copy it into the run, fill the save area (the arm says what the real-mode
+    /// code does: `set_mode` arms the `AX=4F02h` call with that BX, `text_mode` the text-mode
+    /// call), and drop into real mode and back in the boot directory with the low identity
     /// window installed.
-    fn run(&mut self, set_mode: Option<u16>) {
+    fn run(&mut self, arm: Arm) {
         let size = vbe_blob_end as *const () as usize - vbe_blob as *const () as usize;
         assert!(size <= VBE_INFO as usize, "the trampoline fits its page");
+        let (set_mode, mode_bx, text_mode) = match arm {
+            Arm::Info => (0, 0, 0),
+            Arm::Set(mode) => (1, mode, 0),
+            Arm::Text => (0, 0, 1),
+        };
         let area = SaveArea {
             gdt: TRANSITION_GDT,
             gdtr: TableRegister::new(save(offset_of!(SaveArea, gdt)), 4 * 8 - 1),
@@ -402,8 +431,9 @@ impl TrampolineBios {
                 offset: blob_offset(pm_entry),
                 selector: CODE32,
             },
-            set_mode: set_mode.is_some() as u16,
-            mode_bx: set_mode.unwrap_or(0),
+            set_mode,
+            mode_bx,
+            text_mode,
             ..SaveArea::default()
         };
         let page = (KERNEL_BASE + RUN) as *mut u8;
@@ -445,7 +475,7 @@ impl TrampolineBios {
     /// Run the blob once for the information calls.
     fn ensure_info(&mut self) {
         if !self.info_ran {
-            self.run(None);
+            self.run(Arm::Info);
             self.info_ran = true;
         }
     }
@@ -504,7 +534,7 @@ impl Bios for TrampolineBios {
     }
 
     fn set_mode(&mut self, mode: u16) -> bool {
-        self.run(Some(mode));
+        self.run(Arm::Set(mode));
         self.answers().set_result & 0xFF == 0x4F
     }
 }
@@ -535,4 +565,21 @@ pub(super) fn set(
 pub(super) fn test(request: &ModeRequest) -> Result<Geometry, ModeError> {
     let mut bios = bios().ok_or(ModeError::Unsupported)?;
     super::choose_mode(&mut bios, request).map(|(_, geometry)| geometry)
+}
+
+/// The text mode back through the trampoline: the blob's `int 10h, AH=00h, AL=03h` arm (80x25
+/// text). Called only by the caller the mode's state lets in ([`super::screen`]'s leave), which
+/// owns the run until it finishes.
+pub(super) fn leave_text_mode() -> Result<(), ModeError> {
+    let mut bios = bios().ok_or(ModeError::Unsupported)?;
+    bios.run(Arm::Text);
+    // `AH=00h` answers no status of its own; the run's AX is logged, and the screen itself is
+    // the check (the stopgap's on-target acceptance reads it back).
+    crate::klog!(
+        Debug,
+        "vbe",
+        "vbe: text mode restored, AX={:#06x}",
+        bios.answers().set_result
+    );
+    Ok(())
 }

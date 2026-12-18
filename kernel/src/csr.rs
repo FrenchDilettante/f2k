@@ -64,6 +64,7 @@ pub mod ctrl;
 pub mod sas;
 #[cfg(target_arch = "x86")]
 mod servers;
+mod stopgap;
 
 use core::mem::offset_of;
 
@@ -99,6 +100,9 @@ struct ConsoleServer {
     /// The console whose window the text screen holds: the foreground one, once a call or a
     /// process's end has copied it there.
     shown: usize,
+    /// Whether the last look found the graphics mode set (the stopgap's restore brings the text
+    /// mode back, and the next look repaints the whole window: [`stopgap`]).
+    graphics: bool,
     /// The consoles' processes and the control events raised for them (see [`ctrl`]).
     ctrl: Control,
     /// Whether the boot's console has its first program's name for its title.
@@ -172,6 +176,7 @@ impl Staged {
 static SERVER: LevelCell<Dispatch, ConsoleServer> = LevelCell::new(ConsoleServer {
     consoles: Consoles::new(),
     shown: BOOT,
+    graphics: false,
     ctrl: Control::new(),
     named: false,
     staged: Staged::new(),
@@ -588,17 +593,20 @@ impl ConsoleServer {
 
     /// The text screen shows the foreground console: the rows its screen buffer changed since the
     /// last look, or its whole window when the foreground changed; the other consoles' changes go
-    /// unseen. Until the graphics mode is set, that is: from then on the VGA text page is not on
-    /// the screen (and in a VBE mode the legacy window may reach video memory), so its cells and
-    /// cursor are left alone and every change dropped.
+    /// unseen. While the graphics mode is set the VGA text page is not on the screen (and in a VBE
+    /// mode the legacy window may reach video memory), so its cells and cursor are left alone and
+    /// every change dropped — until the stopgap brings the text mode back ([`stopgap`]), when the
+    /// next look repaints the whole window from the buffer.
     fn present(&mut self) {
         let foreground = self.consoles.foreground();
         let graphics = PLATFORM.graphics_mode_set();
+        let was_graphics = core::mem::replace(&mut self.graphics, graphics);
         for (index, slot) in self.consoles.slots().enumerate() {
             let screen = &mut slot.console.screen;
             if index != foreground || graphics {
                 screen.take_damage();
-            } else if self.shown != foreground {
+            } else if stopgap::whole_window_repaint(self.shown, foreground, was_graphics, graphics)
+            {
                 show_whole(screen, &mut crate::hw::vga::screen());
             } else {
                 present(screen, &mut crate::hw::vga::screen());
@@ -785,29 +793,10 @@ pub fn start_control_thread() {
     ctrl::start();
 }
 
-/// The server's step at a process's end (and at the deletion of one that never ran): it leaves its
-/// console, and no control event nor the session's end reaches it from then on, as Windows 2000's
-/// csrss takes a process off its console and forgets it when it ends. Its group leads nothing any
-/// more (GenerateConsoleCtrlEvent refuses it). A console made for a program goes once no process
-/// is attached to it: its input-wait event is released here, and the screen goes back to the
-/// foreground console left. Twice is once.
+/// The server's step at a process's end, with the stopgap wired into it:
+/// [`stopgap::disconnect`].
 #[cfg(target_arch = "x86")]
-pub fn disconnect(process: ObjectId) {
-    let event = crate::level::raised::<Dispatch, _>(|dispatch| {
-        let mut server = SERVER.get(dispatch);
-        server.ctrl.disconnect(process);
-        let event = server
-            .consoles
-            .forget(process)
-            .and_then(|index| server.consoles.release_unused(index));
-        server.present();
-        event
-    });
-    crate::process::foreground::console_changed();
-    if let Some(event) = event {
-        crate::ob::release(event);
-    }
-}
+pub use stopgap::disconnect;
 
 /// The server's step at NtCreateProcess: `child` is attached to `creator`'s console (none when the
 /// creator has none), as Windows 2000's csrss gives a new process its creator's console until the
