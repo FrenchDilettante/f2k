@@ -1,0 +1,10 @@
+[package]
+name = "secur32"
+version = "0.1.0"
+edition = "2021"
+
+# secur32's user-mode code, host-testable: its exports' bodies (none yet: every export is
+# catalogued in exports.toml, its name and ordinal).
+[lib]
+name = "secur32"
+path = "src/lib.rs"

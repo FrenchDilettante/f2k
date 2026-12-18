@@ -2,7 +2,7 @@
 # (.cargo/config.toml). The root workspace excludes it.
 [workspace]
 members = [
-    "rtl", "ntdll", "kernel32", "msvcrt", "advapi32", "user32", "gdi32", "shell32", "winmm", "msgina", "userenv", "compiler-helpers", "exe", "native", "smss", "csrss", "winlogon", "pwd", "ps", "shutdown", "cmd", "fish",
+    "rtl", "ntdll", "kernel32", "msvcrt", "advapi32", "user32", "gdi32", "shell32", "winmm", "msgina", "secur32", "userenv", "compiler-helpers", "exe", "native", "smss", "csrss", "winlogon", "pwd", "ps", "shutdown", "cmd", "fish",
     # The screen tests' programs, each beside its test and its screenshots (tests/screens/).
     "../tests/screens/*",
     # The core tests' native programs (tests/core/nativehello and tests/core/nativeparent:

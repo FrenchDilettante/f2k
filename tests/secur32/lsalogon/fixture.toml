@@ -1,0 +1,38 @@
+# lsalogon: one test per block of the real-machine capture (output.txt); see tests/README.md.
+#
+# Captured on a standard administrator account (without SeTcbPrivilege, the Windows 2000
+# default): the register block's status depends on the account's privileges.
+#
+# secur32.dll is not built (userland/secur32/exports.toml catalogues every export as
+# unimplemented, name and ordinal): on F2K LoadLibraryA("secur32.dll") fails and each
+# section prints "not found", which the [pending] declaration expects. On the real
+# machine the program loads secur32.dll from the system directory and resolves every
+# call through GetProcAddress, so it runs where the DLL or an export is missing.
+# Nothing machine-specific prints: no account names, domains or SIDs - the logon probe
+# runs on an untrusted connection, which the LSA refuses at the trust check before any
+# credential validation, so no machine state is involved - and the statuses print as
+# hex, deterministic for these inputs. The LSA calls return the NTSTATUS as the return
+# value; the last error is armed and printed on failure, pinning that these calls leave
+# it alone. The connection handle is this process's own and dies with it; a successful
+# registration is deregistered at once.
+description = "lsalogon - secur32's logon-family LSA client stubs through GetProcAddress on secur32.dll, on the paths that need no machine state: LsaConnectUntrusted (the return, the handle as a verdict), LsaLogonUser on that untrusted handle under __try (refused at the trust check, before any credential validation), LsaFreeReturnBuffer on NULL, and LsaConnectUntrusted with a NULL argument under __try (connect); LsaRegisterLogonProcess with the fixture's own process name (the return, the registration as a verdict - its status depends on the capture account's SeTcbPrivilege), LsaDeregisterLogonProcess cleaning up a successful registration at once, and LsaRegisterLogonProcess with a NULL name under __try (register)."
+kind = "sectioned"
+gate = true
+
+[pending]
+connect = "secur32.dll is not built (LsaConnectUntrusted, LsaLogonUser and LsaFreeReturnBuffer are catalogued, unimplemented, in userland/secur32/exports.toml): LoadLibraryA(\"secur32.dll\") fails on F2K and the section prints 'not found'"
+register = "secur32.dll is not built (LsaRegisterLogonProcess and LsaDeregisterLogonProcess are catalogued, unimplemented, in userland/secur32/exports.toml): LoadLibraryA(\"secur32.dll\") fails on F2K and the section prints 'not found'"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, through its own helpers too, never what the C runtime's
+# startup calls.
+connect = [
+    "secur32.LsaConnectUntrusted",
+    "secur32.LsaLogonUser",
+    "secur32.LsaFreeReturnBuffer",
+]
+register = [
+    "secur32.LsaRegisterLogonProcess",
+    "secur32.LsaDeregisterLogonProcess",
+]

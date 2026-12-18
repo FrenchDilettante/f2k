@@ -1,0 +1,36 @@
+# secpkg: one test per block of the real-machine capture (output.txt); see tests/README.md.
+#
+# secur32.dll is not built (userland/secur32/exports.toml catalogues every export as
+# unimplemented, name and ordinal): on F2K LoadLibraryA("secur32.dll") fails and each
+# section prints "not found", which the [pending] declaration expects. On the real
+# machine the program loads secur32.dll from the system directory and resolves every
+# call through GetProcAddress, so it runs where the DLL or an export is missing.
+# Nothing machine-specific prints: the package count and the package names never print -
+# the lists print as relations (the A and W counts equal, the names pairwise equal,
+# every name and comment non-empty) and the red paths print the status code, which is
+# deterministic for invalid inputs. The SSPI calls return the status as the return
+# value; the last error is armed and printed on failure, pinning that these calls leave
+# it alone.
+description = "secpkg - secur32's security-package surface through GetProcAddress on secur32.dll: EnumerateSecurityPackagesA/W with the return, the count as a verdict and the A and W lists as relations (the counts equal, the names pairwise equal, every name and comment non-empty - the count and the names themselves never print), FreeContextBuffer on both lists and on NULL, and EnumerateSecurityPackagesA with a NULL count and a NULL list under __try (enumerate); QuerySecurityPackageInfoA/W on the first enumerated package's name (the name back as a relation), on the fixed public name NTLM (A and W against each other), on an unknown name (the status) and with a NULL name under __try, and FreeContextBuffer on the query result (query)."
+kind = "sectioned"
+gate = true
+
+[pending]
+enumerate = "secur32.dll is not built (EnumerateSecurityPackagesA/W and FreeContextBuffer are catalogued, unimplemented, in userland/secur32/exports.toml): LoadLibraryA(\"secur32.dll\") fails on F2K and the section prints 'not found'"
+query = "secur32.dll is not built (QuerySecurityPackageInfoA/W are catalogued, unimplemented, in userland/secur32/exports.toml): LoadLibraryA(\"secur32.dll\") fails on F2K and the section prints 'not found'"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only what a section calls itself, through its own helpers too, never what the C runtime's
+# startup calls.
+enumerate = [
+    "secur32.EnumerateSecurityPackagesA",
+    "secur32.EnumerateSecurityPackagesW",
+    "secur32.FreeContextBuffer",
+]
+query = [
+    "secur32.EnumerateSecurityPackagesA",
+    "secur32.QuerySecurityPackageInfoA",
+    "secur32.QuerySecurityPackageInfoW",
+    "secur32.FreeContextBuffer",
+]

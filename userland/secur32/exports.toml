@@ -1,0 +1,296 @@
+# Secur32.dll's exports: the one source every list of them derives from (the format is
+# kernel32's, documented in userland/kernel32/exports.toml).
+#
+# None is implemented yet: each record is catalogued from Secur32.dll 5.0.2195.6695's export table
+# (scripts/catalogue_exports.py): its name and ordinal. Implementing one gives it its group,
+# prototype and implementation.
+
+# --- not implemented yet: the rest of Secur32.dll 5.0.2195.6695's export table, by ordinal -------
+
+[[export]]
+name = "SecDeleteUserModeContext"
+ordinal = 1
+
+[[export]]
+name = "SecInitUserModeContext"
+ordinal = 2
+
+[[export]]
+name = "AcceptSecurityContext"
+ordinal = 3
+
+[[export]]
+name = "AcquireCredentialsHandleA"
+ordinal = 4
+
+[[export]]
+name = "AcquireCredentialsHandleW"
+ordinal = 5
+
+[[export]]
+name = "AddCredentialsA"
+ordinal = 6
+
+[[export]]
+name = "AddCredentialsW"
+ordinal = 7
+
+[[export]]
+name = "AddSecurityPackageA"
+ordinal = 8
+
+[[export]]
+name = "AddSecurityPackageW"
+ordinal = 9
+
+[[export]]
+name = "ApplyControlToken"
+ordinal = 10
+
+[[export]]
+name = "CompleteAuthToken"
+ordinal = 11
+
+[[export]]
+name = "DecryptMessage"
+ordinal = 12
+
+[[export]]
+name = "DeleteSecurityContext"
+ordinal = 13
+
+[[export]]
+name = "DeleteSecurityPackageA"
+ordinal = 14
+
+[[export]]
+name = "DeleteSecurityPackageW"
+ordinal = 15
+
+[[export]]
+name = "EncryptMessage"
+ordinal = 16
+
+[[export]]
+name = "EnumerateSecurityPackagesA"
+ordinal = 17
+
+[[export]]
+name = "EnumerateSecurityPackagesW"
+ordinal = 18
+
+[[export]]
+name = "ExportSecurityContext"
+ordinal = 19
+
+[[export]]
+name = "FreeContextBuffer"
+ordinal = 20
+
+[[export]]
+name = "FreeCredentialsHandle"
+ordinal = 21
+
+[[export]]
+name = "GetComputerObjectNameA"
+ordinal = 22
+
+[[export]]
+name = "GetComputerObjectNameW"
+ordinal = 23
+
+[[export]]
+name = "GetSecurityUserInfo"
+ordinal = 24
+
+[[export]]
+name = "GetUserNameExA"
+ordinal = 25
+
+[[export]]
+name = "GetUserNameExW"
+ordinal = 26
+
+[[export]]
+name = "ImpersonateSecurityContext"
+ordinal = 27
+
+[[export]]
+name = "ImportSecurityContextA"
+ordinal = 28
+
+[[export]]
+name = "ImportSecurityContextW"
+ordinal = 29
+
+[[export]]
+name = "InitSecurityInterfaceA"
+ordinal = 30
+
+[[export]]
+name = "InitSecurityInterfaceW"
+ordinal = 31
+
+[[export]]
+name = "InitializeSecurityContextA"
+ordinal = 32
+
+[[export]]
+name = "InitializeSecurityContextW"
+ordinal = 33
+
+[[export]]
+name = "LsaCallAuthenticationPackage"
+ordinal = 34
+
+[[export]]
+name = "LsaConnectUntrusted"
+ordinal = 35
+
+[[export]]
+name = "LsaDeregisterLogonProcess"
+ordinal = 36
+
+[[export]]
+name = "LsaEnumerateLogonSessions"
+ordinal = 37
+
+[[export]]
+name = "LsaFreeReturnBuffer"
+ordinal = 38
+
+[[export]]
+name = "LsaGetLogonSessionData"
+ordinal = 39
+
+[[export]]
+name = "LsaLogonUser"
+ordinal = 40
+
+[[export]]
+name = "LsaLookupAuthenticationPackage"
+ordinal = 41
+
+[[export]]
+name = "LsaRegisterLogonProcess"
+ordinal = 42
+
+[[export]]
+name = "LsaRegisterPolicyChangeNotification"
+ordinal = 43
+
+[[export]]
+name = "LsaUnregisterPolicyChangeNotification"
+ordinal = 44
+
+[[export]]
+name = "MakeSignature"
+ordinal = 45
+
+[[export]]
+name = "QueryContextAttributesA"
+ordinal = 46
+
+[[export]]
+name = "QueryContextAttributesW"
+ordinal = 47
+
+[[export]]
+name = "QueryCredentialsAttributesA"
+ordinal = 48
+
+[[export]]
+name = "QueryCredentialsAttributesW"
+ordinal = 49
+
+[[export]]
+name = "QuerySecurityContextToken"
+ordinal = 50
+
+[[export]]
+name = "QuerySecurityPackageInfoA"
+ordinal = 51
+
+[[export]]
+name = "QuerySecurityPackageInfoW"
+ordinal = 52
+
+[[export]]
+name = "RevertSecurityContext"
+ordinal = 53
+
+[[export]]
+name = "SaslAcceptSecurityContext"
+ordinal = 54
+
+[[export]]
+name = "SaslEnumerateProfilesA"
+ordinal = 55
+
+[[export]]
+name = "SaslEnumerateProfilesW"
+ordinal = 56
+
+[[export]]
+name = "SaslGetProfilePackageA"
+ordinal = 57
+
+[[export]]
+name = "SaslGetProfilePackageW"
+ordinal = 58
+
+[[export]]
+name = "SaslIdentifyPackageA"
+ordinal = 59
+
+[[export]]
+name = "SaslIdentifyPackageW"
+ordinal = 60
+
+[[export]]
+name = "SaslInitializeSecurityContextA"
+ordinal = 61
+
+[[export]]
+name = "SaslInitializeSecurityContextW"
+ordinal = 62
+
+[[export]]
+name = "SealMessage"
+ordinal = 63
+
+[[export]]
+name = "SecCacheSspiPackages"
+ordinal = 64
+
+[[export]]
+name = "SecGetLocaleSpecificEncryptionRules"
+ordinal = 65
+
+[[export]]
+name = "SecpFreeMemory"
+ordinal = 66
+
+[[export]]
+name = "SecpTranslateName"
+ordinal = 67
+
+[[export]]
+name = "SecpTranslateNameEx"
+ordinal = 68
+
+[[export]]
+name = "TranslateNameA"
+ordinal = 69
+
+[[export]]
+name = "TranslateNameW"
+ordinal = 70
+
+[[export]]
+name = "UnsealMessage"
+ordinal = 71
+
+[[export]]
+name = "VerifySignature"
+ordinal = 72
