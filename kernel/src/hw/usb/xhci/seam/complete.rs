@@ -250,9 +250,10 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
     /// halt (and, with the transfer-state-preserve flag clear, the data toggle), then Set TR
     /// Dequeue moves the controller past the abandoned TD to where the producer continues, so
     /// the next doorbell starts at a fresh TD. The TD's TRBs are retired either way; when a
-    /// command fails the endpoint is marked stale and refuses further submissions until it is
-    /// re-configured, so the ring is never reused underneath a controller that still targets the
-    /// abandoned TRBs.
+    /// command fails the endpoint is marked stale and refuses further submissions — brick as
+    /// designed, so the ring is never reused underneath a controller that still targets the
+    /// abandoned TRBs (nothing re-configures a stale endpoint yet; see the Endpoint::stale doc in
+    /// controller.rs).
     fn recover_endpoint(&mut self, index: usize, dci: u8, trb_count: usize) {
         let slot_id = self.slots[index].id;
         let (dequeue, cycle) = if dci == 1 {

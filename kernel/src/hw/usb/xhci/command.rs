@@ -18,7 +18,7 @@
 
 use super::context::{self, ADD_EP0, ADD_SLOT};
 use super::controller::{CommandResult, Endpoint, Slot, Xhci};
-use super::ring::Ring;
+use super::ring::{Ring, TRB_BYTES};
 use super::sniff::{KIND_BULK, KIND_INTERRUPT};
 use super::trb::{self, Trb, CC_COMMAND_RING_STOPPED, CC_SUCCESS};
 use super::{
@@ -242,14 +242,14 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             for byte in &mut mem[layout.slot_input[index]..layout.slot_input[index] + 33 * ctx] {
                 *byte = 0;
             }
-            for byte in &mut mem
-                [layout.slot_ep0_ring[index]..layout.slot_ep0_ring[index] + (EP0_ENTRIES + 1) * 16]
+            for byte in &mut mem[layout.slot_ep0_ring[index]
+                ..layout.slot_ep0_ring[index] + (EP0_ENTRIES + 1) * TRB_BYTES]
             {
                 *byte = 0;
             }
             for ring in 0..EP_RINGS {
                 let at = layout.slot_ep_rings[index][ring];
-                for byte in &mut mem[at..at + (EP_ENTRIES + 1) * 16] {
+                for byte in &mut mem[at..at + (EP_ENTRIES + 1) * TRB_BYTES] {
                     *byte = 0;
                 }
             }

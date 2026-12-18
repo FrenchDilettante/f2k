@@ -75,8 +75,11 @@ pub(crate) struct Endpoint {
     pub(crate) max_packet: u16,
     /// The endpoint's transfer ring producer.
     pub(crate) ring: Ring,
-    /// The endpoint's controller-side state is unknown (a recovery command failed): it refuses
-    /// transfers until it is re-configured.
+    /// The endpoint's controller-side state is unknown (a recovery command failed). Brick as
+    /// designed: the endpoint refuses transfers from then on rather than reusing a ring the
+    /// controller may still target — fail-safe, since a wrong reuse would corrupt transfers
+    /// silently. Nothing re-configures a stale endpoint yet (that re-initialization is later
+    /// work); the device is recoverable by re-enumeration once hot-plug re-enumeration exists.
     pub(crate) stale: bool,
     /// The host-side data toggle may be out of step with the device's (a transfer was cancelled
     /// mid-flight): the next toggle reset re-configures the endpoint to force DATA0.
@@ -116,7 +119,8 @@ pub(crate) struct Slot {
     /// Endpoint 0's transfer ring producer.
     pub(crate) ep0: Ring,
     /// The endpoint's controller-side state is unknown (a recovery command failed): the slot
-    /// refuses transfers until its endpoint is re-initialized, which is later work.
+    /// refuses transfers from then on — brick as designed, fail-safe (see [`Endpoint::stale`]);
+    /// re-initializing the endpoint is later work.
     pub(crate) ep0_stale: bool,
     /// The extra endpoints (DCI 2 through EP_RINGS + 1), by ring slot (DCI - 2).
     pub(crate) eps: [Endpoint; EP_RINGS],

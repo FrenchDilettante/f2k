@@ -3,11 +3,12 @@
 //!
 //! The enumeration path reads only the configuration descriptor's 9-byte header before
 //! SET_CONFIGURATION; the class drivers read the whole descriptor afterwards, when the device is
-//! configured. The xHCI driver cannot know a bulk or interrupt endpoint's maximum packet size
-//! until that read passes through, so it sniffs the endpoint descriptors out of every
-//! configuration-descriptor data stage and configures an endpoint (the configure-endpoint
-//! command) when its first transfer arrives — never earlier, so an endpoint is never configured
-//! on a device that is not configured yet.
+//! configured. The xHCI driver cannot know a bulk endpoint's maximum packet size until that read
+//! passes through, so it sniffs the endpoint descriptors out of every configuration-descriptor
+//! data stage and configures a bulk endpoint (the configure-endpoint command) when its first
+//! transfer arrives — never earlier, so an endpoint is never configured on a device that is not
+//! configured yet. Interrupt endpoints are recorded too, but refused at submission until the
+//! interrupt work lands (their polling interval is not programmed yet).
 
 /// One endpoint descriptor sniffed out of a configuration descriptor's data stage.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -67,14 +68,14 @@ pub fn parse_endpoints(desc: &[u8], out: &mut [SniffedEndpoint]) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) mod fixtures {
+    //! The configuration descriptors the xHCI host tests share.
 
     /// A SuperSpeed mass-storage configuration descriptor: the 9-byte header (44 bytes total, one
     /// interface, value 1), the interface descriptor (class 0x08/0x06/0x50, two endpoints), the
     /// bulk-OUT endpoint (address 0x01, 1024-byte packets) with its SuperSpeed companion, and the
     /// bulk-IN endpoint (address 0x82) with its companion.
-    const MSC_CONFIG: [u8; 44] = [
+    pub(crate) const MSC_CONFIG: [u8; 44] = [
         0x09, 0x02, 0x2C, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
         0x09, 0x04, 0x00, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00, // interface
         0x07, 0x05, 0x01, 0x02, 0x00, 0x04, 0x00, // endpoint OUT 0x01, bulk, 1024
@@ -82,6 +83,21 @@ mod tests {
         0x07, 0x05, 0x82, 0x02, 0x00, 0x04, 0x00, // endpoint IN 0x82, bulk, 1024
         0x06, 0x30, 0x00, 0x00, 0x00, 0x00, // SuperSpeed companion
     ];
+
+    /// A HID boot-keyboard configuration descriptor: the 9-byte header (25 bytes total, one
+    /// interface, value 1), the interface descriptor (class 0x03, boot protocol), and the
+    /// interrupt-IN endpoint (address 0x81, 8-byte packets, bInterval 10).
+    pub(crate) const HID_CONFIG: [u8; 25] = [
+        0x09, 0x02, 0x19, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
+        0x09, 0x04, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00, // interface (HID)
+        0x07, 0x05, 0x81, 0x03, 0x08, 0x00, 0x0A, // endpoint IN 0x81, interrupt, 8
+    ];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::{HID_CONFIG, MSC_CONFIG};
+    use super::*;
 
     /// The endpoint descriptors are parsed out of the TLV chain, companions and interface
     /// descriptors skipped, each with its address, transfer type and maximum packet size.
@@ -146,12 +162,7 @@ mod tests {
         assert_eq!(out[0].address, 0x01);
 
         // An interrupt-IN endpoint (a HID keyboard's): address 0x81, type 3, 8-byte packets.
-        let hid: [u8; 25] = [
-            0x09, 0x02, 0x19, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
-            0x09, 0x04, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01, 0x00, // interface (HID)
-            0x07, 0x05, 0x81, 0x03, 0x08, 0x00, 0x0A, // endpoint IN 0x81, interrupt, 8
-        ];
-        let count = parse_endpoints(&hid, &mut out);
+        let count = parse_endpoints(&HID_CONFIG, &mut out);
         assert_eq!(count, 1);
         assert_eq!(
             out[0],

@@ -49,9 +49,11 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             if !dequeued {
                 ep.stale = true;
             }
-            // The controller confirmed some of the packets before the cancel; the device may
-            // be one toggle out of step with the host. The next toggle reset re-configures the
-            // endpoint to force both sides back to DATA0.
+            // The driver cannot tell whether any packet moved before the cancel, so the toggle
+            // is treated as unknown after every bulk cancel: the device may be one toggle out of
+            // step with the host. The next toggle reset re-configures the endpoint to force both
+            // sides back to DATA0 — a needless drop-and-add when nothing moved, the conservative
+            // choice until the driver can see the controller's progress.
             ep.toggle_unknown = true;
         }
         Some(completion)

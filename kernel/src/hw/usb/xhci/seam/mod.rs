@@ -4,8 +4,10 @@
 //! Submission maps the URB's address to a device slot — address 0 binds to the pending root-hub
 //! port's slot ([`super::command`]), any other address to the slot the enumeration path assigned
 //! it. A control transfer's TD (setup, data, status TRBs) goes on the slot's endpoint 0 ring; a
-//! bulk or interrupt transfer's single normal TRB goes on its endpoint's own ring, the endpoint
-//! configured from its sniffed descriptor on its first transfer (the configure-endpoint command).
+//! bulk transfer's single normal TRB goes on its endpoint's own ring, the endpoint configured
+//! from its sniffed descriptor on its first transfer (the configure-endpoint command). Interrupt
+//! endpoints are refused at submission until the interrupt work lands (their polling interval is
+//! not programmed yet).
 //! An OUT data stage is copied into the staging buffer first. The completion comes back through
 //! the event ring: a control transfer's short-packet event on the data TRB records the residual
 //! and its status TRB's event completes it; a bulk transfer's normal TRB event completes it, a
@@ -164,6 +166,8 @@ mod tests {
     use std::vec::Vec;
 
     use super::super::sim::{CommandLog, Sim, CAP_LENGTH};
+    use super::super::sniff::fixtures::{HID_CONFIG, MSC_CONFIG};
+    use super::super::sniff::KIND_INTERRUPT;
     use super::super::{memory_bytes, SPEED_FULL, STS_HCH};
     use super::*;
     use crate::hw::usb::hub::{bring_up_ports, PortStep, PortsUp};
@@ -193,17 +197,6 @@ mod tests {
     ];
     /// The 9-byte configuration descriptor header: 0x20 bytes total, one interface, value 1.
     const CONFIG_9: [u8; 9] = [0x09, 0x02, 0x20, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32];
-    /// The 44-byte mass-storage configuration descriptor: one MSC interface (class 0x08/0x06/
-    /// 0x50) with a bulk-OUT endpoint (0x01) and a bulk-IN endpoint (0x82), 1024-byte packets,
-    /// each with its SuperSpeed companion descriptor.
-    const MSC_CONFIG: [u8; 44] = [
-        0x09, 0x02, 0x2C, 0x00, 0x01, 0x01, 0x00, 0x80, 0x32, // configuration
-        0x09, 0x04, 0x00, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00, // interface
-        0x07, 0x05, 0x01, 0x02, 0x00, 0x04, 0x00, // endpoint OUT 0x01, bulk, 1024
-        0x06, 0x30, 0x00, 0x00, 0x00, 0x00, // SuperSpeed companion
-        0x07, 0x05, 0x82, 0x02, 0x00, 0x04, 0x00, // endpoint IN 0x82, bulk, 1024
-        0x06, 0x30, 0x00, 0x00, 0x00, 0x00, // SuperSpeed companion
-    ];
 
     /// A controller over a sim with its common buffer attached (leaked, like the target's).
     pub(crate) fn rig_raw<'a>(sim: &'a mut Sim) -> Xhci<'static, &'a mut Sim> {
@@ -611,6 +604,36 @@ mod tests {
         let mut sim = Sim::new();
         let (mut xhci, interface) = msc_rig(&mut sim);
         let mut buffer = [0u8; 64];
+        // An interrupt endpoint is refused until the interrupt work lands, even though the
+        // sniff recorded its descriptor: read a HID keyboard's configuration descriptor through
+        // the control path (the sniff records its interrupt-IN endpoint), then submit to it.
+        {
+            xhci.mmio.queue_response(&HID_CONFIG);
+            let (completion, _) = control(&mut xhci, 7, get_descriptor(DESC_CONFIG, 25), 25, true);
+            assert_eq!(completion.status, CompletionStatus::Completed);
+            let slot = &xhci.slots[0];
+            assert!(
+                slot.sniffed[..slot.sniffed_count]
+                    .iter()
+                    .any(|ep| ep.address == 0x81 && ep.kind == KIND_INTERRUPT),
+                "the sniff recorded the interrupt endpoint"
+            );
+            let commands_before = xhci.mmio.command_log().len();
+            let urb = Urb {
+                address: 7,
+                endpoint: 0x81,
+                transfer: Transfer::In(&mut buffer[..]),
+            };
+            assert_eq!(
+                HostController::submit(&mut xhci, &urb),
+                Err(UrbError::NotRunning)
+            );
+            assert_eq!(
+                xhci.mmio.command_log().len(),
+                commands_before,
+                "no configure-endpoint command was issued for the refused endpoint"
+            );
+        }
         // An endpoint no sniffed descriptor named.
         {
             let urb = Urb {

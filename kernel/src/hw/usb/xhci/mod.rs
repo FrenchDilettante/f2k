@@ -24,8 +24,8 @@
 //! This change covers the controller bring-up, the root-hub ports, device slot allocation,
 //! control transfers and the bulk endpoints the mass-storage class driver runs over them
 //! (configure-endpoint, the endpoint rings, normal TRBs). Interrupt endpoints (the HID class
-//! driver over xHCI), devices behind external hubs, and interrupt-driven operation are later
-//! work.
+//! driver over xHCI) are refused at submission until their work lands — their polling interval
+//! is not programmed yet — as are devices behind external hubs and interrupt-driven operation.
 
 // The register map's full bit set and the layout's less-used regions serve later work;
 // the target build sees no caller for all of it yet.
@@ -133,9 +133,11 @@ pub const fn portsc_offset(port: u8) -> u32 {
 }
 
 /// The context index (DCI) of a USB endpoint address (bit 7 set for an IN endpoint): endpoint 0
-/// is DCI 1, endpoint `n` OUT is DCI 2n, endpoint `n` IN is DCI 2n+1.
+/// is DCI 1, endpoint `n` OUT is DCI 2n, endpoint `n` IN is DCI 2n+1. The endpoint number is the
+/// address's low four bits; the reserved bits 6:4 of a device-supplied bEndpointAddress are
+/// masked off so they cannot inflate the DCI.
 pub(crate) fn dci_of(endpoint: u8) -> u8 {
-    let number = endpoint & 0x7F;
+    let number = endpoint & 0x0F;
     if number == 0 {
         1
     } else {
@@ -813,5 +815,19 @@ mod tests {
         assert!(!is_host_controller(0x0C_03_00), "UHCI is its own driver");
         assert!(!is_host_controller(0x0C_03_20), "EHCI is not this driver");
         assert!(!is_host_controller(0x0C_00_00));
+    }
+
+    /// The DCI masks the endpoint number to its low four bits: the reserved bits 6:4 of a
+    /// device-supplied bEndpointAddress cannot inflate the context index.
+    #[test]
+    fn the_dci_masks_the_endpoint_number() {
+        assert_eq!(dci_of(0x00), 1, "endpoint 0 is DCI 1");
+        assert_eq!(dci_of(0x80), 1, "endpoint 0 IN is DCI 1 too");
+        assert_eq!(dci_of(0x01), 2);
+        assert_eq!(dci_of(0x81), 3);
+        assert_eq!(dci_of(0x02), 4);
+        assert_eq!(dci_of(0x82), 5);
+        assert_eq!(dci_of(0x41), 2, "the reserved bits 6:4 are masked off");
+        assert_eq!(dci_of(0xC1), 3, "bit 7 stays the direction bit");
     }
 }

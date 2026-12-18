@@ -1,10 +1,12 @@
 //! Submission: one transfer's URB validated, its slot bound, and its TD queued on the slot's
 //! endpoint ring — a control transfer's setup, data and status TRBs on endpoint 0's ring, a bulk
-//! or interrupt transfer's single normal TRB on its endpoint's ring (the endpoint configured from
-//! the sniffed descriptor on its first transfer) — plus the intercepted SET_ADDRESS request,
-//! which xHCI answers with an address-device command instead of bus traffic.
+//! transfer's single normal TRB on its endpoint's ring (the endpoint configured from the sniffed
+//! descriptor on its first transfer; interrupt endpoints are refused until the interrupt work
+//! lands) — plus the intercepted SET_ADDRESS request, which xHCI answers with an address-device
+//! command instead of bus traffic.
 
 use super::super::controller::{Pending, Sniff, Xhci};
+use super::super::sniff::KIND_INTERRUPT;
 use super::super::trb;
 use super::super::{write_bytes, Delay, Mmio, EP_RINGS, STAGING_BYTES};
 use crate::hw::usb::r#enum::{
@@ -64,8 +66,9 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             self.find_slot(urb.address).ok_or(UrbError::NotEnabled)?
         };
         if self.slots[index].ep0_stale {
-            // The endpoint's controller-side state is unknown after a failed recovery;
-            // re-initializing it is later work.
+            // Brick as designed: the endpoint's controller-side state is unknown after a failed
+            // recovery; re-initializing it is later work (see the Endpoint::stale doc in
+            // controller.rs).
             return Err(UrbError::NotRunning);
         }
         // The configuration value a configure-endpoint command will name, learned from the
@@ -76,10 +79,11 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
         self.queue_control(index, urb, &setup, data_len, data_in)
     }
 
-    /// Submit one bulk or interrupt transfer's URB: bind its slot and endpoint, configure the
-    /// endpoint on its first transfer (from the descriptor the configuration sniff recorded),
-    /// and queue its single normal TRB on the endpoint's ring, the data staged through the
-    /// common buffer like a control transfer's.
+    /// Submit one bulk transfer's URB: bind its slot and endpoint, configure the endpoint on its
+    /// first transfer (from the descriptor the configuration sniff recorded), and queue its
+    /// single normal TRB on the endpoint's ring, the data staged through the common buffer like a
+    /// control transfer's. An interrupt endpoint is refused ([`UrbError::NotRunning`]) until the
+    /// interrupt work lands — its polling interval is not programmed yet.
     fn submit_bulk(&mut self, urb: &Urb<'_>) -> Result<(), UrbError> {
         if urb.address == 0 {
             // A bulk transfer to the default address has no slot to bind to.
@@ -103,6 +107,12 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
             return Err(UrbError::TooLarge);
         }
         // The endpoint: already configured, or configured now from its sniffed descriptor.
+        // Interrupt endpoints are refused either way until the interrupt work lands: their
+        // endpoint context's polling interval is not programmed yet, and a zero interval is
+        // invalid for an interrupt endpoint.
+        if self.slots[index].eps[ring_index].kind == KIND_INTERRUPT {
+            return Err(UrbError::NotRunning);
+        }
         if self.slots[index].eps[ring_index].address != urb.endpoint {
             if self.slots[index].eps[ring_index].address != 0 {
                 // The ring serves a different endpoint.
@@ -119,11 +129,16 @@ impl<M: Mmio + Delay> Xhci<'_, M> {
                 // No descriptor named this endpoint: the device has no such endpoint.
                 return Err(UrbError::NotRunning);
             };
+            if sniffed.kind == KIND_INTERRUPT {
+                return Err(UrbError::NotRunning);
+            }
             self.configure_endpoint(index, dci, sniffed, false)
                 .map_err(|_| UrbError::NotRunning)?;
         }
         if self.slots[index].eps[ring_index].stale {
-            // The endpoint's controller-side state is unknown after a failed recovery.
+            // Brick as designed: the endpoint's controller-side state is unknown after a failed
+            // recovery, and nothing re-configures it yet (see the Endpoint::stale doc in
+            // controller.rs).
             return Err(UrbError::NotRunning);
         }
         // An OUT transfer goes out of the staging buffer.
