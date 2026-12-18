@@ -1,0 +1,45 @@
+# halportw: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halportw.exe, the program, loads its driver, halportw.sys
+# (built beside it from halportwsys.c), for each section, runs the section in it and prints what it
+# returns. The real-machine capture has landed: halportw.exe, halportw.sys and output.txt are in the
+# working copy, so the suite runs this fixture against the capture.
+# A wide write at 0x70 puts its low byte on the RTC index port and its following bytes on the data
+# port and the extended pair, so every value written is CONSTRUCTED to be state-preserving under any
+# port-model behavior: index-position bytes re-select status register D (0x0D, NMI bit clear) and
+# data-position bytes carry the register's own current value, read first through the data port. No
+# read-back value is ever written - the capture and the F2K/QEMU probe both showed the index port
+# does not read back the index, so a read-back value could carry the NMI bit. Under a per-port split
+# the data bytes land on read-only register D (writes ignored) or on the extended RAM byte with its
+# own value (a no-op); under an 0x72/0x73-alias model they re-select D and write D's own value;
+# under a low-byte-only or low-word-only model only the index re-select happens. Even a reverse-order
+# split is safe: the main index stands at D immediately before each write. No data port write carries
+# a foreign value, no setup register is touched, and register C (whose read clears the RTC's
+# interrupt flags) is never selected.
+# Every line prints a relation - register D and the extended data port read the same after each
+# write, and a count of 0 writes nothing - never a port's value. Verified on F2K: the driver loads
+# (no unresolved imports on COM1) and both blocks match the capture line for line on QEMU's port
+# model, including the extended-data-port relations, so no line needs a mask or a drop.
+# Verified green on F2K (targeted pytest: both blocks pass, driver loads with no unresolved
+# imports, every line identical to the capture on QEMU's port model). Gated per the owner's
+# ruling; kept as a separate fixture from halport per the owner's ruling. All four target
+# exports are implemented natively.
+description = "halportw - hal.dll's wide port writes from a driver: WRITE_PORT_USHORT, WRITE_PORT_ULONG and their BUFFER forms over the CMOS/RTC index port, each value constructed so every byte is an index re-select of status register D or a data write of the register's own current value (state-preserving under any port model), verified by relations only - register D and the extended data port read the same after each write, and a count of 0 writes nothing."
+kind = "sectioned"
+gate = true
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+wide = ["hal.WRITE_PORT_USHORT", "hal.WRITE_PORT_ULONG", "hal.WRITE_PORT_UCHAR", "hal.READ_PORT_UCHAR"]
+widebuf = ["hal.WRITE_PORT_BUFFER_USHORT", "hal.WRITE_PORT_BUFFER_ULONG", "hal.WRITE_PORT_UCHAR",
+           "hal.READ_PORT_UCHAR"]

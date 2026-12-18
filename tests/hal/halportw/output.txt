@@ -1,0 +1,18 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halportw F2KT-SOURCE-CRC=0x03EDCADD
+>>> halportw.exe wide
+== wide
+WRITE_PORT_USHORT(the index port, constructed same-value): register D read the same after: yes
+WRITE_PORT_ULONG(the index port, constructed same-value): register D read the same after: yes
+  the extended data port reads the same after: yes
+halportw: done
+<<< exit code=0
+>>> halportw.exe widebuf
+== widebuf
+WRITE_PORT_BUFFER_USHORT(the index port, 3 constructed values): register D read the same after: yes
+WRITE_PORT_BUFFER_ULONG(the index port, 2 constructed values): register D read the same after: yes
+  the extended data port reads the same after: yes
+WRITE_PORT_BUFFER_USHORT(the index port, 0): register D read the same after: yes
+WRITE_PORT_BUFFER_ULONG(the index port, 0): register D read the same after: yes
+halportw: done
+<<< exit code=0
