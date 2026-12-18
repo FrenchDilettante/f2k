@@ -153,13 +153,132 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
     let file = crate::nt::file::read_whole_file(image_path)?;
     let image = loader::map_driver_image(file.as_ref()).map_err(load_status)?;
     drop(file);
-    let driver = match make_driver_object(
-        &image,
-        &name,
+    enter_image(
+        image,
+        name,
         &own,
         image_path,
         &registry[..registry_length],
-    ) {
+        &mut |_| {},
+    )
+    .map(|_| ())
+}
+
+/// The boot's load of a driver image from its bytes — the `f2k-sys` boot module's frames, or
+/// the volume's `/f2k-sys` when the loader carried no module: the image mapped, DriverEntry
+/// called with a null registry path (the recorded seam) and the driver registered under
+/// `\Driver\<name>`. It runs single-threaded in the boot, under the load lock on a drivers'
+/// stack as NtLoadDriver's load does, and the driver is never unloaded (a recorded seam). Each
+/// step goes to `report` (the boot wiring's COM1 report). The driver object's address on
+/// success.
+pub fn load_boot_driver(
+    file: &[u8],
+    name: &str,
+    report: &mut dyn FnMut(core::fmt::Arguments<'_>),
+) -> Result<u32, NtStatus> {
+    serialized(|| on_driver_stack(|| load_boot(file, name, report)))
+}
+
+fn load_boot(
+    file: &[u8],
+    name: &str,
+    report: &mut dyn FnMut(core::fmt::Arguments<'_>),
+) -> Result<u32, NtStatus> {
+    let mut wide = [0u16; 64];
+    let length = ascii_into(&mut wide, name.as_bytes());
+    let own = ObName::of(&wide[..length]).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let name = driver_name(&own).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    if driver_named(&name).is_some() {
+        return Err(STATUS_IMAGE_ALREADY_LOADED);
+    }
+    let image = loader::map_driver_image(file).map_err(load_status)?;
+    report(format_args!(
+        "image mapped at {:#x} ({} bytes), {} imports resolved",
+        image.base, image.size, image.imports
+    ));
+    // The boot's load carries no service key and no image path: the registry path DriverEntry
+    // is handed is null (the recorded seam).
+    enter_image(image, name, &own, &[], &[], report)
+}
+
+/// The boot partition's disk device, created through the same `IoCreateDevice` body a loaded
+/// driver's device goes through ([`crate::dev::exports`]), owned by the boot's own driver
+/// object — the mount's target (the recorded seam: the boot creates the target itself, no
+/// storage class driver yet). The device object's address on success.
+pub fn boot_disk_device(name: &str) -> Result<u32, NtStatus> {
+    let mut wide = [0u16; 64];
+    let length = ascii_into(&mut wide, name.as_bytes());
+    let own = ObName::of(&wide[..length]).ok_or(STATUS_OBJECT_NAME_INVALID)?;
+    let driver = make_boot_object(&own).ok_or(STATUS_INSUFFICIENT_RESOURCES)?;
+    let mut device = 0u32;
+    let status = crate::dev::exports::target::f2k_export_IoCreateDevice(
+        driver,
+        0,
+        0,
+        FILE_DEVICE_DISK,
+        0,
+        0,
+        &raw mut device,
+    );
+    let status = NtStatus(status as u32);
+    if nt_error(status) {
+        // SAFETY: the boot's object, just made and owning no device (the create refused).
+        unsafe { release(driver) };
+        return Err(status);
+    }
+    // IopReadyDeviceObjects for the boot's own object: the device is ready once made — the boot
+    // clears DO_DEVICE_INITIALIZING itself, as enter_image's ready step does for a driver's
+    // devices once DriverEntry returns (the boot's object has no DriverEntry to return from).
+    // An open on a device still initializing is refused (dev::io::unload), so the mount target
+    // must not carry the flag.
+    with_io(|_| {
+        // SAFETY: the device just made (see `at`).
+        unsafe { at::<DeviceObject>(device) }.flags &= !DO_DEVICE_INITIALIZING;
+    });
+    Ok(device)
+}
+
+/// The boot's own driver object: a DRIVER_OBJECT in the I/O manager's arena, every
+/// MajorFunction entry the I/O manager's refusal, named `\Driver\<name>` — the owner of the
+/// boot partition's disk device. It owns no image and is never unloaded.
+fn make_boot_object(name: &ObName) -> Option<u32> {
+    let room = name.units().len() * 2 + 2;
+    let block = allocate(size_of::<DriverObject>() + room)?;
+    // SAFETY: the block just made (see `at`): the DRIVER_OBJECT at its start.
+    let driver = unsafe { at::<DriverObject>(block) };
+    driver.kind = IO_TYPE_DRIVER;
+    driver.size = size_of::<DriverObject>() as u16;
+    driver.flags = DRVO_LEGACY_DRIVER;
+    driver.major_function = [invalid_device_request as *const () as u32; MAJOR_FUNCTIONS];
+    let names = core::mem::offset_of!(DriverObject, driver_name) as u32;
+    // SAFETY: the block just made: the name's UNICODE_STRING in the object, its units in the
+    // room past the object.
+    unsafe {
+        place_string(
+            block + names,
+            block + size_of::<DriverObject>() as u32,
+            name.units(),
+            room,
+        )
+    };
+    Some(block)
+}
+
+/// The mapped image entered and registered: the DRIVER_OBJECT made over `image_path` and
+/// `registry`, the driver slotted and named `\Driver\<own>`, DriverEntry called — with the
+/// service key's path in the driver's block, or 0 when `registry` is empty (the boot's load:
+/// the recorded null registry path) — and the driver's devices readied once it returns. Each
+/// step goes to `report` (NtLoadDriver discards it; the boot wiring reports to COM1). The
+/// driver object's address on success; on failure nothing is left mapped, slotted or named.
+fn enter_image(
+    image: MappedImage,
+    name: ObName,
+    own: &ObName,
+    image_path: &[u16],
+    registry: &[u16],
+    report: &mut dyn FnMut(core::fmt::Arguments<'_>),
+) -> Result<u32, NtStatus> {
+    let driver = match make_driver_object(&image, &name, own, image_path, registry) {
         Some(driver) => driver,
         None => {
             loader::unmap_driver_image(&image);
@@ -167,7 +286,7 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
         }
     };
     // Its slot, then its name (IopLoadDriver's ObInsertObject, permanent): one load at a time
-    // (the load lock), so the name checked free above is still free.
+    // (the load lock), so the name checked free by the caller is still free.
     let slot = with_io(|io| {
         let slot = io.drivers.iter().position(Option::is_none)?;
         io.drivers[slot] = Some(DriverSlot {
@@ -193,10 +312,17 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
     };
     // SAFETY: the image's entry point, DriverEntry(DriverObject, RegistryPath).
     let entry = unsafe { routine::<DriverEntryRoutine>(image.entry_va) };
-    let registry_string = driver + REGISTRY_PATH_AT;
+    // The registry path DriverEntry is handed: the service key's path in the driver's block,
+    // or 0 for the boot's load (an empty registry — the recorded null path).
+    let registry_path = if registry.is_empty() {
+        0
+    } else {
+        driver + REGISTRY_PATH_AT
+    };
     // SAFETY: the driver's routine, taken unchecked as Windows takes it, handed its object and
-    // its service key's path.
-    let status = NtStatus(as_worker(|| unsafe { entry(driver, registry_string) }) as u32);
+    // its registry path.
+    let status = NtStatus(as_worker(|| unsafe { entry(driver, registry_path) }) as u32);
+    report(format_args!("DriverEntry returned {:#x}", status.0));
     if nt_error(status) {
         forget_driver(slot as u16);
         return Err(status);
@@ -214,7 +340,8 @@ fn load(units: &[u16]) -> Result<(), NtStatus> {
             hops += 1;
         }
     });
-    Ok(())
+    report(format_args!("driver registered (object at {driver:#x})"));
+    Ok(driver)
 }
 
 /// Where the driver's block keeps its parts.

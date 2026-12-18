@@ -268,9 +268,10 @@ mod target {
     use super::*;
     use crate::block::lock::DeviceLock;
     use crate::fs::fat32::lookup::{self, File, LookupError};
-    use crate::fs::fat32::volume::{with_boot_volume, Volume};
+    use crate::fs::fat32::volume::Volume;
     use crate::fs::fat32::write;
     use crate::fs::file::{with_records, FileRecordId, ACCESS_WRITE};
+    use crate::fs::volume::with_volume;
     use crate::interrupt::irql::{CLOCK, HIGH};
     use crate::level::{raised, High, LevelCell};
     use crate::pcr::pcr;
@@ -339,7 +340,7 @@ mod target {
         }
         FILE.init();
         WORK.init();
-        let Some(Ok(file)) = with_boot_volume(open_on) else {
+        let Some(Ok(file)) = with_volume(open_on) else {
             return;
         };
         let Ok(record) = with_records(|records| records.open_system(file, ACCESS_WRITE)) else {
@@ -450,7 +451,7 @@ mod target {
     /// `data` at the file's end; the system's open follows the entry.
     fn append(log: &mut LogFile, data: &[u8]) {
         let end = log.file.size;
-        let written = with_boot_volume(|volume| write::write_at(volume, &mut log.file, end, data));
+        let written = with_volume(|volume| write::write_at(volume, &mut log.file, end, data));
         if written == Some(Ok(())) {
             let file = log.file;
             with_records(|records| records.get_mut(log.record).file = file);
@@ -474,7 +475,7 @@ mod target {
             log.file.times.write_time = now.write_time;
             log.file.times.write_date = now.write_date;
             log.file.times.access_date = now.access_date;
-            let _ = with_boot_volume(|volume| write::update_entry(volume, &log.file));
+            let _ = with_volume(|volume| write::update_entry(volume, &log.file));
             with_records(|records| {
                 let _ = records.cleanup(log.record, ACCESS_WRITE, 0, false);
                 records.close(log.record);

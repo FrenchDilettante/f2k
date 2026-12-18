@@ -174,7 +174,7 @@ fn list(
     // The entries that fit, from the search's next record on, and the next record index.
     let mut listing = Listing::new(class, buffer.as_mut_slice(), single);
     let mut next = search.next;
-    let walked = crate::fs::fat32::volume::with_boot_volume(|volume| {
+    let walked = crate::fs::volume::with_volume(|volume| {
         walk(volume, directory.first_cluster, |listed| {
             if listed.index < search.next || !entry_matches(listed, expression) {
                 return true;

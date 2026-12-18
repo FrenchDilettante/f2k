@@ -374,6 +374,21 @@ EXITED_CLEAN = (
     "F2K: teardown audit: frame database ok",
 )
 
+# S8's boot wiring (additive; this slice's own block — another agent edits this file too): the
+# loaded-driver chain every boot reports once the fat32.sys image is obtainable, from the mapping
+# on. The line above the chain names the image's source — the f2k-sys module when the loader
+# carried it, /f2k-sys read from the boot volume when it did not — and is pinned per case. The
+# addresses vary with the build, so those lines are patterns.
+SYS_LOAD_CHAIN = (
+    r"re:^F2K: sys-load: image mapped at 0xc6800000 \(\d+ bytes\), \d+ imports resolved$",
+    "F2K: sys-load: DriverEntry returned 0x0",
+    r"re:^F2K: sys-load: driver registered \(object at 0x[0-9a-f]+\)$",
+    r"re:^F2K: sys-load: boot volume device 0x[0-9a-f]+ and the boot partition handed over$",
+    r"re:^F2K: sys-load: mount through the loaded driver claimed by 0x[0-9a-f]+$",
+    r"re:^F2K: sys-load: general volume served by the loaded driver \(volume at 0x[0-9a-f]+\)$",
+    f"F2K: sys-load: general volume reads HELLO.EXE ({HELLO_SIZE} bytes)",
+)
+
 
 # The large-memory boots' programs: the memory fixture's sysinfo block (GlobalMemoryStatus) and
 # vmdemand's (the performance class against GlobalMemoryStatus), one after the other.
@@ -626,6 +641,41 @@ CASES = (
         "the console fixture prints \"Hello, world!\" as its own COM1 output and exits 0",
         expects=("Hello, world!",),
         ordered=True,
+    ),
+    # S8's boot wiring (additive; this slice's own block — another agent edits this file too): the
+    # fat32.sys image loaded at boot through the .sys loader and the general volume mounted
+    # through the loaded driver. The kernel path carries no f2k-sys module (QEMU's -initrd carries
+    # only the disk image), so the boot reads /f2k-sys from the boot volume; a loader that carries
+    # the module takes the same chain from the mapping on.
+    Case(
+        name="sys-load",
+        description="the fat32.sys image read from the boot volume and loaded through the .sys loader — mapped at the modules region, its imports resolved, DriverEntry called, the driver registered — the boot partition handed over, the mount through the loaded driver, and the general volume served by it, hello.exe read through it (kernel path)",
+        image="kernel",
+        cmdline="hello.exe",
+        ordered=True,
+        expects=(
+            "F2K: sys-load: no f2k-sys module; reading /f2k-sys from the boot volume",
+            *SYS_LOAD_CHAIN,
+            "F2K: image loaded",
+            "F2K: entering ring 3",
+            "Hello, world!",
+            *EXITED_CLEAN,
+        ),
+    ),
+    Case(
+        name="sys-load-disk",
+        description="the same loaded-driver chain on the Limine disk path, whose source line names the f2k-sys module the loader carries (boot/limine.conf) — or the volume's /f2k-sys on a boot that carries no module",
+        image="disk",
+        cmdline="hello.exe",
+        ordered=True,
+        expects=(
+            r"re:^F2K: sys-load: (no f2k-sys module; reading /f2k-sys from the boot volume|f2k-sys module found \(\d+ bytes at 0x[0-9a-f]+\))$",
+            *SYS_LOAD_CHAIN,
+            "F2K: image loaded",
+            "F2K: entering ring 3",
+            "Hello, world!",
+            *EXITED_CLEAN,
+        ),
     ),
     # The disk from memory: the image loaded as the `f2k-disk` Multiboot module, no disk attached.
     # The kernel withholds the module's frames, registers the RAM disk over them ahead of the IDE
@@ -914,11 +964,15 @@ CASES = (
     # sector — the second lookup is a cache hit. The diagnostic then finds HELLO.EXE by name in the
     # root directory and reads it through its cluster chain; the CRC-32 pinned for it is the offline
     # checksum of tests/core/hello/hello.exe whole. The controller's bus master moves every read by
-    # DMA, one interrupt per command, once bring-up has set the drive's DMA mode. 12 interrupts:
+    # DMA, one interrupt per command, once bring-up has set the drive's DMA mode. 14 interrupts:
     # IDENTIFY, SET MULTIPLE MODE, SET FEATURES (the DMA mode), the scan's MBR read, the mount's
     # boot-sector read, the smoke's MBR and VBR reads, the FAT sector, the single-sector file read,
     # the 8-sector run, the root directory's sector, and HELLO.EXE's 56 clusters — consecutive on the
-    # disk, one run, one command (its FAT sector is already cached).
+    # disk, one run, one command (its FAT sector is already cached) — plus the boot wiring's two
+    # (S8, deliberate): the loaded driver's mount read of the boot sector through the handed-over
+    # partition, and the proof's lookup read through the loaded volume's own empty caches. The
+    # image itself arrives as the f2k-sys module (boot/limine.conf), costing no disk read; a boot
+    # that reads /f2k-sys from the volume instead (the kernel path) adds two commands.
     Case(
         name="disk-smoke",
         description="the IDE diagnostic boot reads the MBR, the volume boot sector, and the first fixture's sectors through the block layer and IRQ14, then the default image exits 0 (Limine disk path)",
@@ -939,7 +993,7 @@ CASES = (
             f"F2K: disk-smoke: HELLO.EXE via chain: CRC-32 {HELLO_CRC}",
             f"F2K: disk-smoke: LBA 4067 CRC-32 {HELLO_LBA_CRC}",
             f"F2K: disk-smoke: LBA 4067+8 CRC-32 {HELLO_LBA8_CRC}",
-            "F2K: disk-smoke: IRQ14 serviced 12 interrupts (0 unsolicited), interrupt audit: ok",
+            "F2K: disk-smoke: IRQ14 serviced 14 interrupts (0 unsolicited), interrupt audit: ok",
             "F2K: image loaded",
             "F2K: entering ring 3",
             "F2K: user process exited normally (exit code=0)",

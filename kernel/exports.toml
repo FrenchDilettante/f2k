@@ -256,7 +256,7 @@ fails = "void"
 ordinal = 411
 note = "the control device object off the registry (dev/fsd.rs)"
 
-# --- The F2K-internal hand-over pair: not Windows 2000 exports, so their ordinals are F2K's own,
+# --- The F2K-internal hand-over entries: not Windows 2000 exports, so their ordinals are F2K's own,
 # --- pinned past the platform's table so the assignment is deterministic.
 
 [[export]]
@@ -278,6 +278,26 @@ fails = "void"
 ordinal = 1226
 internal = true
 note = "the volume a loaded file system mounted, handed back as a raw pointer (dev/fsd.rs's hand-over); F2K-internal"
+
+[[export]]
+name = "F2kBootPartitionDevice"
+group = "f2k"
+args = []
+impl = { native = "F2kBootPartitionDevice" }
+fails = "0"
+ordinal = 1227
+internal = true
+note = "the address of the boot partition's hand-over slot, which holds the partition's block device reference for a loaded file system to read; F2K-internal, not a Windows 2000 export (dev/fsd.rs's hand-over)"
+
+[[export]]
+name = "F2kKernelSpine"
+group = "f2k"
+args = []
+impl = { native = "F2kKernelSpine" }
+fails = "0"
+ordinal = 1228
+internal = true
+note = "the address of the static holding the kernel's spine as a fat pointer, for a loaded driver image to install into its own copy of the ddk crate (its spine starts empty); F2K-internal, not a Windows 2000 export (fs/bootvol.rs's hand-over)"
 
 # --- Catalogued: the DDK's names, ordinals folded from the real machine's MP build 5.0.2195.6717 dump
 

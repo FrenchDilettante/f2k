@@ -2,8 +2,8 @@
 //! services report them, a handle's file object, the synchronous-I/O lock, opening a file (its
 //! record counted, an object made, a handle published), the cleanup and close the object manager
 //! leaves its caller (each by the device the object is open on), and reads through a file's record
-//! — each inside the boot volume's locked section, so every open sees the one current copy of the
-//! file (see [`super::file`]).
+//! — each inside the general volume's locked section, so every open sees the one current copy of
+//! the file (see [`super::file`]).
 //!
 //! The volume is taken only once the call's user arguments are copied in: a fault in a user copy
 //! ends the process, which must not happen while it holds the volume. The FAT timestamps are local
@@ -58,7 +58,7 @@ pub fn times_at(filetime: u64) -> Times {
 mod target {
     use super::*;
     use crate::fs::fat32::dir::is_empty;
-    use crate::fs::fat32::volume::{with_boot_volume, Volume};
+    use crate::fs::fat32::volume::Volume;
     use crate::fs::fat32::write;
     use crate::fs::file::{with_records, Context, FileObject, FileRecordId, IoState, OpenError};
     use crate::ob::Referenced;
@@ -78,11 +78,11 @@ mod target {
         times_at(crate::time::system_filetime())
     }
 
-    /// Run `body` on the boot volume: one locked section. A boot without a volume has no path.
+    /// Run `body` on the general volume: one locked section. A boot without a volume has no path.
     pub fn with_volume<R>(
         body: impl FnOnce(&mut Volume) -> Result<R, NtStatus>,
     ) -> Result<R, NtStatus> {
-        with_boot_volume(body).ok_or(STATUS_OBJECT_PATH_NOT_FOUND)?
+        crate::fs::volume::with_volume(body).ok_or(STATUS_OBJECT_PATH_NOT_FOUND)?
     }
 
     /// An open refused, as its status.
@@ -312,23 +312,24 @@ mod target {
         })
     }
 
-    /// Read `out.len()` bytes of `file` from `offset` off the boot volume (a mapping's pages); none
-    /// when the read fails or comes up short (the size said the bytes were there).
+    /// Read `out.len()` bytes of `file` from `offset` off the general volume (a mapping's pages);
+    /// none when the read fails or comes up short (the size said the bytes were there).
     pub fn read_file_at(file: &File, offset: u32, out: &mut [u8]) -> Option<usize> {
-        let read =
-            with_boot_volume(|volume| crate::fs::fat32::read::read_at(volume, file, offset, out))?;
+        let read = crate::fs::volume::with_volume(|volume| {
+            crate::fs::fat32::read::read_at(volume, file, offset, out)
+        })?;
         read.ok().filter(|&got| got == out.len())
     }
 
-    /// The name `file`'s entry shows in its directory (its long name, else its 8.3 name), read off
-    /// the boot volume into `out`: its length, or none when the directory cannot be read or no
-    /// longer holds the entry.
+    /// The name `file`'s entry shows in its directory (its long name, else its 8.3 name), read
+    /// off the general volume into `out`: its length, or none when the directory cannot be read
+    /// or no longer holds the entry.
     pub fn entry_name(
         file: &File,
         out: &mut [u8; crate::fs::fat32::path::MAX_NAME],
     ) -> Option<usize> {
         let mut length = None;
-        let walked = with_boot_volume(|volume| {
+        let walked = crate::fs::volume::with_volume(|volume| {
             crate::fs::fat32::dir::walk(volume, file.parent_cluster, |listed| {
                 if listed.index != file.index {
                     return true;

@@ -39,11 +39,31 @@ pub fn driver_entry<K: Kernel>(
 
 // --- The image's entry (the kernel target) ------------------------------------------------------
 
+/// Install the kernel's spine into the image's own copy of the ddk crate: the image links the
+/// crate separately, so its spine starts empty (it allocates nothing) — and the shared crates'
+/// reaches, a mount's sector-cache storage above all, go through it. The kernel hands its spine
+/// over through `F2kKernelSpine` as the address of the static holding it (a fat pointer — the
+/// spine and its vtable, both in the kernel's image, which the image reaches all the same: both
+/// sides compile the same crate — a recorded seam).
+#[cfg(target_arch = "x86")]
+fn install_kernel_spine(kernel: &mut impl Kernel) {
+    let slot = kernel.f2k_kernel_spine();
+    if slot == 0 {
+        return;
+    }
+    // SAFETY: a nonzero slot is the address of the kernel's spine static, which the boot hands
+    // over at the load, before DriverEntry runs; it holds the kernel's spine reference, live for
+    // the system's life (modules are never unloaded — a recorded seam).
+    let spine = unsafe { *(slot as usize as *const &'static dyn ddk::spine::Spine) };
+    ddk::spine::install(spine);
+}
+
 /// The image's DriverEntry(DriverObject, RegistryPath), called by the `.sys` loader with the
 /// driver object it made for the image.
 #[cfg(target_arch = "x86")]
-pub extern "system" fn driver_entry_image(driver: u32, _registry_path: u32) -> i32 {
+pub extern "stdcall" fn driver_entry_image(driver: u32, _registry_path: u32) -> i32 {
     // The recorded seam: the registry path is null on the boot's load and unused.
+    install_kernel_spine(&mut crate::imports::Imports);
     // SAFETY: the loader's contract: the DRIVER_OBJECT it made for this image, live for the call.
     let object = unsafe { &mut *(driver as *mut DriverObject) };
     driver_entry(
@@ -99,6 +119,14 @@ mod tests {
         fn iof_complete_request(&mut self, _irp: u32, _boost: i8) {}
 
         fn f2k_boot_volume_device(&mut self) -> u32 {
+            0
+        }
+
+        fn f2k_boot_partition_device(&mut self) -> u32 {
+            0
+        }
+
+        fn f2k_kernel_spine(&mut self) -> u32 {
             0
         }
 

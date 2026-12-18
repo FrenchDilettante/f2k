@@ -323,8 +323,10 @@ disk: kernel drivers limine
 	mcopy -i $(DISK_IMG)@@1M $(call fixture_dir,hello)/hello.exe ::/HELLO.EXE
 	mmd -i $(DISK_IMG)@@1M ::/boot ::/boot/limine
 	mcopy -i $(DISK_IMG)@@1M $(KERNEL_ELF) ::/f2k-kernel
-	# The fat32.sys driver image, carried as the f2k-sys boot module (boot/limine.conf names it;
-	# the boot wiring's later slice loads it — until then it is inert).
+	# The fat32.sys driver image, carried as the f2k-sys boot module (boot/limine.conf names it
+	# with Limine 12's module_path/module_string keys; the boot wiring loads it through the .sys
+	# loader and mounts the general volume through the loaded driver — a kernel-path boot, whose
+	# loader carries no f2k-sys module, reads /f2k-sys from the boot volume instead).
 	mcopy -i $(DISK_IMG)@@1M $(FAT32SYS) ::/f2k-sys
 	mcopy -i $(DISK_IMG)@@1M $(LIMINE_SYS) $(LIMINE_CONF) ::/boot/limine/
 	# Limine's UEFI loaders, so the one image boots under BIOS (the MBR's Limine) and UEFI alike:

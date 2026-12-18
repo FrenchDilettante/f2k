@@ -14,7 +14,14 @@
 //!   once the kernel no longer needs it, and
 //! - the disk image a boot loader loaded as a module ([`handoff::DISK_MODULE`]): the RAM disk reads
 //!   and writes its frames for the kernel's lifetime ([`disk_module`]), and
+//! - the driver image a boot loader loaded as a module ([`handoff::SYS_MODULE`]): the boot's driver
+//!   load reads its frames through the scratch window ([`sys_module`]), and
 //! - the frame database's own storage and page tables, kept for the kernel's lifetime.
+//!
+//! The driver module's frames stay withheld for the kernel's lifetime too (a recorded follow-up:
+//! the load copies the image into a pool block, so they could be released once the load returns
+//! — their cost is the image's size in frames, 8 frames for the current fat32.sys — but no
+//! release path exists yet, and releasing a loader's frames is the loader plan's to design).
 //!
 //! The database then lives in the memory manager's database ([`super::Database`]), and serves the
 //! rest of the kernel through [`with_frame_db`].
@@ -99,6 +106,10 @@ static LOADER_MEMORY: InitOnce<LoaderMemory> = InitOnce::new();
 /// loaded none.
 static DISK_MODULE: InitOnce<Option<Range<PhysAddr>>> = InitOnce::new();
 
+/// The driver image's module, physical bytes, recorded by [`boot_init`]: none when the boot
+/// loader loaded none.
+static SYS_MODULE: InitOnce<Option<Range<PhysAddr>>> = InitOnce::new();
+
 /// The pages of physical memory the boot's memory picture describes, recorded by [`boot_init`]
 /// ([`BootMemoryPlan::physical_pages`]).
 static PHYSICAL_PAGES: InitOnce<u32> = InitOnce::new();
@@ -159,8 +170,9 @@ pub(crate) fn with_identity_bytes<R>(addr: u32, len: usize, read: impl FnOnce(&[
 /// Build the frame database from the boot record's memory picture.
 ///
 /// The decisions are the pure plan's ([`BootMemoryPlan`]): the memory map when the boot loader
-/// offered a sound one, the upper-memory size otherwise. The disk image's module, when the boot
-/// loader loaded one, has its frames withheld as the kernel image's are. The database is sized from
+/// offered a sound one, the upper-memory size otherwise. The disk image's module and the driver
+/// image's module, when the boot loader loaded them, have their frames withheld as the kernel
+/// image's are. The database is sized from
 /// the plan, one entry per frame up to the highest usable one below 4 GiB, placed in frames the
 /// plan then withholds ([`DatabasePlacement`]), and mapped at its region before its first entry is
 /// written ([`map_database`]).
@@ -173,19 +185,26 @@ pub fn boot_init(record: &BootRecord) {
     let image = image_frames();
     let loader_frames = loader_frames();
     // A module holding no bytes is no disk; one that does is withheld whole, every frame holding
-    // any of its bytes.
-    let module = record
+    // any of its bytes. The driver image's module is withheld the same way: the boot's driver
+    // load reads its frames after the loader's memory is given back.
+    let disk = record
         .disk_module()
         .filter(|module| module.bytes().is_some());
-    let withheld = module.map_or(Pfn::ZERO..Pfn::ZERO, |module| module.frames());
-    DISK_MODULE.set(module.and_then(|module| module.bytes()));
+    let sys = record
+        .sys_module()
+        .filter(|module| module.bytes().is_some());
+    let disk_frames = disk.map_or(Pfn::ZERO..Pfn::ZERO, |module| module.frames());
+    let sys_frames = sys.map_or(Pfn::ZERO..Pfn::ZERO, |module| module.frames());
+    DISK_MODULE.set(disk.and_then(|module| module.bytes()));
+    SYS_MODULE.set(sys.and_then(|module| module.bytes()));
     let Some(source) = record.memory_source() else {
         panic!("the boot loader handed over no memory information");
     };
     // The loader's frames and the image's are kept; which of the loader's to release once its
     // tables are no longer walked is the plan the image's frames alone would make.
     let plan = BootMemoryPlan::new(source, loader_frames.start..image.end, PHYSICAL_FRAME_LIMIT)
-        .withholding(withheld.clone());
+        .withholding(disk_frames.clone())
+        .withholding(sys_frames.clone());
     PHYSICAL_PAGES.set(plan.physical_pages());
     // The database, sized from the plan and placed in frames the plan then withholds.
     let placement =
@@ -203,7 +222,8 @@ pub fn boot_init(record: &BootRecord) {
         db.release_run(run, FrameState::Free);
     }
     let after = BootMemoryPlan::new(source, image.clone(), PHYSICAL_FRAME_LIMIT)
-        .withholding(withheld)
+        .withholding(disk_frames)
+        .withholding(sys_frames)
         .withholding(placement.tables)
         .withholding(placement.storage);
     let mut loader = LoaderMemory([0; LOADER_WORDS]);
@@ -288,6 +308,17 @@ pub fn release_loader_memory() {
 /// Called before [`boot_init`].
 pub fn disk_module() -> Option<Range<PhysAddr>> {
     DISK_MODULE.get().clone()
+}
+
+/// The driver image's module, physical bytes `[start, end)`: the frames [`boot_init`] withheld
+/// for it, which the boot's driver load reads through the scratch window. None when the boot
+/// loader loaded no module named [`handoff::SYS_MODULE`].
+///
+/// # Panics
+///
+/// Called before [`boot_init`].
+pub fn sys_module() -> Option<Range<PhysAddr>> {
+    SYS_MODULE.get().clone()
 }
 
 /// Run `f` against the frame database: the bridge for code that does not hold the memory manager's

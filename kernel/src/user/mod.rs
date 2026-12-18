@@ -530,11 +530,14 @@ pub fn run_fault_stub(stub: &[u8]) -> ! {
     )
 }
 
-/// The exit-during-read boot's check, on the idle thread after the process's teardown: the volume
-/// must be usable again — its lock free, the drive between commands — so a lookup succeeds.
+/// The exit-during-read boot's check, on the idle thread after the process's teardown: the
+/// general volume must be usable again — its lock free, the drive between commands — so a lookup
+/// succeeds. The general volume (`fs::volume`), not the bootstrap reader's: the read that was
+/// interrupted ran through the file services, which the boot wiring switched to the loaded
+/// driver's volume, so it is that volume's lock the teardown must have released.
 #[cfg(all(target_arch = "x86", feature = "test-hooks"))]
 pub fn check_volume_after_teardown() {
-    let found = crate::fs::fat32::volume::with_boot_volume(|volume| {
+    let found = crate::fs::volume::with_volume(|volume| {
         crate::fs::fat32::lookup::lookup(volume, b"hello.exe")
     });
     match found {

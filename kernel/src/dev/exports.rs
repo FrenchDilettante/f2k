@@ -3,14 +3,15 @@
 //! stdcall, over the file-system registry, the device-stack helpers and the mount flow
 //! ([`super::fsd`]) and the I/O manager ([`super::io`]). The kernel's image exports them by
 //! name at their ordinals, and the `.sys` loader snaps a loaded driver's imports to them
-//! ([`super::loader`]). The F2K-internal `F2kBootVolumeDevice` / `F2kSetMountedVolume` pair rides
-//! beside them as `internal` records: named in the image's export directory, but not Windows
-//! 2000 exports.
+//! ([`super::loader`]). The F2K-internal `F2kBootVolumeDevice` / `F2kSetMountedVolume` /
+//! `F2kBootPartitionDevice` / `F2kKernelSpine` hand-over entries ride beside them as `internal`
+//! records: named in the image's export directory, but not Windows 2000 exports.
 
 // The bodies are `#[no_mangle]` symbols the image's export directory names; nothing in the
-// kernel calls them by path, so the target module needs no re-export.
+// kernel calls them by path but the boot wiring (the boot's own device goes through the same
+// `IoCreateDevice` body a driver's does), so the target module is crate-visible.
 #[cfg(target_arch = "x86")]
-mod target {
+pub(crate) mod target {
     use super::super::{fsd, io};
     use crate::status::*;
 
@@ -94,6 +95,25 @@ mod target {
     pub extern "stdcall" fn f2k_export_F2kSetMountedVolume(volume: u32) {
         fsd::set_mounted_volume(volume);
     }
+
+    /// F2kBootPartitionDevice(), an F2K-internal entry point (`internal` in kernel/exports.toml):
+    /// the address of the boot partition's hand-over slot, which holds the partition's block
+    /// device reference for a loaded file system to read ([`fsd::boot_partition_address`]); 0
+    /// when the boot set none.
+    #[no_mangle]
+    pub extern "stdcall" fn f2k_export_F2kBootPartitionDevice() -> u32 {
+        fsd::boot_partition_address()
+    }
+
+    /// F2kKernelSpine(), an F2K-internal entry point (`internal` in kernel/exports.toml): the
+    /// address of the static holding the kernel's spine as a fat pointer, which a loaded driver
+    /// image installs into its own copy of the ddk crate at its DriverEntry
+    /// ([`crate::fs::bootvol::KERNEL_SPINE`]'s hand-over; the image's copy starts empty, so its
+    /// shared crates' reaches — a mount's sector-cache storage — would otherwise find no pool).
+    #[no_mangle]
+    pub extern "stdcall" fn f2k_export_F2kKernelSpine() -> u32 {
+        core::ptr::addr_of!(crate::fs::bootvol::KERNEL_SPINE) as u32
+    }
 }
 
 #[cfg(test)]
@@ -102,11 +122,11 @@ mod tests {
 
     /// The FSD contract's records in kernel/exports.toml pin their bodies here: each of
     /// IoCreateDevice, IoAttachDeviceToDeviceStack, IoRegisterFileSystem,
-    /// IoUnregisterFileSystem, F2kBootVolumeDevice and F2kSetMountedVolume is implemented as a
-    /// native whose `f2k_export_<body>` symbol this file defines, in a known group; the two
-    /// F2k* hand-over entries are internal (not Windows 2000 exports) at their pinned F2K-own
-    /// ordinals, and the IoRegister/IoUnregister pair keeps its platform ordinals from the
-    /// catalogued seed.
+    /// IoUnregisterFileSystem, F2kBootVolumeDevice, F2kSetMountedVolume,
+    /// F2kBootPartitionDevice and F2kKernelSpine is implemented as a native whose
+    /// `f2k_export_<body>` symbol this file defines, in a known group; the four F2k* hand-over
+    /// entries are internal (not Windows 2000 exports) at their pinned F2K-own ordinals, and the
+    /// IoRegister/IoUnregister pair keeps its platform ordinals from the catalogued seed.
     #[test]
     fn the_fsd_contracts_records_pin_their_bodies_here() {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -208,11 +228,13 @@ mod tests {
             );
         }
 
-        // The F2K-internal hand-over pair: internal, in the f2k group, bodies here, each at its
+        // The F2K-internal hand-over entries: internal, in the f2k group, bodies here, each at its
         // pinned F2K-own ordinal (past the platform's table).
         for (name, ordinal) in [
             ("F2kBootVolumeDevice", "1225"),
             ("F2kSetMountedVolume", "1226"),
+            ("F2kBootPartitionDevice", "1227"),
+            ("F2kKernelSpine", "1228"),
         ] {
             let record = find(name);
             assert_eq!(field(&record, "group").as_deref(), Some("f2k"), "{name}");

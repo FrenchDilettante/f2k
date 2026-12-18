@@ -12,9 +12,9 @@ use crate::block::lock::DeviceLock;
 use crate::fs::fat32::extent::Extents;
 use crate::fs::fat32::lookup::File;
 use crate::fs::fat32::read;
-use crate::fs::fat32::volume::with_boot_volume;
 use crate::fs::fat32::write::{self, Fill};
 use crate::fs::file::{with_records, FileRecordId, ACCESS_READ, ACCESS_WRITE};
+use crate::fs::volume::with_volume;
 use crate::mem::pageout::{PageIoError, PagingIo, SlotId, INVALID_SLOT};
 use crate::status::{NtStatus, STATUS_DISK_FULL};
 
@@ -61,7 +61,7 @@ impl BootVolumeStore {
     /// Write `data` at `offset` straight to the device along the map; none when unmapped.
     fn write_direct(&self, offset: u64, data: &[u8]) -> Option<Result<(), StoreError>> {
         let extents = self.mapped(offset, data.len())?;
-        let written = with_boot_volume(|volume| {
+        let written = with_volume(|volume| {
             extents.split(offset, data.len(), |lba, range| {
                 volume.write_in_place(lba, &data[range])
             })
@@ -77,7 +77,7 @@ impl BootVolumeStore {
 impl PageStore for BootVolumeStore {
     fn read_at(&mut self, offset: u64, page: &mut Page) -> Result<(), StoreError> {
         if let Some(extents) = self.mapped(offset, page.len()) {
-            return with_boot_volume(|volume| {
+            return with_volume(|volume| {
                 extents.split(offset, page.len(), |lba, range| {
                     volume.read_sectors(lba, &mut page[range])
                 })
@@ -86,7 +86,7 @@ impl PageStore for BootVolumeStore {
             .map_err(store_error);
         }
         let offset = u32::try_from(offset).map_err(|_| StoreError::Io)?;
-        let count = with_boot_volume(|volume| read::read_at(volume, &self.file, offset, page))
+        let count = with_volume(|volume| read::read_at(volume, &self.file, offset, page))
             .ok_or(StoreError::Io)?
             .map_err(store_error)?;
         if count != page.len() {
@@ -97,7 +97,7 @@ impl PageStore for BootVolumeStore {
 
     fn read_at_many(&mut self, offset: u64, data: &mut [u8]) -> Result<(), StoreError> {
         if let Some(extents) = self.mapped(offset, data.len()) {
-            return with_boot_volume(|volume| {
+            return with_volume(|volume| {
                 extents.split(offset, data.len(), |lba, range| {
                     volume.read_sectors(lba, &mut data[range])
                 })
@@ -116,9 +116,8 @@ impl PageStore for BootVolumeStore {
             return written;
         }
         let offset = u32::try_from(offset).map_err(|_| StoreError::Io)?;
-        let written =
-            with_boot_volume(|volume| write::write_at(volume, &mut self.file, offset, page))
-                .ok_or(StoreError::Io)?;
+        let written = with_volume(|volume| write::write_at(volume, &mut self.file, offset, page))
+            .ok_or(StoreError::Io)?;
         self.publish();
         written.map_err(store_error)
     }
@@ -128,9 +127,8 @@ impl PageStore for BootVolumeStore {
             return written;
         }
         let offset = u32::try_from(offset).map_err(|_| StoreError::Io)?;
-        let written =
-            with_boot_volume(|volume| write::write_at(volume, &mut self.file, offset, data))
-                .ok_or(StoreError::Io)?;
+        let written = with_volume(|volume| write::write_at(volume, &mut self.file, offset, data))
+            .ok_or(StoreError::Io)?;
         self.publish();
         written.map_err(store_error)
     }
@@ -138,7 +136,7 @@ impl PageStore for BootVolumeStore {
     fn set_len(&mut self, len: u64) -> Result<(), StoreError> {
         let len = u32::try_from(len).map_err(|_| StoreError::NoSpace)?;
         let file = &mut self.file;
-        let (set, extents) = with_boot_volume(|volume| {
+        let (set, extents) = with_volume(|volume| {
             let set = write::set_size_with(volume, file, len, Fill::Unwritten);
             (set, Extents::of(volume, file).ok().flatten())
         })

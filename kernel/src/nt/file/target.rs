@@ -185,6 +185,6 @@ pub fn walk(volume: &mut Volume, start: Option<File>, name: &FileName) -> Result
 
 /// The boot volume's cluster size in bytes (a file's allocation unit).
 pub fn cluster_bytes() -> u32 {
-    crate::fs::fat32::volume::with_boot_volume(|volume| volume.layout().sectors_per_cluster * 512)
+    crate::fs::volume::with_volume(|volume| volume.layout().sectors_per_cluster * 512)
         .unwrap_or(512)
 }

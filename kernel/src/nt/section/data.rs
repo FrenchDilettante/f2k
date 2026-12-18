@@ -413,7 +413,7 @@ mod target {
             },
             &mut |offset, bytes| {
                 written += 1;
-                crate::fs::fat32::volume::with_boot_volume(|volume| {
+                crate::fs::volume::with_volume(|volume| {
                     crate::fs::fat32::write::write_at(volume, &mut file, offset, bytes)
                 })
                 .is_some_and(|result| result.is_ok())

@@ -149,12 +149,33 @@ fn mounted() -> bool {
     MOUNTED.lock().unwrap().is_some()
 }
 
+/// The boot partition's block device, read from the kernel's hand-over slot at `slot`
+/// (`F2kBootPartitionDevice`'s answer): none when the boot handed over none (0).
+///
+/// # Safety
+///
+/// A nonzero `slot` is the kernel's hand-over slot, which the boot set before it handed over
+/// the boot volume's device — so before any mount ran (the load and the mount run
+/// single-threaded in the boot, a recorded seam). Both sides compile the same `drivers/ddk`
+/// crate, so the slot's fat pointer (the device and its vtable, both in the kernel's image,
+/// which the loaded image reaches all the same) reads as a `&dyn BlockDevice` here. A `usize`
+/// address: the target is 32-bit, where it is the export's `u32` whole; the host tests read
+/// through it at full width.
+unsafe fn boot_partition(slot: usize) -> Option<&'static dyn BlockDevice> {
+    if slot == 0 {
+        return None;
+    }
+    // SAFETY: the caller's contract: a nonzero slot is the kernel's hand-over slot, set before
+    // any mount ran (see the function's notes).
+    Some(unsafe { *(slot as *const &'static dyn BlockDevice) })
+}
+
 // --- The image's dispatch (the kernel target) ---------------------------------------------------
 
 /// The dispatch the control device's IRP_MJ_FILE_SYSTEM_CONTROL packets reach (its address is
 /// the driver object's MajorFunction entry DriverEntry sets).
 #[cfg(target_arch = "x86")]
-pub extern "system" fn fs_control_dispatch(device: u32, irp: u32) -> i32 {
+pub extern "stdcall" fn fs_control_dispatch(device: u32, irp: u32) -> i32 {
     // SAFETY: the I/O manager's contract: the control device and the IRP it sent, live for the
     // call, unchecked as Windows takes a driver's pointers.
     let packet = unsafe { &mut *(irp as *mut Irp) };
@@ -164,7 +185,10 @@ pub extern "system" fn fs_control_dispatch(device: u32, irp: u32) -> i32 {
     let vpb = unsafe { &mut *(location.parameters[0] as *mut Vpb) };
     // SAFETY: as above: the control device; its driver object is the image's.
     let driver_object = unsafe { (*(device as *const DeviceObject)).driver_object };
-    let partition = ddk::spine::spine().first_partition();
+    // The boot partition's block device, from the kernel's hand-over slot (the image links no
+    // spine of its own: the slot is how the boot hands the partition over).
+    let partition =
+        unsafe { boot_partition(crate::imports::Imports.f2k_boot_partition_device() as usize) };
     file_system_control(
         &mut crate::imports::Imports,
         driver_object,
@@ -253,6 +277,14 @@ mod tests {
 
         fn f2k_boot_volume_device(&mut self) -> u32 {
             self.boot_device
+        }
+
+        fn f2k_boot_partition_device(&mut self) -> u32 {
+            0
+        }
+
+        fn f2k_kernel_spine(&mut self) -> u32 {
+            0
         }
 
         fn f2k_set_mounted_volume(&mut self, volume: *const c_void) {
@@ -394,5 +426,18 @@ mod tests {
         assert_eq!(status, STATUS_INVALID_DEVICE_REQUEST.0 as i32);
         assert!(kernel.created.is_empty());
         assert_eq!(kernel.completed, [4], "the packet is still completed");
+    }
+
+    /// The boot partition read from the kernel's hand-over slot: the device reference the slot
+    /// holds, and none for a zero address (the boot handed over none).
+    #[test]
+    fn the_boot_partition_is_read_from_the_hand_over_slot() {
+        let disk: &'static MemoryDisk = Box::leak(Box::new(MemoryDisk::patterned(64)));
+        let device: &'static dyn BlockDevice = disk;
+        let slot: &'static &'static dyn BlockDevice = Box::leak(Box::new(device));
+        let read = unsafe { boot_partition(slot as *const _ as usize) }
+            .expect("the slot holds the device");
+        assert!(core::ptr::eq(read, device));
+        assert!(unsafe { boot_partition(0) }.is_none());
     }
 }

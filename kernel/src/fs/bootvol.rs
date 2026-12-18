@@ -41,6 +41,14 @@ impl Spine for KernelSpine {
 static SPINE: KernelSpine = KernelSpine;
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
+/// The kernel's spine as a fat pointer in a static, for a loaded driver image: the image links
+/// its own copy of the `drivers/ddk` crate, whose spine starts empty (it allocates nothing), so
+/// the boot hands the kernel's over — `F2kKernelSpine` answers this static's address — for the
+/// image to install into its own copy at its `DriverEntry`. The shared crates' reaches (a
+/// mount's sector-cache storage above all) then find the kernel's pool and volume lock, as the
+/// kernel's own copy's do (both sides compile the same crate — a recorded seam).
+pub static KERNEL_SPINE: &dyn Spine = &SPINE;
+
 /// Install the kernel's spine. Once, by the boot's block scan; later calls do nothing.
 pub fn install() {
     if INSTALLED.swap(true, Ordering::AcqRel) {

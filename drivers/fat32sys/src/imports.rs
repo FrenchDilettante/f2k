@@ -43,6 +43,17 @@ pub trait Kernel {
     /// F2kBootVolumeDevice(): the boot volume's device object handed to a loaded file system.
     fn f2k_boot_volume_device(&mut self) -> u32;
 
+    /// F2kBootPartitionDevice(): the address of the boot partition's hand-over slot, which
+    /// holds the partition's block device reference for the image to read; 0 when the boot set
+    /// none.
+    fn f2k_boot_partition_device(&mut self) -> u32;
+
+    /// F2kKernelSpine(): the address of the static holding the kernel's spine as a fat pointer,
+    /// which the image installs into its own copy of the ddk crate at its DriverEntry (the
+    /// image's copy starts empty — it links the crate separately); 0 when the boot handed over
+    /// none.
+    fn f2k_kernel_spine(&mut self) -> u32;
+
     /// F2kSetMountedVolume(Volume): the volume a loaded file system mounted, handed back to the
     /// kernel (a raw pointer across the image boundary).
     fn f2k_set_mounted_volume(&mut self, volume: *const core::ffi::c_void);
@@ -90,7 +101,7 @@ impl Kernel for Imports {
         exclusive: bool,
         out: &mut u32,
     ) -> i32 {
-        type Routine = unsafe extern "system" fn(u32, u32, u32, u32, u32, u8, *mut u32) -> i32;
+        type Routine = unsafe extern "stdcall" fn(u32, u32, u32, u32, u32, u8, *mut u32) -> i32;
         // SAFETY: the slot was snapped at the load: it holds IoCreateDevice's address.
         let routine: Routine = unsafe { core::mem::transmute(Imports::slot(IAT_IOCREATEDEVICE)) };
         // SAFETY: the export's contract: the driver's own DRIVER_OBJECT and out parameter,
@@ -109,7 +120,7 @@ impl Kernel for Imports {
     }
 
     fn io_attach_device_to_device_stack(&mut self, source: u32, target: u32) -> u32 {
-        type Routine = unsafe extern "system" fn(u32, u32) -> u32;
+        type Routine = unsafe extern "stdcall" fn(u32, u32) -> u32;
         // SAFETY: the slot was snapped at the load.
         let routine: Routine =
             unsafe { core::mem::transmute(Imports::slot(IAT_IOATTACHDEVICETODEVICESTACK)) };
@@ -118,7 +129,7 @@ impl Kernel for Imports {
     }
 
     fn io_register_file_system(&mut self, device: u32) {
-        type Routine = unsafe extern "system" fn(u32);
+        type Routine = unsafe extern "stdcall" fn(u32);
         // SAFETY: the slot was snapped at the load.
         let routine: Routine =
             unsafe { core::mem::transmute(Imports::slot(IAT_IOREGISTERFILESYSTEM)) };
@@ -140,7 +151,7 @@ impl Kernel for Imports {
     }
 
     fn io_delete_device(&mut self, device: u32) {
-        type Routine = unsafe extern "system" fn(u32);
+        type Routine = unsafe extern "stdcall" fn(u32);
         // SAFETY: the slot was snapped at the load.
         let routine: Routine = unsafe { core::mem::transmute(Imports::slot(IAT_IODELETEDEVICE)) };
         // SAFETY: the export's contract: the driver's device object, unchecked as above.
@@ -158,7 +169,7 @@ impl Kernel for Imports {
     }
 
     fn f2k_boot_volume_device(&mut self) -> u32 {
-        type Routine = unsafe extern "system" fn() -> u32;
+        type Routine = unsafe extern "stdcall" fn() -> u32;
         // SAFETY: the slot was snapped at the load.
         let routine: Routine =
             unsafe { core::mem::transmute(Imports::slot(IAT_F2KBOOTVOLUMEDEVICE)) };
@@ -166,8 +177,25 @@ impl Kernel for Imports {
         unsafe { routine() }
     }
 
+    fn f2k_boot_partition_device(&mut self) -> u32 {
+        type Routine = unsafe extern "stdcall" fn() -> u32;
+        // SAFETY: the slot was snapped at the load.
+        let routine: Routine =
+            unsafe { core::mem::transmute(Imports::slot(IAT_F2KBOOTPARTITIONDEVICE)) };
+        // SAFETY: the export's contract: no arguments.
+        unsafe { routine() }
+    }
+
+    fn f2k_kernel_spine(&mut self) -> u32 {
+        type Routine = unsafe extern "stdcall" fn() -> u32;
+        // SAFETY: the slot was snapped at the load.
+        let routine: Routine = unsafe { core::mem::transmute(Imports::slot(IAT_F2KKERNELSPINE)) };
+        // SAFETY: the export's contract: no arguments.
+        unsafe { routine() }
+    }
+
     fn f2k_set_mounted_volume(&mut self, volume: *const core::ffi::c_void) {
-        type Routine = unsafe extern "system" fn(u32);
+        type Routine = unsafe extern "stdcall" fn(u32);
         // SAFETY: the slot was snapped at the load.
         let routine: Routine =
             unsafe { core::mem::transmute(Imports::slot(IAT_F2KSETMOUNTEDVOLUME)) };

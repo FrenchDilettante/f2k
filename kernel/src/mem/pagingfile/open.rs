@@ -20,10 +20,10 @@ use super::StoreError;
 use crate::fs::fat32::dirent::{ATTR_HIDDEN, ATTR_SYSTEM};
 use crate::fs::fat32::extent::Extents;
 use crate::fs::fat32::lookup::{self, File, LookupError};
-use crate::fs::fat32::volume::with_boot_volume;
 use crate::fs::fat32::write;
 use crate::fs::file::{same_entry, with_records};
 use crate::fs::io::{open_status, with_volume};
+use crate::fs::volume::with_volume as with_general_volume;
 use crate::status::*;
 
 /// The paging file's attributes, as the memory manager's create sets them.
@@ -160,7 +160,7 @@ fn take_over(
     // Leave the volume clean: the file's writes are all on disk, so the flush counts its free
     // clusters into FSInfo and marks it clean (nothing to do when the old file was kept as it
     // was), and a shutdown later finds nothing to write.
-    let _ = with_boot_volume(|volume| volume.flush());
+    let _ = with_general_volume(|volume| volume.flush());
     let (pages, mib) = (slot.pages(), slot.size_bytes() / (1024 * 1024));
     crate::klog!(
         File,

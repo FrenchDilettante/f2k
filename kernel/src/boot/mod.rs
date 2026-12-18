@@ -12,6 +12,9 @@
 /// The kernel command line and the user command line it carries.
 pub mod cmdline;
 
+/// The boot's driver load and the general volume's mount through the loaded driver.
+mod devices;
+
 /// The boot record: the boot loader's hand-off, whatever its protocol.
 pub mod handoff;
 
@@ -272,10 +275,14 @@ fn init(id: subsys::Subsystem) {
                 .chain(crate::hw::usb::msc::block_devices()),
         ),
         // The boot volume: the first registered partition (the RAM disk's, when there is one),
-        // mounted as FAT32. Silent — a boot without a volume is normal, and a refused volume is
-        // left unmounted. Under `bootlog` the log file opens on it, before the paging file's line.
+        // mounted as FAT32 by the bootstrap reader, then the driver load and the general
+        // volume's mount through the loaded driver (each step on COM1; any returned failure
+        // leaves the bootstrap reader serving — an image panic reports and halts). Silent — a
+        // boot without a volume is normal, and a refused volume is left unmounted. Under
+        // `bootlog` the log file opens on it, before the paging file's line.
         S::BootVolume => {
             crate::fs::fat32::volume::mount_boot_volume();
+            devices::devices();
             crate::log::file::open();
         }
         // The paging file — after the devices' diagnostics, whose disk smoke counts the disk's

@@ -218,7 +218,7 @@ mod target {
     use rtl::console::screen::Cell;
 
     use super::*;
-    use crate::fs::fat32::volume::with_boot_volume;
+    use crate::fs::volume::with_volume;
     use crate::hal::{Hal, Io, Ports, PLATFORM};
     use crate::hw::vga::{COLUMNS, ROWS};
 
@@ -267,7 +267,7 @@ mod target {
             );
             // The images cached for a next run hold their files open: they go with the volume.
             crate::nt::section::purge_image_cache();
-            with_boot_volume(|volume| volume.close());
+            with_volume(|volume| volume.close());
         }
 
         fn flush_volume(&mut self) -> Option<Result<Flushed, NtStatus>> {
@@ -275,7 +275,7 @@ mod target {
                 Subsystem::BootVolume,
                 "the shutdown's flush of the boot volume",
             );
-            with_boot_volume(|volume| volume.flush())
+            with_volume(|volume| volume.flush())
         }
 
         fn flush_disk_cache(&mut self) -> Option<Result<CacheFlush, NtStatus>> {
@@ -284,7 +284,7 @@ mod target {
                 Subsystem::Block,
                 "the shutdown's flush of the disk's write cache",
             );
-            with_boot_volume(|volume| volume.device().flush_cache())
+            with_volume(|volume| volume.device().flush_cache())
         }
 
         fn flush_registry(&mut self) {

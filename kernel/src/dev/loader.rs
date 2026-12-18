@@ -283,13 +283,15 @@ mod target {
     use crate::level::{self, High, LevelCell};
     use crate::mem::{dma, layout, paging, pool};
 
-    /// A driver image mapped into the modules region: where, how large, its entry point, and the
-    /// run of the region it holds (for its unmap).
+    /// A driver image mapped into the modules region: where, how large, its entry point, how many
+    /// imports the snap resolved, and the run of the region it holds (for its unmap).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct MappedImage {
         pub base: u32,
         pub size: u32,
         pub entry_va: u32,
+        /// The imports the snap resolved into the image's slots.
+        pub imports: usize,
         first: usize,
         pages: usize,
     }
@@ -406,6 +408,7 @@ mod target {
             base,
             size: module.size,
             entry_va: module.entry_va,
+            imports: module.snap.thunks,
             first,
             pages,
         })

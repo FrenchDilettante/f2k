@@ -8,17 +8,19 @@
 //! the registered file systems. IRP-only: fast I/O is the recorded seam (nothing reads the
 //! `FastIoDispatch` table yet).
 //!
-//! The F2K-internal hand-over pair (`F2kBootVolumeDevice` / `F2kSetMountedVolume`, served by
-//! [`super::exports`]) crosses here too: the boot volume's device object handed to a loaded
-//! file system, and the volume it mounted handed back ([`VolumeHandOver`]).
+//! The F2K-internal hand-over entries (`F2kBootVolumeDevice` / `F2kSetMountedVolume` /
+//! `F2kBootPartitionDevice`, served by [`super::exports`]) cross here too: the boot volume's
+//! device object and the boot partition's hand-over slot handed to a loaded file system, and
+//! the volume it mounted handed back ([`VolumeHandOver`]).
 //!
-//! The registry starts empty and nothing calls [`mount_boot_volume`] at boot yet, so with no
-//! file system registered the whole module is inert: non-smss boots and the current suite are
+//! The boot wiring ([`crate::boot::devices`]) calls [`mount_boot_volume`] at boot once a
+//! loaded file system has registered: the registry starts empty, and with no file system
+//! registered the mount fails over to the bootstrap reader, so boots without the wiring are
 //! unchanged.
 
-// The mount flow and the hand-over run from the boot wiring's later slice and the FSD exports;
-// until then the host tests exercise them (as irp.rs's codes are), so the module's items are
-// kept regardless of use.
+// The boot wiring runs the mount flow and the hand-over; the items nothing on target calls yet
+// (the slot's read side, read by the loaded image itself) stay for the host tests and the FSD
+// exports, so the module's items are kept regardless of use.
 #![allow(dead_code)]
 
 use crate::dev::io;
@@ -240,6 +242,58 @@ impl VolumeHandOver {
     }
 }
 
+// --- The boot partition's hand-over ------------------------------------------------------------
+
+/// The boot partition's block device, handed to a loaded file system as a raw pointer:
+/// `F2kBootPartitionDevice` answers the address of this slot, which holds the device reference
+/// (a fat pointer — the device and its vtable, both in the kernel's image, which the loaded
+/// image reaches all the same: both sides compile the same `drivers/ddk` crate). The boot sets
+/// it once, before it hands over the boot volume's device; the image's mount reads it only
+/// after (the load and the mount run single-threaded in the boot — a recorded seam).
+pub struct PartitionSlot(
+    core::cell::UnsafeCell<core::mem::MaybeUninit<&'static dyn crate::block::BlockDevice>>,
+);
+
+// SAFETY: the slot is written once by the boot, single-threaded, before its address is handed
+// over, and read only after; the reference it holds is a shared static's device.
+unsafe impl Sync for PartitionSlot {}
+
+impl PartitionSlot {
+    /// An empty slot.
+    pub const fn new() -> Self {
+        PartitionSlot(core::cell::UnsafeCell::new(core::mem::MaybeUninit::uninit()))
+    }
+
+    /// The boot partition's device set (the boot's hand-over).
+    pub fn set(&self, device: &'static dyn crate::block::BlockDevice) {
+        // SAFETY: the boot writes the slot once, before any reader (see the struct's notes).
+        unsafe { *self.0.get() = core::mem::MaybeUninit::new(device) };
+    }
+
+    /// The slot's address, what `F2kBootPartitionDevice` hands over (a `usize`: the target is
+    /// 32-bit, where it is the export's `u32` whole; the host tests read through it at full
+    /// width).
+    pub fn address(&self) -> usize {
+        self.0.get() as usize
+    }
+
+    /// The device the slot at `address` holds (the image's side of the hand-over): none when
+    /// the address is 0 (the boot handed over no partition).
+    ///
+    /// # Safety
+    ///
+    /// A nonzero `address` is a [`PartitionSlot`] the boot has set: the boot hands the address
+    /// over only once the slot holds the device (see [`target::boot_partition_address`]).
+    pub unsafe fn read(address: usize) -> Option<&'static dyn crate::block::BlockDevice> {
+        if address == 0 {
+            return None;
+        }
+        // SAFETY: the caller's contract: a nonzero address is a slot the boot has set (see the
+        // struct's notes), holding the device reference at its address.
+        Some(unsafe { *(address as *const &'static dyn crate::block::BlockDevice) })
+    }
+}
+
 // --- On target: the registry's static, the hand-over's, and the kernel's mount link --------------
 
 #[cfg(target_arch = "x86")]
@@ -247,7 +301,7 @@ pub use target::*;
 
 #[cfg(target_arch = "x86")]
 mod target {
-    use core::sync::atomic::{AtomicU32, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use super::*;
     use crate::dev::io::{self, at, with_io};
@@ -333,6 +387,32 @@ mod target {
         BOOT_VOLUME_DEVICE.store(device, Ordering::Relaxed);
     }
 
+    /// The boot partition's hand-over slot.
+    static BOOT_PARTITION: PartitionSlot = PartitionSlot::new();
+
+    /// Whether the boot set the partition slot (an atomic word beside it: the slot's address is
+    /// handed over only once it holds the device — the safety contract of [`PartitionSlot::read`]).
+    static PARTITION_SET: AtomicBool = AtomicBool::new(false);
+
+    /// The boot partition's block device, for the boot to hand over (the boot wiring calls
+    /// this once, before it hands over the boot volume's device).
+    pub fn set_boot_partition(device: &'static dyn crate::block::BlockDevice) {
+        BOOT_PARTITION.set(device);
+        PARTITION_SET.store(true, Ordering::Release);
+    }
+
+    /// `F2kBootPartitionDevice`'s kernel side: the address of the boot partition's hand-over
+    /// slot, which a loaded file system reads the partition's block device reference from; 0
+    /// when the boot set no partition (so a nonzero answer means the slot is initialized — the
+    /// safety contract of [`PartitionSlot::read`]).
+    pub fn boot_partition_address() -> u32 {
+        if PARTITION_SET.load(Ordering::Acquire) {
+            BOOT_PARTITION.address() as u32
+        } else {
+            0
+        }
+    }
+
     /// `F2kSetMountedVolume`'s kernel side: the volume a loaded file system mounted, handed back.
     pub fn set_mounted_volume(volume: u32) {
         MOUNTED_VOLUME.store(volume, Ordering::Relaxed);
@@ -359,9 +439,9 @@ mod target {
     }
 
     /// Mount the volume the device `target` carries, through the registered file systems (the
-    /// boot wiring's later slice calls this; nothing calls it yet). The claiming file system's
-    /// control device, or `STATUS_FS_DRIVER_REQUIRED` when none claims; once one does, the
-    /// volume's VPB is marked `VPB_MOUNTED`, as the I/O manager marks it.
+    /// boot wiring calls this once). The claiming file system's control device, or
+    /// `STATUS_FS_DRIVER_REQUIRED` when none claims; once one does, the volume's VPB is marked
+    /// `VPB_MOUNTED`, as the I/O manager marks it.
     ///
     /// # Safety
     ///
@@ -370,9 +450,11 @@ mod target {
         io::on_driver_stack(|| {
             // SAFETY: the caller's contract: the target device, whose VPB the packet names.
             let vpb = with_io(|_| unsafe { at::<DeviceObject>(target) }.vpb);
-            let claiming = level::raised::<High, _>(|high| {
-                mount_volume(&FILE_SYSTEMS.get(high), target, vpb, &mut KernelLink)
-            })?;
+            // The registry snapshotted under its level, then the mount run outside it: a send
+            // runs the file system's dispatch, which calls back into the I/O manager, and no
+            // level bridge may be held across a driver's call.
+            let file_systems = level::raised::<High, _>(|high| *FILE_SYSTEMS.get(high));
+            let claiming = mount_volume(&file_systems, target, vpb, &mut KernelLink)?;
             with_io(|_| {
                 // SAFETY: as above: the target's VPB, in its block.
                 let device = unsafe { at::<DeviceObject>(target) };
@@ -628,6 +710,21 @@ mod tests {
         hand_over.set_mounted_volume(0x5001);
         assert_eq!(hand_over.boot_volume_device(), 0xB001);
         assert_eq!(hand_over.mounted_volume(), 0x5001);
+    }
+
+    /// The boot partition's hand-over slot: the boot sets the device, the address it hands
+    /// over reads the same reference back, and a zero address reads none.
+    #[test]
+    fn the_partition_slot_hands_the_device_over_by_address() {
+        let disk: &'static crate::block::memory::MemoryDisk =
+            Box::leak(Box::new(crate::block::memory::MemoryDisk::patterned(64)));
+        let slot = PartitionSlot::new();
+        assert!(unsafe { PartitionSlot::read(0) }.is_none());
+        slot.set(disk);
+        let address = slot.address();
+        assert_ne!(address, 0);
+        let read = unsafe { PartitionSlot::read(address) }.expect("the slot holds the device");
+        assert!(core::ptr::eq(read, disk));
     }
 
     /// The codes the flow runs on: STATUS_FS_DRIVER_REQUIRED's documented value, the minor

@@ -40,6 +40,14 @@ name = "F2kBootVolumeDevice"
 module = "ntoskrnl.exe"
 name = "F2kSetMountedVolume"
 
+[[import]]
+module = "ntoskrnl.exe"
+name = "F2kBootPartitionDevice"
+
+[[import]]
+module = "ntoskrnl.exe"
+name = "F2kKernelSpine"
+
 [[export]]
 name = "DriverEntry"
 impl = { native = "DriverEntry" }

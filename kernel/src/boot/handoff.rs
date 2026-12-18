@@ -34,8 +34,11 @@ pub const MODULE_LIMIT: usize = 8;
 /// and its name).
 pub const MODULE_LINE_LIMIT: usize = 256;
 /// The name the disk image's module carries as a word of its command line: QEMU's `-initrd "<path>
-/// f2k-disk"`, GRUB's `module <path> f2k-disk`, Limine's `module_cmdline: f2k-disk`.
+/// f2k-disk"`, GRUB's `module <path> f2k-disk`, Limine's `module_string: f2k-disk`.
 pub const DISK_MODULE: &[u8] = b"f2k-disk";
+/// The name the driver image's module carries as a word of its command line (Limine's
+/// `module_string: f2k-sys`): the `fat32.sys` image the boot loads through the `.sys` loader.
+pub const SYS_MODULE: &[u8] = b"f2k-sys";
 
 /// One run of the memory map: `len` bytes from `base`, of type `kind` ([`MEMORY_AVAILABLE`] or a
 /// reservation).
@@ -266,6 +269,13 @@ impl BootRecord {
             .find(|module| module.is_named(DISK_MODULE))
     }
 
+    /// The driver image's module: the first named [`SYS_MODULE`].
+    pub fn sys_module(&self) -> Option<&BootModule> {
+        self.modules
+            .iter()
+            .find(|module| module.is_named(SYS_MODULE))
+    }
+
     /// The text `bytes` hold up to their NUL (all of them without one), its first `N` bytes kept.
     pub fn text<const N: usize>(bytes: &[u8]) -> ArrayVec<u8, N> {
         let text =
@@ -450,6 +460,32 @@ mod tests {
             Some(PhysAddr::new(0x40_0800)..PhysAddr::new(0x50_0001))
         );
         assert_eq!(BootModule::default().bytes(), None);
+    }
+
+    /// The record finds its modules by name: the disk image's and the driver image's, each the
+    /// first module named so; a module named neither is neither.
+    #[test]
+    fn the_record_finds_its_modules_by_name() {
+        let module = |line: &[u8]| BootModule {
+            line: BootRecord::text(line),
+            ..BootModule::default()
+        };
+        let mut record = BootRecord::new(Protocol::Multiboot2);
+        record.modules.push(module(b"disk.img f2k-disk"));
+        record.modules.push(module(b"f2k-sys"));
+        assert_eq!(
+            record.disk_module().map(|m| m.line.as_slice()),
+            Some(&b"disk.img f2k-disk"[..])
+        );
+        assert_eq!(
+            record.sys_module().map(|m| m.line.as_slice()),
+            Some(&b"f2k-sys"[..])
+        );
+        // A record without the driver image's module finds none.
+        let mut record = BootRecord::new(Protocol::Multiboot1);
+        record.modules.push(module(b"disk.img f2k-disk"));
+        assert!(record.sys_module().is_none());
+        assert!(record.disk_module().is_some());
     }
 
     /// The memory picture: a map with runs, else a non-zero upper-memory size, else none.
