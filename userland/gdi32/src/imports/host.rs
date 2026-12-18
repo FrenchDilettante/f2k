@@ -48,6 +48,21 @@ pub const BAD: usize = 0x80;
 pub const SCREEN_WIDTH: i32 = 640;
 pub const SCREEN_HEIGHT: i32 = 480;
 
+/// The tests' serialization lock. The DLL keeps some state process-wide — the DCs' layouts, the
+/// arc directions, the bitmaps' dimensions: one table per process, as the real DLL keeps — so a
+/// test that touches it holds this lock across its whole reset-act-assert sequence: one test's
+/// reset must not clear another's table mid-test. Everything else the stand-ins keep is
+/// thread-local, so the tests that touch no process-wide table still run in parallel.
+pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The lock held across one test's whole sequence. A panicking test's poison is ignored: the next
+/// test's reset starts from a clean table either way.
+pub fn serialize() -> std::sync::MutexGuard<'static, ()> {
+    TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// One NtGdiExtTextOutW call, as the stand-in read it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextCall {

@@ -488,6 +488,7 @@ mod tests {
 
     use super::*;
     use crate::imports::host::{
+        serialize,
         HostDc,
         BAD,
         DC,
@@ -519,6 +520,7 @@ mod tests {
     /// kernel as it is; the narrow forms convert their names first.
     #[test]
     fn create_dc_opens_the_display() {
+        let _guard = serialize();
         reset();
         let display = wide_z("DISPLAY");
         let lower = wide_z("display");
@@ -574,6 +576,7 @@ mod tests {
     /// the stub routine's; a name past MAX_PATH is refused before any service.
     #[test]
     fn create_dc_refuses_what_is_no_display() {
+        let _guard = serialize();
         reset();
         let other = wide_z("\\\\.\\DISPLAY2");
         let printer = wide_z("WINSPOOL");
@@ -617,6 +620,7 @@ mod tests {
     /// while DeleteObject of one succeeds and leaves it.
     #[test]
     fn delete_dc_and_delete_object() {
+        let _guard = serialize();
         reset();
         let brush = stock_handle(WHITE_BRUSH).unwrap() as usize;
         assert_eq!(delete_object(brush), 1);
@@ -634,6 +638,7 @@ mod tests {
     /// is NULL, a palette or a bad handle no object SelectObject takes.
     #[test]
     fn stock_objects_select_by_kind() {
+        let _guard = serialize();
         reset();
         let brush = get_stock_object(WHITE_BRUSH as i32);
         let font = get_stock_object(SYSTEM_FONT as i32);
@@ -672,6 +677,7 @@ mod tests {
     /// white, SetBkMode's previous OPAQUE (2) then TRANSPARENT (1); a mode that is neither fails.
     #[test]
     fn colors_and_modes_answer_the_previous_value() {
+        let _guard = serialize();
         reset();
         assert_eq!(set_text_color(DC, 0x0000_00FF), 0x0000_0000);
         assert_eq!(set_bk_color(DC, 0x00FF_0000), 0x00FF_FFFF);
@@ -694,6 +700,7 @@ mod tests {
     /// Pins: gdi32.GetLayout gdi32.SetLayout
     #[test]
     fn layout_answers_the_previous_value() {
+        let _guard = serialize();
         reset();
         assert_eq!(get_layout(DC), 0x0);
         assert_eq!(set_layout(DC, LAYOUT_RTL), 0x0);
@@ -733,6 +740,7 @@ mod tests {
     /// Pins: gdi32.GetDCOrgEx
     #[test]
     fn dc_org_ex_answers_the_dc_origin() {
+        let _guard = serialize();
         reset();
         let mut point = Point { x: -7, y: -7 };
         // SAFETY: the tests' own POINT.
@@ -758,6 +766,7 @@ mod tests {
     /// it back; outside the clipping region both answer -1 with the last error untouched.
     #[test]
     fn pixels_answer_their_colors() {
+        let _guard = serialize();
         reset();
         assert_eq!(set_pixel(DC, 100, 100, 0x0003_0201), 0x0003_0201);
         assert_eq!(get_pixel(DC, 100, 100), 0x0003_0201);
@@ -780,6 +789,7 @@ mod tests {
     /// Pins: gdi32.GetDeviceCaps
     #[test]
     fn device_caps_describe_the_screen() {
+        let _guard = serialize();
         reset();
         let services = SERVICES.with(|count| count.get());
         let size: std::vec::Vec<i32> = [HORZRES, VERTRES, DESKTOPHORZRES, DESKTOPVERTRES]

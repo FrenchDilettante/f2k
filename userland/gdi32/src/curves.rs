@@ -648,7 +648,7 @@ pub extern "system" fn set_arc_direction(dc: usize, direction: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::imports::host::{DC, DRAWS, HOST_DC, LAST_ERROR, PIXELS};
+    use crate::imports::host::{serialize, DC, DRAWS, HOST_DC, LAST_ERROR, PIXELS};
 
     fn last_error() -> u32 {
         LAST_ERROR.with(|error| error.get())
@@ -663,6 +663,7 @@ mod tests {
         HOST_DC.with(|state| *state.borrow_mut() = HostDc::new());
         PIXELS.with(|pixels| pixels.borrow_mut().clear());
         DRAWS.with(|draws| draws.borrow_mut().clear());
+        DIRECTIONS.with(|table| *table = None);
         LAST_ERROR.with(|error| error.set(0xF2F2));
     }
 
@@ -682,6 +683,7 @@ mod tests {
     /// Pins: gdi32.PolyBezier, gdi32.PolyBezierTo
     #[test]
     fn poly_bezier_draws_the_curve_and_checks_the_count() {
+        let _guard = serialize();
         reset();
         let one = pts(&[(1, 14), (5, 1), (20, 1), (30, 14)]);
         assert_eq!(poly_bezier(DC, one.as_ptr() as usize, 4), 1);
@@ -728,6 +730,7 @@ mod tests {
     /// leaves (30,2) the current position.
     #[test]
     fn poly_bezier_to_uses_and_moves_the_current_position() {
+        let _guard = serialize();
         reset();
         let _ = imports::move_to(DC, 1, 14, Caller::NONE);
         let to = pts(&[(8, 0), (22, 15), (30, 2)]);
@@ -764,6 +767,7 @@ mod tests {
     /// Pins: gdi32.PolylineTo, gdi32.PolyPolyline
     #[test]
     fn polylines_draw_through_the_service_and_move_the_position_only_when_they_should() {
+        let _guard = serialize();
         reset();
         let _ = imports::move_to(DC, 2, 2, Caller::NONE);
         let to = pts(&[(12, 2), (12, 8), (2, 8)]);
@@ -816,6 +820,7 @@ mod tests {
     /// Pins: gdi32.PolyDraw
     #[test]
     fn poly_draw_builds_the_figure_and_checks_the_types() {
+        let _guard = serialize();
         reset();
         let points = pts(&[(2, 2), (14, 2), (14, 8), (8, 13), (2, 8), (2, 5), (9, 6)]);
         let types = [
@@ -884,6 +889,7 @@ mod tests {
     /// Pins: gdi32.Arc, gdi32.ArcTo, gdi32.AngleArc, gdi32.GetArcDirection, gdi32.SetArcDirection
     #[test]
     fn arc_direction_and_arcs() {
+        let _guard = serialize();
         reset();
         assert_eq!(get_arc_direction(DC), AD_COUNTERCLOCKWISE);
         assert_eq!(set_arc_direction(DC, AD_CLOCKWISE), AD_COUNTERCLOCKWISE);
