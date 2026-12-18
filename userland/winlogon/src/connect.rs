@@ -59,11 +59,28 @@ pub fn descriptor() -> [u8; DESCRIPTOR_LEN] {
     bytes
 }
 
+/// A process's identity past its client id: the id and the process's creation time (a FILETIME,
+/// read through ProcessTimes). A client id alone does not name a process — ids go back to the
+/// table when their process ends and a later process takes one — so the creation time is what
+/// tells the process from the impostor a recycled id brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    /// The process's client id.
+    pub process: u32,
+    /// The process's creation time.
+    pub created: u64,
+}
+
 /// Whether a connection request from the process `sender` may be accepted: only the session
-/// manager's — the process that started winlogon, its parent `parent`. None (the parent could not
-/// be read) refuses every connect: the gate fails closed.
-pub fn connect_allowed(sender: u32, parent: Option<u32>) -> bool {
-    parent == Some(sender)
+/// manager's — the process that started winlogon, its parent `parent`, the same process by id
+/// and creation time. A recycled id's impostor — the id the same, the creation time not — is
+/// refused. None on either side (the parent could not be read at the start, the sender's process
+/// could not be opened at the connect) refuses every connect: the gate fails closed.
+pub fn connect_allowed(sender: Option<Identity>, parent: Option<Identity>) -> bool {
+    match (sender, parent) {
+        (Some(sender), Some(parent)) => sender == parent,
+        _ => false,
+    }
 }
 
 /// STATUS_REPLY_MESSAGE_MISMATCH: the client's connect is no longer waiting — the client gave up
@@ -177,15 +194,41 @@ mod tests {
         assert_eq!(&bytes[48..60], &LOCAL_SYSTEM, "the owner");
     }
 
-    /// The gate: only the parent's connect is accepted; any other process's, and every connect
-    /// when the parent could not be read, are refused.
+    /// The gate: only the session manager's connect is accepted — the same process by id and
+    /// creation time. A recycled id's impostor (the id the same, the creation time not) is
+    /// refused, and so is every connect when either side could not be read.
     #[test]
     fn only_the_session_managers_connect_is_accepted() {
         const SMSS: u32 = 0x24;
-        assert!(connect_allowed(SMSS, Some(SMSS)));
-        assert!(!connect_allowed(0x28, Some(SMSS)), "another process");
-        assert!(!connect_allowed(SMSS, Some(0x28)), "another parent");
-        assert!(!connect_allowed(SMSS, None), "the parent unread");
+        const CREATED: u64 = 0x0123_4567_89AB_CDEF;
+        let smss = Identity {
+            process: SMSS,
+            created: CREATED,
+        };
+        assert!(connect_allowed(Some(smss), Some(smss)));
+        assert!(
+            !connect_allowed(
+                Some(Identity {
+                    process: 0x28,
+                    created: CREATED
+                }),
+                Some(smss)
+            ),
+            "another process"
+        );
+        assert!(
+            !connect_allowed(
+                Some(Identity {
+                    process: SMSS,
+                    created: CREATED + 1
+                }),
+                Some(smss)
+            ),
+            "a recycled id's impostor: the id the same, the creation time not"
+        );
+        assert!(!connect_allowed(None, Some(smss)), "the sender unread");
+        assert!(!connect_allowed(Some(smss), None), "the parent unread");
+        assert!(!connect_allowed(None, None), "both unread");
     }
 
     /// The report of a refused connection.

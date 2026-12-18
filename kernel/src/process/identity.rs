@@ -20,6 +20,9 @@ pub(super) struct Identity {
     /// list of active processes, each created process added at its tail), which ids, reused, no
     /// longer give.
     pub(super) serial: u32,
+    /// The process's creation time, a FILETIME (ProcessTimes's CreateTime): what tells the
+    /// process from a later one that took its client id back when it ended.
+    pub(super) created: u64,
     /// The client id of the process that created it (ProcessBasicInformation's
     /// InheritedFromUniqueProcessId): zero for a boot's program, which no process created.
     pub(super) parent_id: u32,
@@ -40,6 +43,7 @@ impl Identity {
         name: ProcessName::EMPTY,
         id: 0,
         serial: 0,
+        created: 0,
         parent_id: 0,
         leg: None,
         object: crate::ob::ObjectId {
@@ -118,6 +122,7 @@ mod tests {
             name: ProcessName::new(&[b'a' + (k % 26) as u8; 15]),
             id: k,
             serial: k,
+            created: u64::from(k),
             parent_id: k,
             leg: Some(k),
             object: crate::ob::ObjectId {
@@ -133,6 +138,7 @@ mod tests {
     fn whole(identity: &Identity) -> bool {
         let k = identity.id;
         identity.serial == k
+            && identity.created == u64::from(k)
             && identity.parent_id == k
             && identity.leg == Some(k)
             && identity.object.index == k as u16

@@ -31,6 +31,7 @@ impl Process {
             name,
             id,
             serial: NEXT_SERIAL.fetch_add(1, core::sync::atomic::Ordering::Relaxed),
+            created: crate::time::system_filetime(),
             parent_id,
             leg,
             object,

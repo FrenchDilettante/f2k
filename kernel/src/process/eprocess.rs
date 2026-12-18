@@ -162,6 +162,11 @@ impl Process {
         self.identity.get().serial
     }
 
+    /// The process's creation time, a FILETIME (see [`Identity`]'s `created`).
+    pub fn created(&self) -> u64 {
+        self.identity.get().created
+    }
+
     /// The client id of the process that created this one; zero for a boot's program.
     pub fn parent_id(&self) -> u32 {
         self.identity.get().parent_id
@@ -502,6 +507,7 @@ pub(in crate::process) mod tests {
             name: ProcessName::new(b"fixture"),
             id: FIRST_CLIENT_ID,
             serial: 0,
+            created: 0,
             parent_id: 0,
             leg: None,
             object: crate::ob::ObjectId {

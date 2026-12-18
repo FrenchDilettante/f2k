@@ -21,6 +21,7 @@
 pub use rtl::nt::info::{ProcessBasicInformation, ProcessPriorityClass, VmCounters};
 
 use super::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
+use super::thread::KernelUserTimes;
 use crate::status::*;
 
 info_class! {
@@ -30,6 +31,9 @@ info_class! {
         Basic = 0,
         /// VM_COUNTERS.
         VmCounters = 3,
+        /// KERNEL_USER_TIMES (ProcessTimes): the creation time (kept from the process's start),
+        /// the exit and run times zero (no per-process end time or run accounting is kept).
+        Times = 4,
         /// The process's hard-error mode, a ULONG.
         DefaultHardErrorMode = 12,
         /// PROCESS_PRIORITY_CLASS.
@@ -43,6 +47,7 @@ impl QueryClass {
         (match self {
             QueryClass::Basic => size_of::<ProcessBasicInformation>(),
             QueryClass::VmCounters => size_of::<VmCounters>(),
+            QueryClass::Times => size_of::<KernelUserTimes>(),
             QueryClass::DefaultHardErrorMode => size_of::<u32>(),
             QueryClass::PriorityClass => size_of::<ProcessPriorityClass>(),
         }) as u32
@@ -396,9 +401,11 @@ pub fn terminate_process(call: &mut NtCall, process: Handle, status: u32) -> NtR
 
 /// NtQueryInformationProcess: the basic information (the exit status from the process's object,
 /// its PEB — every process's is at the same page — its client id and its creator's), the
-/// virtual-memory counters (an ended process's address space is gone: zero), the hard-error mode
-/// and the priority class (never foreground: no window has the focus), of any process whose handle
-/// grants PROCESS_QUERY_INFORMATION. STATUS_INVALID_INFO_CLASS for the classes F2K does not answer.
+/// virtual-memory counters (an ended process's address space is gone: zero), the times (the
+/// creation time kept from the process's start; the exit and run times zero, none kept per
+/// process), the hard-error mode and the priority class (never foreground: no window has the
+/// focus), of any process whose handle grants PROCESS_QUERY_INFORMATION. STATUS_INVALID_INFO_CLASS
+/// for the classes F2K does not answer.
 pub fn query_information_process(
     call: &mut NtCall,
     process: Handle,
@@ -437,6 +444,11 @@ pub fn query_information_process(
                 };
                 information.cast().write(vm_counters(reserved))?
             }
+            QueryClass::Times => information.cast().write(super::thread::kernel_user_times(
+                record.created(),
+                0,
+                (0, 0),
+            ))?,
             QueryClass::DefaultHardErrorMode => {
                 information.cast().write(record.hard_error_mode())?
             }
@@ -523,6 +535,19 @@ mod tests {
             &vm_counters(0x5_0000).as_bytes()[..8],
             &[0, 0, 5, 0, 0, 0, 5, 0]
         );
+    }
+
+    /// ProcessTimes (class 4) answers KERNEL_USER_TIMES: 32 bytes, the creation time first, the
+    /// exit and run times zero (none kept per process).
+    #[test]
+    fn the_times_class_is_the_nt_layout() {
+        assert_eq!(QueryClass::try_from(4), Ok(QueryClass::Times));
+        assert_eq!(QueryClass::Times.size(), 32);
+        let times = super::super::thread::kernel_user_times(0x1122_3344_5566_7788, 0, (0, 0));
+        let bytes = times.as_bytes();
+        assert_eq!(bytes.len(), 32);
+        assert_eq!(&bytes[..8], &0x1122_3344_5566_7788u64.to_le_bytes());
+        assert_eq!(&bytes[8..], &[0; 24]);
     }
 
     /// PROCESS_BASIC_INFORMATION's layout: the exit status, the PEB page, the processor, the base

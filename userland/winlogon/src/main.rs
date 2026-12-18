@@ -437,9 +437,10 @@ fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
         max_message: 256,
         security: Some(&descriptor),
     })?;
-    // The session manager's process id: this process's parent, the only client the port accepts.
-    // Unread, every connect is refused (the gate fails closed).
-    let parent = native::parent_process_id().ok();
+    // The session manager's identity: this process's parent, the only client the port accepts —
+    // its id and its creation time, read now, while the parent's id still names it. Unread, every
+    // connect is refused (the gate fails closed).
+    let parent = parent_identity();
     // The accepted client's server communication port, kept open for as long as its connection
     // lasts (dropping the handle would close it), and its process id: the datagrams it sends
     // arrive on the connection port's queue, taken below.
@@ -458,11 +459,15 @@ fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
         let sender = message.header.client_id.process;
         if message.header.kind == sas::CONNECTION_REQUEST {
             // A connection request: the session manager's accepted, any other refused — the
-            // refusal wakes the client with STATUS_PORT_CONNECTION_REFUSED. A client that went
+            // refusal wakes the client with STATUS_PORT_CONNECTION_REFUSED. The sender is
+            // identified past its id — a client id goes back to the table when its process ends
+            // and a later process takes it, so the creation time is compared too, and a recycled
+            // id's impostor is refused (see [`connect::connect_allowed`]). A client that went
             // away before its request was answered makes the answer fail with a gone-away status
             // (see [`connect::gone_away`]) — benign: reported, and the loop goes on, so a client
             // that connects and then terminates does not take the port down with it.
-            if connect::connect_allowed(sender, parent) {
+            let identity = identity_of(sender);
+            if connect::connect_allowed(identity, parent) {
                 match port::accept(&message, 0, true) {
                     Ok(Some(accepted)) => match port::complete(&accepted) {
                         Ok(()) => {
@@ -523,6 +528,22 @@ fn serve(logon: bool, gina: Option<Gina>) -> Result<(), Status> {
             sas::Datagram::Dropped => {}
         }
     }
+}
+
+/// The identity of the process `process` names: its client id and its creation time, read through
+/// a handle opened on it. None when the id names no live process or the times do not read — the
+/// gate treats None as a refusal, so a client that ended before its connect was answered, and a
+/// recycled id's impostor, are both refused.
+fn identity_of(process: u32) -> Option<connect::Identity> {
+    let handle = native::open_process(native::ClientId { process, thread: 0 }).ok()?;
+    let created = native::process_creation_time(&handle).ok()?;
+    Some(connect::Identity { process, created })
+}
+
+/// The session manager's identity: this process's parent, read at the port's start, while the
+/// parent's id still names the process that created this one.
+fn parent_identity() -> Option<connect::Identity> {
+    identity_of(native::parent_process_id().ok()?)
 }
 
 /// Start the Initial Command's shell in session 0: the command line the datagram carried, its

@@ -34,8 +34,12 @@ const SYS_LOGON_TOKEN: u32 = 0x8000_0015;
 /// OBJ_CASE_INSENSITIVE: a name compares without regard to case, as smss opens its names.
 pub const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
-/// The information classes: ProcessBasicInformation and ThreadBasicInformation.
+/// The information classes: ProcessBasicInformation, ProcessTimes and ThreadBasicInformation.
 const BASIC_INFORMATION: u32 = 0;
+const PROCESS_TIMES: u32 = 4;
+
+/// PROCESS_QUERY_INFORMATION: the access a process is opened for to query it.
+const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
 
 /// A UNICODE_STRING over units borrowed for `'a`.
 #[repr(C)]
@@ -108,9 +112,21 @@ struct BasicInformation {
     rest: [u32; 6],
 }
 
+/// KERNEL_USER_TIMES (32 bytes): a process's creation and exit times (FILETIMEs) and its kernel
+/// and user run times (100 ns units) — ProcessTimes's answer.
+#[repr(C)]
+#[derive(Default)]
+struct KernelUserTimes {
+    create_time: u64,
+    exit_time: u64,
+    kernel_time: u64,
+    user_time: u64,
+}
+
 const _: () = {
     assert!(size_of::<ImageInformation>() == 0x30);
     assert!(size_of::<UserProcessInformation>() == 0x44);
+    assert!(size_of::<KernelUserTimes>() == 32);
 };
 
 #[link(name = "ntdll", kind = "raw-dylib", import_name_type = "undecorated")]
@@ -124,9 +140,15 @@ unsafe extern "system" {
     fn NtQueryInformationProcess(
         process: u32,
         class: u32,
-        information: *mut BasicInformation,
+        information: *mut u8,
         length: u32,
         returned: *mut u32,
+    ) -> Status;
+    fn NtOpenProcess(
+        slot: *mut u32,
+        access: u32,
+        attributes: *mut u8,
+        client_id: *const ClientId,
     ) -> Status;
     fn NtQueryInformationThread(
         thread: u32,
@@ -293,12 +315,46 @@ pub fn parent_process_id() -> Result<u32, Status> {
         NtQueryInformationProcess(
             CURRENT_PROCESS,
             BASIC_INFORMATION,
-            &raw mut information,
+            (&raw mut information).cast::<u8>(),
             24,
             core::ptr::null_mut(),
         )
     })?;
     Ok(information.rest[4])
+}
+
+/// A process's handle, opened by its client id for query (NtOpenProcess, no attributes): the id
+/// names a live process, or the call fails — an ended process's id names nothing.
+pub fn open_process(client_id: ClientId) -> Result<Handle, Status> {
+    let mut raw = 0u32;
+    // SAFETY: the slot on this frame, no attributes, the client id borrowed for the call.
+    checked(unsafe {
+        NtOpenProcess(
+            &raw mut raw,
+            PROCESS_QUERY_INFORMATION,
+            core::ptr::null_mut(),
+            &raw const client_id,
+        )
+    })?;
+    Ok(Handle::owned(raw))
+}
+
+/// A process's creation time, a FILETIME (NtQueryInformationProcess's ProcessTimes,
+/// KERNEL_USER_TIMES's CreateTime): what tells the process from a later one that took its client
+/// id back when it ended.
+pub fn process_creation_time(process: &Handle) -> Result<u64, Status> {
+    let mut times = KernelUserTimes::default();
+    // SAFETY: a handle of the program's own, the record the class's, of its size, on this frame.
+    checked(unsafe {
+        NtQueryInformationProcess(
+            process.0,
+            PROCESS_TIMES,
+            (&raw mut times).cast::<u8>(),
+            size_of::<KernelUserTimes>() as u32,
+            core::ptr::null_mut(),
+        )
+    })?;
+    Ok(times.create_time)
 }
 
 /// NtResumeThread: the thread's suspend count lowered; the count it had.
@@ -317,7 +373,7 @@ fn process_exit_status(process: &Handle) -> Result<Status, Status> {
         NtQueryInformationProcess(
             process.0,
             BASIC_INFORMATION,
-            &raw mut information,
+            (&raw mut information).cast::<u8>(),
             24,
             core::ptr::null_mut(),
         )
