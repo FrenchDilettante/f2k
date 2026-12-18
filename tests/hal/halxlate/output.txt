@@ -1,0 +1,14 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halxlate F2KT-SOURCE-CRC=0x2148051E
+>>> halxlate.exe xlate
+== xlate
+HalTranslateBusAddress(Isa, bus 0, memory 0xB8000): true: yes
+  the translated address the same as the bus address: yes, the address space unchanged: yes
+HalTranslateBusAddress(Isa, bus 0, port 0x70): true: yes
+  the translated address the same as the bus address: yes, the address space unchanged: yes
+HalTranslateBusAddress(PCIBus, bus 0, memory 0xB8000): true: yes
+  the translated address the same as the bus address: yes, the address space unchanged: yes
+HalTranslateBusAddress(PCIBus, bus 0, port 0x70): true: yes
+  the translated address the same as the bus address: yes, the address space unchanged: yes
+halxlate: done
+<<< exit code=0

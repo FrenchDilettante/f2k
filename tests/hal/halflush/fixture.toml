@@ -1,0 +1,46 @@
+# halflush: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halflush.exe, the program, loads its driver, halflush.sys
+# (built beside it from halflushsys.c), for each section, runs the section in it and prints what it
+# returns. The real-machine capture has landed: halflush.exe, halflush.sys and output.txt are in
+# the working copy, so the suite runs this fixture against the capture.
+# The common-buffer round trip starts no transfer and touches no device: the adapter is a
+# description of a 32-bit scatter/gather PCI bus master (as tests/hal/dmabuf's), and the one-page
+# buffer is only written and read by the processor. Every line prints a return, a verdict
+# (page-aligned, below 4 GiB, written and read back, contents unchanged after the flush) or a
+# relation, never an address, so no line needs a mask.
+# HalFlushCommonBuffer has no Microsoft documentation (absent from the DDK's headers, its MSDN/Learn
+# page 404s), so the driver writes its prototype as a plain fact on the owner's settled ruling: the
+# era hal.lib (Oct 26 1999) decorates the export _HalFlushCommonBuffer@20 - 20 argument bytes,
+# 4+4+8+4 - the four-argument BOOLEAN NTAPI shape (AdapterObject, Length, LogicalAddress,
+# VirtualAddress), cross-validated against nine documented signatures in the same lib
+# (HalFreeCommonBuffer@24 minus its 4-byte CacheEnabled argument is flush's 20, its first four
+# arguments). The section
+# resolves the name through ntoskrnl's MmGetSystemRoutineAddress (a pure lookup) and then calls it
+# on the driver's own one-page buffer - no transfer started, no device touched - printing the
+# return and a contents-unchanged verdict (the pattern written before, read back after the flush).
+# What the real machine returns is pinned, not assumed.
+# Un-gated per the owner's ruling: the behavior gaps are that F2K has HalGetAdapter
+# (kernel/hal_exports.toml, ordinal 32), HalFlushCommonBuffer (ordinal 30) and ntoskrnl's
+# MmGetSystemRoutineAddress (kernel/exports.toml, ordinal 586) catalogued but not implemented -
+# the driver cannot load on F2K (the loader stops at the first unresolved import), so the block
+# runs as a strict expected failure; the gaps close when those exports are implemented, and the fixture is gated
+# once the block verifies green on target. HalAllocateCommonBuffer and HalFreeCommonBuffer are
+# implemented natively in F2K already.
+description = "halflush - hal.dll's common-buffer DMA round trip from a driver: HalGetAdapter (a 32-bit scatter/gather PCI bus master), HalAllocateCommonBuffer of one page, the buffer written and read back by the processor, HalFlushCommonBuffer of the buffer (resolved by name through ntoskrnl's MmGetSystemRoutineAddress first: the return, and the contents unchanged after the flush), and HalFreeCommonBuffer."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+flush = ["hal.HalGetAdapter", "hal.HalAllocateCommonBuffer", "hal.HalFlushCommonBuffer",
+         "hal.HalFreeCommonBuffer", "ntoskrnl.MmGetSystemRoutineAddress"]

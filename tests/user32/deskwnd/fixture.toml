@@ -1,0 +1,66 @@
+# deskwnd: one test per block of the landed capture (output.txt, built by tests\build.bat deskwnd
+# and captured by tests\capture.bat deskwnd on the 2026-12-18 VM trip); see tests/README.md.
+#
+# The fixture observes the desktop window itself - the root every top-level window hangs
+# below - and makes only one hidden window of its own, destroyed before its section ends.
+# F2K's win32k already creates desktop windows (kernel/src/win32k/window/create_messages.rs).
+# The class block gates now: F2K already answers the capture exactly (run 2026-12-18). The
+# geometry and enum blocks wait for windows to exist on the boot desktop
+# and for the divergences the F2K run showed to be fixed.
+#
+# Capture review notes (2026-12-18, recapture landed):
+# - The enum block's window count is the capture machine's own top-level window count,
+#   machine-specific state: masked below, so the block compares the relations, not the count.
+#   The mask earned its keep between sessions: the count drifted 44 -> 45 with no source change.
+# - The enum block's own-window lines were vacuous in the FIRST capture (the fixture created its
+#   window of the class "F2KDeskWnd" without registering it, so CreateWindowExA failed). Owner
+#   ruling 2026-12-18: the class-registration fix went into deskwnd.c (wndproc + RegisterClassA
+#   before the create, mirroring topmost.c), and the owner rebuilt and recaptured the same day:
+#   the capture now carries the edited-source stamp 0x402F50E7, the harness's built-from-source
+#   check is green again (1302 passed), and the own-window lines are meaningful
+#   ("non-NULL yes", "the fixture's own window listed: yes").
+# - The enum block's "the desktop's first child listed" line depends on the machine having
+#   top-level windows (the capture machine does; an F2K boot without windows answers differently)
+#   - a state dependence that windows on the boot desktop resolve, not a raw machine value.
+description = "deskwnd - the desktop window itself: geometry (GetDesktopWindow non-NULL; GetWindowRect of it against GetSystemMetrics SM_CXSCREEN/SM_CYSCREEN - left and top zero, right and bottom the screen's; GetParent NULL; IsWindowVisible; GetWindow GW_CHILD non-NULL and GW_HWNDNEXT NULL, the bottom of the z-order), class (GetClassNameA and W of the desktop window, the name as answered; GetWindowLongA and W of GWL_STYLE - WS_POPUP, WS_CLIPCHILDREN, WS_VISIBLE, WS_CHILD set or not - and of GWL_EXSTYLE, zero or not), and enum (EnumWindows over the desktop: the count, masked as the machine's own; whether the desktop window itself is listed, whether the fixture's own hidden top-level window is, whether the desktop's first child is; and the enumeration stopped after two callbacks, the return then)."
+kind = "sectioned"
+gate = true
+
+[pending]
+geometry = "pins the desktop window's rect against the screen's, its parent, visibility and z-order place (GW_CHILD/GW_HWNDNEXT); F2K run 2026-12-18 diverges only on GW_CHILD (non-NULL no vs the capture's yes - no windows exist on the boot desktop); waits for windows to exist on the boot desktop"
+enum = "pins that EnumWindows lists the desktop's children in z-order but not the desktop window itself (captured: desktop not listed, own window listed, first child listed, stop-after-2 ret=0 count=2), and the early-stop return; recapture landed 2026-12-18 (stamp 0x402F50E7) with the class-registration fix, so the own-window lines are meaningful; F2K run 2026-12-18 now matches every line but one: 'EnumWindows stopped after 2' answers ret=1 count=1 against the capture's ret=0 count=2 - a window-count state difference (the F2K boot has one top-level window, the fixture's own; the capture machine had 45), which resolves once windows exist on the boot desktop (a future .c tweak creating two own windows would make the line deterministic); earlier note corrected: F2K's ret=0 on the EMPTY boot was never capture-pinned (the capture machine always has windows), and with windows present F2K answers ret=1 like Windows; waits for windows on the boot desktop"
+
+[masks]
+# The capture machine's own top-level window count (44 in the first capture, 45 in the
+# recapture): machine-specific state, not a Windows fact. The relations beside it are the
+# comparison.
+enum = [
+    "EnumWindows: ret=1 err=- count=*",
+]
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers around them (GetProcAddress).
+geometry = [
+    "user32.GetDesktopWindow",
+    "user32.GetWindowRect",
+    "user32.GetParent",
+    "user32.IsWindowVisible",
+    "user32.GetWindow",
+    "user32.GetSystemMetrics",
+]
+class = [
+    "user32.GetDesktopWindow",
+    "user32.GetClassNameA",
+    "user32.GetClassNameW",
+    "user32.GetWindowLongA",
+    "user32.GetWindowLongW",
+]
+enum = [
+    "user32.GetDesktopWindow",
+    "user32.GetWindow",
+    "user32.EnumWindows",
+    "user32.CreateWindowExA",
+    "user32.DestroyWindow",
+    "user32.RegisterClassA",
+]

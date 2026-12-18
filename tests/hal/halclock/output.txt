@@ -1,5 +1,5 @@
 Microsoft Windows 2000 [Version 5.00.2195]
-halclock F2KT-SOURCE-CRC=0x434D16DD
+halclock F2KT-SOURCE-CRC=0x259C8ADE
 >>> halclock.exe rtc
 == rtc
 HalQueryRealTimeClock: true: yes
@@ -16,5 +16,14 @@ HalSetTimeIncrement(the increment in effect): returned it: yes, KeQueryTimeIncre
 HalSetTimeIncrement(twice the increment): returned twice: no, returned the increment in effect: yes
   KeQueryTimeIncrement after: twice: no, unchanged: yes
 HalSetTimeIncrement(the increment in effect, restoring): returned it: yes, KeQueryTimeIncrement restored: yes
+halclock: done
+<<< exit code=0
+>>> halclock.exe rtcset
+== rtcset
+HalQueryRealTimeClock (before): true: yes
+  the fields read in range to set back: yes
+HalSetRealTimeClock(the fields just read): true: yes
+HalQueryRealTimeClock (after): true: yes
+  the clock reads the same after or one second later: yes
 halclock: done
 <<< exit code=0

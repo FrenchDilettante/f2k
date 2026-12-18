@@ -1,0 +1,48 @@
+# topmost: one test per block of the landed capture (output.txt, built by tests\build.bat topmost
+# and captured by tests\capture.bat topmost on the 2026-12-18 VM trip); see tests/README.md.
+#
+# The fixture's windows are small, visible, cascaded at the top left, and all destroyed
+# before each section ends; the above/below relations are walked through GetWindow(GW_HWNDPREV)
+# bounded at 512 steps, so other windows on the capture machine interleaving the chain cannot
+# change an answer. F2K's SetWindowPos and GetWindow are implemented (movepnt pins SetWindowPos's
+# repaints). The bands and toggle blocks gate now: F2K already answers the capture exactly,
+# line for line (run 2026-12-18, owner ruling to un-pend them). The owned block waits for the
+# owned-band gap the F2K run showed to be fixed.
+#
+# Captured facts (2026-12-18, exit 0): B (WS_EX_TOPMOST) is above A and C whatever the creation
+# order, and C (created last, plain) is above A; after SetWindowPos(B, HWND_NOTOPMOST) B still
+# answers above A and C on the capture machine - that relation depends on what other topmost
+# windows sit above B there (its taskbar), so an F2K boot without a topmost taskbar may
+# legitimately answer differently until a topmost taskbar exists on the boot; C set to HWND_TOPMOST jumps above B and A;
+# an owned popup D stays above its owner A through both of A's topmost transitions, and
+# GetWindow(D, GW_OWNER) answers A.
+description = "topmost - the z-order bands a taskbar relies on: bands (three top-level windows A plain, B WS_EX_TOPMOST, C plain created after B, small and visible; the pairwise above/below relations walked through GetWindow(GW_HWNDPREV): B above A, B above C, C above A), toggle (SetWindowPos of B to HWND_NOTOPMOST and back to HWND_TOPMOST with SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE, the relations after each, then C to HWND_TOPMOST and the C-against-B and C-against-A relations), owned (a popup D owned by A: GetWindow(D, GW_OWNER) against A, D above A; A set to HWND_TOPMOST and back to HWND_NOTOPMOST, D above A after each)."
+kind = "sectioned"
+gate = true
+
+[pending]
+owned = "captured: the owned popup D stays above its owner A through both of A's topmost transitions, GW_OWNER answers A; F2K run 2026-12-18 diverges: D above A answers no across both transitions - F2K's owned window does not follow its owner into the topmost band (a gap to fix); the owned-band behavior is not implemented yet"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers around them (GetProcAddress).
+bands = [
+    "user32.CreateWindowExA",
+    "user32.DestroyWindow",
+    "user32.GetWindow",
+    "user32.RegisterClassA",
+]
+toggle = [
+    "user32.CreateWindowExA",
+    "user32.DestroyWindow",
+    "user32.GetWindow",
+    "user32.SetWindowPos",
+    "user32.RegisterClassA",
+]
+owned = [
+    "user32.CreateWindowExA",
+    "user32.DestroyWindow",
+    "user32.GetWindow",
+    "user32.SetWindowPos",
+    "user32.RegisterClassA",
+]

@@ -1,0 +1,14 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+halflush F2KT-SOURCE-CRC=0xA96B485B
+>>> halflush.exe flush
+== flush
+HalGetAdapter(32-bit scatter/gather PCI bus master): non-NULL
+HalAllocateCommonBuffer(one page, CacheEnabled=TRUE): a buffer
+  the virtual address page-aligned, the logical address below 4 GiB: yes
+  written and read back: yes
+MmGetSystemRoutineAddress(HalFlushCommonBuffer): resolved: yes
+HalFlushCommonBuffer(the one-page buffer): true: yes
+  the contents unchanged after the flush: yes
+HalFreeCommonBuffer: returned
+halflush: done
+<<< exit code=0

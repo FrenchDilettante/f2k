@@ -21,9 +21,20 @@
 # returns), so the fixture is gated. The same export unblocks the driver loads of tests/hal/irql
 # and tests/hal/timing, which import it too (their blocks stay on the work list for their own
 # further unresolved imports).
-description = "halclock - hal.dll's clock routines from a driver: HalQueryRealTimeClock (the return, and each TIME_FIELDS field written past a sentinel and in its range - year, month, day, hour, minute, second, milliseconds, weekday), and HalSetTimeIncrement with ntoskrnl's KeQueryTimeIncrement beside it (the increment in effect asked for again, twice it, then the increment in effect restored: what each call returns and what KeQueryTimeIncrement answers after it)."
+# The rtcset block is the owner-approved read-back-same-fields probe of HalSetRealTimeClock: the
+# section reads the clock, validates the fields read, sets the same fields back and reads the clock
+# again - the returns, and the clock the same after or one second later (the midnight rollover
+# folded in; milliseconds and weekday are not compared). The write moves the clock by under a
+# second and nothing here depends on the wall-clock; the invalid-fields red path stays unprobed,
+# and the fields are validated before they go back, so nothing unreadable is ever written to the
+# CMOS. The block carries one behavior gap on F2K, declared in [pending] below.
+description = "halclock - hal.dll's clock routines from a driver: HalQueryRealTimeClock (the return, and each TIME_FIELDS field written past a sentinel and in its range - year, month, day, hour, minute, second, milliseconds, weekday), HalSetTimeIncrement with ntoskrnl's KeQueryTimeIncrement beside it (the increment in effect asked for again, twice it, then the increment in effect restored: what each call returns and what KeQueryTimeIncrement answers after it), and HalSetRealTimeClock (the fields just read, validated in range, set back and read again: the returns, and the clock the same after or one second later)."
 kind = "sectioned"
 gate = true
+
+[pending]
+# The sections still on the work list, each with the behavior gap that keeps it there.
+rtcset = "F2K's HalSetRealTimeClock is a stub returning FALSE (kernel/hal_exports.toml): the CMOS write path is not implemented yet"
 
 [pins]
 # The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
@@ -40,3 +51,4 @@ gate = true
 ]
 rtc = ["hal.HalQueryRealTimeClock"]
 increment = ["hal.HalSetTimeIncrement", "ntoskrnl.KeQueryTimeIncrement"]
+rtcset = ["hal.HalQueryRealTimeClock", "hal.HalSetRealTimeClock"]

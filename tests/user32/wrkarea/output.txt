@@ -1,0 +1,57 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+wrkarea F2KT-SOURCE-CRC=0xE32D30EF
+>>> wrkarea.exe getset
+== getset
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  against the screen: equals no, smaller yes
+SystemParametersInfoW(SPI_GETWORKAREA): ret=1 err=-
+  the W read equals the A read: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  readback equals the set rect: yes
+SystemParametersInfoW(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoW(SPI_GETWORKAREA): ret=1 err=-
+  readback equals the set rect: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  restored: readback equals the original: yes
+wrkarea: done
+<<< exit code=0
+>>> wrkarea.exe invalid
+== invalid
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=0 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  right<left: work area unchanged: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=0 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  bottom<top: work area unchanged: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=0 err=87
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  partly outside (left=-10): work area unchanged: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=0 err=87
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  wholly outside: work area unchanged: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=0 err=998
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  NULL rect: readback equals the screen: no
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  restored: readback equals the original: yes
+wrkarea: done
+<<< exit code=0
+>>> wrkarea.exe flags
+== flags
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=1, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  uiParam=1: readback equals the set rect: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x2): ret=1 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  fWinIni=SENDWININICHANGE: readback equals the set rect: yes
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=0, fWinIni=0x0): ret=1 err=-
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+  restored: readback equals the original: yes
+wrkarea: done
+<<< exit code=0

@@ -1,0 +1,40 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+topmost F2KT-SOURCE-CRC=0xCA4C8F47
+>>> topmost.exe bands
+== bands
+A, B (topmost), C created: non-NULL yes yes yes
+  B above A: yes
+  B above C: yes
+  A above C: no
+topmost: done
+<<< exit code=0
+>>> topmost.exe toggle
+== toggle
+created: B (topmost) above A and C:
+  B above A: yes
+  B above C: yes
+  A above C: no
+SetWindowPos(B, HWND_NOTOPMOST): ret=1 err=-
+  B above A: yes
+  B above C: yes
+  A above C: no
+SetWindowPos(B, HWND_TOPMOST): ret=1 err=-
+  B above A: yes
+  B above C: yes
+  A above C: no
+SetWindowPos(C, HWND_TOPMOST): ret=1 err=-
+  C above B: yes
+  C above A: yes
+topmost: done
+<<< exit code=0
+>>> topmost.exe owned
+== owned
+A and owned D created: non-NULL yes yes
+GetWindow(D, GW_OWNER) == A: yes
+  D above A: yes
+SetWindowPos(A, HWND_TOPMOST): ret=1 err=-
+  D above A: yes
+SetWindowPos(A, HWND_NOTOPMOST): ret=1 err=-
+  D above A: yes
+topmost: done
+<<< exit code=0

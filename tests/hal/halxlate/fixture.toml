@@ -1,0 +1,33 @@
+# halxlate: one test per block of the real-machine capture (output.txt); see tests/README.md. A
+# kernel-mode fixture (common/f2kd.h): halxlate.exe, the program, loads its driver, halxlate.sys
+# (built beside it from halxlatesys.c), for each section, runs the section in it and prints what it
+# returns. The real-machine capture has landed: halxlate.exe, halxlate.sys and output.txt are in
+# the working copy, so the suite runs this fixture against the capture.
+# HalTranslateBusAddress only computes an address: it maps nothing, touches no hardware and starts
+# no transfer, so the probes are safe on any machine. Four translations - Isa and PCIBus, bus 0,
+# memory space 0xB8000 (the VGA text buffer's bus address) and port space 0x70 (the CMOS/RTC index
+# port) - each printing relations only: the return, the translated address the same as the bus
+# address, the address space unchanged. No absolute translated value prints, so no line needs a
+# mask.
+# Un-gated per the owner's ruling: the behavior gap is that F2K has HalTranslateBusAddress
+# catalogued but not implemented (kernel/hal_exports.toml, ordinal 58, name and ordinal only) - the
+# driver cannot load on F2K (the loader stops at the first unresolved import), so the block runs as
+# a strict expected failure; the gap closes when HalTranslateBusAddress is implemented, and the fixture
+# is gated once the block verifies green on target.
+description = "halxlate - hal.dll's HalTranslateBusAddress from a driver: four translations (Isa and PCIBus, bus 0, memory space 0xB8000 and port space 0x70), each printing relations only - the return, the translated address the same as the bus address, the address space unchanged."
+kind = "sectioned"
+
+[pins]
+# The exports each block pins, as dll.Export ("*": every block, the driver's load, its device and
+# link, its requests and its unload); scripts/compat.py derives each export's coverage from them.
+"*" = [
+    "ntdll.NtLoadDriver",
+    "ntdll.NtUnloadDriver",
+    "kernel32.DeviceIoControl",
+    "ntoskrnl.IoCreateDevice",
+    "ntoskrnl.IoCreateSymbolicLink",
+    "ntoskrnl.IofCompleteRequest",
+    "ntoskrnl.IoDeleteSymbolicLink",
+    "ntoskrnl.IoDeleteDevice",
+]
+xlate = ["hal.HalTranslateBusAddress"]

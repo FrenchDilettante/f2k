@@ -1,0 +1,42 @@
+# wrkarea: one test per block of the landed capture (output.txt, built by tests\build.bat wrkarea
+# and captured by tests\capture.bat wrkarea on the 2026-12-18 VM trip); see tests/README.md.
+#
+# The fixture sets and restores the work area itself, derived from GetSystemMetrics, so its
+# lines are the same on any machine; fWinIni is never SPIF_UPDATEINIFILE, so the capture
+# machine's profile is not written. F2K's win32k serves SPI_GETWORKAREA only
+# (kernel/src/win32k/display/mod.rs): every block waits for SPI_SETWORKAREA, which F2K's win32k
+# does not serve yet.
+#
+# Captured facts (2026-12-18, all relations hold, exit 0): a valid inset rect sets through A
+# and W (ret=1) and reads back equal; a reversed rect (right<left, bottom<top) is refused
+# ret=0 with the last error UNTOUCHED (err=-); a rect partly or wholly outside the screen is
+# refused ret=0 err=87 (ERROR_INVALID_PARAMETER); a NULL rect is refused ret=0 err=998
+# (ERROR_NOACCESS) - the work area is left unchanged, so the NULL-means-full-monitor reading
+# does not survive contact with the real machine's probe path;
+# uiParam=1 and fWinIni=0x2 (SPIF_SENDWININICHANGE) sets are accepted (ret=1); the capture
+# machine's own work area is smaller than its screen (its taskbar is running).
+description = "wrkarea - the work area a taskbar reserves and publishes: SystemParametersInfoA/W SPI_GETWORKAREA (the return, the error, the rect against the screen's: equals or smaller, the A and W reads equal) and SPI_SETWORKAREA (getset: the fixture's inset rect - the screen minus 40 pixels at the bottom - set through A and W, each read back equal to the set rect, then the original restored and read back equal; invalid: a reversed rect right<left, then bottom<top, a rect partly outside the screen left=-10, a rect wholly outside, and a NULL rect, each refused or not with the work area unchanged against the original after each, the NULL rect's readback against the screen's, the original restored; flags: the inset rect set with uiParam 1 and with fWinIni SPIF_SENDWININICHANGE, each read back, the original restored)."
+kind = "sectioned"
+gate = true
+
+[pending]
+getset = "captured: a valid inset rect sets through A and W (ret=1) and reads back equal, the original restores; F2K's win32k serves SPI_GETWORKAREA only (kernel/src/win32k/display/mod.rs: SPI_GETWORKAREA, the whole screen, no taskbar takes any of it), so the set lines wait for SPI_SETWORKAREA to be implemented"
+invalid = "captured: reversed rects refused ret=0 with the last error untouched, outside rects ret=0 err=87, a NULL rect ret=0 err=998, the work area unchanged after each; these SPI_SETWORKAREA refusals are win32k work that does not exist yet (NtUserSystemParametersInfo serves SPI_GETWORKAREA only)"
+flags = "captured: uiParam=1 and fWinIni=0x2 (SPIF_SENDWININICHANGE) sets accepted ret=1 and read back equal; the variants need the set action itself, which F2K's win32k does not serve yet"
+
+[pins]
+# The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
+# them. Only the exports a section observes, not the helpers around them (GetProcAddress).
+getset = [
+    "user32.SystemParametersInfoA",
+    "user32.SystemParametersInfoW",
+    "user32.GetSystemMetrics",
+]
+invalid = [
+    "user32.SystemParametersInfoA",
+    "user32.GetSystemMetrics",
+]
+flags = [
+    "user32.SystemParametersInfoA",
+    "user32.GetSystemMetrics",
+]

@@ -1,0 +1,31 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+deskwnd F2KT-SOURCE-CRC=0x402F50E7
+>>> deskwnd.exe geometry
+== geometry
+GetDesktopWindow: non-NULL yes
+GetWindowRect: left==0 yes, top==0 yes, right==SM_CXSCREEN yes, bottom==SM_CYSCREEN yes
+GetParent(desktop): NULL yes
+IsWindowVisible(desktop): yes
+GetWindow(desktop, GW_CHILD): non-NULL yes
+GetWindow(desktop, GW_HWNDNEXT): NULL yes
+deskwnd: done
+<<< exit code=0
+>>> deskwnd.exe class
+== class
+GetClassNameA(desktop): len=6 err=- name=#32769
+GetClassNameW(desktop): len=6 err=- name=#32769
+GetWindowLongA(GWL_STYLE): WS_POPUP yes, WS_CLIPCHILDREN yes, WS_VISIBLE yes, WS_CHILD no
+GetWindowLongA(GWL_EXSTYLE): zero yes
+GetWindowLongW(GWL_STYLE): WS_POPUP yes, WS_CLIPCHILDREN yes, WS_VISIBLE yes, WS_CHILD no
+deskwnd: done
+<<< exit code=0
+>>> deskwnd.exe enum
+== enum
+own hidden top-level window: non-NULL yes
+EnumWindows: ret=1 err=- count=45
+  the desktop window listed: no
+  the fixture's own window listed: yes
+  the desktop's first child listed: yes
+EnumWindows stopped after 2: ret=0 err=- count=2
+deskwnd: done
+<<< exit code=0
