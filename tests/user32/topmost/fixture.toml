@@ -20,9 +20,6 @@ description = "topmost - the z-order bands a taskbar relies on: bands (three top
 kind = "sectioned"
 gate = true
 
-[pending]
-owned = "captured: the owned popup D stays above its owner A through both of A's topmost transitions, GW_OWNER answers A; F2K run 2026-12-18 diverges: D above A answers no across both transitions - F2K's owned window does not follow its owner into the topmost band (a gap to fix); the owned-band behavior is not implemented yet"
-
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from
 # them. Only the exports a section observes, not the helpers around them (GetProcAddress).

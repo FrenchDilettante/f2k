@@ -168,7 +168,9 @@ impl Windows {
     /// top of the others (no effect on another). HWND_BOTTOM: ordinary, at the bottom. HWND_TOP:
     /// the top of its pile. A window to go after must be a sibling; one landing in the other pile
     /// goes to the boundary. Children have no topmost status: HWND_TOPMOST is HWND_TOP,
-    /// HWND_NOTOPMOST nothing.
+    /// HWND_NOTOPMOST nothing. An owned pop-up follows its owner's band change ([`super::owned`]):
+    /// one the move leaves below its owner goes back directly above it, and the bit change reaches
+    /// the owner's whole owned tree.
     /// Where `window` is among its siblings: its index from the top and whether it is topmost.
     pub(super) fn z_place(&self, window: WindowId) -> (usize, bool) {
         let topmost = self.at(window).ex_style & WS_EX_TOPMOST != 0;
@@ -247,6 +249,14 @@ impl Windows {
             }
         };
         self.link_window(window, z, parent);
+        // An owned pop-up follows its owner's band change ([`super::owned`]): one the move left
+        // below its owner goes back directly above it, and the bit change reaches the owner's
+        // whole owned tree. A plain move (HWND_TOP, a sibling) leaves the pop-ups' places alone.
+        if !child {
+            if let Some(topmost) = make_topmost {
+                self.follow_owned_move(window, topmost);
+            }
+        }
     }
 }
 

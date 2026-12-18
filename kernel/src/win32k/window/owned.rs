@@ -1,6 +1,7 @@
-//! ShowOwnedPopups' walk over a window's owned pop-ups.
+//! The walks over a window's owned pop-ups: ShowOwnedPopups' show and hide, and an owned
+//! pop-up's following of its owner's band change.
 
-use rtl::user::{SW_PARENTCLOSING, SW_PARENTOPENING, WM_SHOWWINDOW};
+use rtl::user::{SW_PARENTCLOSING, SW_PARENTOPENING, WM_SHOWWINDOW, WS_EX_TOPMOST};
 use rtl::window::{SW_HIDE, SW_SHOWNOACTIVATE};
 
 use super::*;
@@ -18,6 +19,86 @@ impl Windows {
             }
         }
         false
+    }
+
+    /// An owned pop-up's following of its owner's band change (the reorder in [`super::tree`],
+    /// which calls this when the move sets or clears the owner's topmost bit): a pop-up the move
+    /// left below its owner in the sibling list is moved back directly above it, the owner's own
+    /// pop-ups taken top to bottom so their relative order stands, and each moved pop-up's own
+    /// pop-ups follow it in turn. The bit change reaches every pop-up the owner chain reaches in
+    /// the same list, whether the pop-up moved or not, as the bit does at a create.
+    pub(super) fn follow_owned_move(&mut self, owner: WindowId, topmost: bool) {
+        self.follow_owned_move_depth(owner, Some(topmost), 100);
+    }
+
+    /// [`Windows::follow_owned_move`], with the owner chain's depth cap carried down the
+    /// recursion (the chain is validated against loops where it is wired).
+    fn follow_owned_move_depth(&mut self, owner: WindowId, topmost: Option<bool>, depth: u32) {
+        if depth == 0 {
+            return;
+        }
+        let Some(parent) = self.at(owner).parent else {
+            return;
+        };
+        while let Some(popup) = self.first_owned_below(owner, parent) {
+            self.unlink_window(popup, parent);
+            self.link_directly_above(popup, owner, parent);
+            // The pop-up's own pop-ups follow it; the bit pass below reaches them through the
+            // owner chain, so the recursion carries no bit change of its own.
+            self.follow_owned_move_depth(popup, None, depth - 1);
+        }
+        let Some(topmost) = topmost else {
+            return;
+        };
+        let mut current = self.at(parent).child;
+        while let Some(w) = current {
+            current = self.at(w).next;
+            if w != owner && self.owned_by(w, owner) {
+                let record = self.at_mut(w);
+                if topmost {
+                    record.ex_style |= WS_EX_TOPMOST;
+                } else {
+                    record.ex_style &= !WS_EX_TOPMOST;
+                }
+            }
+        }
+    }
+
+    /// The first window directly owned by `owner` below it in `parent`'s child list.
+    fn first_owned_below(&self, owner: WindowId, parent: WindowId) -> Option<WindowId> {
+        let mut current = self.at(parent).child;
+        while let Some(w) = current {
+            if w == owner {
+                break;
+            }
+            current = self.at(w).next;
+        }
+        let mut below = current.and_then(|_| self.at(owner).next);
+        while let Some(w) = below {
+            if self.at(w).owner == Some(owner) {
+                return Some(w);
+            }
+            below = self.at(w).next;
+        }
+        None
+    }
+
+    /// Link `window`, already unlinked, directly above `owner` in `parent`'s child list.
+    fn link_directly_above(&mut self, window: WindowId, owner: WindowId, parent: WindowId) {
+        let mut previous = None;
+        let mut current = self.at(parent).child;
+        while let Some(w) = current {
+            if w == owner {
+                break;
+            }
+            previous = Some(w);
+            current = self.at(w).next;
+        }
+        match previous {
+            Some(p) => self.at_mut(p).next = Some(window),
+            None => self.at_mut(parent).child = Some(window),
+        }
+        self.at_mut(window).next = Some(owner);
     }
 
     /// ShowOwnedPopups' decision for `owner`: every top-level window `owner` owns hidden
@@ -90,8 +171,14 @@ impl Windows {
 
 #[cfg(test)]
 mod tests {
-    use rtl::user::{WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_OVERLAPPEDWINDOW, WS_POPUP};
-    use rtl::window::SW_SHOWNA;
+    use rtl::user::{
+        WM_WINDOWPOSCHANGED,
+        WM_WINDOWPOSCHANGING,
+        WS_EX_TOPMOST,
+        WS_OVERLAPPEDWINDOW,
+        WS_POPUP,
+    };
+    use rtl::window::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNA};
 
     use super::*;
     use crate::sched::thread::ThreadId;
@@ -204,6 +291,165 @@ mod tests {
         pump.events.clear();
         Windows::show_owned_popups(&mut pump.on(w, c), owner, true).unwrap();
         assert!(pump.events.is_empty());
+    }
+
+    /// The desktop's top-level windows, top to bottom.
+    fn order(w: &Windows, desk: WindowId) -> Vec<WindowId> {
+        let mut list = Vec::new();
+        let mut current = w.at(desk).child;
+        while let Some(x) = current {
+            list.push(x);
+            current = w.at(x).next;
+        }
+        list
+    }
+
+    /// A popup owned by `owner`: the create's parent names the owner.
+    fn owned_popup(
+        w: &mut Windows,
+        c: &mut class::Registry,
+        t: ThreadId,
+        atom: class::Atom,
+        owner: WindowId,
+        pump: &mut Rec,
+    ) -> WindowId {
+        let mut a = args(atom, WS_POPUP);
+        a.parent = Some(owner);
+        Windows::create_window_ex(&mut pump.on(w, c), t, &a).unwrap()
+    }
+
+    /// SetWindowPos's z-order alone, as the topmost capture's transitions ask it.
+    fn z_order(
+        w: &mut Windows,
+        c: &mut class::Registry,
+        id: WindowId,
+        after: InsertAfter,
+        pump: &mut Rec,
+    ) {
+        Windows::set_window_pos(
+            &mut pump.on(w, c),
+            id,
+            after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+        .unwrap()
+    }
+
+    /// The topmost capture's owned block as host relations over the desktop's list: an owned
+    /// popup D stays above its owner A through both of A's topmost transitions (GW_OWNER
+    /// already answers A), and the topmost bit reaches the owned popup with its owner.
+    #[test]
+    fn an_owned_popup_follows_its_owner_through_the_topmost_transitions() {
+        let (w, c, t, atom, desk, _) = setup();
+        let mut pump = Rec::new(t);
+        let a = create(w, c, t, atom, WS_POPUP, &mut pump).unwrap();
+        let d = owned_popup(w, c, t, atom, a, &mut pump);
+        assert_eq!(w.at(d).owner, Some(a));
+        assert_eq!(order(w, desk), vec![d, a], "D created above A");
+
+        z_order(w, c, a, InsertAfter::TopMost, &mut pump);
+        assert_eq!(
+            order(w, desk),
+            vec![d, a],
+            "D follows A into the topmost band"
+        );
+        assert_ne!(w.at(a).ex_style & WS_EX_TOPMOST, 0);
+        assert_ne!(
+            w.at(d).ex_style & WS_EX_TOPMOST,
+            0,
+            "the bit reaches the owned popup"
+        );
+
+        z_order(w, c, a, InsertAfter::NoTopMost, &mut pump);
+        assert_eq!(
+            order(w, desk),
+            vec![d, a],
+            "D stays above A on the way back"
+        );
+        assert_eq!(w.at(a).ex_style & WS_EX_TOPMOST, 0);
+        assert_eq!(
+            w.at(d).ex_style & WS_EX_TOPMOST,
+            0,
+            "the bit leaves the owned popup too"
+        );
+    }
+
+    /// Several owned popups keep their relative order when the owner moves: the ones the
+    /// owner's move leaves below it go back directly above it, taken top to bottom, and an
+    /// unrelated window keeps its place below the group.
+    #[test]
+    fn owned_popups_keep_their_relative_order_when_the_owner_moves() {
+        let (w, c, t, atom, desk, _) = setup();
+        let mut pump = Rec::new(t);
+        let a = create(w, c, t, atom, WS_POPUP, &mut pump).unwrap();
+        let d1 = owned_popup(w, c, t, atom, a, &mut pump);
+        let x = create(w, c, t, atom, WS_POPUP, &mut pump).unwrap();
+        let d2 = owned_popup(w, c, t, atom, a, &mut pump);
+        assert_eq!(order(w, desk), vec![d2, x, d1, a]);
+
+        z_order(w, c, a, InsertAfter::TopMost, &mut pump);
+        assert_eq!(order(w, desk), vec![d2, d1, a, x]);
+        for id in [a, d1, d2] {
+            assert_ne!(w.at(id).ex_style & WS_EX_TOPMOST, 0);
+        }
+        assert_eq!(w.at(x).ex_style & WS_EX_TOPMOST, 0);
+    }
+
+    /// The owner's topmost change reaches the owned popups that stay above it: a popup created
+    /// while the owner is topmost inherits the bit at creation, and the owner's way back out of
+    /// the band takes the bit from every owned popup, moved or not.
+    #[test]
+    fn the_topmost_change_reaches_owned_popups_that_stay_above_the_owner() {
+        let (w, c, t, atom, desk, _) = setup();
+        let mut pump = Rec::new(t);
+        let a = create(w, c, t, atom, WS_POPUP, &mut pump).unwrap();
+        let d = owned_popup(w, c, t, atom, a, &mut pump);
+        z_order(w, c, a, InsertAfter::TopMost, &mut pump);
+        let e = owned_popup(w, c, t, atom, a, &mut pump);
+        assert_ne!(
+            w.at(e).ex_style & WS_EX_TOPMOST,
+            0,
+            "a topmost owner makes the window topmost at creation"
+        );
+        assert_eq!(order(w, desk), vec![e, d, a]);
+
+        z_order(w, c, a, InsertAfter::NoTopMost, &mut pump);
+        assert_eq!(order(w, desk), vec![e, d, a]);
+        for id in [a, d, e] {
+            assert_eq!(
+                w.at(id).ex_style & WS_EX_TOPMOST,
+                0,
+                "the bit leaves the whole owned tree"
+            );
+        }
+    }
+
+    /// An owned popup of an owned popup follows the whole chain: when the owner moves, each
+    /// popup goes directly above its own owner, so the tree stays stacked above the root.
+    #[test]
+    fn an_owned_popup_of_an_owned_popup_follows_the_whole_chain() {
+        let (w, c, t, atom, desk, _) = setup();
+        let mut pump = Rec::new(t);
+        let a = create(w, c, t, atom, WS_POPUP, &mut pump).unwrap();
+        let d = owned_popup(w, c, t, atom, a, &mut pump);
+        let e = owned_popup(w, c, t, atom, d, &mut pump);
+        assert_eq!(order(w, desk), vec![e, d, a]);
+
+        z_order(w, c, a, InsertAfter::TopMost, &mut pump);
+        assert_eq!(order(w, desk), vec![e, d, a]);
+        for id in [a, d, e] {
+            assert_ne!(w.at(id).ex_style & WS_EX_TOPMOST, 0);
+        }
+
+        z_order(w, c, a, InsertAfter::NoTopMost, &mut pump);
+        assert_eq!(order(w, desk), vec![e, d, a]);
+        for id in [a, d, e] {
+            assert_eq!(w.at(id).ex_style & WS_EX_TOPMOST, 0);
+        }
     }
 
     /// A pop-up another window owns is not this owner's to show or hide, and a child owner's walk
