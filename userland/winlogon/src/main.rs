@@ -558,11 +558,11 @@ fn parent_identity() -> Option<connect::Identity> {
 /// are reported and change nothing.
 fn start_shell(data: &[u8]) {
     let Some(line) = shell::command_line(data) else {
-        debug!("{}", shell::not_started(connect::STATUS_INVALID_PARAMETER));
+        debug!("{}", shell::no_image_path());
         return;
     };
     let Some(path) = shell::image_path(shell::image(line.units())) else {
-        debug!("{}", shell::not_started(connect::STATUS_INVALID_PARAMETER));
+        debug!("{}", shell::no_image_path());
         return;
     };
     let process = match native::create_process(path.units(), line.units()) {

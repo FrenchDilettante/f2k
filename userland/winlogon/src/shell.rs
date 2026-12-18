@@ -149,6 +149,32 @@ impl fmt::Display for NotStarted {
     }
 }
 
+/// STATUS_OBJECT_NAME_NOT_FOUND: the Initial Command's line makes no image path winlogon can
+/// start — an empty first word, or a bare name no NT path is made from. Winlogon's own status
+/// for its parse failure, named here rather than borrowed from the port loop's gone-away set: it
+/// is the answer a create attempted on an unresolvable image name carries, keeping the parse
+/// failure in the create failure's status family.
+pub const NO_IMAGE_PATH: u32 = 0xC000_0034;
+
+/// The report of an Initial Command whose line makes no image path:
+/// `winlogon: shell not started: no image path (<status>)`.
+pub fn no_image_path() -> NoImagePath {
+    NoImagePath
+}
+
+/// winlogon's report of an Initial Command it could not make an image path from.
+pub struct NoImagePath;
+
+impl fmt::Display for NoImagePath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "winlogon: shell not started: no image path ({:#010x})\n",
+            NO_IMAGE_PATH
+        )
+    }
+}
+
 /// The report of a shell that was not resumed: `winlogon: shell not resumed (<status>)`.
 pub fn not_resumed(status: u32) -> NotResumed {
     NotResumed { status }
@@ -321,6 +347,10 @@ mod tests {
         assert_eq!(
             not_started(0xC000_0034).to_string(),
             "winlogon: shell not started (0xc0000034)\n"
+        );
+        assert_eq!(
+            no_image_path().to_string(),
+            "winlogon: shell not started: no image path (0xc0000034)\n"
         );
         assert_eq!(
             not_resumed(0xC000_0001).to_string(),
