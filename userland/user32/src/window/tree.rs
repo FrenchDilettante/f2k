@@ -212,8 +212,8 @@ pub extern "system" fn open_icon(window: usize) -> u32 {
 pub extern "system" fn any_popup() -> u32 {
     let desktop = get_desktop_window();
     children(desktop).any(|window| {
-        links(window).map_or(false, |links| links.owner != 0)
-            && window_info(window).map_or(false, |info| info.style & WS_VISIBLE != 0)
+        links(window).is_ok_and(|links| links.owner != 0)
+            && window_info(window).is_ok_and(|info| info.style & WS_VISIBLE != 0)
     }) as u32
 }
 

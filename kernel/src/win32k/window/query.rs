@@ -65,7 +65,7 @@ pub fn query_accepts(index: u32, length: usize) -> Result<(), NtStatus> {
             length == size_of::<u32>()
         }
         QUERY_WINDOW_DATA => length == size_of::<WindowData>(),
-        QUERY_WINDOW_TEXT => length >= size_of::<u32>() && length % 2 == 0,
+        QUERY_WINDOW_TEXT => length >= size_of::<u32>() && length.is_multiple_of(2),
         QUERY_WINDOW_LINKS => length == size_of::<WindowLinks>(),
         QUERY_WINDOW_CLASS => length == size_of::<WindowClass>(),
         QUERY_WINDOW_THREAD => length == size_of::<WindowThread>(),
