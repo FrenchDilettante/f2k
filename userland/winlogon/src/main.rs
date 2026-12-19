@@ -351,9 +351,7 @@ fn query_gina_dll() -> Option<(u32, WideBuf<64>)> {
             &raw mut size,
         )
     };
-    let found = if status == gina::ERROR_FILE_NOT_FOUND {
-        None
-    } else if status != 0 {
+    let found = if status != 0 {
         None
     } else if gina::gina_dll_units(size).is_none() {
         // The value fills the room: no NUL terminator fits beside it, so it is unreadable.

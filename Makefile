@@ -72,6 +72,20 @@ ifneq (,$(findstring perf-trace,$(CARGO_FEATURES)))
 export RUSTFLAGS := $(KERNEL_RUSTFLAGS) -C force-frame-pointers=yes
 endif
 
+# Warnings are not tolerated (owner ruling 2026-12-18): the kernel and userland builds deny
+# them, so any compiler warning fails those builds. Cargo's RUSTFLAGS replaces the target's
+# rustflags in .cargo/config.toml, so the kernel's whole set is spelled out here with -Dwarnings
+# appended — keep it in sync with .cargo/config.toml, as KERNEL_RUSTFLAGS above is. The userland
+# target's config sets no rustflags of its own, so its build appends -Dwarnings to whatever
+# RUSTFLAGS it already has (the perf-trace export above, if any). The flags go on the build
+# invocations themselves, never exported from here: the host test builds (run-tests, cargo test)
+# pass no RUSTFLAGS and are unaffected.
+DENY_WARNINGS = -Dwarnings
+KERNEL_BUILD_RUSTFLAGS = $(KERNEL_RUSTFLAGS) \
+                         $(if $(findstring perf-trace,$(CARGO_FEATURES)),-C force-frame-pointers=yes) \
+                         $(DENY_WARNINGS)
+USERLAND_BUILD_RUSTFLAGS = $(strip $(RUSTFLAGS) $(DENY_WARNINGS))
+
 # Directories
 BOOT_DIR ?= boot
 KERNEL_DIR ?= kernel
@@ -273,7 +287,7 @@ all: disk
 # build lock) reads the old file or the new one, never one cp has just truncated.
 userland:
 	@echo "Building the system DLLs and programs..."
-	@cd $(USERLAND_DIR) && cargo build --release
+	@cd $(USERLAND_DIR) && RUSTFLAGS="$(USERLAND_BUILD_RUSTFLAGS)" cargo build --release
 	@for exe in $(SYSTEM_EXES) $(CMD_EXE) $(TEST_EXES); do \
 		cmp -s $${exe%.exe}.dll $$exe && continue; \
 		cp $${exe%.exe}.dll $$exe.tmp && mv -f $$exe.tmp $$exe || exit 1; \
@@ -287,8 +301,8 @@ userland:
 kernel: userland
 	@echo "Building F2K kernel..."
 	rm -f $(KERNEL_STAMP)
-	cd $(KERNEL_DIR) && cargo build --profile $(KERNEL_PROFILE) $(FEATURE_FLAGS)
-	cd $(LOADER_DIR) && F2K_KERNEL_LINK_CHECKSUM="$$(cksum < $(abspath $(OUT_DIR))/ntoskrnl)" \
+	cd $(KERNEL_DIR) && RUSTFLAGS="$(KERNEL_BUILD_RUSTFLAGS)" cargo build --profile $(KERNEL_PROFILE) $(FEATURE_FLAGS)
+	cd $(LOADER_DIR) && RUSTFLAGS="$(KERNEL_BUILD_RUSTFLAGS)" F2K_KERNEL_LINK_CHECKSUM="$$(cksum < $(abspath $(OUT_DIR))/ntoskrnl)" \
 		cargo build --profile $(KERNEL_PROFILE) $(LOADER_FEATURE_FLAGS)
 	printf '$(BUILD_STAMP)\n' > $(KERNEL_STAMP)
 	@echo "Kernel built: $(NTOSKRNL_EXE), booted as $(KERNEL_ELF)"

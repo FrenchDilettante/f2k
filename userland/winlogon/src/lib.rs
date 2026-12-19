@@ -35,7 +35,7 @@ pub struct Announcement<'a> {
 
 impl fmt::Display for Announcement<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: command line: {}\n", Wide(self.command_line))
+        writeln!(f, "winlogon: command line: {}", Wide(self.command_line))
     }
 }
 
@@ -53,9 +53,9 @@ pub struct InitialCommand<'a> {
 
 impl fmt::Display for InitialCommand<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: Initial Command received: {}\n",
+            "winlogon: Initial Command received: {}",
             Ascii(self.command)
         )
     }
@@ -113,11 +113,11 @@ pub struct LogonApplied {
 impl fmt::Display for LogonApplied {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.status == 0 {
-            write!(f, "winlogon: logon token applied (0x00000000)\n")
+            writeln!(f, "winlogon: logon token applied (0x00000000)")
         } else {
-            write!(
+            writeln!(
                 f,
-                "winlogon: logon token not applied ({:#010x})\n",
+                "winlogon: logon token not applied ({:#010x})",
                 self.status
             )
         }
@@ -137,7 +137,7 @@ pub struct TokenNotRead {
 
 impl fmt::Display for TokenNotRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: token not read ({:#010x})\n", self.status)
+        writeln!(f, "winlogon: token not read ({:#010x})", self.status)
     }
 }
 
@@ -154,7 +154,7 @@ pub struct TokenUser<'a> {
 
 impl fmt::Display for TokenUser<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: token user: {}\n", SidText(self.sid))
+        writeln!(f, "winlogon: token user: {}", SidText(self.sid))
     }
 }
 
@@ -170,7 +170,7 @@ pub struct TokenGroups {
 
 impl fmt::Display for TokenGroups {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: token groups: {}\n", self.count)
+        writeln!(f, "winlogon: token groups: {}", self.count)
     }
 }
 
@@ -187,7 +187,7 @@ pub struct TokenLogonId {
 
 impl fmt::Display for TokenLogonId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: token logon id: {:#010x}\n", self.id)
+        writeln!(f, "winlogon: token logon id: {:#010x}", self.id)
     }
 }
 

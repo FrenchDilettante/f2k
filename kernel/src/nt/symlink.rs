@@ -16,8 +16,8 @@ use crate::status::*;
 /// MaximumLength, else STATUS_INVALID_PARAMETER; past [`crate::ob::links::MAX_TARGET`] units
 /// STATUS_NAME_TOO_LONG. The target's units.
 pub fn target_units(target: &UnicodeString<u32>) -> Result<usize, NtStatus> {
-    if target.length % 2 != 0
-        || target.maximum_length % 2 != 0
+    if !target.length.is_multiple_of(2)
+        || !target.maximum_length.is_multiple_of(2)
         || target.length > target.maximum_length
     {
         return Err(STATUS_INVALID_PARAMETER);

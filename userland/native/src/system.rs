@@ -167,7 +167,7 @@ pub(crate) fn set_variable(name: &[u16], value: &[u16]) -> Result<(), Status> {
 /// references expanded into `out`, the expansion's units (its terminator left out).
 pub(crate) fn expand<'o>(source: &[u16], out: &'o mut [u16]) -> Result<&'o [u16], Status> {
     let source = UnicodeString::of(source)?;
-    let room = u16::try_from(2 * out.len()).unwrap_or(u16::MAX & !1);
+    let room = u16::try_from(2 * out.len()).unwrap_or(u16::MAX - 1);
     let mut destination = Destination {
         length: 0,
         maximum_length: room,

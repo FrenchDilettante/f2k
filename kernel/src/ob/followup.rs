@@ -7,6 +7,12 @@ use super::*;
 
 /// What a caller must finish once an object's last handle or last reference went: the work outside
 /// the object manager's reach, finished once the directory's lock is released ([`finish`]).
+// clippy::large_enum_variant: the Section variant carries its frames inline so the enum stays
+// Copy — the object manager stores follow-ups in Copy records and ArrayVecs and hands them by
+// value through the rundown paths with no allocation; the frames are the memory manager's fixed
+// inline array, and boxing them would drop Copy across those records and heap-allocate every
+// section follow-up.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Followup {
     /// A section or a segment was deleted: its frames (taken out of its record) and the file

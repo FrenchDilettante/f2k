@@ -20,7 +20,7 @@ pub struct Announcement<'a> {
 
 impl fmt::Display for Announcement<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "csrss: command line: {}\n", Wide(self.command_line))
+        writeln!(f, "csrss: command line: {}", Wide(self.command_line))
     }
 }
 

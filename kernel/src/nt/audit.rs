@@ -166,6 +166,9 @@ mod services {
 
     /// One walk over the captured inputs (the alarm half is a no-op): the out-params on a
     /// ran walk, the refusal's status otherwise.
+    // clippy::too_many_arguments: the walk's inputs and out-params are the access-check syscalls'
+    // parameter lists, handed down positionally from the export wrappers.
+    #[allow(clippy::too_many_arguments)]
     fn single_check(
         token: Option<&se::TokenBody>,
         security_descriptor: UserAddr,
@@ -264,6 +267,9 @@ mod services {
 
     /// NtAccessCheckAndAuditAlarm: the same walk as NtAccessCheck over the calling
     /// process's token; the alarm half is a no-op.
+    // clippy::too_many_arguments: the parameters are NtAccessCheckAndAuditAlarm's syscall frame,
+    // read positionally by the dispatch; the list is fixed by that ABI.
+    #[allow(clippy::too_many_arguments)]
     #[cfg_attr(not(test), allow(dead_code))] // wired to its export when the spec flips
     pub fn access_check_and_audit_alarm(
         _: &mut NtCall,

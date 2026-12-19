@@ -222,6 +222,10 @@ pub(crate) fn plan_groups(
 /// for read before any other work, so a NULL in any of them is STATUS_ACCESS_VIOLATION. The
 /// user, owner, primary group and default DACL pointers are optional: they are not probed, and
 /// a NULL in them passes.
+// clippy::too_many_arguments: the pointers are NtCreateToken's parameter block, probed
+// positionally as create_token hands the syscall frame's values down; grouping them would break
+// that mapping.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_input_probes(
     expiration_time: UserAddr,
     _user: UserAddr,
@@ -443,6 +447,9 @@ mod services {
     /// TokenSource are probed for read before anything else: a NULL in any of them is
     /// STATUS_ACCESS_VIOLATION. The content pointers are not read beyond that: F2K's created
     /// token is the process's shape.
+    // clippy::too_many_arguments: the parameters are NtCreateToken's syscall frame, read
+    // positionally by the dispatch; the list is fixed by that ABI and cannot be grouped.
+    #[allow(clippy::too_many_arguments)]
     #[cfg_attr(not(test), allow(dead_code))] // wired to its export when the spec flips
     pub fn create_token(
         call: &mut NtCall,

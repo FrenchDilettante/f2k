@@ -203,7 +203,12 @@ mod services {
             strings.write(&rtl::pod::Pod::as_bytes(&units)[..2 * count + 2])?;
             strings = strings.offset(u32::from(name.maximum_length));
             let mut kind_units = [0u8; 64];
-            for (pair, byte) in kind_units.chunks_exact_mut(2).zip(kind_name.bytes()) {
+            for (pair, byte) in kind_units
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(kind_name.bytes())
+            {
                 pair[0] = byte;
             }
             let type_name = counted(kind_name.len(), strings.raw());

@@ -37,13 +37,13 @@ use crate::Out;
 
 /// One component the `info` mask names: the part when it is well formed, none for a null part or
 /// a bit the mask does not name, the error for a part that is no SID or no ACL.
-fn pick<'a>(
+fn pick(
     info: u32,
     bit: u32,
-    part: Option<&'a [u8]>,
+    part: Option<&[u8]>,
     valid: fn(&[u8]) -> bool,
     error: u32,
-) -> Result<Option<&'a [u8]>, u32> {
+) -> Result<Option<&[u8]>, u32> {
     if info & bit == 0 {
         return Ok(None);
     }

@@ -133,6 +133,9 @@ fn apply(
 
 /// NtAccessCheck: the walk over the descriptor's DACL against the token `token` names, the
 /// granted mask and access status into the caller's out-params.
+// clippy::too_many_arguments: the parameters are NtAccessCheck's syscall frame, read positionally
+// by the dispatch; the list is fixed by that ABI and cannot be grouped.
+#[allow(clippy::too_many_arguments)]
 pub fn access_check(
     _: &mut NtCall,
     security_descriptor: UserAddr,

@@ -103,7 +103,6 @@ impl Console {
     /// A fresh console: the default modes, a blank screen buffer, empty input and an empty title
     /// until its first program names it ([`Console::name`]). Too large for a kernel stack, it is
     /// evaluated at compile time, where it is kept (the kernel's server is a static).
-    #[allow(clippy::large_unopt_stack_frames)]
     pub const fn new() -> Self {
         Console {
             screen: ScreenBuffer::new(),

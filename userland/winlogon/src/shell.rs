@@ -124,9 +124,9 @@ pub struct Started<'a> {
 
 impl fmt::Display for Started<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: shell started: {} (process {})\n",
+            "winlogon: shell started: {} (process {})",
             Wide(self.command_line),
             self.process
         )
@@ -145,7 +145,7 @@ pub struct NotStarted {
 
 impl fmt::Display for NotStarted {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: shell not started ({:#010x})\n", self.status)
+        writeln!(f, "winlogon: shell not started ({:#010x})", self.status)
     }
 }
 
@@ -167,9 +167,9 @@ pub struct NoImagePath;
 
 impl fmt::Display for NoImagePath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: shell not started: no image path ({:#010x})\n",
+            "winlogon: shell not started: no image path ({:#010x})",
             NO_IMAGE_PATH
         )
     }
@@ -187,7 +187,7 @@ pub struct NotResumed {
 
 impl fmt::Display for NotResumed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: shell not resumed ({:#010x})\n", self.status)
+        writeln!(f, "winlogon: shell not resumed ({:#010x})", self.status)
     }
 }
 
@@ -204,11 +204,7 @@ pub struct TokenNotRead {
 
 impl fmt::Display for TokenNotRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "winlogon: shell token not read ({:#010x})\n",
-            self.status
-        )
+        writeln!(f, "winlogon: shell token not read ({:#010x})", self.status)
     }
 }
 
@@ -224,9 +220,9 @@ pub struct TokenUser<'a> {
 
 impl fmt::Display for TokenUser<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: shell token user: {}\n",
+            "winlogon: shell token user: {}",
             native::token::SidText(self.sid)
         )
     }
@@ -245,7 +241,7 @@ pub struct TokenLogonId {
 
 impl fmt::Display for TokenLogonId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: shell token logon id: {:#010x}\n", self.id)
+        writeln!(f, "winlogon: shell token logon id: {:#010x}", self.id)
     }
 }
 

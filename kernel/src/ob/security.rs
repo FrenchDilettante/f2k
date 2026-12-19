@@ -55,7 +55,7 @@ fn allow_acl(out: &mut [u8], aces: &[(u32, &crate::se::Sid)]) -> usize {
         put(&mut len, &ace);
         put(&mut len, &mask.to_le_bytes());
         put(&mut len, crate::se::sid_bytes(sid).as_slice());
-        while len % 4 != 0 {
+        while !len.is_multiple_of(4) {
             put(&mut len, &[0]);
         }
     }

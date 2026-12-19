@@ -125,9 +125,9 @@ pub struct SasReceived {
 
 impl fmt::Display for SasReceived {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: SAS received: {} ({})\n",
+            "winlogon: SAS received: {} ({})",
             sas_type_name(self.sas_type),
             self.sas_type
         )
@@ -147,9 +147,9 @@ pub struct SasBeforeLogon {
 
 impl fmt::Display for SasBeforeLogon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: SAS before logon: {} ({})\n",
+            "winlogon: SAS before logon: {} ({})",
             action_name(self.action),
             self.action
         )

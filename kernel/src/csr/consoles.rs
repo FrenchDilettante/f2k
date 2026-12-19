@@ -65,7 +65,6 @@ pub struct Slot {
 impl Slot {
     /// A slot's console, fresh. Its console makes it large: it is evaluated where it is kept, at
     /// compile time (the server is a static), never on a kernel stack.
-    #[allow(clippy::large_unopt_stack_frames)]
     const fn new(live: bool, index: usize) -> Self {
         Slot {
             console: Console::new(),
@@ -112,7 +111,6 @@ pub struct Consoles {
 impl Consoles {
     /// The boot's console alone, on the screen; no process attached. Evaluated at compile time,
     /// as [`Slot::new`] is.
-    #[allow(clippy::large_unopt_stack_frames)]
     pub const fn new() -> Self {
         let mut slots = [const { Slot::new(false, BOOT) }; CONSOLES];
         let mut index = 0;

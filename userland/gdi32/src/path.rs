@@ -228,6 +228,10 @@ pub trait Points {
     /// An empty list.
     fn new() -> Self;
     fn len(&self) -> usize;
+    /// Whether the list holds no point yet.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     /// Push `point`; false when the list is full.
     fn push_point(&mut self, point: Fx) -> bool;
 }
@@ -350,14 +354,13 @@ fn atan2_deg(y: f64, x: f64) -> f64 {
             -half_pi - atan_small(x / y)
         }
     };
-    let deg = if x > 0.0 {
+    if x > 0.0 {
         atan.to_degrees()
     } else if y >= 0.0 {
         atan.to_degrees() + 180.0
     } else {
         atan.to_degrees() - 180.0
-    };
-    deg
+    }
 }
 
 /// The angle of the radial point (`px`, `py`) about (`cx`, `cy`), in whole degrees, y down,
@@ -471,6 +474,10 @@ pub const MOST_PATH: usize = 1024;
 ///
 /// The radials' angles are taken in whole degrees; the arc is sampled at most 30 degrees a
 /// step, and a full turn (the radials alike) is the ellipse's four quadrants, two chords each.
+// clippy::too_many_arguments: the parameters mirror the Arc export's ABI call for call (the
+// bounding box, the two radial points, the direction), which the export passes through
+// unchanged; grouping them into structs would obscure that mapping at the ABI edge.
+#[allow(clippy::too_many_arguments)]
 pub fn arc_points<P: Points>(
     left: i32,
     top: i32,

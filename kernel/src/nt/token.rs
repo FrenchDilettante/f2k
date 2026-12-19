@@ -124,7 +124,7 @@ fn acl_valid(acl: &[u8]) -> bool {
         return false;
     }
     let size = u16::from_le_bytes([acl[2], acl[3]]) as usize;
-    if size != acl.len() || size % 2 != 0 {
+    if size != acl.len() || !size.is_multiple_of(2) {
         return false;
     }
     let count = u16::from_le_bytes([acl[4], acl[5]]) as usize;
@@ -134,11 +134,11 @@ fn acl_valid(acl: &[u8]) -> bool {
             return false;
         }
         let ace_size = u16::from_le_bytes([acl[at + 2], acl[at + 3]]) as usize;
-        if ace_size == 0 || ace_size % 2 != 0 || at + ace_size > acl.len() {
+        if ace_size == 0 || !ace_size.is_multiple_of(2) || at + ace_size > acl.len() {
             return false;
         }
         if acl[at] <= 3 {
-            if ace_size % 4 != 0 || ace_size < 8 {
+            if !ace_size.is_multiple_of(4) || ace_size < 8 {
                 return false;
             }
             let Some(sid_len) = crate::sec::sid::length(&acl[at + 8..]) else {

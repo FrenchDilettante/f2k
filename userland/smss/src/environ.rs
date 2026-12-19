@@ -131,7 +131,7 @@ mod calls {
         };
         for (name, text) in processor_variables(processors) {
             let mut data = [0u8; 2 * (super::VARIABLE + 1)];
-            for (pair, unit) in data.chunks_exact_mut(2).zip(text.units()) {
+            for (pair, unit) in data.as_chunks_mut::<2>().0.iter_mut().zip(text.units()) {
                 pair.copy_from_slice(&unit.to_le_bytes());
             }
             let length = 2 * (text.units().len() + 1);

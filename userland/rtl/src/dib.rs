@@ -302,7 +302,7 @@ pub fn get_packed(row: &[u8], x: usize, bpp: u32) -> u32 {
     let byte = |index: usize| row.get(index).copied().unwrap_or(0) as u32;
     match bpp {
         1 => (byte(x / 8) >> (7 - x % 8)) & 1,
-        4 => (byte(x / 2) >> if x % 2 == 0 { 4 } else { 0 }) & 0xF,
+        4 => (byte(x / 2) >> if x.is_multiple_of(2) { 4 } else { 0 }) & 0xF,
         8 => byte(x),
         16 => byte(2 * x) | byte(2 * x + 1) << 8,
         24 => byte(3 * x) | byte(3 * x + 1) << 8 | byte(3 * x + 2) << 16,
@@ -325,7 +325,7 @@ pub fn set_packed(row: &mut [u8], x: usize, bpp: u32, value: u32) {
             put(x / 8, 1 << shift, ((value & 1) as u8) << shift);
         }
         4 => {
-            let shift = if x % 2 == 0 { 4 } else { 0 };
+            let shift = if x.is_multiple_of(2) { 4 } else { 0 };
             put(x / 2, 0xF << shift, ((value & 0xF) as u8) << shift);
         }
         8 | 16 | 24 | 32 => {

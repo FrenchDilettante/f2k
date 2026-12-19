@@ -40,7 +40,7 @@ pub(crate) fn valid_acl(acl: &[u8]) -> bool {
         return false;
     }
     let size = acl_size(acl);
-    if size % 2 != 0 || size < ACL_HEADER {
+    if !size.is_multiple_of(2) || size < ACL_HEADER {
         return false;
     }
     let mut at = ACL_HEADER;
@@ -50,14 +50,14 @@ pub(crate) fn valid_acl(acl: &[u8]) -> bool {
             return false;
         }
         let ace_size = word(acl, at + ACE_SIZE_OFF).unwrap_or(0) as usize;
-        if ace_size % 2 != 0 || at + ace_size > size {
+        if !ace_size.is_multiple_of(2) || at + ace_size > size {
             return false;
         }
         let kind = *acl.get(at + ACE_TYPE_OFF).unwrap_or(&0xFF);
         match kind {
             // The plain kinds: a long-aligned size holding the mask and the whole SID.
             ACCESS_ALLOWED_ACE_TYPE..=SYSTEM_ALARM_ACE_TYPE => {
-                if ace_size % 4 != 0 || ace_size < KNOWN_ACE_FIXED + 4 {
+                if !ace_size.is_multiple_of(4) || ace_size < KNOWN_ACE_FIXED + 4 {
                     return false;
                 }
                 let Some(sid) = sid_at(acl, at + KNOWN_ACE_FIXED) else {
@@ -78,7 +78,7 @@ pub(crate) fn valid_acl(acl: &[u8]) -> bool {
                 if u32::from(*acl.get(ACL_REV_OFF).unwrap_or(&0)) < 3 {
                     return false;
                 }
-                if ace_size % 4 != 0 || ace_size < 20 {
+                if !ace_size.is_multiple_of(4) || ace_size < 20 {
                     return false;
                 }
                 if word(acl, at + 8) != Some(1) {
@@ -112,7 +112,7 @@ pub(crate) fn valid_acl(acl: &[u8]) -> bool {
                 if u32::from(*acl.get(ACL_REV_OFF).unwrap_or(&0)) < 4 {
                     return false;
                 }
-                if ace_size % 4 != 0 || ace_size < OBJECT_ACE_FIXED {
+                if !ace_size.is_multiple_of(4) || ace_size < OBJECT_ACE_FIXED {
                     return false;
                 }
                 let flags = dword(acl, at + 8).unwrap_or(0);

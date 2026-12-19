@@ -133,14 +133,16 @@ fn names(directory: u32, buffer: &mut Answer) -> Result<u32, Failure> {
         };
         let is_link = kind.len() == 2 * SYMBOLIC_LINK.len()
             && kind
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .zip(SYMBOLIC_LINK.bytes())
-                .all(|(unit, byte)| unit == [byte, 0]);
+                .all(|(unit, byte)| *unit == [byte, 0]);
         if is_link {
             let mut units = [0u16; 512];
             let count = (name.len() / 2).min(units.len());
-            for (unit, pair) in units.iter_mut().zip(name.chunks_exact(2)) {
-                *unit = u16::from_le_bytes([pair[0], pair[1]]);
+            for (unit, pair) in units.iter_mut().zip(name.as_chunks::<2>().0.iter()) {
+                *unit = u16::from_le_bytes(*pair);
             }
             buffer.push(&units[..count])?;
         }

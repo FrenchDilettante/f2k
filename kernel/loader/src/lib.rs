@@ -110,7 +110,9 @@ pub fn module_list(info: &[u8]) -> Option<(u32, usize)> {
 /// The first module of the module list `list` (its records' bytes) whose bytes overlap any of
 /// `written`, as its physical range. A module holding no bytes overlaps nothing.
 pub fn module_overlapping(list: &[u8], written: &[Range<u32>]) -> Option<Range<u32>> {
-    list.chunks_exact(MODULE_RECORD)
+    list.as_chunks::<MODULE_RECORD>()
+        .0
+        .iter()
         .filter_map(|record| Some(u32::read_from(record, 0)?..u32::read_from(record, 4)?))
         .find(|module| {
             !module.is_empty()

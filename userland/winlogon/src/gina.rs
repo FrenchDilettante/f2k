@@ -25,9 +25,6 @@ pub const HKEY_LOCAL_MACHINE: u32 = 0x8000_0002;
 /// KEY_QUERY_VALUE: the access the GinaDll read asks for.
 pub const KEY_QUERY_VALUE: u32 = 0x0001;
 
-/// ERROR_FILE_NOT_FOUND: the registry's answer for an absent value.
-pub const ERROR_FILE_NOT_FOUND: u32 = 2;
-
 /// WLX_CURRENT_VERSION: the dispatch-table version winlogon negotiates (1.3).
 pub const WLX_CURRENT_VERSION: u32 = 0x0001_0003;
 
@@ -113,7 +110,7 @@ pub struct GinaLoaded<'a> {
 
 impl fmt::Display for GinaLoaded<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: GINA loaded: {}\n", Wide(self.name))
+        writeln!(f, "winlogon: GINA loaded: {}", Wide(self.name))
     }
 }
 
@@ -130,7 +127,7 @@ pub struct GinaFailed<'a> {
 
 impl fmt::Display for GinaFailed<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "winlogon: GINA {}: {}\n", Wide(self.name), self.reason)
+        writeln!(f, "winlogon: GINA {}: {}", Wide(self.name), self.reason)
     }
 }
 
@@ -148,9 +145,9 @@ pub struct Negotiated {
 
 impl fmt::Display for Negotiated {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: GINA WlxNegotiate: level {:#010x}, {}\n",
+            "winlogon: GINA WlxNegotiate: level {:#010x}, {}",
             self.level,
             if self.accepted {
                 "accepted"
@@ -173,9 +170,9 @@ pub struct Initialized {
 
 impl fmt::Display for Initialized {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: GINA WlxInitialize: {}\n",
+            "winlogon: GINA WlxInitialize: {}",
             if self.ok { "done" } else { "failed" }
         )
     }
@@ -193,9 +190,9 @@ pub struct LoggedOnSas {
 
 impl fmt::Display for LoggedOnSas {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: GINA WlxLoggedOnSAS: {} ({})\n",
+            "winlogon: GINA WlxLoggedOnSAS: {} ({})",
             action_name(self.action),
             self.action
         )
@@ -216,16 +213,16 @@ pub struct LoggedOutSas {
 impl fmt::Display for LoggedOutSas {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.action == WLX_SAS_ACTION_LOGON {
-            write!(
+            writeln!(
                 f,
-                "winlogon: GINA WlxLoggedOutSAS: {} ({}): auto-logon\n",
+                "winlogon: GINA WlxLoggedOutSAS: {} ({}): auto-logon",
                 action_name(self.action),
                 self.action
             )
         } else {
-            write!(
+            writeln!(
                 f,
-                "winlogon: GINA WlxLoggedOutSAS: {} ({})\n",
+                "winlogon: GINA WlxLoggedOutSAS: {} ({})",
                 action_name(self.action),
                 self.action
             )

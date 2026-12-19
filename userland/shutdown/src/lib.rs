@@ -219,6 +219,10 @@ impl<'a> Arguments<'a> {
 }
 
 /// What the command line asks for.
+// clippy::large_enum_variant: the ShutDown variant carries the switches inline; the crate is
+// no_std with no Rust global allocator (its heap is the process heap through ntdll), so the
+// variant cannot be boxed, and the enum is built once per command line and matched once.
+#[allow(clippy::large_enum_variant)]
 pub enum Command {
     /// The usage (`/?`).
     Help,
@@ -311,6 +315,10 @@ fn shown(argument: &[u16]) -> Units<SHOWN_UNITS> {
 
 /// What the command line `line` (a whole one, the program's name first) asks for: `/?` before
 /// anything, then `/a`, which ignores every other argument, then the shutdown's switches.
+// clippy::result_large_err: the refusal carries the offending switch inline; as with Command
+// above, the crate has no Rust global allocator to box it in, and it is built only on the
+// command line's refusal path.
+#[allow(clippy::result_large_err)]
 pub fn parse(line: &[u16]) -> Result<Command, Usage> {
     let mut argument = Units::<MESSAGE_UNITS>::new();
     let mut arguments = Arguments::new(line);

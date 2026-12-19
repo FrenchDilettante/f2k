@@ -147,7 +147,7 @@ fn is_dc(dc: usize) -> bool {
 /// The DC's pen's color: `Some(None)` for the null pen (nothing to plot), none for a DC that is
 /// none. A stock pen's color is at hand; another pen's LOGPEN is read.
 fn pen_color(dc: usize) -> Option<Option<u32>> {
-    let pen = answered(imports::dc_object(dc, OBJ_PEN))? as u32;
+    let pen = answered(imports::dc_object(dc, OBJ_PEN))?;
     if let Some((index, OBJ_PEN)) = stock_object(pen) {
         return Some(match index {
             NULL_PEN => None,
@@ -251,7 +251,7 @@ fn set_direction(dc: u32, direction: i32) -> i32 {
 /// count that is not 1+3k.
 #[unsafe(export_name = "f2k_export_PolyBezier")]
 pub extern "system" fn poly_bezier(dc: usize, points: usize, count: u32) -> u32 {
-    if count < 4 || (count - 1) % 3 != 0 {
+    if count < 4 || !(count - 1).is_multiple_of(3) {
         return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
     }
     let Some(pts) = read_points(points, count as usize) else {
@@ -282,7 +282,7 @@ pub extern "system" fn poly_bezier(dc: usize, points: usize, count: u32) -> u32 
 /// ERROR_INVALID_PARAMETER for a count that is not 3k.
 #[unsafe(export_name = "f2k_export_PolyBezierTo")]
 pub extern "system" fn poly_bezier_to(dc: usize, points: usize, count: u32) -> u32 {
-    if count < 3 || count % 3 != 0 {
+    if count < 3 || !count.is_multiple_of(3) {
         return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
     }
     let Some(pts) = read_points(points, count as usize) else {
@@ -627,7 +627,7 @@ pub extern "system" fn angle_arc(
 #[unsafe(export_name = "f2k_export_GetArcDirection")]
 pub extern "system" fn get_arc_direction(dc: usize) -> i32 {
     if !is_dc(dc) {
-        return failed(ERROR_INVALID_HANDLE).unwrap_or(0) as i32;
+        return failed(ERROR_INVALID_HANDLE).unwrap_or(0);
     }
     arc_direction(dc as u32)
 }
@@ -637,10 +637,10 @@ pub extern "system" fn get_arc_direction(dc: usize) -> i32 {
 #[unsafe(export_name = "f2k_export_SetArcDirection")]
 pub extern "system" fn set_arc_direction(dc: usize, direction: i32) -> i32 {
     if !is_dc(dc) {
-        return failed(ERROR_INVALID_HANDLE).unwrap_or(0) as i32;
+        return failed(ERROR_INVALID_HANDLE).unwrap_or(0);
     }
     if direction != AD_COUNTERCLOCKWISE && direction != AD_CLOCKWISE {
-        return failed(ERROR_INVALID_PARAMETER).unwrap_or(0) as i32;
+        return failed(ERROR_INVALID_PARAMETER).unwrap_or(0);
     }
     set_direction(dc as u32, direction)
 }

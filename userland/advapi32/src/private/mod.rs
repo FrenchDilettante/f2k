@@ -93,7 +93,7 @@ pub(crate) unsafe fn read_sd<'a>(sd: *const u8) -> Option<(usize, &'a [u8])> {
 /// # Safety
 ///
 /// The descriptor and its components are readable.
-pub(crate) unsafe fn sd_parts<'a>(base: usize, header: &'a [u8]) -> Option<[Option<&'a [u8]>; 4]> {
+pub(crate) unsafe fn sd_parts(base: usize, header: &[u8]) -> Option<[Option<&[u8]>; 4]> {
     if !valid_sd(base, header) {
         return None;
     }

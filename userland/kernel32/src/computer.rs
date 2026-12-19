@@ -55,8 +55,8 @@ fn read_name(name: &mut [u16; MAX_COMPUTERNAME_LENGTH]) -> Result<usize, NtStatu
     let data_length = u32::from_le_bytes(information[8..12].try_into().unwrap()) as usize;
     let data = &information[PARTIAL_HEADER..PARTIAL_HEADER + data_length.min(2 * READ_UNITS)];
     let mut length = 0;
-    for pair in data.chunks_exact(2).take(MAX_COMPUTERNAME_LENGTH) {
-        let unit = u16::from_le_bytes([pair[0], pair[1]]);
+    for pair in data.as_chunks::<2>().0.iter().take(MAX_COMPUTERNAME_LENGTH) {
+        let unit = u16::from_le_bytes(*pair);
         if unit == 0 {
             break;
         }

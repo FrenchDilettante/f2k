@@ -122,9 +122,9 @@ pub struct ConnectionRefused {
 
 impl fmt::Display for ConnectionRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: connection from process {} refused\n",
+            "winlogon: connection from process {} refused",
             self.sender
         )
     }
@@ -144,9 +144,9 @@ pub struct ConnectionGone {
 
 impl fmt::Display for ConnectionGone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(
             f,
-            "winlogon: connection from process {} gone ({:#010x})\n",
+            "winlogon: connection from process {} gone ({:#010x})",
             self.sender, self.status
         )
     }

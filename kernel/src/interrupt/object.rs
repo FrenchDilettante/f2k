@@ -349,6 +349,10 @@ fn never_service(_object: &InterruptObject, _context: usize) -> bool {
 
 /// Fill an interrupt object: the service and its context, the vector and its level, the synchronize
 /// level, and the sharing mode. The object starts disconnected. Validity is checked at connect.
+// clippy::too_many_arguments: the inputs mirror the interrupt connection's data one for one
+// (service and its context, vector, level, synchronize level, triggered, shared), which arrives
+// as discrete values at connect; the fn is not yet wired to its caller.
+#[allow(clippy::too_many_arguments)]
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn initialize(
     object: &mut InterruptObject,
