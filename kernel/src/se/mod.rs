@@ -62,7 +62,7 @@ pub mod system;
 pub(crate) use logon::sid_bytes;
 // The logon flow's application of the logon token: the token, the caller rule, the record, and
 // the internal service the dispatcher raises SYS_LOGON_TOKEN into.
-#[cfg_attr(not(test), allow(unused_imports))]
+#[cfg_attr(not(all(test, target_arch = "x86")), allow(unused_imports))]
 pub use logon::{logon_token, may_apply, record, recorded, LogonRecord, LOGON_SERVICE};
 pub use logon::{
     Logon,

@@ -374,7 +374,7 @@ mod tests {
     fn descriptor(owner: Option<&[u8]>, group: Option<&[u8]>, dacl: Option<&[u8]>) -> Vec<u8> {
         let mut control = SE_SELF_RELATIVE;
         let mut v = vec![0u8; 20];
-        let mut pack = |v: &mut Vec<u8>, part: &[u8]| -> u32 {
+        let pack = |v: &mut Vec<u8>, part: &[u8]| -> u32 {
             let at = v.len() as u32;
             v.extend_from_slice(part);
             while v.len() % 4 != 0 {

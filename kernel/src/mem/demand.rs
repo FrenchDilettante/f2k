@@ -873,7 +873,7 @@ mod tests {
     }
 
     /// A present entry's frame and protection: what a scan reads off a page.
-    fn present(va: u32, frame: u32, protect: u32) -> EntryWord {
+    fn present(frame: u32, protect: u32) -> EntryWord {
         super::vm::encode(PhysAddr::new(frame), protect) | (1 << 5) | (1 << 6)
     }
 
@@ -933,10 +933,10 @@ mod tests {
         }; 4];
         let entries = |va: u32| -> EntryWord {
             match va {
-                0x2000 => present(0x2000, 0x0010_0000, PAGE_READWRITE),
-                0x3000 => present(0x3000, 0x0020_0000, PAGE_READONLY),
-                0x4000 => present(0x4000, 0x0030_0000, PAGE_READWRITE),
-                va if va == 2 * CHUNK => present(2 * CHUNK, 0x0040_0000, PAGE_READWRITE),
+                0x2000 => present(0x0010_0000, PAGE_READWRITE),
+                0x3000 => present(0x0020_0000, PAGE_READONLY),
+                0x4000 => present(0x0030_0000, PAGE_READWRITE),
+                va if va == 2 * CHUNK => present(0x0040_0000, PAGE_READWRITE),
                 _ => 0,
             }
         };

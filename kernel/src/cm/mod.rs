@@ -76,6 +76,8 @@ mod testkit;
 mod values;
 mod winlogon;
 
+// Named by the target's services alone (NtInitializeRegistry).
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
 pub use initialize::{initialize_registry, REG_INIT_BOOT_SM};
 #[cfg(target_arch = "x86")]
 pub use kernel::{

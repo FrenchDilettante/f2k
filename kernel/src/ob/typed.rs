@@ -216,7 +216,6 @@ mod tests {
             let record = dispatcher.thread_mut(thread);
             record.process = owner;
             record.thread_id = client_id;
-            drop(dispatcher);
             crate::process::cid::fill(client_id, crate::process::cid::Named::Object(id));
             id
         });

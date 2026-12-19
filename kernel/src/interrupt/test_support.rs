@@ -83,8 +83,8 @@ impl Controller for FakeController {
     }
 }
 
-/// The service recorder: logs each call's context. No other service records, so a call logged
-/// here identifies the service as this one.
+// The service recorder: logs each call's context. No other service records, so a call logged
+// here identifies the service as this one.
 thread_local! {
     pub(super) static SERVICE_CALLS: RefCell<Vec<usize>> = RefCell::new(Vec::new());
 }

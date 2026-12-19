@@ -350,7 +350,7 @@ impl Linked {
 
 #[cfg(test)]
 mod tests {
-    use super::emit::{base_relocations, export_directory};
+    use super::emit::base_relocations;
     use super::*;
     use crate::elf::tests::Built;
     use crate::elf::{SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};

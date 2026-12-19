@@ -72,9 +72,12 @@ use rtl::console::screen::{ScreenBuffer, DEFAULT_ATTRIBUTE};
 use rtl::console::{Client, Console, CsrApiMsg, Handles, DATA_WORDS};
 use rtl::pod::Pod;
 
-use self::client::{Caller, Dual};
+#[cfg(target_arch = "x86")]
+use self::client::Caller;
+use self::client::Dual;
 #[cfg(target_arch = "x86")]
 use self::consoles::{Consoles, BOOT};
+#[cfg(target_arch = "x86")]
 use self::ctrl::Control;
 use crate::hal::Io;
 #[cfg(target_arch = "x86")]
@@ -83,6 +86,7 @@ use crate::hw::vga::{CellMemory, TextScreen};
 #[cfg(target_arch = "x86")]
 use crate::level::{At, Dispatch, LevelCell, Passive};
 use crate::nt::call::{NtResult, UserAddr};
+#[cfg(target_arch = "x86")]
 use crate::ob::ObjectId;
 #[cfg(target_arch = "x86")]
 use crate::sched::wait::WaitableId;

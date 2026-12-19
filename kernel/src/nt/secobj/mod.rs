@@ -23,7 +23,7 @@ mod set;
 
 pub use query::*;
 use rtl::nt::access::{READ_CONTROL, WRITE_DAC, WRITE_OWNER};
-#[cfg_attr(not(any(test, target_arch = "x86")), allow(unused_imports))]
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
 pub use set::*;
 
 use crate::sec::sd::STATUS_INVALID_SECURITY_DESCR;

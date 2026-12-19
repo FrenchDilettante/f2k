@@ -431,7 +431,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::mem::frame::{ColorTables, FrameEntry, NoHooks, PRIMARY_COLOR};
+    use crate::mem::frame::{ColorTables, FrameEntry, NoHooks};
     use crate::mem::pageout::{PageIoError, WriterPolicy};
     use crate::mem::phys::Pfn;
     use crate::mem::vm::{PAGE_READONLY, PAGE_READWRITE, USER_LOW};

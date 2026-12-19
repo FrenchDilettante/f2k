@@ -128,6 +128,8 @@ mod unload;
 mod vsnprintf;
 
 pub use file_object::*;
+// Reached only from the target's code; host builds reference no name through it.
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
 pub use names::*;
 pub use stacks::*;
 // Reached only from the drivers' side on the host (the target's I/O manager and ntoskrnl's

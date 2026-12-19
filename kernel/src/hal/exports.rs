@@ -34,6 +34,9 @@ use crate::interrupt::VectorTable;
 use crate::mem::dma;
 
 mod io;
+// Reached only from the target's code (the export entries below, the on-target drivers);
+// host builds name nothing through it.
+#[cfg_attr(not(target_arch = "x86"), allow(unused_imports))]
 pub use io::*;
 
 // --- The public contract's types and constants --------------------------------------------------

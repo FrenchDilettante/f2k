@@ -144,9 +144,9 @@ mod rig {
         ev
     }
 
-    /// The call log the routines record in: thread-local, as the host model runs every delivery on
-    /// the test's own thread, so each test owns its log (a special's context is forced nil, so no
-    /// plumbing through the records).
+    // The call log the routines record in: thread-local, as the host model runs every delivery on
+    // the test's own thread, so each test owns its log (a special's context is forced nil, so no
+    // plumbing through the records).
     thread_local! {
         static CALLS: std::cell::RefCell<Vec<&'static str>> =
             const { std::cell::RefCell::new(Vec::new()) };
