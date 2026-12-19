@@ -171,9 +171,8 @@ pub fn mount_volume<L: MountLink>(
 ) -> Result<u32, NtStatus> {
     let packet = mount_packet(vpb, target);
     for fs_device in file_systems.devices() {
-        match link.send(*fs_device, &packet)? {
-            true => return Ok(*fs_device),
-            false => {}
+        if link.send(*fs_device, &packet)? {
+            return Ok(*fs_device);
         }
     }
     Err(STATUS_FS_DRIVER_REQUIRED)

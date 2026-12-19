@@ -72,7 +72,7 @@ impl Extents {
     /// Whether `[offset, offset + len)` is mapped and starts and ends on sector boundaries.
     pub fn covers(&self, offset: u64, len: usize) -> bool {
         let len = len as u64;
-        offset % 512 == 0 && len % 512 == 0 && offset.saturating_add(len) <= self.bytes
+        offset.is_multiple_of(512) && len.is_multiple_of(512) && offset.saturating_add(len) <= self.bytes
     }
 
     /// Run `io` over `[offset, offset + len)` (which the map [`covers`](Self::covers)) one run's

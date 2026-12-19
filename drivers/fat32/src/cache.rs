@@ -33,6 +33,13 @@ pub struct SectorCache<const N: usize> {
     clock: u64,
 }
 
+impl<const N: usize> Default for SectorCache<N> {
+    /// An empty cache, as [`SectorCache::new`].
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const N: usize> SectorCache<N> {
     /// An empty cache over fresh storage for its `N` sectors.
     pub fn new() -> Self {
