@@ -5,8 +5,9 @@
 # lines are the same on any machine; fWinIni is never SPIF_UPDATEINIFILE, so the capture
 # machine's profile is not written. F2K's win32k serves SPI_GETWORKAREA and SPI_SETWORKAREA
 # (kernel/src/win32k/display/colors.rs): the flags block passes as an ordinary gated test;
-# getset and invalid stay pending on their machine-state lines (their reasons below) and
-# resolve by recapture once D3 lands a taskbar.
+# getset and invalid stay pending on their machine-state lines (their reasons below) - D3's
+# taskbar has landed, but these fixture boots do not run the shell, so F2K's work area is still
+# the whole screen here; they resolve when the harness boots the shell beside fixture blocks.
 #
 # Captured facts (2026-12-18, all relations hold, exit 0): a valid inset rect sets through A
 # and W (ret=1) and reads back equal; a reversed rect (right<left, bottom<top) is refused
@@ -21,8 +22,8 @@ kind = "sectioned"
 gate = true
 
 [pending]
-getset = "the set itself matches the capture line for line (A and W set ret=1, each read back equal, the original restored); the one diverging line is machine state, not behavior - the capture machine's own taskbar made its work area smaller than its screen ('equals no, smaller yes'), where F2K's, with no taskbar yet, is the whole screen ('equals yes, smaller no'); the block stays pending on that line and resolves by recapture once D3 lands a taskbar"
-invalid = "every refusal matches the capture (reversed rects ret=0 with the last error untouched, outside rects ret=0 err=87, a NULL rect ret=0 err=998, the work area unchanged after each); the one diverging line is machine state - the NULL rect's readback against the screen answers the capture's 'no' (the capture machine's own taskbar made its work area smaller than its screen) where F2K answers 'yes' (no taskbar yet); the block stays pending on that line and resolves by recapture once D3 lands a taskbar"
+getset = "the set itself matches the capture line for line (A and W set ret=1, each read back equal, the original restored); the one diverging line is machine state, not behavior - the capture machine's own taskbar made its work area smaller than its screen ('equals no, smaller yes'), where F2K's is the whole screen in these boots ('equals yes, smaller no'); D3's taskbar has landed but the fixture boots do not run the shell, so the line still diverges - the block resolves when the harness boots the shell beside fixture blocks (not yet implemented)"
+invalid = "every refusal matches the capture (reversed rects ret=0 with the last error untouched, outside rects ret=0 err=87, a NULL rect ret=0 err=998, the work area unchanged after each); the one diverging line is machine state - the NULL rect's readback against the screen answers the capture's 'no' (the capture machine's own taskbar made its work area smaller than its screen) where F2K answers 'yes' in these boots; D3's taskbar has landed but the fixture boots do not run the shell, so the line still diverges - the block resolves when the harness boots the shell beside fixture blocks (not yet implemented)"
 
 [pins]
 # The exports each block pins, as dll.Export; scripts/compat.py derives each export's coverage from

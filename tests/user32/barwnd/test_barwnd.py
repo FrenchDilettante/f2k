@@ -1,6 +1,5 @@
 """barwnd: one test per block of its capture; tests/user32/barwnd/fixture.toml declares the
-comparison. Awaited: the fixture is declared ahead of its real-machine build and capture, so it
-is one skipped test until then."""
+comparison. Captured on the real machine; every block passes on F2K line for line."""
 from f2kboot import corpus_test
 
 test_barwnd = corpus_test("barwnd")

@@ -1,0 +1,39 @@
+Microsoft Windows 2000 [Version 5.00.2195]
+barwnd F2KT-SOURCE-CRC=0x11588E31
+>>> barwnd.exe window
+== window
+RegisterClassA: atom nonzero yes err=-
+CreateWindowExA: ret=yes err=-
+GetClassNameA: ret=9 name=F2KBarWnd
+GetWindowLongA(GWL_STYLE): WS_POPUP yes, WS_VISIBLE yes, WS_CLIPCHILDREN yes, WS_CHILD no
+GetWindowLongA(GWL_EXSTYLE): WS_EX_TOOLWINDOW yes
+GetWindowRect: ret=1 err=-
+  readback equals the requested rect: yes
+GetParent: NULL yes
+IsWindowVisible: yes
+EnumWindows: the own window listed: yes
+RegisterClassW: atom nonzero no err=1410
+barwnd: done
+<<< exit code=0
+>>> barwnd.exe dock
+== dock
+derived rect against the screen: docked to the bottom edge yes, spanning the width yes
+  hanging past the left yes, the right yes, the bottom yes (by the edge metrics)
+  thickness the start button's height plus the frame strip: yes
+CreateWindowExA at the derived rect: ret=yes err=-
+GetWindowRect readback: docked to the bottom edge yes, spanning the width yes, thickness the derived value yes
+  readback equals the derived rect: yes
+barwnd: done
+<<< exit code=0
+>>> barwnd.exe reserve
+== reserve
+SystemParametersInfoA(SPI_GETWORKAREA): ret=1 err=-
+SystemParametersInfoA(SPI_SETWORKAREA, uiParam=1, fWinIni=0x2): ret=1 err=-
+  readback: ret=1 err=-, equals the set rect: yes
+  readback against the screen: smaller yes, its bottom the bar's top yes
+SystemParametersInfoW(SPI_SETWORKAREA, uiParam=1, fWinIni=0x2): ret=1 err=-
+  readback: ret=1 err=-, equals the set rect: yes
+SystemParametersInfoA(SPI_SETWORKAREA) restore: ret=1 err=-
+  restored: readback equals the original: yes
+barwnd: done
+<<< exit code=0
