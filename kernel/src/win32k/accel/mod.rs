@@ -75,9 +75,9 @@ pub use services::{
     destroy_accelerator_table,
     translate_accelerator,
 };
-pub use table::{Accelerators, TableId};
 #[cfg(target_arch = "x86")]
 pub use table::Source;
+pub use table::{Accelerators, TableId};
 
 use super::menu::ItemRef;
 use super::window::{Message, Payload, Session, WindowId, WindowManager};

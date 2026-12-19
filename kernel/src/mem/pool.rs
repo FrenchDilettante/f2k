@@ -254,7 +254,8 @@ mod target {
     /// `va` lies outside the pool's region or is not aligned for `T`.
     pub fn block_slice_mut<T>(va: u32, count: usize) -> &'static mut [T] {
         assert!(
-            layout::NONPAGED_POOL.holds(va) && (va as usize).is_multiple_of(core::mem::align_of::<T>()),
+            layout::NONPAGED_POOL.holds(va)
+                && (va as usize).is_multiple_of(core::mem::align_of::<T>()),
             "a block address outside the nonpaged pool or misaligned for its values"
         );
         // SAFETY: the block is live — the DMA registry owns it by this address and keeps it

@@ -622,27 +622,26 @@ fn redraw_window_flags_as_captured() {
             .map(|u| (u.erase, u.internal));
         (a.paint, pending, a.frame)
     };
-    let check =
-        |m: &mut WindowManager, rect: Option<Rect>, flags: u32, want_top, want_child| {
-            let rects = rect.map(|r| std::vec![r]);
-            redraw(&mut m.windows, top, rects.as_deref(), flags);
-            assert_eq!(
-                (state(m, top), state(m, child)),
-                (want_top, want_child),
-                "flags {flags:#x}"
-            );
-            redraw(
-                &mut m.windows,
-                top,
-                None,
-                RDW_VALIDATE | RDW_NOINTERNALPAINT | RDW_ALLCHILDREN,
-            );
-            assert_eq!(
-                m.windows.queues.updates.live(),
-                0,
-                "flags {flags:#x}: all validated"
-            );
-        };
+    let check = |m: &mut WindowManager, rect: Option<Rect>, flags: u32, want_top, want_child| {
+        let rects = rect.map(|r| std::vec![r]);
+        redraw(&mut m.windows, top, rects.as_deref(), flags);
+        assert_eq!(
+            (state(m, top), state(m, child)),
+            (want_top, want_child),
+            "flags {flags:#x}"
+        );
+        redraw(
+            &mut m.windows,
+            top,
+            None,
+            RDW_VALIDATE | RDW_NOINTERNALPAINT | RDW_ALLCHILDREN,
+        );
+        assert_eq!(
+            m.windows.queues.updates.live(),
+            0,
+            "flags {flags:#x}: all validated"
+        );
+    };
     let client = Rect::new(0, 0, 318, 198);
     let child_client = Rect::new(0, 0, 40, 30);
     let none = (Rect::EMPTY, None, false);
