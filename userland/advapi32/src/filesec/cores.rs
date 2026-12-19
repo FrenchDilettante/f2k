@@ -417,7 +417,6 @@ pub(crate) fn ex_set(name: &Counted, object_type: u32, info: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::exports::*;
     use super::testkit::*;
     use super::*;
 

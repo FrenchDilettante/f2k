@@ -36,6 +36,7 @@
 // What the compiler expects of an MSVC environment without its C runtime.
 extern crate compiler_helpers as _;
 
+#[cfg(any(test, all(target_arch = "x86", target_os = "windows")))]
 mod create;
 #[cfg(all(target_arch = "x86", target_os = "windows"))]
 pub mod file;

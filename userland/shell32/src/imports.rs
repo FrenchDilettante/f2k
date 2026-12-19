@@ -202,6 +202,10 @@ pub fn set_window_exstyle(hwnd: usize, exstyle: i32) {
 /// thread-locals, a raise a panic; beside them, stand-ins of this DLL's own kernel32 and user32
 /// imports: a table of global memory blocks, a local heap over the stand-ins' process heap, the
 /// code page's conversions (rtl's), the program's path and the windows' extended styles.
+// non_snake_case: the stand-ins bear the Windows API names (GlobalAlloc, GetModuleFileNameW,
+// ...) that their callers — the fixtures' captured imports — name; renaming them would break
+// that mirror, so the lint is allowed on this module alone.
+#[allow(non_snake_case)]
 #[cfg(test)]
 pub mod host {
     use std::cell::RefCell;

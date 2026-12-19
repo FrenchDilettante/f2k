@@ -677,7 +677,6 @@ pub(crate) use exports::*;
 #[cfg(test)]
 pub(crate) mod testkit {
     pub(crate) use rtl::testing::wide_z;
-    use rtl::winerror::{ERROR_INVALID_HANDLE, ERROR_NOACCESS};
 
     use super::*;
     pub(crate) use crate::testkit::{arm, last_error};

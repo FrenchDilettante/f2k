@@ -87,7 +87,7 @@ pub unsafe extern "system" fn build_explicit_access_with_name_w(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::explicit::{DENY_ACCESS, GRANT_ACCESS, SET_ACCESS};
+    use crate::explicit::{DENY_ACCESS, GRANT_ACCESS};
     use crate::testkit::{arm, last_error};
 
     fn zeroed_trustee() -> Trustee {

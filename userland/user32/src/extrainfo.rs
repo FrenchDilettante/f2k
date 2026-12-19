@@ -36,8 +36,6 @@ pub extern "system" fn wait_for_input_idle(process: usize, milliseconds: u32) ->
 
 #[cfg(test)]
 mod tests {
-    use rtl::user::*;
-
     use super::*;
     use crate::imports::host::{add_process, wm};
     use crate::message::tests::{arm, last_error, window, UNSET};
