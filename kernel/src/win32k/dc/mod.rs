@@ -143,7 +143,9 @@ use super::mapping::{Device, Mapping};
 use super::raster::{advanced, get_pixel_on, set_pixel_on, Clip, Surface, TextOut};
 use super::region::{ordered, OwnedRegion, Region};
 // The sibling modules the submodules reach as `super::…`.
-use super::{bitmap, brush, display, font, fonts, gdi, paint, pen, region, window};
+#[cfg(target_arch = "x86")]
+use super::{bitmap, gdi};
+use super::{brush, display, font, fonts, paint, pen, region, window};
 use crate::hw::vbe::Framebuffer;
 use crate::nt::call::{Handle, NtCall, NtResult, UserAddr, UserPtr};
 use crate::status::*;

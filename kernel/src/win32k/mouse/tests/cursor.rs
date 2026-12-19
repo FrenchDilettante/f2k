@@ -141,7 +141,7 @@ fn the_cursor_info_is_the_queues_under_it() {
 /// an inverted one is refused and leaves the clip; moves of every kind stay in; NULL frees it.
 #[test]
 fn the_clip_holds_every_move() {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     let windows = &mut rig.m.windows;
     assert_eq!(
         clip_cursor(windows, Some(Rect::new(590, 440, 740, 580)), SCREEN),
@@ -204,7 +204,7 @@ fn swapped_buttons_press_the_other() {
 /// The double-click time is the setting's: 200 ms apart doubles at 500, not at 10.
 #[test]
 fn the_double_click_time_is_the_settings() {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     let window = rig.id(rig.window);
     let pt = rig.screen(rig.window, 50, 50);
     let msg = Msg {

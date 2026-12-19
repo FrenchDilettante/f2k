@@ -37,6 +37,7 @@ use rtl::window::{SWP_NOCOPYBITS, SWP_NOREDRAW};
 
 use super::*;
 use crate::nt::call::{Handle, NtCall, NtResult, UserPtr};
+#[cfg(target_arch = "x86")]
 use crate::status::STATUS_SUCCESS;
 use crate::win32k::paint::{self, Clipping};
 use crate::win32k::region::OwnedRegion;

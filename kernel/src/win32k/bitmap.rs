@@ -309,6 +309,9 @@ pub fn select_bitmap(call: &mut NtCall, dc: Handle, bitmap: Handle, out: UserPtr
             return Ok(STATUS_SUCCESS);
         }
     }
+    // The drop releases the x86 DC reference; the host's dc_of hands back () (select.rs),
+    // so the statement is the target's alone.
+    #[cfg(target_arch = "x86")]
     drop(reference);
     let previous = super::dc::update_dc(call, dc, |dc| {
         dc.select_bitmap(bitmap.raw(), object, desc.width, desc.height)

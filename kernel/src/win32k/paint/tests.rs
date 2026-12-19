@@ -267,7 +267,7 @@ fn update_window_sends_wm_paint_when_there_is_something_to_paint() {
     let (m, atom) = manager();
     let t = thread(m, 1, 0x100);
     let (w, h) = shown(m, atom, t, 0, 0);
-    let mut update = |m: &mut WindowManager| {
+    let update = |m: &mut WindowManager| {
         let WindowManager {
             windows, classes, ..
         } = m;
@@ -622,7 +622,7 @@ fn redraw_window_flags_as_captured() {
             .map(|u| (u.erase, u.internal));
         (a.paint, pending, a.frame)
     };
-    let mut check =
+    let check =
         |m: &mut WindowManager, rect: Option<Rect>, flags: u32, want_top, want_child| {
             let rects = rect.map(|r| std::vec![r]);
             redraw(&mut m.windows, top, rects.as_deref(), flags);

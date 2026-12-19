@@ -59,6 +59,8 @@
 use rtl::gdi::Rect;
 #[cfg(doc)]
 use rtl::user::HWND_LOCK_UPDATE_WINDOW;
+#[cfg(target_arch = "x86")]
+use rtl::user::RDW_UPDATENOW;
 use rtl::user::{
     QS_PAINT,
     RDW_ALLCHILDREN,
@@ -70,7 +72,6 @@ use rtl::user::{
     RDW_NOERASE,
     RDW_NOFRAME,
     RDW_NOINTERNALPAINT,
-    RDW_UPDATENOW,
     RDW_VALIDATE,
     UPDATE_ERASE,
     UPDATE_FRAME,

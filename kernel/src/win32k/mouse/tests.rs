@@ -419,7 +419,7 @@ fn the_button_has_its_press() {
 /// A disabled child's point goes to its parent; a hidden one's too.
 #[test]
 fn a_disabled_child_gives_way_to_its_parent() {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     let at = rig.screen(rig.window, 56, 30);
     let button_id = rig.id(rig.button);
     rig.m.windows.set_disabled(button_id, true);
