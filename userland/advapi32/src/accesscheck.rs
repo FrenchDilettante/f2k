@@ -608,14 +608,14 @@ unsafe fn convert_status_list(list: *mut u32, length: u32) {
     let Some(bytes) = (unsafe { caller_bytes_mut(list.cast::<u8>(), 4 * length as usize) }) else {
         return;
     };
-    for entry in bytes.chunks_exact_mut(4) {
-        let status = u32::from_le_bytes(entry.try_into().unwrap());
+    for entry in bytes.as_chunks_mut::<4>().0.iter_mut() {
+        let status = u32::from_le_bytes(*entry);
         let error = if status == 0 {
             0
         } else {
             nt::dos_error(NtStatus(status))
         };
-        entry.copy_from_slice(&error.to_le_bytes());
+        *entry = error.to_le_bytes();
     }
 }
 

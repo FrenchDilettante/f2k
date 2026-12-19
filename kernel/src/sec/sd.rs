@@ -330,7 +330,7 @@ fn acl_at_ok(mem: &dyn Memory, addr: u32, max_len: u32) -> bool {
         return false;
     }
     let acl_size = u16::from_le_bytes([h[2], h[3]]) as u32;
-    if acl_size % 2 != 0 || acl_size < ACL_HEADER_LEN || acl_size > max_len {
+    if !acl_size.is_multiple_of(2) || acl_size < ACL_HEADER_LEN || acl_size > max_len {
         return false;
     }
     let ace_count = u16::from_le_bytes([h[4], h[5]]) as u32;
@@ -349,7 +349,7 @@ fn acl_at_ok(mem: &dyn Memory, addr: u32, max_len: u32) -> bool {
             return false;
         }
         let ace_size = u16::from_le_bytes([eh[2], eh[3]]) as u32;
-        if ace_size < ACE_HEADER_LEN || ace_size % 2 != 0 {
+        if ace_size < ACE_HEADER_LEN || !ace_size.is_multiple_of(2) {
             return false;
         }
         if off + ace_size > acl_size {
@@ -358,7 +358,7 @@ fn acl_at_ok(mem: &dyn Memory, addr: u32, max_len: u32) -> bool {
         match eh[0] {
             // A simple ACE: mask, then one SID at ace+8.
             0..=3 => {
-                if ace_size % 4 != 0 || ace_size < 8 + SID_HEADER_LEN {
+                if !ace_size.is_multiple_of(4) || ace_size < 8 + SID_HEADER_LEN {
                     return false;
                 }
                 if !sid_at_ok(mem, a + 8, ace_size - 8) {
@@ -367,7 +367,7 @@ fn acl_at_ok(mem: &dyn Memory, addr: u32, max_len: u32) -> bool {
             }
             // A compound ACE: mask, compound type, then two SIDs at ace+12.
             4 => {
-                if revision < 3 || ace_size % 4 != 0 || ace_size < 12 + SID_MIN_LEN {
+                if revision < 3 || !ace_size.is_multiple_of(4) || ace_size < 12 + SID_MIN_LEN {
                     return false;
                 }
                 // The only compound ACE type defined is impersonation (1).
@@ -395,7 +395,7 @@ fn acl_at_ok(mem: &dyn Memory, addr: u32, max_len: u32) -> bool {
             }
             // An object ACE: mask, flags, optional GUIDs, then the SID.
             5..=8 => {
-                if revision < 4 || ace_size % 4 != 0 || ace_size < 44 {
+                if revision < 4 || !ace_size.is_multiple_of(4) || ace_size < 44 {
                     return false;
                 }
                 if mem.probe(a + 8, 4, 4).is_err() {
@@ -500,7 +500,7 @@ fn check_offset(offset: u32, total: u32, min: u32) -> Option<u32> {
     if left < min {
         return None;
     }
-    if offset % 4 != 0 {
+    if !offset.is_multiple_of(4) {
         return None;
     }
     Some(left)

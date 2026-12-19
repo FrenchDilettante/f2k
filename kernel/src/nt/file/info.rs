@@ -198,8 +198,11 @@ pub fn answered(answer: Result<usize, usize>) -> (NtStatus, usize) {
 
 // FILE_DEVICE_DISK: the volume's device type. FILE_DEVICE_NAMED_PIPE: the named-pipe file
 // system's (kernel32's GetFileType makes it FILE_TYPE_PIPE). FILE_DEVICE_NULL: the null device's
-// (FILE_TYPE_CHAR).
-pub use crate::dev::ntddk::{FILE_DEVICE_DISK, FILE_DEVICE_NAMED_PIPE, FILE_DEVICE_NULL};
+// (FILE_TYPE_CHAR). The latter two answer only the x86 volume query (volume.rs is x86-only), so
+// host builds do not re-export them.
+pub use crate::dev::ntddk::FILE_DEVICE_DISK;
+#[cfg(target_arch = "x86")]
+pub use crate::dev::ntddk::{FILE_DEVICE_NAMED_PIPE, FILE_DEVICE_NULL};
 /// FILE_CASE_PRESERVED_NAMES | FILE_UNICODE_ON_DISK: what FAT32 reports.
 pub const FAT32_ATTRIBUTES: u32 = 0x2 | 0x4;
 /// The longest component FAT32 stores.

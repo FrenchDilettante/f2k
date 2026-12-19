@@ -1381,10 +1381,6 @@ mod objects {
         Err(STATUS_INVALID_HANDLE)
     }
 
-    pub fn set_parts(_: &mut NtCall, _: Handle, _: &[Rect]) -> Result<(), NtStatus> {
-        Err(STATUS_INVALID_HANDLE)
-    }
-
     pub fn copy_of(_: &mut NtCall, _: Handle) -> Result<OwnedRegion, NtStatus> {
         Err(STATUS_INVALID_HANDLE)
     }
@@ -1394,7 +1390,11 @@ mod objects {
     }
 }
 
-pub use objects::{assign, copy_of, set_parts};
+// set_parts answers only ScrollWindowEx's hrgnUpdate, which only scroll.rs's x86 half asks for:
+// host builds neither stub nor re-export it.
+#[cfg(target_arch = "x86")]
+pub use objects::set_parts;
+pub use objects::{assign, copy_of};
 
 // --- The batch -----------------------------------------------------------------------------------
 

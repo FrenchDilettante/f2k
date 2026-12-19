@@ -272,13 +272,13 @@ pub fn is_valid(bytes: &[u8]) -> bool {
         return false;
     }
     let size = u16_at(bytes, 2) as usize;
-    if size % 2 != 0 || size < ACL_HEADER_SIZE || size > bytes.len() {
+    if !size.is_multiple_of(2) || size < ACL_HEADER_SIZE || size > bytes.len() {
         return false;
     }
     let mut at = ACL_HEADER_SIZE;
     for _ in 0..u16_at(bytes, 4) {
         // The ACE's header must fit inside the ACL, with a byte of its body to spare.
-        if at + ACE_HEADER_SIZE >= size || at % 2 != 0 {
+        if at + ACE_HEADER_SIZE >= size || !at.is_multiple_of(2) {
             return false;
         }
         let ace_size = u16_at(bytes, at + 2) as usize;
@@ -288,7 +288,7 @@ pub fn is_valid(bytes: &[u8]) -> bool {
         match bytes[at] {
             // A plain ACE: long-aligned, room for the mask and the whole SID.
             ace_type if ace_type <= ACCESS_MAX_MS_V2_ACE_TYPE => {
-                if ace_size % 4 != 0 || ace_size < ACE_HEADER_SIZE + 4 + 4 {
+                if !ace_size.is_multiple_of(4) || ace_size < ACE_HEADER_SIZE + 4 + 4 {
                     return false;
                 }
                 if sid_len_at(bytes, at + 8, ace_size - 8).is_none() {
@@ -298,7 +298,7 @@ pub fn is_valid(bytes: &[u8]) -> bool {
             // A compound ACE (revision 3's): the impersonation type, and both SIDs in full.
             ACCESS_ALLOWED_COMPOUND_ACE_TYPE => {
                 if revision < ACL_REVISION3
-                    || ace_size % 4 != 0
+                    || !ace_size.is_multiple_of(4)
                     || ace_size < 12 + SID_HEADER_SIZE
                     || u16_at(bytes, at + 8) != COMPOUND_ACE_IMPERSONATION
                 {
@@ -319,7 +319,7 @@ pub fn is_valid(bytes: &[u8]) -> bool {
                 if (ACCESS_MIN_MS_OBJECT_ACE_TYPE..=ACCESS_MAX_MS_OBJECT_ACE_TYPE)
                     .contains(&ace_type) =>
             {
-                if revision < ACL_REVISION4 || ace_size % 4 != 0 || ace_size < 12 {
+                if revision < ACL_REVISION4 || !ace_size.is_multiple_of(4) || ace_size < 12 {
                     return false;
                 }
                 let flags = u32_at(bytes, at + 8);

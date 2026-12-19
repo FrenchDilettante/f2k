@@ -57,6 +57,10 @@
 //! EnumClipboardFormats comes through NtUserCallOneParam ([`super::queue`]).
 
 use rtl::codepage::{decode_byte, encode_unit, CodePage};
+// WM_RENDERFORMAT: only the x86 services module sends it (host builds have no clipboard
+// owner).
+#[cfg(target_arch = "x86")]
+use rtl::user::WM_RENDERFORMAT;
 use rtl::user::{
     CF_LOCALE,
     CF_OEMTEXT,
@@ -64,7 +68,6 @@ use rtl::user::{
     CF_UNICODETEXT,
     WM_DESTROYCLIPBOARD,
     WM_RENDERALLFORMATS,
-    WM_RENDERFORMAT,
 };
 use rtl::winerror::{
     ERROR_ACCESS_DENIED,

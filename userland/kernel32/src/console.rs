@@ -286,10 +286,12 @@ pub fn read_console(console: u32, buffer: OutBuf<'_, u8>, mut read: Option<Out<'
     }
     let mut mode = 0u32;
     // SAFETY: the caller's buffer, which the read has just filled from its start (`count` bytes).
-    if count > 0 && unsafe { first.read() } == CTRL_Z {
-        if console_mode(console, Out::from(&mut mode)) != 0 && mode & ENABLE_PROCESSED_INPUT != 0 {
-            count = 0;
-        }
+    let read_ctrl_z = count > 0 && unsafe { first.read() } == CTRL_Z;
+    if read_ctrl_z
+        && console_mode(console, Out::from(&mut mode)) != 0
+        && mode & ENABLE_PROCESSED_INPUT != 0
+    {
+        count = 0;
     }
     put(read.as_mut(), count);
     1
@@ -484,8 +486,8 @@ fn screen_buffer_info(console: u32, mut info: OutBuf<'_, u8>) -> u32 {
         return 0;
     }
     let mut bytes = [0u8; 24];
-    for (chunk, &word) in bytes.chunks_exact_mut(4).zip(&message.info) {
-        chunk.copy_from_slice(&(word as u32).to_le_bytes());
+    for (chunk, &word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(&message.info) {
+        *chunk = (word as u32).to_le_bytes();
     }
     info.put(&bytes[..SCREEN_BUFFER_INFO_SIZE]);
     1
